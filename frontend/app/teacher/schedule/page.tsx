@@ -16,14 +16,6 @@ import {
 import TeacherShell, { Toast } from "../components/TeacherShell";
 import CalendarEventModal from "../../components/calendar/CalendarEventModal";
 import CalendarEventDetailModal from "../../components/calendar/CalendarEventDetailModal";
-import {
-  SCHEDULE_TODAY,
-  scheduleClassOptions,
-  scheduleCourseOptions,
-  scheduleEvents,
-  scheduleStatusOptions,
-  scheduleTypeOptions,
-} from "@/lib/mock/teacher-schedule";
 import type { ScheduleItem, ScheduleKind } from "@/lib/types/teacher";
 import type { CalendarCourseRef, CalendarEventDto } from "@/lib/types/calendar";
 import { fetchCalendarEvents } from "@/lib/api/calendar-api";
@@ -37,11 +29,16 @@ const monthLabel = (y: number, m: number) => `Tháng ${m + 1}, ${y}`;
 const WD_FULL = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 const WD_MINI = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
+function getTodayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 const KIND_MAP: Record<string, ScheduleKind> = {
   "Bài tập": "assignment",
   "Kiểm tra": "quiz",
   "Hoạt động khóa học": "class",
-  "Sự kiện khác": "other",
+  "Lịch cá nhân / Việc cần làm": "other",
 };
 
 const KIND_META: Record<
@@ -78,14 +75,15 @@ const KIND_META: Record<
   },
 };
 
-const isDone = (date: string) => date < SCHEDULE_TODAY;
+const isDone = (date: string) => date < getTodayKey();
 
 function timeRange(ev: ScheduleItem) {
   return ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime;
 }
 
 function downloadICS(events: DisplayEvent[]) {
-  const stamp = "20260915T000000";
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}T000000`;
   const body = events
     .map((e) => {
       const d = e.date.replaceAll("-", "");
@@ -170,20 +168,36 @@ function dtoToDisplayEvent(dto: CalendarEventDto): DisplayEvent {
   };
 }
 
+const TYPE_OPTIONS = [
+  "Tất cả loại",
+  "Hoạt động khóa học",
+  "Bài tập",
+  "Kiểm tra",
+  "Lịch cá nhân / Việc cần làm",
+];
+const STATUS_OPTIONS = ["Tất cả trạng thái", "Sắp diễn ra", "Đã kết thúc"];
+
 type ViewMode = "month" | "week" | "day" | "list";
 
 export default function TeacherSchedulePage() {
   const [topSearch, setTopSearch] = useState("");
-  const [classCode, setClassCode] = useState("WEB301");
+  const [classCode, setClassCode] = useState("ALL");
   const [classOpen, setClassOpen] = useState(false);
-  const [courseFilter, setCourseFilter] = useState(scheduleCourseOptions[0]);
-  const [typeFilter, setTypeFilter] = useState(scheduleTypeOptions[0]);
-  const [statusFilter, setStatusFilter] = useState(scheduleStatusOptions[0]);
+  const [courseFilter, setCourseFilter] = useState("Tất cả khóa học");
+  const [typeFilter, setTypeFilter] = useState(TYPE_OPTIONS[0]);
+  const [statusFilter, setStatusFilter] = useState(STATUS_OPTIONS[0]);
   const [view, setView] = useState<ViewMode>("month");
-  const [viewYM, setViewYM] = useState({ y: 2026, m: 9 }); // Tháng 10/2026
-  const [selectedKey, setSelectedKey] = useState(SCHEDULE_TODAY);
 
-  // Real backend events & courses
+  // Dynamic real date (no hardcoded Sept 2026)
+  const initialToday = useMemo(() => getTodayKey(), []);
+  const initialNow = useMemo(() => new Date(), []);
+  const [viewYM, setViewYM] = useState({
+    y: initialNow.getFullYear(),
+    m: initialNow.getMonth(),
+  });
+  const [selectedKey, setSelectedKey] = useState(initialToday);
+
+  // Real backend events & courses (no mock mixing)
   const [events, setEvents] = useState<DisplayEvent[]>([]);
   const [courses, setCourses] = useState<CalendarCourseRef[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -215,20 +229,35 @@ export default function TeacherSchedulePage() {
       setCourses(courseRefs);
 
       const mappedApiEvents = (apiEvents || []).map(dtoToDisplayEvent);
-      // Combine API events with initial mock schedule events for items that aren't in DB yet
-      const apiIds = new Set(mappedApiEvents.map((e) => e.id));
-      const fallbackMocks = scheduleEvents
-        .filter((m) => !apiIds.has(m.id))
-        .map((m) => ({ ...m, rawEvent: undefined }));
-      setEvents([...mappedApiEvents, ...fallbackMocks]);
+      setEvents(mappedApiEvents);
     } catch {
-      setEvents(scheduleEvents);
+      setEvents([]);
     }
   };
 
   useEffect(() => {
     loadData();
   }, []);
+
+  const classOptions = useMemo(
+    () => [
+      { code: "ALL", name: "Tất cả khóa học", desc: "Mọi khóa học" },
+      ...courses.map((c) => ({
+        code: c.courseCode,
+        name: c.name,
+        desc: c.courseCode,
+      })),
+    ],
+    [courses],
+  );
+
+  const courseFilterOptions = useMemo(
+    () => [
+      "Tất cả khóa học",
+      ...Array.from(new Set(courses.map((c) => c.name))),
+    ],
+    [courses],
+  );
 
   /* ---- lọc ---- */
   const filtered = useMemo(() => {
@@ -282,7 +311,7 @@ export default function TeacherSchedulePage() {
       (e) =>
         e.date + e.startTime >= selectedKey + "00:00" && e.date !== selectedKey,
     )
-    .slice(0, 3);
+    .slice(0, 5);
 
   /* ---- lưới tháng ---- */
   const monthCells = useMemo(() => {
@@ -336,10 +365,14 @@ export default function TeacherSchedulePage() {
       setViewYM({ y: d.getFullYear(), m: d.getMonth() });
     }
   };
+
   const goToday = () => {
-    setSelectedKey(SCHEDULE_TODAY);
-    setViewYM({ y: 2026, m: 9 });
+    const today = getTodayKey();
+    const d = new Date();
+    setSelectedKey(today);
+    setViewYM({ y: d.getFullYear(), m: d.getMonth() });
   };
+
   const pickDate = (key: string) => {
     setSelectedKey(key);
     const [y, m] = key.split("-").map(Number);
@@ -349,41 +382,11 @@ export default function TeacherSchedulePage() {
   const openEventDetail = (e: DisplayEvent) => {
     if (e.rawEvent) {
       setDetailEvent(e.rawEvent);
-    } else {
-      // Mock event conversion
-      setDetailEvent({
-        id: e.id,
-        title: e.title,
-        description: null,
-        location: e.location ?? null,
-        scope: e.kind === "class" ? "COURSE" : "PERSONAL",
-        itemType: "EVENT",
-        isCompleted: false,
-        startAt: new Date(`${e.date}T${e.startTime}:00`).toISOString(),
-        endAt: new Date(`${e.date}T${e.endTime || e.startTime}:00`).toISOString(),
-        withoutDuration: !e.endTime,
-        sourceType:
-          e.kind === "assignment"
-            ? "ASSIGNMENT_DEADLINE"
-            : e.kind === "quiz"
-              ? "QUIZ_DEADLINE"
-              : "MANUAL",
-        sourceId: null,
-        courseId: null,
-        course: { id: "1", name: e.className, courseCode: e.classCode },
-        tagCourseId: null,
-        tagCourse: null,
-        createdBy: "10",
-        canEdit: e.kind === "class" || e.kind === "other",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
     }
   };
 
   const clsOpt =
-    scheduleClassOptions.find((o) => o.code === classCode) ??
-    scheduleClassOptions[0];
+    classOptions.find((o) => o.code === classCode) ?? classOptions[0];
 
   const viewTitle =
     view === "month"
@@ -541,7 +544,7 @@ export default function TeacherSchedulePage() {
           )}
           {classOpen && (
             <span className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-              {scheduleClassOptions.map((o) => (
+              {classOptions.map((o) => (
                 <button
                   key={o.code}
                   onClick={() => {
@@ -569,13 +572,16 @@ export default function TeacherSchedulePage() {
             </span>
           )}
         </span>
-        {(
+        {[
           [
-            ["Khóa học", courseFilter, setCourseFilter, scheduleCourseOptions],
-            ["Loại sự kiện", typeFilter, setTypeFilter, scheduleTypeOptions],
-            ["Trạng thái", statusFilter, setStatusFilter, scheduleStatusOptions],
-          ] as const
-        ).map(([label, value, set, options]) => (
+            "Khóa học",
+            courseFilter,
+            setCourseFilter,
+            courseFilterOptions,
+          ] as const,
+          ["Loại sự kiện", typeFilter, setTypeFilter, TYPE_OPTIONS] as const,
+          ["Trạng thái", statusFilter, setStatusFilter, STATUS_OPTIONS] as const,
+        ].map(([label, value, set, options]) => (
           <label key={label} className="block text-[12.5px] text-slate-500">
             <span className="mb-1 block">{label}</span>
             <select
@@ -922,7 +928,7 @@ export default function TeacherSchedulePage() {
         courses={courses}
         initialEvent={editingEvent}
         presetDate={selectedKey}
-        onSuccess={(saved) => {
+        onSuccess={() => {
           showToast(editingEvent ? "Đã cập nhật sự kiện" : "Đã tạo sự kiện mới");
           loadData();
         }}

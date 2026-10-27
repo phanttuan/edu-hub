@@ -17,13 +17,20 @@ import {
 import StudentShell, { Toast } from "../components/StudentShell";
 import CalendarEventModal from "../../components/calendar/CalendarEventModal";
 import CalendarEventDetailModal from "../../components/calendar/CalendarEventDetailModal";
-import { weekEvents } from "@/lib/mock/student";
 import type { WeekEvent, WeekEventType } from "@/lib/types/student";
 import type { CalendarCourseRef, CalendarEventDto } from "@/lib/types/calendar";
 import { fetchCalendarEvents } from "@/lib/api/calendar-api";
 import { fetchStudentCourses } from "@/lib/api/course-api";
 
-const MOCK_TODAY = "2026-09-24";
+const pad = (n: number) => String(n).padStart(2, "0");
+const monthLabel = (y: number, m: number) => `Tháng ${m + 1}, ${y}`;
+const fmtDMY = (key: string) => key.split("-").reverse().join("/");
+
+function getTodayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 const HOURS = Array.from({ length: 13 }, (_, i) => i + 8); // 8..20
 const ROW_H = 56;
 
@@ -78,7 +85,7 @@ function toMin(t: string) {
 function addDays(key: string, n: number) {
   const [y, m, d] = key.split("-").map(Number);
   const dt = new Date(y, m - 1, d + n);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
 }
 
 function mondayOf(key: string) {
@@ -86,7 +93,7 @@ function mondayOf(key: string) {
   const dt = new Date(y, m - 1, d);
   const diff = (dt.getDay() + 6) % 7;
   dt.setDate(dt.getDate() - diff);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
 }
 
 const WD = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
@@ -100,11 +107,11 @@ interface StudentDisplayEvent extends Omit<WeekEvent, "type"> {
 function dtoToStudentEvent(dto: CalendarEventDto): StudentDisplayEvent {
   const start = new Date(dto.startAt);
   const end = new Date(dto.endAt);
-  const sH = String(start.getHours()).padStart(2, "0");
-  const sM = String(start.getMinutes()).padStart(2, "0");
-  const eH = String(end.getHours()).padStart(2, "0");
-  const eM = String(end.getMinutes()).padStart(2, "0");
-  const dateKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`;
+  const sH = pad(start.getHours());
+  const sM = pad(start.getMinutes());
+  const eH = pad(end.getHours());
+  const eM = pad(end.getMinutes());
+  const dateKey = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
 
   let type: ExtendedEventType = "event";
   if (dto.sourceType === "ASSIGNMENT_DEADLINE") type = "assignment";
@@ -138,8 +145,15 @@ export default function StudentSchedulePage() {
   const [topSearch, setTopSearch] = useState("");
   const [pill, setPill] = useState<"all" | ExtendedEventType>("all");
   const [mode, setMode] = useState<"week" | "day">("week");
-  const [weekStart, setWeekStart] = useState(mondayOf(MOCK_TODAY));
-  const [selDay, setSelDay] = useState(MOCK_TODAY);
+
+  // Dynamic real date
+  const [weekStart, setWeekStart] = useState(() => mondayOf(getTodayKey()));
+  const [selDay, setSelDay] = useState(() => getTodayKey());
+  const [miniYM, setMiniYM] = useState(() => {
+    const now = new Date();
+    return { y: now.getFullYear(), m: now.getMonth() };
+  });
+
   const [visible, setVisible] = useState<Record<ExtendedEventType, boolean>>({
     class: true,
     assignment: true,
@@ -148,7 +162,7 @@ export default function StudentSchedulePage() {
     task: true,
   });
 
-  // Real backend events & courses
+  // Real backend events & courses (no mock mixing)
   const [events, setEvents] = useState<StudentDisplayEvent[]>([]);
   const [courses, setCourses] = useState<CalendarCourseRef[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -178,13 +192,9 @@ export default function StudentSchedulePage() {
       setCourses(courseRefs);
 
       const mappedApiEvents = (apiEvents || []).map(dtoToStudentEvent);
-      const apiIds = new Set(mappedApiEvents.map((e) => e.id));
-      const fallbackMocks = weekEvents
-        .filter((m) => !apiIds.has(m.id))
-        .map((m) => ({ ...m, rawEvent: undefined }));
-      setEvents([...mappedApiEvents, ...fallbackMocks]);
+      setEvents(mappedApiEvents);
     } catch {
-      setEvents(weekEvents);
+      setEvents([]);
     }
   };
 
@@ -196,7 +206,12 @@ export default function StudentSchedulePage() {
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
     [weekStart],
   );
-  const title = `${weekKeys[0].slice(8, 10)} - ${weekKeys[6].slice(8, 10)} Tháng 9, 2026`;
+
+  const title = useMemo(() => {
+    const d0Parts = weekKeys[0].split("-").map(Number);
+    const d6Parts = weekKeys[6].split("-").map(Number);
+    return `${pad(d0Parts[2])}/${pad(d0Parts[1])} - ${pad(d6Parts[2])}/${pad(d6Parts[1])}, ${d6Parts[0]}`;
+  }, [weekKeys]);
 
   const shown = useMemo(() => {
     const q = topSearch.trim().toLowerCase();
@@ -219,13 +234,15 @@ export default function StudentSchedulePage() {
     return map;
   }, [shown]);
 
+  const todayKey = getTodayKey();
+
   const upcoming = useMemo(
     () =>
       [...shown]
-        .filter((e) => e.date >= MOCK_TODAY)
+        .filter((e) => e.date >= todayKey)
         .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
         .slice(0, 5),
-    [shown],
+    [shown, todayKey],
   );
 
   const dayList = useMemo(
@@ -236,50 +253,39 @@ export default function StudentSchedulePage() {
     [shown, selDay],
   );
 
-  const miniCells: (number | null)[] = useMemo(() => {
-    const cells: (number | null)[] = [
-      null,
-      ...Array.from({ length: 30 }, (_, i) => i + 1),
-    ];
+  const miniCells = useMemo(() => {
+    const { y, m } = miniYM;
+    const first = new Date(y, m, 1);
+    const lead = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const cells: (number | null)[] = [];
+    for (let i = 0; i < lead; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(d);
     while (cells.length % 7 !== 0) cells.push(null);
     return cells;
-  }, []);
-  const dotDays = useMemo(
-    () => new Set(shown.map((e) => Number(e.date.slice(8, 10)))),
-    [shown],
-  );
+  }, [miniYM]);
+
+  const shiftMiniMonth = (dir: 1 | -1) => {
+    setMiniYM((v) => ({
+      y: v.m + dir < 0 ? v.y - 1 : v.m + dir > 11 ? v.y + 1 : v.y,
+      m: (v.m + dir + 12) % 12,
+    }));
+  };
+
+  const dotDays = useMemo(() => {
+    const ymPrefix = `${miniYM.y}-${pad(miniYM.m + 1)}-`;
+    const set = new Set<number>();
+    for (const e of shown) {
+      if (e.date.startsWith(ymPrefix)) {
+        set.add(Number(e.date.slice(8, 10)));
+      }
+    }
+    return set;
+  }, [shown, miniYM]);
 
   const openDetail = (e: StudentDisplayEvent) => {
     if (e.rawEvent) {
       setDetailEvent(e.rawEvent);
-    } else {
-      setDetailEvent({
-        id: e.id,
-        title: e.title,
-        description: null,
-        location: e.room ?? null,
-        scope: e.type === "class" ? "COURSE" : "PERSONAL",
-        itemType: e.type === "task" ? "TASK" : "EVENT",
-        isCompleted: false,
-        startAt: new Date(`${e.date}T${e.start}:00`).toISOString(),
-        endAt: new Date(`${e.date}T${e.end}:00`).toISOString(),
-        withoutDuration: e.start === e.end,
-        sourceType:
-          e.type === "assignment"
-            ? "ASSIGNMENT_DEADLINE"
-            : e.type === "quiz"
-              ? "QUIZ_DEADLINE"
-              : "MANUAL",
-        sourceId: null,
-        courseId: null,
-        course: { id: "1", name: e.course, courseCode: e.course },
-        tagCourseId: null,
-        tagCourse: null,
-        createdBy: "50",
-        canEdit: e.type === "event" || e.type === "task",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
     }
   };
 
@@ -414,8 +420,11 @@ export default function StudentSchedulePage() {
               </span>
               <button
                 onClick={() => {
-                  setWeekStart(mondayOf(MOCK_TODAY));
-                  setSelDay(MOCK_TODAY);
+                  const today = getTodayKey();
+                  const now = new Date();
+                  setWeekStart(mondayOf(today));
+                  setSelDay(today);
+                  setMiniYM({ y: now.getFullYear(), m: now.getMonth() });
                 }}
                 className="h-10 rounded-lg bg-white px-3.5 text-[13px] font-medium text-blue-600 ring-1 ring-blue-200 hover:bg-blue-50"
               >
@@ -432,7 +441,8 @@ export default function StudentSchedulePage() {
               >
                 <div className="border-b border-slate-100" />
                 {weekKeys.map((k, i) => {
-                  const isToday = k === MOCK_TODAY;
+                  const isToday = k === todayKey;
+                  const parts = k.split("-");
                   return (
                     <div
                       key={k}
@@ -452,7 +462,7 @@ export default function StudentSchedulePage() {
                           isToday ? "font-bold text-blue-600" : "text-slate-400"
                         }`}
                       >
-                        {k.slice(8, 10)}/09
+                        {parts[2]}/{parts[1]}
                       </p>
                     </div>
                   );
@@ -464,13 +474,13 @@ export default function StudentSchedulePage() {
                       className="pr-1 text-right text-[10.5px] text-slate-400"
                       style={{ height: ROW_H }}
                     >
-                      {String(h).padStart(2, "0")}:00
+                      {pad(h)}:00
                     </p>
                   ))}
                 </div>
                 {weekKeys.map((k) => {
                   const evs = byDay.get(k) ?? [];
-                  const isToday = k === MOCK_TODAY;
+                  const isToday = k === todayKey;
                   return (
                     <div
                       key={k}
@@ -504,7 +514,7 @@ export default function StudentSchedulePage() {
           ) : (
             <div className="mt-3 rounded-xl border border-slate-200/70 bg-white p-4">
               <h2 className="text-[15px] font-extrabold">
-                Lịch ngày {selDay.slice(8, 10)}/09/2026
+                Lịch ngày {selDay.split("-").reverse().join("/")}
               </h2>
               <ul className="mt-3 space-y-2.5">
                 {dayList.length === 0 && (
@@ -561,17 +571,19 @@ export default function StudentSchedulePage() {
         <div className="min-w-0 space-y-5">
           <section className="rounded-xl border border-slate-200/70 bg-white p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-extrabold">Tháng 9, 2026</h2>
+              <h2 className="text-[15px] font-extrabold">
+                {monthLabel(miniYM.y, miniYM.m)}
+              </h2>
               <span className="flex gap-1">
                 <button
-                  onClick={() => showToast("Xem tháng 8")}
+                  onClick={() => shiftMiniMonth(-1)}
                   aria-label="Trước"
                   className="grid h-7 w-7 place-items-center rounded-lg text-blue-600 hover:bg-blue-50"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
-                  onClick={() => showToast("Xem tháng 10")}
+                  onClick={() => shiftMiniMonth(1)}
                   aria-label="Sau"
                   className="grid h-7 w-7 place-items-center rounded-lg text-blue-600 hover:bg-blue-50"
                 >
@@ -592,21 +604,20 @@ export default function StudentSchedulePage() {
                   <span
                     key={`e${i}`}
                     className="grid h-8 place-items-center text-slate-300"
-                  >
-                    {i === 0 ? 31 : ["1", "2", "3", "4"][i - 31] ?? ""}
-                  </span>
+                  />
                 ) : (
                   <button
                     key={d}
                     onClick={() => {
-                      setSelDay(`2026-09-${String(d).padStart(2, "0")}`);
+                      const dayKey = `${miniYM.y}-${pad(miniYM.m + 1)}-${pad(d)}`;
+                      setSelDay(dayKey);
                       setMode("day");
                     }}
                     className={`relative mx-auto grid h-8 w-8 place-items-center rounded-full transition ${
-                      `2026-09-${String(d).padStart(2, "0")}` === MOCK_TODAY
+                      `${miniYM.y}-${pad(miniYM.m + 1)}-${pad(d)}` === todayKey
                         ? "bg-blue-600 font-bold text-white"
-                        : d === 22
-                          ? "bg-slate-100 text-slate-600"
+                        : `${miniYM.y}-${pad(miniYM.m + 1)}-${pad(d)}` === selDay
+                          ? "bg-blue-100 text-blue-700 font-semibold"
                           : "text-slate-600 hover:bg-slate-100"
                     }`}
                   >
@@ -625,14 +636,19 @@ export default function StudentSchedulePage() {
               <h2 className="text-[15px] font-extrabold">Sự kiện sắp tới</h2>
             </div>
             <ul className="mt-3 space-y-3.5">
+              {upcoming.length === 0 && (
+                <li className="text-[13px] text-slate-400 py-4 text-center">
+                  Không có sự kiện nào sắp tới.
+                </li>
+              )}
               {upcoming.map((e) => {
                 const meta = TYPE_META[e.type];
                 const when =
-                  e.date === MOCK_TODAY
+                  e.date === todayKey
                     ? "Hôm nay"
-                    : e.date === addDays(MOCK_TODAY, 1)
+                    : e.date === addDays(todayKey, 1)
                       ? "Ngày mai"
-                      : `${e.date.slice(8, 10)}/09/2026`;
+                      : fmtDMY(e.date);
                 return (
                   <li key={e.id}>
                     <button
@@ -711,7 +727,7 @@ export default function StudentSchedulePage() {
         courses={courses}
         initialEvent={editingEvent}
         presetDate={selDay}
-        onSuccess={(saved) => {
+        onSuccess={() => {
           showToast(
             editingEvent
               ? "Đã cập nhật lịch tự học"
