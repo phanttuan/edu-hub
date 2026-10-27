@@ -90,7 +90,13 @@ describe.skipIf(!canConnectLocalSocket)(
             provide: ConfigService,
             useValue: {
               get: (key: string, defaultVal?: unknown) => {
-                if (key === 'app.jwt.accessSecret') return TEST_JWT_SECRET;
+                if (
+                  key === 'JWT_SECRET' ||
+                  key === 'JWT_ACCESS_SECRET' ||
+                  key === 'app.jwt.accessSecret'
+                ) {
+                  return TEST_JWT_SECRET;
+                }
                 return defaultVal;
               },
             },
