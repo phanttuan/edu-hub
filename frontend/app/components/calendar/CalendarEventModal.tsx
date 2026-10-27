@@ -23,12 +23,29 @@ import {
   updateCalendarEvent,
 } from "@/lib/api/calendar-api";
 
+export interface CalendarDraftPayload {
+  title?: string;
+  itemType?: CalendarItemType;
+  scope?: CalendarEventScope;
+  courseId?: string | null;
+  tagCourseId?: string | null;
+  startDate?: string;
+  startTime?: string;
+  endDate?: string;
+  endTime?: string;
+  durationMode?: DurationMode;
+  durationMinutes?: number;
+  location?: string | null;
+  description?: string | null;
+}
+
 interface CalendarEventModalProps {
   isOpen: boolean;
   onClose: () => void;
   role: "TEACHER" | "STUDENT";
   courses: CalendarCourseRef[];
   initialEvent?: CalendarEventDto | null;
+  initialDraft?: CalendarDraftPayload | null;
   presetDate?: string;
   onSuccess: (event: CalendarEventDto) => void;
 }
@@ -39,6 +56,7 @@ export default function CalendarEventModal({
   role,
   courses,
   initialEvent,
+  initialDraft,
   presetDate,
   onSuccess,
 }: CalendarEventModalProps) {
@@ -106,6 +124,22 @@ export default function CalendarEventModal({
         const diffMins = Math.round((e.getTime() - s.getTime()) / 60000);
         if (diffMins > 0) setDurationMinutes(diffMins);
       }
+    } else if (initialDraft) {
+      const now = new Date();
+      const dStr = initialDraft.startDate || presetDate || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      setTitle(initialDraft.title ?? "");
+      setItemType(initialDraft.itemType ?? "EVENT");
+      setScope(initialDraft.scope ?? (role === "TEACHER" ? "COURSE" : "PERSONAL"));
+      setCourseId(initialDraft.courseId ?? (courses[0]?.id || ""));
+      setTagCourseId(initialDraft.tagCourseId ?? "");
+      setStartDate(dStr);
+      setStartTime(initialDraft.startTime ?? "08:00");
+      setDurationMode(initialDraft.durationMode ?? "WITHOUT_DURATION");
+      setEndDate(initialDraft.endDate ?? dStr);
+      setEndTime(initialDraft.endTime ?? "09:00");
+      setDurationMinutes(initialDraft.durationMinutes ?? 60);
+      setLocation(initialDraft.location ?? "");
+      setDescription(initialDraft.description ?? "");
     } else {
       const now = new Date();
       const dStr = presetDate || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -123,7 +157,7 @@ export default function CalendarEventModal({
       setLocation("");
       setDescription("");
     }
-  }, [isOpen, initialEvent, presetDate, role, courses]);
+  }, [isOpen, initialEvent, initialDraft, presetDate, role, courses]);
 
   // If Student or Task, lock scope to PERSONAL
   useEffect(() => {
