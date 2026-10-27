@@ -1,0 +1,91 @@
+import { apiFetch } from './http-client';
+import type {
+  CalendarEventDto,
+  CalendarEventScope,
+  CalendarItemType,
+  CreateCalendarEventPayload,
+  UpdateCalendarEventPayload,
+} from '../types/calendar';
+
+interface ApiEnvelope<T> {
+  success: boolean;
+  statusCode?: number;
+  message?: string;
+  data: T;
+}
+
+function unwrap<T>(res: ApiEnvelope<T> | T): T {
+  if (
+    res &&
+    typeof res === 'object' &&
+    'data' in res &&
+    (res as ApiEnvelope<T>).data !== undefined
+  ) {
+    return (res as ApiEnvelope<T>).data;
+  }
+  return res as T;
+}
+
+export async function fetchCalendarEvents(params?: {
+  from?: string;
+  to?: string;
+  scope?: CalendarEventScope;
+  itemType?: CalendarItemType;
+  courseId?: string;
+}): Promise<CalendarEventDto[]> {
+  const qs = new URLSearchParams();
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  if (params?.scope) qs.set('scope', params.scope);
+  if (params?.itemType) qs.set('itemType', params.itemType);
+  if (params?.courseId) qs.set('courseId', params.courseId);
+
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await apiFetch<ApiEnvelope<CalendarEventDto[]>>(
+    `/calendar-events${suffix}`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+export async function createCalendarEvent(
+  payload: CreateCalendarEventPayload,
+): Promise<CalendarEventDto> {
+  const res = await apiFetch<ApiEnvelope<CalendarEventDto>>(
+    '/calendar-events',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      skipAuthRedirect: true,
+    },
+  );
+  return unwrap(res);
+}
+
+export async function updateCalendarEvent(
+  eventId: string,
+  payload: UpdateCalendarEventPayload,
+): Promise<CalendarEventDto> {
+  const res = await apiFetch<ApiEnvelope<CalendarEventDto>>(
+    `/calendar-events/${eventId}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+      skipAuthRedirect: true,
+    },
+  );
+  return unwrap(res);
+}
+
+export async function deleteCalendarEvent(
+  eventId: string,
+): Promise<{ id: string; deleted: boolean }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string; deleted: boolean }>>(
+    `/calendar-events/${eventId}`,
+    {
+      method: 'DELETE',
+      skipAuthRedirect: true,
+    },
+  );
+  return unwrap(res);
+}

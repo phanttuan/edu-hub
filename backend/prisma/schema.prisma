@@ -126,6 +126,16 @@ enum EventSource {
   QUIZ_DEADLINE
 }
 
+enum CalendarEventScope {
+  PERSONAL
+  COURSE
+}
+
+enum CalendarItemType {
+  EVENT
+  TASK
+}
+
 enum OtpType {
   REGISTER_VERIFY
   PASSWORD_RESET
@@ -191,7 +201,8 @@ model Course {
   gradeConfig    GradeConfig?
   quizzes        Quiz[]
   announcements  Announcement[]
-  calendarEvents CalendarEvent[]
+  calendarEvents       CalendarEvent[] @relation("CourseCalendarEvents")
+  taggedPersonalEvents CalendarEvent[] @relation("PersonalTaggedCalendarEvents")
 
   @@map("courses")
 }
@@ -620,20 +631,29 @@ model Notification {
 }
 
 model CalendarEvent {
-  id         BigInt      @id @default(autoincrement())
-  courseId   BigInt      @map("course_id")
-  createdBy  BigInt?     @map("created_by")
-  title      String      @db.VarChar(255)
-  startAt    DateTime    @map("start_at") @db.Timestamptz(6)
-  endAt      DateTime    @map("end_at") @db.Timestamptz(6)
-  sourceType EventSource @default(MANUAL) @map("source_type")
-  sourceId   BigInt?     @map("source_id")
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id          BigInt             @id @default(autoincrement())
+  courseId    BigInt?            @map("course_id")
+  tagCourseId BigInt?            @map("tag_course_id")
+  createdBy   BigInt?            @map("created_by")
+  scope       CalendarEventScope @default(COURSE)
+  itemType    CalendarItemType   @default(EVENT) @map("item_type")
+  title       String             @db.VarChar(255)
+  description String?            @db.Text
+  location    String?            @db.VarChar(500)
+  isCompleted Boolean            @default(false) @map("is_completed")
+  startAt     DateTime           @map("start_at") @db.Timestamptz(6)
+  endAt       DateTime           @map("end_at") @db.Timestamptz(6)
+  sourceType  EventSource        @default(MANUAL) @map("source_type")
+  sourceId    BigInt?            @map("source_id")
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  creator User?  @relation("CalendarEventCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  course    Course? @relation("CourseCalendarEvents", fields: [courseId], references: [id], onDelete: Cascade)
+  tagCourse Course? @relation("PersonalTaggedCalendarEvents", fields: [tagCourseId], references: [id], onDelete: SetNull)
+  creator   User?   @relation("CalendarEventCreator", fields: [createdBy], references: [id], onDelete: SetNull)
 
+  @@index([courseId, startAt], name: "idx_calendar_events_course_start")
+  @@index([createdBy, scope, startAt], name: "idx_calendar_events_creator_scope_start")
   @@index([sourceType, sourceId], name: "idx_calendar_events_source")
   @@map("calendar_events")
 }

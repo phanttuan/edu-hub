@@ -1,0 +1,114 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
+import { CalendarService } from './calendar.service.js';
+import { CreateCalendarEventDto } from './dto/create-calendar-event.dto.js';
+import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
+import { QueryCalendarEventsDto } from './dto/query-calendar-events.dto.js';
+
+function parseEventId(raw: string): bigint {
+  const trimmed = (raw ?? '').trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new BadRequestException(
+      'Mã sự kiện (eventId) không hợp lệ hoặc bị thiếu',
+    );
+  }
+  return BigInt(trimmed);
+}
+
+@UseGuards(JwtAuthGuard)
+@Controller('calendar-events')
+export class CalendarController {
+  constructor(private readonly calendarService: CalendarService) {}
+
+  @Get()
+  async listEvents(
+    @Req() req: RequestWithUser,
+    @Query() query: QueryCalendarEventsDto,
+  ) {
+    const data = await this.calendarService.listEvents(
+      {
+        id: BigInt(req.user!.id),
+        role: req.user!.role,
+      },
+      query,
+    );
+    return {
+      message: 'Lấy danh sách sự kiện lịch thành công',
+      data,
+    };
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async createEvent(
+    @Req() req: RequestWithUser,
+    @Body() dto: CreateCalendarEventDto,
+  ) {
+    const data = await this.calendarService.createEvent(
+      {
+        id: BigInt(req.user!.id),
+        role: req.user!.role,
+      },
+      dto,
+    );
+    return {
+      message: 'Tạo sự kiện lịch thành công',
+      data,
+    };
+  }
+
+  @Patch(':eventId')
+  async updateEvent(
+    @Req() req: RequestWithUser,
+    @Param('eventId') eventIdParam: string,
+    @Body() dto: UpdateCalendarEventDto,
+  ) {
+    const eventId = parseEventId(eventIdParam);
+    const data = await this.calendarService.updateEvent(
+      {
+        id: BigInt(req.user!.id),
+        role: req.user!.role,
+      },
+      eventId,
+      dto,
+    );
+    return {
+      message: 'Cập nhật sự kiện lịch thành công',
+      data,
+    };
+  }
+
+  @Delete(':eventId')
+  async deleteEvent(
+    @Req() req: RequestWithUser,
+    @Param('eventId') eventIdParam: string,
+  ) {
+    const eventId = parseEventId(eventIdParam);
+    const data = await this.calendarService.deleteEvent(
+      {
+        id: BigInt(req.user!.id),
+        role: req.user!.role,
+      },
+      eventId,
+    );
+    return {
+      message: 'Đã hủy sự kiện lịch thành công',
+      data,
+    };
+  }
+}
