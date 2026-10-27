@@ -200,7 +200,6 @@ export const teacherSidebarNav: SidebarItem[] = [
     icon: "quiz",
     href: "/teacher/question-bank",
   },
-  { id: "grades", label: "Sổ điểm", icon: "gradebook", href: "/teacher/grades" },
   { id: "notifs", label: "Thông báo", icon: "bell", href: "/teacher/notifications" },
   { id: "schedule", label: "Lịch", icon: "calendar", href: "/teacher/schedule" },
   { id: "profile", label: "Hồ sơ cá nhân", icon: "profile", href: "/teacher/profile" },

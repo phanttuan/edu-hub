@@ -71,6 +71,7 @@ import { formatDateTime, formatScore, submissionStateLabel, type SubmissionState
 import CourseShell, { coursePathOf, useCourseContent, useCurrentUser } from "./CourseShell";
 import CourseHero, { type HeroStatusTone } from "./CourseHero";
 import CourseSkeleton from "./CourseSkeleton";
+import CourseGradebookTab from "./CourseGradebookTab";
 
 /** Một mục trong topic: bài học, bài tập hoặc đề kiểm tra, sắp theo orderIndex chung */
 type ModuleItem =
@@ -1266,7 +1267,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
                   : "border-transparent text-slate-600 hover:text-slate-900"
               }`}
             >
-              Điểm số
+              {role === "TEACHER" ? "Sổ điểm" : "Điểm số"}
             </button>
             <button
               onClick={() => setActiveTab("competency")}
@@ -1572,19 +1573,28 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </div>
           </div>
         ) : activeTab === "grades" ? (
-          <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
-            <h3 className="text-base font-bold text-slate-900">Sổ điểm đánh giá quá trình</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Tổng hợp điểm các bài tập và hoạt động học tập.
-            </p>
-            <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-10 text-center">
-              <Award className="h-10 w-10 text-[#0f6cbf] mb-2" />
-              <p className="font-bold text-slate-800">Sổ điểm khóa học</p>
-              <p className="text-xs text-slate-500 max-w-sm mt-1">
-                Điểm số các bài tập và bài kiểm tra sẽ được đồng bộ trực tiếp tại đây.
+          role === "TEACHER" ? (
+            <CourseGradebookTab
+              courseId={courseId}
+              coursePath={coursePath}
+              isArchived={course?.status === "ARCHIVED"}
+              onToast={(msg) => showToast(msg)}
+            />
+          ) : (
+            <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
+              <h3 className="text-base font-bold text-slate-900">Sổ điểm đánh giá quá trình</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Tổng hợp điểm các bài tập và hoạt động học tập.
               </p>
+              <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-10 text-center">
+                <Award className="h-10 w-10 text-[#0f6cbf] mb-2" />
+                <p className="font-bold text-slate-800">Sổ điểm cá nhân</p>
+                <p className="text-xs text-slate-500 max-w-sm mt-1">
+                  Điểm số các bài tập và bài kiểm tra của bạn sẽ được hiển thị tại đây.
+                </p>
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
             <h3 className="text-base font-bold text-slate-900">Khung năng lực học phần</h3>
