@@ -1,0 +1,257 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
+import {
+  ActivityStatus,
+  CourseStatus,
+  GradeCategory,
+  GradingMethod,
+  UserRole,
+} from '../../generated/prisma/enums.js';
+import { GradebookService } from './gradebook.service.js';
+
+describe('GradebookService', () => {
+  let service: GradebookService;
+  let prisma: any;
+
+  const ownerViewer = { id: 10n, role: UserRole.TEACHER };
+  const otherTeacherViewer = { id: 99n, role: UserRole.TEACHER };
+  const studentViewer = { id: 50n, role: UserRole.STUDENT };
+  const adminViewer = { id: 1n, role: UserRole.ADMIN };
+
+  beforeEach(() => {
+    prisma = {
+      course: {
+        findUnique: vi.fn(),
+      },
+      gradeConfig: {
+        findUnique: vi.fn(),
+        upsert: vi.fn(),
+      },
+      enrollment: {
+        findMany: vi.fn(),
+      },
+      gradeItem: {
+        findMany: vi.fn(),
+      },
+      grade: {
+        findMany: vi.fn(),
+      },
+    };
+    service = new GradebookService(prisma);
+  });
+
+  describe('IDOR & Authorization (strictly course-owning TEACHER -> else 404)', () => {
+    it('throws 404 when course does not exist', async () => {
+      prisma.course.findUnique.mockResolvedValue(null);
+      await expect(service.getGradebook(1n, ownerViewer)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('throws 404 when another TEACHER accesses the course (IDOR -> 404)', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+      await expect(
+        service.getGradebook(1n, otherTeacherViewer),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws 404 when STUDENT or ADMIN accesses teacher gradebook endpoints', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+      await expect(service.getGradebook(1n, studentViewer)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.getGradebook(1n, adminViewer)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('getGradeConfig & updateGradeConfig', () => {
+    it('returns default 50.00 / 50.00 when GradeConfig row does not exist yet', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+      prisma.gradeConfig.findUnique.mockResolvedValue(null);
+
+      const res = await service.getGradeConfig(1n, ownerViewer);
+      expect(res).toEqual({
+        courseId: '1',
+        assignmentWeight: '50.00',
+        quizWeight: '50.00',
+        isDefault: true,
+        updatedAt: null,
+      });
+    });
+
+    it('rejects updateGradeConfig when weights do not sum to 100', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+
+      await expect(
+        service.updateGradeConfig(1n, ownerViewer, {
+          assignmentWeight: 40,
+          quizWeight: 50,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.gradeConfig.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects updateGradeConfig with 409 Conflict when course is ARCHIVED', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ARCHIVED,
+      });
+
+      await expect(
+        service.updateGradeConfig(1n, ownerViewer, {
+          assignmentWeight: 40,
+          quizWeight: 60,
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('upserts GradeConfig using Prisma.Decimal when valid', async () => {
+      const now = new Date('2026-10-26T08:00:00Z');
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+      prisma.gradeConfig.upsert.mockResolvedValue({
+        id: 5n,
+        courseId: 1n,
+        assignmentWeight: new Prisma.Decimal('35.50'),
+        quizWeight: new Prisma.Decimal('64.50'),
+        updatedAt: now,
+      });
+
+      const res = await service.updateGradeConfig(1n, ownerViewer, {
+        assignmentWeight: 35.5,
+        quizWeight: 64.5,
+      });
+
+      expect(prisma.gradeConfig.upsert).toHaveBeenCalledOnce();
+      expect(res).toEqual({
+        courseId: '1',
+        assignmentWeight: '35.50',
+        quizWeight: '64.50',
+        isDefault: false,
+        updatedAt: now,
+      });
+    });
+  });
+
+  describe('getGradebook matrix', () => {
+    it('excludes DRAFT GradeItems and computes student matrix accurately', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+      prisma.gradeConfig.findUnique.mockResolvedValue({
+        id: 1n,
+        courseId: 1n,
+        assignmentWeight: new Prisma.Decimal('40.00'),
+        quizWeight: new Prisma.Decimal('60.00'),
+        updatedAt: new Date('2026-10-25T00:00:00Z'),
+      });
+      prisma.enrollment.findMany.mockResolvedValue([
+        {
+          joinedAt: new Date('2026-10-01T00:00:00Z'),
+          student: {
+            id: 101n,
+            fullName: 'Sam Student',
+            email: 'student@moodle.a',
+            avatarUrl: null,
+          },
+        },
+      ]);
+      prisma.gradeItem.findMany.mockResolvedValue([
+        {
+          id: 10n,
+          courseId: 1n,
+          category: GradeCategory.ASSIGNMENT,
+          assignmentId: 5n,
+          quizId: null,
+          maxScore: new Prisma.Decimal('10.00'),
+          createdAt: new Date('2026-10-10T00:00:00Z'),
+          assignment: {
+            id: 5n,
+            title: 'Assignment Published',
+            status: ActivityStatus.PUBLISHED,
+            dueAt: new Date('2026-10-20T00:00:00Z'),
+          },
+          quiz: null,
+        },
+        {
+          id: 11n,
+          courseId: 1n,
+          category: GradeCategory.QUIZ,
+          assignmentId: null,
+          quizId: 6n,
+          maxScore: new Prisma.Decimal('0.00'),
+          createdAt: new Date('2026-10-11T00:00:00Z'),
+          assignment: null,
+          quiz: {
+            id: 6n,
+            title: 'Draft Quiz',
+            status: ActivityStatus.DRAFT,
+            dueAt: new Date('2026-10-21T00:00:00Z'),
+          },
+        },
+      ]);
+      prisma.grade.findMany.mockResolvedValue([
+        {
+          gradeItemId: 10n,
+          studentId: 101n,
+          score: new Prisma.Decimal('8.50'),
+          gradingMethod: GradingMethod.MANUAL,
+          gradedAt: new Date('2026-10-15T00:00:00Z'),
+        },
+      ]);
+
+      const matrix = await service.getGradebook(1n, ownerViewer);
+
+      // Draft quiz item (id 11) must be excluded
+      expect(matrix.items).toHaveLength(1);
+      expect(matrix.items[0].id).toBe('10');
+      expect(matrix.rows[0].assignmentAvg).toBe('8.50');
+      expect(matrix.rows[0].quizAvg).toBeNull();
+      expect(matrix.rows[0].finalScore).toBe('8.50');
+      expect(matrix.rows[0].weightNormalized).toBe(true);
+    });
+  });
+});
