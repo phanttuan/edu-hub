@@ -278,7 +278,7 @@ export default function TeacherCoursesPage() {
       searchValue={topSearch}
       onSearchChange={setTopSearch}
     >
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto w-full">
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-[100] flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-[13.5px] font-medium text-white shadow-2xl">
             <span>{toastMessage}</span>

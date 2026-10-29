@@ -2,8 +2,14 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, Prisma } from '../src/generated/prisma/client.js';
 import {
   ActivityStatus,
+  ActorType,
   AttemptGradingMethod,
+  AttemptStatus,
+  CalendarEventScope,
+  CalendarItemType,
+  EventSource,
   GradeCategory,
+  GradingMethod,
   QuestionType,
   UserRole,
   UserStatus,
@@ -118,6 +124,39 @@ interface SeedSubmission {
   file?: SeedResource;
   /** Nộp sau hạn — chỉ dùng cho bài tập cho phép nộp trễ */
   late?: boolean;
+  /** Đã chấm: điểm (≤ maxScore) + nhận xét → Grade MANUAL + GradeHistory như SubmissionService.grade */
+  score?: number;
+  feedback?: string;
+}
+
+/** Lượt làm đề đã chấm: `correct` = số câu đầu tiên trả lời đúng, các câu còn lại chọn sai (như luồng nộp bài thật) */
+interface SeedAttempt {
+  student: UserKey;
+  correct: number;
+  /** Số ngày trước (mặc định 1) */
+  daysAgo?: number;
+}
+
+/** Giáo viên sửa tay điểm đề kiểm tra trong sổ điểm (ghi đè điểm tự động) */
+interface SeedManualGrade {
+  student: UserKey;
+  score: number;
+  feedback?: string;
+  reason?: string;
+}
+
+/** Sự kiện lịch của khóa học (giáo viên phụ trách tạo) */
+interface SeedEvent {
+  title: string;
+  /** Số ngày tính từ lúc seed (có thể lẻ, vd 1.5 = trưa ngày mai) */
+  startInDays: number;
+  /** Giờ bắt đầu trong ngày (0–23), mặc định 9 */
+  hour?: number;
+  durationMinutes?: number;
+  location?: string;
+  description?: string;
+  /** Hoạt động liên quan (theo tiêu đề trong cùng khóa) → nút "Đi tới hoạt động" */
+  link?: { type: 'LESSON' | 'ASSIGNMENT' | 'QUIZ'; title: string };
 }
 
 interface SeedAssignment {
@@ -160,6 +199,8 @@ interface SeedQuiz {
   shuffleChoices?: boolean;
   status?: ActivityStatus; // mặc định PUBLISHED
   questions: SeedQuizQuestion[];
+  attempts?: SeedAttempt[];
+  manualGrades?: SeedManualGrade[];
 }
 
 interface SeedCourse {
@@ -174,6 +215,7 @@ interface SeedCourse {
   modules: SeedModule[];
   assignments?: SeedAssignment[];
   quizzes?: SeedQuiz[];
+  events?: SeedEvent[];
 }
 
 const PDF = 'application/pdf';
@@ -325,8 +367,8 @@ const COURSES: SeedCourse[] = [
         opensInDays: -7,
         dueInDays: 5,
         submissions: [
-          { student: 'student1', content: 'Repo: https://github.com/student1/classroom-hub-lab1', file: { fileName: 'lab1-screenshots.zip', mimeType: 'application/zip', sizeKb: 860 } },
-          { student: 'student2', content: 'Repo: https://github.com/student2/web-lab1' },
+          { student: 'student1', content: 'Repo: https://github.com/student1/classroom-hub-lab1', file: { fileName: 'lab1-screenshots.zip', mimeType: 'application/zip', sizeKb: 860 }, score: 8.5, feedback: 'Cài đặt đầy đủ, README rõ ràng. Thiếu .gitignore cho node_modules.' },
+          { student: 'student2', content: 'Repo: https://github.com/student2/web-lab1', score: 9.5, feedback: 'Rất tốt, có cả CI chạy lint.' },
         ],
       },
       {
@@ -338,8 +380,8 @@ const COURSES: SeedCourse[] = [
         dueInDays: -2,
         allowLateSubmission: true,
         submissions: [
-          { student: 'student2', content: '<h3>Schema</h3><p>Ba bảng với quan hệ nhiều-nhiều qua Enrollment...</p>', file: { fileName: 'schema.prisma', mimeType: 'text/plain', sizeKb: 6 } },
-          { student: 'student1', content: '<p>Em nộp trễ do ốm, mong thầy thông cảm.</p>', late: true },
+          { student: 'student2', content: '<h3>Schema</h3><p>Ba bảng với quan hệ nhiều-nhiều qua Enrollment...</p>', file: { fileName: 'schema.prisma', mimeType: 'text/plain', sizeKb: 6 }, score: 9, feedback: 'Thiết kế hợp lý. Nên thêm chỉ mục cho (courseId, studentId).' },
+          { student: 'student1', content: '<p>Em nộp trễ do ốm, mong thầy thông cảm.</p>', late: true, score: 6, feedback: '<p>Nộp trễ 1 ngày: trừ 20%. Phần giải thích ràng buộc còn sơ sài.</p>' },
         ],
       },
       {
@@ -350,7 +392,7 @@ const COURSES: SeedCourse[] = [
         opensInDays: -10,
         dueInDays: -1,
         allowTextSubmission: false,
-        submissions: [{ student: 'student2', file: { fileName: 'course-api.zip', mimeType: 'application/zip', sizeKb: 2450 } }],
+        submissions: [{ student: 'student2', file: { fileName: 'course-api.zip', mimeType: 'application/zip', sizeKb: 2450 }, score: 88, feedback: 'CRUD đầy đủ, thiếu validate DTO cho PATCH.' }],
       },
       {
         module: 'Chương 3: Frontend với Next.js',
@@ -382,6 +424,12 @@ const COURSES: SeedCourse[] = [
         showAnswersAfterSubmit: true,
         shuffleQuestions: true,
         shuffleChoices: true,
+        // student1: 2 lượt (4/6 rồi 5/6 → điểm sổ 5.00 theo HIGHEST); student2: 1 lượt đúng hết
+        attempts: [
+          { student: 'student1', correct: 3, daysAgo: 2 },
+          { student: 'student1', correct: 4, daysAgo: 1 },
+          { student: 'student2', correct: 5, daysAgo: 1 },
+        ],
         questions: [
           { content: 'Thẻ HTML nào dùng để tạo liên kết?', choices: [['<a>', true], ['<link>', false], ['<href>', false], ['<nav>', false]] },
           { content: 'Thuộc tính CSS nào đặt khoảng cách bên trong phần tử?', choices: [['margin', false], ['padding', true], ['gap', false], ['border', false]] },
@@ -398,6 +446,12 @@ const COURSES: SeedCourse[] = [
         dueInDays: 5,
         durationMinutes: 20,
         maxAttempts: 1,
+        attempts: [
+          { student: 'student1', correct: 3, daysAgo: 2 },
+          { student: 'student2', correct: 2, daysAgo: 2 },
+        ],
+        // Giáo viên ghi đè điểm tự động của student2 trong sổ điểm (câu 3 có lỗi đề) → MANUAL, không bị chấm lại
+        manualGrades: [{ student: 'student2', score: 4, feedback: 'Cộng 2 điểm câu 3 do đề in sai đáp án.', reason: 'Sửa điểm do lỗi đề câu 3' }],
         questions: [
           { content: 'Decorator nào đánh dấu một class là provider có thể inject trong NestJS?', choices: [['@Injectable()', true], ['@Module()', false], ['@Controller()', false], ['@Provider()', false]] },
           { content: 'Lệnh Prisma nào áp dụng migration vào cơ sở dữ liệu?', choices: [['prisma generate', false], ['prisma migrate deploy', true], ['prisma studio', false], ['prisma format', false]] },
@@ -418,6 +472,7 @@ const COURSES: SeedCourse[] = [
         showAnswersAfterSubmit: true,
         shuffleQuestions: true,
         shuffleChoices: true,
+        attempts: [{ student: 'student2', correct: 31, daysAgo: 1 }],
         questions: [
           { content: 'HTTP method nào dùng để cập nhật một phần tài nguyên?', choices: [['PATCH', true], ['PUT', false], ['POST', false], ['GET', false]] },
           { content: 'Mã trạng thái 404 có nghĩa là gì?', choices: [['Không tìm thấy tài nguyên', true], ['Không có quyền', false], ['Lỗi máy chủ', false], ['Tạo thành công', false]] },
@@ -487,6 +542,12 @@ const COURSES: SeedCourse[] = [
         questions: [{ content: 'Câu hỏi nháp', choices: [['A', true], ['B', false]] }],
       },
     ],
+    // Sự kiện lịch của khóa học (học viên ACTIVE và giáo viên phụ trách đều thấy)
+    events: [
+      { title: 'Buổi học trực tuyến: Chương 2 — NestJS & Prisma', startInDays: 2, hour: 19, durationMinutes: 120, location: 'Google Meet (link trong Chương 2)', description: 'Chữa Bài tập 2, demo transaction và migration.', link: { type: 'LESSON', title: 'Module, Controller và Provider' } },
+      { title: 'Ôn tập giữa kỳ', startInDays: 9, hour: 14, durationMinutes: 90, location: 'Phòng B1-205', description: 'Tổng hợp 4 chương, giải đáp thắc mắc trước đề 40 câu.', link: { type: 'QUIZ', title: 'Kiểm tra giữa kỳ: 40 câu tổng hợp Web' } },
+      { title: 'Hạn đăng ký đề tài cuối kỳ', startInDays: 20, hour: 23 },
+    ],
   },
 
   // ---------------------------------------------------------------------------
@@ -500,6 +561,31 @@ const COURSES: SeedCourse[] = [
     status: CourseStatus.ACTIVE,
     enrollments: [{ student: 'student1' }, { student: 'student2' }, { student: 'student3' }],
     progress: { student1: 1, student3: 'all' },
+    assignments: [
+      {
+        module: 'Sinh hoạt công dân đầu khóa',
+        title: 'Bài thu hoạch sinh hoạt công dân',
+        description: '<p>Viết bài thu hoạch 500–800 từ về buổi sinh hoạt công dân đầu khóa.</p>',
+        opensInDays: -20,
+        dueInDays: -6,
+        submissions: [
+          { student: 'student1', content: '<p>Bài thu hoạch của em về trách nhiệm của sinh viên...</p>', score: 7.5, feedback: 'Đủ ý, cần dẫn chứng cụ thể hơn.' },
+          { student: 'student3', content: '<p>Bài thu hoạch...</p>', score: 9 },
+          { student: 'student2', content: '<p>Bài thu hoạch...</p>' },
+        ],
+      },
+      {
+        module: 'Chung',
+        title: 'Báo cáo chuyên đề lần 1',
+        description: '<p>Nộp slide báo cáo chuyên đề lần 1 (PDF).</p>',
+        opensInDays: -3,
+        dueInDays: 11,
+        allowTextSubmission: false,
+      },
+    ],
+    events: [
+      { title: 'Báo cáo chuyên đề lần 1 (online)', startInDays: 12, hour: 8, durationMinutes: 180, location: 'Google Meet', description: 'Mỗi nhóm 15 phút trình bày + 5 phút hỏi đáp.', link: { type: 'ASSIGNMENT', title: 'Báo cáo chuyên đề lần 1' } },
+    ],
     modules: [
       {
         title: 'Chung',
@@ -555,6 +641,21 @@ const COURSES: SeedCourse[] = [
     status: CourseStatus.CLOSED,
     enrollments: [{ student: 'student1' }, { student: 'student2' }],
     progress: { student1: 'all', student2: 1 },
+    // Môn đã kết thúc: bài tập đã đóng, điểm đầy đủ để xem sổ điểm / xuất tệp
+    assignments: [
+      {
+        module: 'Chương 1: Mô hình quan hệ',
+        title: 'Bài tập: Chuẩn hóa lược đồ bán hàng',
+        description: '<p>Chuẩn hóa lược đồ đến 3NF và vẽ sơ đồ quan hệ.</p>',
+        opensInDays: -60,
+        dueInDays: -45,
+        status: ActivityStatus.CLOSED,
+        submissions: [
+          { student: 'student1', content: '<p>Lược đồ sau chuẩn hóa gồm 5 bảng...</p>', score: 8, feedback: 'Đúng 3NF, thiếu khóa ngoại ở bảng OrderDetail.' },
+          { student: 'student2', content: '<p>Lược đồ...</p>', score: 5.5, feedback: 'Chưa tách phụ thuộc bắc cầu.' },
+        ],
+      },
+    ],
     modules: [
       {
         title: 'Chương 1: Mô hình quan hệ',
@@ -723,9 +824,10 @@ async function seedCourse(c: SeedCourse, userIds: Record<UserKey, bigint>) {
 
   const assignmentCount = await seedAssignments(c, course.id, moduleIds, userIds);
   await seedQuizzes(c, course.id, moduleIds, userIds);
+  const eventCount = await seedCourseEvents(c, course.id, userIds);
 
   console.log(
-    `✅ ${c.code.padEnd(9)} ${c.status.padEnd(8)} ${c.name} — ${modules.length} module, ${lessonCount} bài học, ${assignmentCount} bài tập, ${c.enrollments.length} ghi danh`,
+    `✅ ${c.code.padEnd(9)} ${c.status.padEnd(8)} ${c.name} — ${modules.length} module, ${lessonCount} bài học, ${assignmentCount} bài tập, ${c.quizzes?.length ?? 0} đề, ${eventCount} sự kiện, ${c.enrollments.length} ghi danh`,
   );
 }
 
@@ -776,6 +878,7 @@ async function seedQuizzes(c: SeedCourse, courseId: bigint, moduleIds: Map<strin
     });
 
     let total = new Prisma.Decimal(0);
+    const quizQuestions: { id: bigint; orderIndex: number; maxScore: Prisma.Decimal; snapshot: Prisma.InputJsonValue; correctIds: bigint[]; wrongId: bigint | null }[] = [];
     for (const [idx, sq] of q.questions.entries()) {
       const score = new Prisma.Decimal(sq.score ?? 1);
       const question = await prisma.questionBank.create({
@@ -789,29 +892,114 @@ async function seedQuizzes(c: SeedCourse, courseId: bigint, moduleIds: Map<strin
         },
         include: { choices: { orderBy: { orderIndex: 'asc' } } },
       });
-      await prisma.quizQuestion.create({
-        data: {
-          quizId: quiz.id,
-          questionId: question.id,
-          orderIndex: idx + 1,
-          maxScore: score,
-          questionSnapshot: {
-            questionId: question.id.toString(),
-            questionKey: question.questionKey,
-            version: question.version,
-            content: question.content,
-            questionType: question.questionType,
-            defaultScore: score.toFixed(2),
-            choices: question.choices.map((ch) => ({ id: ch.id.toString(), content: ch.content, isCorrect: ch.isCorrect, orderIndex: ch.orderIndex })),
-          },
-        },
+      const snapshot: Prisma.InputJsonValue = {
+        questionId: question.id.toString(),
+        questionKey: question.questionKey,
+        version: question.version,
+        content: question.content,
+        questionType: question.questionType,
+        defaultScore: score.toFixed(2),
+        choices: question.choices.map((ch) => ({ id: ch.id.toString(), content: ch.content, isCorrect: ch.isCorrect, orderIndex: ch.orderIndex })),
+      };
+      const quizQuestion = await prisma.quizQuestion.create({
+        data: { quizId: quiz.id, questionId: question.id, orderIndex: idx + 1, maxScore: score, questionSnapshot: snapshot },
+      });
+      quizQuestions.push({
+        id: quizQuestion.id,
+        orderIndex: idx + 1,
+        maxScore: score,
+        snapshot,
+        correctIds: question.choices.filter((ch) => ch.isCorrect).map((ch) => ch.id),
+        wrongId: question.choices.find((ch) => !ch.isCorrect)?.id ?? null,
       });
       total = total.plus(score);
     }
+    let gradeItem: { id: bigint; maxScore: Prisma.Decimal } | null = null;
     if (scoringEnabled) {
-      await prisma.gradeItem.create({
+      gradeItem = await prisma.gradeItem.create({
         data: { courseId, category: GradeCategory.QUIZ, quizId: quiz.id, maxScore: status === ActivityStatus.PUBLISHED ? total : new Prisma.Decimal(0) },
       });
+    }
+
+    // Lượt làm đã chấm (như QuizAttemptService.gradeAndFinalize) + điểm sổ tự động theo chính sách của đề
+    const attemptNoByStudent = new Map<UserKey, number>();
+    const scoresByStudent = new Map<UserKey, Prisma.Decimal[]>();
+    for (const at of q.attempts ?? []) {
+      const attemptNumber = (attemptNoByStudent.get(at.student) ?? 0) + 1;
+      attemptNoByStudent.set(at.student, attemptNumber);
+      const startedAt = daysFromNow(-(at.daysAgo ?? 1));
+      const submittedAt = new Date(startedAt.getTime() + Math.min(q.durationMinutes ?? 30, 30) * 60_000);
+      let totalScore = new Prisma.Decimal(0);
+      const attempt = await prisma.quizAttempt.create({
+        data: { quizId: quiz.id, studentId: userIds[at.student], attemptNumber, status: AttemptStatus.GRADED, startedAt, submittedAt, gradedAt: submittedAt },
+      });
+      for (const qq of quizQuestions) {
+        const isCorrect = qq.orderIndex <= at.correct;
+        const awardedScore = isCorrect ? qq.maxScore : new Prisma.Decimal(0);
+        totalScore = totalScore.plus(awardedScore);
+        const chosen = isCorrect ? qq.correctIds : qq.wrongId ? [qq.wrongId] : [];
+        await prisma.attemptQuestion.create({
+          data: {
+            attemptId: attempt.id,
+            quizQuestionId: qq.id,
+            orderIndex: qq.orderIndex,
+            maxScore: qq.maxScore,
+            questionSnapshot: qq.snapshot,
+            attemptAnswer: {
+              create: { isCorrect, awardedScore, answeredAt: submittedAt, selectedChoices: { create: chosen.map((choiceId) => ({ choiceId })) } },
+            },
+          },
+        });
+      }
+      await prisma.quizAttempt.update({ where: { id: attempt.id }, data: { totalScore } });
+      scoresByStudent.set(at.student, [...(scoresByStudent.get(at.student) ?? []), totalScore]);
+    }
+    if (gradeItem) {
+      const method = q.attemptGrading ?? AttemptGradingMethod.HIGHEST;
+      for (const [student, scores] of scoresByStudent) {
+        const agg =
+          method === AttemptGradingMethod.LATEST
+            ? scores[scores.length - 1]
+            : method === AttemptGradingMethod.AVERAGE
+              ? scores.reduce((a, b) => a.plus(b), new Prisma.Decimal(0)).div(scores.length).toDecimalPlaces(2)
+              : scores.reduce((a, b) => (b.greaterThan(a) ? b : a));
+        const capped = agg.greaterThan(gradeItem.maxScore) ? gradeItem.maxScore : agg;
+        const grade = await prisma.grade.create({
+          data: { gradeItemId: gradeItem.id, studentId: userIds[student], score: capped, gradingMethod: GradingMethod.AUTO, gradedBy: null },
+        });
+        await prisma.gradeHistory.create({
+          data: { gradeId: grade.id,
+            gradeItemId: grade.gradeItemId,
+            studentId: grade.studentId, oldScore: null, newScore: capped, actorType: ActorType.SYSTEM, reason: 'Chấm tự động đề kiểm tra' },
+        });
+      }
+      // Giáo viên sửa tay trong sổ điểm → MANUAL (ghi đè, không bị lượt làm mới chấm lại)
+      for (const mg of q.manualGrades ?? []) {
+        const score = new Prisma.Decimal(Math.min(mg.score, Number(gradeItem.maxScore)).toFixed(2));
+        const feedback = sanitizeRichHtml(toHtml(mg.feedback)) || null;
+        const existing = await prisma.grade.findUnique({
+          where: { uk_grades_grade_item_student: { gradeItemId: gradeItem.id, studentId: userIds[mg.student] } },
+        });
+        const grade = await prisma.grade.upsert({
+          where: { uk_grades_grade_item_student: { gradeItemId: gradeItem.id, studentId: userIds[mg.student] } },
+          create: { gradeItemId: gradeItem.id, studentId: userIds[mg.student], score, feedback, gradingMethod: GradingMethod.MANUAL, gradedBy: ownerId },
+          update: { score, feedback, gradingMethod: GradingMethod.MANUAL, gradedBy: ownerId, gradedAt: new Date() },
+        });
+        await prisma.gradeHistory.create({
+          data: {
+            gradeId: grade.id,
+            gradeItemId: grade.gradeItemId,
+            studentId: grade.studentId,
+            oldScore: existing?.score ?? null,
+            newScore: score,
+            oldFeedback: existing?.feedback ?? null,
+            newFeedback: feedback,
+            actorType: ActorType.USER,
+            actorId: ownerId,
+            reason: mg.reason ?? 'Giáo viên sửa điểm trong sổ điểm',
+          },
+        });
+      }
     }
   }
 }
@@ -853,7 +1041,7 @@ async function seedAssignments(
         allowFileSubmission: a.allowFileSubmission ?? true,
       },
     });
-    await prisma.gradeItem.create({
+    const gradeItem = await prisma.gradeItem.create({
       data: { courseId, category: GradeCategory.ASSIGNMENT, assignmentId: assignment.id, maxScore },
     });
 
@@ -884,9 +1072,139 @@ async function seedAssignments(
           },
         });
       }
+      // Bài đã chấm → Grade MANUAL + lịch sử (giống SubmissionService.grade)
+      if (s.score !== undefined) {
+        const score = new Prisma.Decimal(Math.min(s.score, Number(maxScore)).toFixed(2));
+        const feedback = sanitizeRichHtml(toHtml(s.feedback)) || null;
+        const gradedAt = new Date(Math.min(Date.now(), submittedAt.getTime() + 12 * 60 * 60 * 1000));
+        const grade = await prisma.grade.create({
+          data: {
+            gradeItemId: gradeItem.id,
+            studentId: userIds[s.student],
+            score,
+            feedback,
+            gradingMethod: GradingMethod.MANUAL,
+            gradedBy: userIds[c.owner],
+            gradedAt,
+          },
+        });
+        await prisma.gradeHistory.create({
+          data: {
+            gradeId: grade.id,
+            gradeItemId: grade.gradeItemId,
+            studentId: grade.studentId,
+            oldScore: null,
+            newScore: score,
+            oldFeedback: null,
+            newFeedback: feedback,
+            actorType: ActorType.USER,
+            actorId: userIds[c.owner],
+            reason: 'Chấm bài nộp',
+            changedAt: gradedAt,
+          },
+        });
+        await prisma.submission.update({ where: { id: submission.id }, data: { status: 'GRADED' } });
+      }
     }
   }
   return c.assignments?.length ?? 0;
+}
+
+/** Sự kiện lịch khóa học do giáo viên phụ trách tạo (CalendarService.createEvent scope COURSE) */
+async function seedCourseEvents(c: SeedCourse, courseId: bigint, userIds: Record<UserKey, bigint>) {
+  for (const ev of c.events ?? []) {
+    const startAt = daysFromNow(ev.startInDays);
+    startAt.setHours(ev.hour ?? 9, 0, 0, 0);
+    const endAt = new Date(startAt.getTime() + (ev.durationMinutes ?? 0) * 60_000);
+
+    // Hoạt động liên quan: tìm theo tiêu đề trong chính khóa học
+    let link: { linkedLessonId?: bigint; linkedAssignmentId?: bigint; linkedQuizId?: bigint } = {};
+    if (ev.link) {
+      const notFound = () => new Error(`Seed ${c.code}: không tìm thấy hoạt động "${ev.link!.title}" cho sự kiện "${ev.title}"`);
+      if (ev.link.type === 'LESSON') {
+        const l = await prisma.lesson.findFirst({ where: { title: ev.link.title, module: { courseId } }, select: { id: true } });
+        if (!l) throw notFound();
+        link = { linkedLessonId: l.id };
+      } else if (ev.link.type === 'ASSIGNMENT') {
+        const a = await prisma.assignment.findFirst({ where: { title: ev.link.title, courseId }, select: { id: true } });
+        if (!a) throw notFound();
+        link = { linkedAssignmentId: a.id };
+      } else {
+        const q = await prisma.quiz.findFirst({ where: { title: ev.link.title, courseId }, select: { id: true } });
+        if (!q) throw notFound();
+        link = { linkedQuizId: q.id };
+      }
+    }
+
+    await prisma.calendarEvent.create({
+      data: {
+        courseId,
+        createdBy: userIds[c.owner],
+        scope: CalendarEventScope.COURSE,
+        itemType: CalendarItemType.EVENT,
+        title: ev.title,
+        description: ev.description ?? null,
+        location: ev.location ?? null,
+        startAt,
+        endAt,
+        sourceType: EventSource.MANUAL,
+        ...link,
+      },
+    });
+  }
+  return c.events?.length ?? 0;
+}
+
+/** Lịch cá nhân / việc cần làm của các tài khoản seed (scope PERSONAL, có thể gắn thẻ môn) */
+const PERSONAL_EVENTS: {
+  user: UserKey;
+  title: string;
+  itemType?: 'EVENT' | 'TASK';
+  tagCourse?: string;
+  startInDays: number;
+  hour?: number;
+  durationMinutes?: number;
+  location?: string;
+  description?: string;
+  isCompleted?: boolean;
+}[] = [
+  { user: 'student1', title: 'Học nhóm ôn Prisma & NestJS', tagCourse: 'WEBNC26A', startInDays: 1, hour: 19, durationMinutes: 90, location: 'Thư viện tầng 3', description: 'Ôn lại migration, relation và transaction trước bài kiểm tra Chương 2.' },
+  { user: 'student1', title: 'Hoàn thành Bài tập 4 (Next.js)', itemType: 'TASK', tagCourse: 'WEBNC26A', startInDays: 12, hour: 20 },
+  { user: 'student1', title: 'Đọc trước slide Chuyên đề doanh nghiệp', itemType: 'TASK', tagCourse: 'CDDNHK26', startInDays: -1, hour: 21, isCompleted: true },
+  { user: 'student1', title: 'Làm thử đề giữa kỳ 40 câu', startInDays: 6, hour: 14, durationMinutes: 45, description: 'Bấm giờ 45 phút như thi thật.' },
+  { user: 'student2', title: 'Ôn tập Git nâng cao', tagCourse: 'WEBNC26A', startInDays: 2, hour: 20, durationMinutes: 60 },
+  { user: 'teacher', title: 'Chấm Bài tập 2 còn lại', itemType: 'TASK', tagCourse: 'WEBNC26A', startInDays: 1, hour: 17 },
+  { user: 'teacher', title: 'Họp bộ môn', startInDays: 3, hour: 8, durationMinutes: 120, location: 'Phòng A2-301' },
+];
+
+async function seedPersonalEvents(userIds: Record<UserKey, bigint>) {
+  const courses = await prisma.course.findMany({
+    where: { courseCode: { in: COURSES.map((c) => c.code) } },
+    select: { id: true, courseCode: true },
+  });
+  const courseByCode = new Map(courses.map((c) => [c.courseCode, c.id]));
+  for (const ev of PERSONAL_EVENTS) {
+    const startAt = daysFromNow(ev.startInDays);
+    startAt.setHours(ev.hour ?? 9, 0, 0, 0);
+    const endAt = new Date(startAt.getTime() + (ev.durationMinutes ?? 0) * 60_000);
+    await prisma.calendarEvent.create({
+      data: {
+        courseId: null,
+        tagCourseId: ev.tagCourse ? (courseByCode.get(ev.tagCourse) ?? null) : null,
+        createdBy: userIds[ev.user],
+        scope: CalendarEventScope.PERSONAL,
+        itemType: ev.itemType === 'TASK' ? CalendarItemType.TASK : CalendarItemType.EVENT,
+        title: ev.title,
+        description: ev.description ?? null,
+        location: ev.location ?? null,
+        isCompleted: ev.isCompleted ?? false,
+        startAt,
+        endAt,
+        sourceType: EventSource.MANUAL,
+      },
+    });
+  }
+  return PERSONAL_EVENTS.length;
 }
 
 async function destroyUploadedFiles(courseCodes: string[]) {
@@ -958,6 +1276,13 @@ async function main() {
   for (const c of COURSES) {
     await seedCourse(c, userIds);
   }
+
+  // Lịch cá nhân của tài khoản seed: xóa bản cũ (sự kiện khóa học đã cascade theo môn) rồi tạo lại
+  await prisma.calendarEvent.deleteMany({
+    where: { scope: CalendarEventScope.PERSONAL, createdBy: { in: Object.values(userIds) } },
+  });
+  const personalEventCount = await seedPersonalEvents(userIds);
+  console.log(`✅ Lịch cá nhân: ${personalEventCount} sự kiện / việc cần làm`);
 
   writeSeedState();
 

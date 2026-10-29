@@ -4,6 +4,7 @@ import type {
   CalendarEventScope,
   CalendarItemType,
   CreateCalendarEventPayload,
+  LinkableActivityGroup,
   UpdateCalendarEventPayload,
 } from '../types/calendar';
 
@@ -43,6 +44,15 @@ export async function fetchCalendarEvents(params?: {
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   const res = await apiFetch<ApiEnvelope<CalendarEventDto[]>>(
     `/calendar-events${suffix}`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Giáo viên chủ khóa học: hoạt động có thể gắn vào sự kiện khóa học (nhóm theo topic) */
+export async function fetchLinkableActivities(courseId: string): Promise<LinkableActivityGroup[]> {
+  const res = await apiFetch<ApiEnvelope<LinkableActivityGroup[]>>(
+    `/calendar-events/linkable-activities?courseId=${encodeURIComponent(courseId)}`,
     { skipAuthRedirect: true },
   );
   return unwrap(res);

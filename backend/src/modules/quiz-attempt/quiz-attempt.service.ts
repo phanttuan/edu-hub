@@ -11,6 +11,7 @@ import {
   AttemptStatus,
   CourseStatus,
   EnrollmentStatus,
+  GradingMethod,
   UserRole,
 } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -353,12 +354,20 @@ export class QuizAttemptService {
     });
 
     const window = QuizAttemptService.computeWindow(quiz, attempts);
-    const gradeScore = aggregateAttemptScores(quiz.attemptGrading, attempts);
+    // Điểm ghi sổ: ưu tiên điểm thật trong sổ điểm (giáo viên có thể đã sửa tay) để khớp với tab Điểm số
+    const grade = quiz.gradeItem
+      ? await this.prisma.grade.findUnique({
+          where: { uk_grades_grade_item_student: { gradeItemId: quiz.gradeItem.id, studentId } },
+          select: { score: true, gradingMethod: true },
+        })
+      : null;
+    const gradeScore = grade?.score ?? aggregateAttemptScores(quiz.attemptGrading, attempts);
     const inProgress = attempts.find((a) => a.status === AttemptStatus.IN_PROGRESS);
     return {
       attempts: attempts.map((a) => this.formatSummary(a)),
       window,
       gradeScore: fmt(gradeScore),
+      gradeOverridden: grade?.gradingMethod === GradingMethod.MANUAL,
       attemptGrading: quiz.attemptGrading,
       inProgressDeadlineAt: inProgress ? QuizAttemptService.deadlineOf(quiz, inProgress.startedAt) : null,
       serverTime: new Date(),
@@ -532,10 +541,14 @@ export class QuizAttemptService {
         select: { id: true, studentId: true, attemptNumber: true, status: true, startedAt: true, submittedAt: true, totalScore: true },
       }),
       quiz.gradeItem
-        ? this.prisma.grade.findMany({ where: { gradeItemId: quiz.gradeItem.id }, select: { studentId: true, score: true } })
+        ? this.prisma.grade.findMany({
+            where: { gradeItemId: quiz.gradeItem.id },
+            select: { studentId: true, score: true, gradingMethod: true },
+          })
         : Promise.resolve([]),
     ]);
     const gradeByStudent = new Map(grades.map((g) => [g.studentId, g.score]));
+    const overriddenStudents = new Set(grades.filter((g) => g.gradingMethod === GradingMethod.MANUAL).map((g) => g.studentId));
     const byStudent = new Map<bigint, typeof attempts>();
     for (const a of attempts) byStudent.set(a.studentId, [...(byStudent.get(a.studentId) ?? []), a]);
 
@@ -551,6 +564,8 @@ export class QuizAttemptService {
         bestScore: fmt(aggregateAttemptScores('HIGHEST', finished)),
         latestScore: fmt(finished.length ? finished[finished.length - 1].totalScore : null),
         gradeScore: fmt(gradeByStudent.get(student.id) ?? aggregateAttemptScores(quiz.attemptGrading, finished)),
+        // Giáo viên đã sửa tay trong sổ điểm → điểm sổ có thể khác điểm các lượt làm
+        gradeOverridden: overriddenStudents.has(student.id),
         lastSubmittedAt: finished.length ? finished[finished.length - 1].submittedAt : null,
       };
     });

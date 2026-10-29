@@ -3,19 +3,25 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
-  IsNumberString,
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import {
   CalendarEventScope,
   CalendarItemType,
 } from '../../../generated/prisma/enums.js';
+
+/** Loại hoạt động có thể gắn vào sự kiện khóa học */
+export const LINKED_ACTIVITY_TYPES = ['LESSON', 'ASSIGNMENT', 'QUIZ'] as const;
+export type LinkedActivityType = (typeof LINKED_ACTIVITY_TYPES)[number];
 
 export class CreateCalendarEventDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -36,11 +42,12 @@ export class CreateCalendarEventDto {
   itemType?: CalendarItemType;
 
   @IsOptional()
-  @IsNumberString({}, { message: 'Mã khóa học (courseId) không hợp lệ' })
+  // Chỉ nhận số nguyên dương (IsNumberString cũ nhận cả "1.5" / "-1" → BigInt() ném lỗi 500)
+  @Matches(/^[1-9]\d*$/, { message: 'Mã khóa học (courseId) không hợp lệ' })
   courseId?: string | null;
 
   @IsOptional()
-  @IsNumberString({}, { message: 'Mã thẻ khóa học (tagCourseId) không hợp lệ' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã thẻ khóa học (tagCourseId) không hợp lệ' })
   tagCourseId?: string | null;
 
   @IsDateString(
@@ -76,4 +83,16 @@ export class CreateCalendarEventDto {
   @IsString({ message: 'Mô tả phải là chuỗi ký tự' })
   @MaxLength(5000, { message: 'Mô tả tối đa 5000 ký tự' })
   description?: string | null;
+
+  /** Hoạt động liên quan (chỉ sự kiện khóa học): null hoặc bỏ trống = không gắn */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsIn(LINKED_ACTIVITY_TYPES, { message: 'Loại hoạt động liên quan phải là LESSON, ASSIGNMENT hoặc QUIZ' })
+  linkedType?: LinkedActivityType | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Matches(/^[1-9]\d*$/, { message: 'Mã hoạt động liên quan không hợp lệ' })
+  linkedId?: string | null;
 }
+

@@ -40,6 +40,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import RichContent from "@/components/content/RichContent";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
+import { StudentAdjustedGradeNotice, TeacherGradeHistoryModal } from "./ActivityGradeHistory";
 import { Badge, Card, InfoRow, PAGE_SIZE, Pagination, StatTile } from "./shared";
 
 interface QuizViewProps {
@@ -73,6 +74,8 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
   const [starting, setStarting] = useState(false);
   const [filter, setFilter] = useState<"all" | "attempted" | "inProgress" | "missing">("all");
   const [page, setPage] = useState(1);
+  // Giáo viên bấm vào điểm sổ → xem lịch sử điểm của học viên đó
+  const [historyFor, setHistoryFor] = useState<{ id: string; fullName: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // Lệch đồng hồ giữa máy sinh viên và máy chủ (tính lúc nhận dữ liệu) → đếm ngược chính xác
   const [offsetMs, setOffsetMs] = useState(0);
@@ -157,12 +160,16 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
       { dot: "slate", label: quiz.maxAttempts > 1 ? `${quiz.maxAttempts} lượt · ${ATTEMPT_GRADING_LABEL[quiz.attemptGrading]}` : "1 lượt" },
     ];
     if (role === "STUDENT" && mine?.gradeScore !== null && mine?.gradeScore !== undefined) {
-      stats.push({ icon: Award, highlight: true, label: `Điểm: ${formatScore(mine.gradeScore)}/${formatScore(quiz.totalMaxScore)}` });
+      stats.push({
+        icon: Award,
+        highlight: true,
+        label: `Điểm: ${formatScore(mine.gradeScore)}/${formatScore(quiz.totalMaxScore)}${mine.gradeOverridden ? " (giáo viên đã điều chỉnh)" : ""}`,
+      });
     }
     if (role === "TEACHER" && teacherData) {
       stats.push({ dot: "emerald", label: `${teacherData.summary.attempted}/${teacherData.summary.enrolled} đã làm` });
     }
-    if (isArchived) stats.push({ dot: "slate", label: "Khóa học đã lưu trữ (chỉ đọc)" });
+    if (isArchived) stats.push({ dot: "slate", label: role === "TEACHER" ? "Khóa học đã lưu trữ (chỉ đọc)" : "Khóa học đã lưu trữ" });
     return stats;
   };
 
@@ -309,6 +316,12 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
             </table>
           </div>
         )}
+        {/* Điểm sổ đã được giáo viên sửa → giải thích + xem lịch sử ngay tại đây */}
+        {mine.gradeOverridden && mine.gradeScore !== null && quiz && (
+          <div className="border-t border-slate-100 px-5 py-4">
+            <StudentAdjustedGradeNotice courseId={courseId} quizId={quizId} gradeScore={mine.gradeScore} maxScore={quiz.totalMaxScore} />
+          </div>
+        )}
         <div className="border-t border-slate-100 px-5 py-4">{renderStudentActions()}</div>
       </Card>
     );
@@ -421,7 +434,22 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
                       <td className={`px-3 py-3 text-center font-semibold ${scoreToneClass(r.bestScore, quiz.totalMaxScore)}`}>{r.bestScore !== null ? `${formatScore(r.bestScore)}/${max}` : "—"}</td>
                       <td className={`px-3 py-3 text-center font-semibold ${scoreToneClass(r.latestScore, quiz.totalMaxScore)}`}>{r.latestScore !== null ? `${formatScore(r.latestScore)}/${max}` : "—"}</td>
                       <td className={`px-3 py-3 text-center font-bold ${scoreToneClass(r.gradeScore, quiz.totalMaxScore)}`}>
-                        {r.gradeScore !== null ? `${formatScore(r.gradeScore)}/${max}` : "—"}
+                        {r.gradeScore !== null && quiz.gradeItemId ? (
+                          // Bấm để xem lịch sử điểm; chấm cam = đã sửa tay trong sổ điểm (cùng ký hiệu với Sổ điểm)
+                          <button
+                            type="button"
+                            onClick={() => setHistoryFor({ id: r.student.id, fullName: r.student.fullName })}
+                            title={r.gradeOverridden ? "Đã sửa trong Sổ điểm — bấm để xem lịch sử điểm" : "Bấm để xem lịch sử điểm"}
+                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 underline decoration-dotted decoration-slate-300 underline-offset-4 transition hover:bg-slate-100"
+                          >
+                            {r.gradeOverridden && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
+                            {formatScore(r.gradeScore)}/{max}
+                          </button>
+                        ) : r.gradeScore !== null ? (
+                          `${formatScore(r.gradeScore)}/${max}`
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="px-5 py-3 text-center">
                         {r.attempts.length ? (
@@ -451,6 +479,11 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
                   ))}
                 </tbody>
               </table>
+              {teacherData.rows.some((r) => r.gradeOverridden) && (
+                <p className="flex items-center gap-1.5 border-t border-slate-100 px-5 py-2.5 text-[12px] text-slate-500">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Điểm sổ đã được giáo viên sửa trong Sổ điểm · bấm vào điểm sổ để xem lịch sử
+                </p>
+              )}
               {visible.length > PAGE_SIZE && (
                 <Pagination
                   page={current}
@@ -505,6 +538,17 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
                 )}
               </Card>
               {role === "STUDENT" ? renderStudentBody() : renderTeacherBody()}
+              {historyFor && quiz.gradeItemId && (
+                <TeacherGradeHistoryModal
+                  courseId={courseId}
+                  gradeItemId={quiz.gradeItemId}
+                  category="QUIZ"
+                  student={historyFor}
+                  activityTitle={quiz.title}
+                  editHref={`${coursePath}?tab=grades`}
+                  onClose={() => setHistoryFor(null)}
+                />
+              )}
             </div>
 
             <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">

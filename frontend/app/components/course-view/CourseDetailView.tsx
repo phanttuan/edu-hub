@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Circle,
   GripVertical,
-  Award,
   Sparkles,
   Check,
   Eye,
@@ -72,6 +71,7 @@ import CourseShell, { coursePathOf, useCourseContent, useCurrentUser } from "./C
 import CourseHero, { type HeroStatusTone } from "./CourseHero";
 import CourseSkeleton from "./CourseSkeleton";
 import CourseGradebookTab from "./CourseGradebookTab";
+import StudentGradesView from "./StudentGradesView";
 
 /** Một mục trong topic: bài học, bài tập hoặc đề kiểm tra, sắp theo orderIndex chung */
 type ModuleItem =
@@ -119,14 +119,18 @@ interface CourseDetailViewProps {
   courseId: string;
   role: "TEACHER" | "STUDENT";
   backHref: string;
+  /** Tab mở sẵn (vd. từ link "Sửa trong Sổ điểm" → ?tab=grades) */
+  initialTab?: CourseTab;
 }
 
-export default function CourseDetailView({ courseId, role, backHref }: CourseDetailViewProps) {
+type CourseTab = "course" | "members" | "grades" | "competency";
+
+export default function CourseDetailView({ courseId, role, backHref, initialTab = "course" }: CourseDetailViewProps) {
   const router = useRouter();
   const confirm = useConfirm();
   const { course, setCourse, loading, error: loadError, reload: reloadData } = useCourseContent(courseId);
   const coursePath = coursePathOf(role, courseId);
-  const [activeTab, setActiveTab] = useState<"course" | "members" | "grades" | "competency">("course");
+  const [activeTab, setActiveTab] = useState<CourseTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeNavId, setActiveNavId] = useState<string>("");
   // Mốc thời gian lúc mở trang để so với hạn nộp bài tập (không gọi Date.now() trong lúc render)
@@ -1153,7 +1157,8 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
               role="switch"
               aria-checked={editMode}
               onClick={() => setEditMode((prev) => !prev)}
-              className={`group flex items-center gap-2.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all duration-200 ${
+              aria-label={editMode ? "Tắt chế độ chỉnh sửa" : "Bật chế độ chỉnh sửa"}
+              className={`group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 sm:gap-2.5 sm:px-3.5 ${
                 editMode
                   ? "border border-blue-300 bg-blue-50/90 text-blue-700 shadow-xs hover:bg-blue-100/90"
                   : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
@@ -1161,7 +1166,8 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
               title={editMode ? "Tắt chế độ chỉnh sửa" : "Bật chế độ chỉnh sửa khóa học"}
             >
               <Pencil className={`h-3.5 w-3.5 ${editMode ? "text-blue-600" : "text-slate-500"}`} />
-              <span className="select-none">{editMode ? "Đang bật chỉnh sửa" : "Bật chỉnh sửa"}</span>
+              {/* Màn hình hẹp chỉ giữ biểu tượng + công tắc để thanh trên không tràn ngang */}
+              <span className="hidden select-none sm:inline">{editMode ? "Đang bật chỉnh sửa" : "Bật chỉnh sửa"}</span>
               <span
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
                   editMode ? "bg-blue-600" : "bg-slate-300 group-hover:bg-slate-400/80"
@@ -1218,10 +1224,17 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             <p className="flex items-center gap-2.5 text-[13.5px] text-slate-700">
               <Archive className="h-5 w-5 shrink-0 text-slate-500" />
               <span>
-                <strong className="text-slate-900">Khóa học đã lưu trữ — chế độ chỉ đọc.</strong>{" "}
-                {role === "TEACHER"
-                  ? "Nội dung, bài nộp và điểm số được giữ nguyên nhưng không thể chỉnh sửa."
-                  : "Bạn vẫn xem lại được nội dung nhưng khóa học không còn hoạt động."}
+                {role === "TEACHER" ? (
+                  <>
+                    <strong className="text-slate-900">Khóa học đã lưu trữ — chế độ chỉ đọc.</strong> Nội dung, bài nộp và
+                    điểm số được giữ nguyên nhưng không thể chỉnh sửa.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-slate-900">Khóa học đã lưu trữ.</strong> Bạn vẫn xem lại được nội dung và điểm
+                    số của mình.
+                  </>
+                )}
               </span>
             </p>
             {role === "TEACHER" && (
@@ -1237,11 +1250,11 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
         )}
 
         {/* Thanh Tab trắng nằm bên dưới banner (Ảnh 2, 3: Khoá học, Danh sách thành viên, Điểm số, Năng lực) */}
-        <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-2 shadow-xs sm:px-4">
+        <div className="mt-3 flex items-center justify-between overflow-x-auto rounded-xl border border-slate-200/90 bg-white px-2 shadow-xs [scrollbar-width:none] sm:px-4">
           <div className="flex items-center gap-1 sm:gap-2">
             <button
               onClick={() => setActiveTab("course")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-bold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-bold transition sm:px-4 ${
                 activeTab === "course"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -1251,7 +1264,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </button>
             <button
               onClick={() => setActiveTab("members")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "members"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -1261,7 +1274,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </button>
             <button
               onClick={() => setActiveTab("grades")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "grades"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -1271,7 +1284,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </button>
             <button
               onClick={() => setActiveTab("competency")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "competency"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -1292,22 +1305,22 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {editMode && role === "TEACHER" && (
-                  <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                  <span className="hidden rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 sm:inline-block">
                     💡 Kéo-thả để đổi thứ tự Topic và hoạt động
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-3">
                 {role === "TEACHER" && editMode && (
                   <button
                     onClick={handleOpenCreateModule}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-[#0c599e]"
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-[#0c599e]"
                   >
                     <Plus className="h-4 w-4" /> Thêm Topic
                   </button>
                 )}
-                <button onClick={toggleAllModules} className="text-[13px] font-medium text-[#0f6cbf] hover:underline">
+                <button onClick={toggleAllModules} className="whitespace-nowrap text-[13px] font-medium text-[#0f6cbf] hover:underline">
                   {allExpanded ? "Thu gọn toàn bộ" : "Mở rộng toàn bộ"}
                 </button>
               </div>
@@ -1581,19 +1594,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
               onToast={(msg) => showToast(msg)}
             />
           ) : (
-            <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
-              <h3 className="text-base font-bold text-slate-900">Sổ điểm đánh giá quá trình</h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Tổng hợp điểm các bài tập và hoạt động học tập.
-              </p>
-              <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-10 text-center">
-                <Award className="h-10 w-10 text-[#0f6cbf] mb-2" />
-                <p className="font-bold text-slate-800">Sổ điểm cá nhân</p>
-                <p className="text-xs text-slate-500 max-w-sm mt-1">
-                  Điểm số các bài tập và bài kiểm tra của bạn sẽ được hiển thị tại đây.
-                </p>
-              </div>
-            </div>
+            <StudentGradesView courseId={courseId} coursePath={coursePath} />
           )
         ) : (
           <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
@@ -1756,11 +1757,17 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
       {/* Dialog xác nhận gỡ học sinh khỏi khóa học */}
       {removingStudent &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+            onClick={() => {
+              if (!removingLoading) setRemovingStudent(null);
+            }}
+          >
             <div
               className="my-auto w-full max-w-md overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl animate-in zoom-in-95 duration-150"
               role="alertdialog"
               aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
             >
             <div className="flex items-start gap-3.5">
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-100 text-rose-600">

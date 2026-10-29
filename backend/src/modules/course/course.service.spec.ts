@@ -26,6 +26,9 @@ describe('CourseService', () => {
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
     };
+    calendarEvent: {
+      updateMany: ReturnType<typeof vi.fn>;
+    };
   };
 
   beforeEach(() => {
@@ -41,6 +44,9 @@ describe('CourseService', () => {
         findUnique: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+      },
+      calendarEvent: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
     };
     service = new CourseService(prisma as unknown as PrismaService);
@@ -650,6 +656,11 @@ describe('CourseService', () => {
           status: EnrollmentStatus.REMOVED,
           removedAt: expect.any(Date),
         },
+      });
+      // Lịch cá nhân gắn thẻ khóa này được bỏ thẻ
+      expect(prisma.calendarEvent.updateMany).toHaveBeenCalledWith({
+        where: { createdBy: studentId, scope: 'PERSONAL', tagCourseId: courseId },
+        data: { tagCourseId: null },
       });
       expect(result).toEqual({
         message: 'Đã gỡ học sinh khỏi khóa học',

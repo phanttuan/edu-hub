@@ -116,6 +116,8 @@ export interface MyQuizAttemptsResponse {
   attempts: AttemptSummaryDto[];
   window: AttemptWindowDto;
   gradeScore: string | null;
+  /** Giáo viên đã sửa tay điểm này trong sổ điểm */
+  gradeOverridden?: boolean;
   attemptGrading: AttemptGradingMethod;
   inProgressDeadlineAt: string | null;
   serverTime: string;
@@ -190,6 +192,8 @@ export interface TeacherAttemptRowDto {
   bestScore: string | null;
   latestScore: string | null;
   gradeScore: string | null;
+  /** Giáo viên đã sửa tay điểm này trong sổ điểm */
+  gradeOverridden?: boolean;
   lastSubmittedAt: string | null;
 }
 

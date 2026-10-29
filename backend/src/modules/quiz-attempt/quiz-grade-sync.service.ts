@@ -38,26 +38,47 @@ export class QuizGradeSyncService {
 
     const existing = await tx.grade.findUnique({
       where: { uk_grades_grade_item_student: { gradeItemId: quiz.gradeItem.id, studentId } },
-      select: { id: true, score: true, feedback: true },
+      select: { id: true, score: true, feedback: true, gradingMethod: true },
     });
+    // Giáo viên đã sửa tay trong sổ điểm (ghi đè) → giữ nguyên, không để điểm tự động đè lại
+    if (existing?.gradingMethod === GradingMethod.MANUAL) return existing.id;
     if (existing && existing.score.equals(capped)) return existing.id;
 
-    const saved = await tx.grade.upsert({
-      where: { uk_grades_grade_item_student: { gradeItemId: quiz.gradeItem.id, studentId } },
-      create: {
-        gradeItemId: quiz.gradeItem.id,
-        studentId,
-        score: capped,
-        gradingMethod: GradingMethod.AUTO,
-        gradedBy: null,
-        gradedAt: new Date(),
-      },
-      update: { score: capped, gradingMethod: GradingMethod.AUTO, gradedAt: new Date() },
-      select: { id: true },
-    });
+    let gradeId: bigint;
+    if (existing) {
+      // Cập nhật có điều kiện: giáo viên có thể vừa ghi đè (MANUAL) ngay sau lần đọc ở trên → khi đó không đè lại
+      const updated = await tx.grade.updateMany({
+        where: { id: existing.id, gradingMethod: GradingMethod.AUTO },
+        data: { score: capped, gradedAt: new Date() },
+      });
+      if (updated.count === 0) return existing.id;
+      gradeId = existing.id;
+    } else {
+      // ON CONFLICT DO NOTHING: giáo viên vừa nhập điểm cho ô này → giữ điểm của giáo viên.
+      // (Không dùng create + bắt lỗi trùng khóa vì lỗi đó làm hỏng cả transaction lưu lượt làm bài.)
+      const inserted = await tx.grade.createMany({
+        data: {
+          gradeItemId: quiz.gradeItem.id,
+          studentId,
+          score: capped,
+          gradingMethod: GradingMethod.AUTO,
+          gradedBy: null,
+          gradedAt: new Date(),
+        },
+        skipDuplicates: true,
+      });
+      if (inserted.count === 0) return null;
+      const created = await tx.grade.findUniqueOrThrow({
+        where: { uk_grades_grade_item_student: { gradeItemId: quiz.gradeItem.id, studentId } },
+        select: { id: true },
+      });
+      gradeId = created.id;
+    }
     await tx.gradeHistory.create({
       data: {
-        gradeId: saved.id,
+        gradeId,
+        gradeItemId: quiz.gradeItem.id,
+        studentId,
         oldScore: existing?.score ?? null,
         newScore: capped,
         oldFeedback: existing?.feedback ?? null,
@@ -66,7 +87,7 @@ export class QuizGradeSyncService {
         reason: existing ? 'Chấm tự động — cập nhật theo lượt làm bài' : 'Chấm tự động đề kiểm tra',
       },
     });
-    return saved.id;
+    return gradeId;
   }
 
   /** Tính lại điểm của mọi sinh viên đã có lượt làm (khi đổi cách tính điểm nhiều lượt) */

@@ -1,8 +1,8 @@
 import {
   IsDateString,
   IsEnum,
-  IsNumberString,
   IsOptional,
+  Matches,
 } from 'class-validator';
 import {
   CalendarEventScope,
@@ -31,6 +31,6 @@ export class QueryCalendarEventsDto {
   itemType?: CalendarItemType;
 
   @IsOptional()
-  @IsNumberString({}, { message: 'Tham số courseId không hợp lệ' })
+  @Matches(/^[1-9]\d*$/, { message: 'Tham số courseId không hợp lệ' })
   courseId?: string;
 }

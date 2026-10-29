@@ -569,6 +569,12 @@ export class CourseService {
     // Lượt làm bài trắc nghiệm đang dở của sinh viên bị gỡ → chốt ngay, không để treo vô thời hạn
     await this.quizAttempts?.finalizeStudentAttempts(courseId, studentId);
 
+    // Lịch cá nhân gắn thẻ khóa học này → bỏ thẻ (sinh viên không còn truy cập khóa), sự kiện vẫn giữ
+    await this.prisma.calendarEvent.updateMany({
+      where: { createdBy: studentId, scope: 'PERSONAL', tagCourseId: courseId },
+      data: { tagCourseId: null },
+    });
+
     return {
       message: 'Đã gỡ học sinh khỏi khóa học',
       data: updated,

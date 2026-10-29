@@ -235,7 +235,7 @@ export default function TeacherDashboardPage() {
           onOpenNotifications={() => setSelectedNoti(null)}
         />
 
-        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-5 sm:px-6">
+        <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
           {/* Chào mừng full-width (dùng chung 3 role) để cột Lịch bắt đầu ngang hàng stat cards */}
           <GreetingHeader
             name={profile.fullName}

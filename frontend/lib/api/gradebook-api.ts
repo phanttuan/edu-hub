@@ -1,8 +1,13 @@
-import { apiFetch } from './http-client';
+import { apiFetch, apiFetchRaw } from './http-client';
 import type {
+  GradebookExportFormat,
   GradebookMatrixResponse,
   GradeConfigDto,
+  GradeHistoryResponse,
+  MyCourseGradesResponse,
   UpdateGradeConfigPayload,
+  UpdateGradePayload,
+  UpdateGradeResponse,
 } from '../types/gradebook';
 
 interface ApiEnvelope<T> {
@@ -58,6 +63,90 @@ export async function updateCourseGradeConfig(
       body: JSON.stringify(payload),
       skipAuthRedirect: true,
     },
+  );
+  return unwrap(res);
+}
+
+/** Giáo viên chủ khóa học: sửa / nhập điểm thủ công một ô (đầu điểm × học viên) */
+export async function updateCourseGrade(
+  courseId: string,
+  gradeItemId: string,
+  studentId: string,
+  payload: UpdateGradePayload,
+): Promise<UpdateGradeResponse> {
+  const res = await apiFetch<ApiEnvelope<UpdateGradeResponse>>(
+    `/courses/${courseId}/gradebook/items/${gradeItemId}/students/${studentId}`,
+    { method: 'PATCH', body: JSON.stringify(payload), skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Giáo viên chủ khóa học: xóa điểm một ô (lịch sử được giữ; quiz → tính lại điểm tự động) */
+export async function deleteCourseGrade(
+  courseId: string,
+  gradeItemId: string,
+  studentId: string,
+  reason?: string,
+): Promise<GradeHistoryResponse> {
+  const qs = reason?.trim() ? `?reason=${encodeURIComponent(reason.trim())}` : '';
+  const res = await apiFetch<ApiEnvelope<GradeHistoryResponse>>(
+    `/courses/${courseId}/gradebook/items/${gradeItemId}/students/${studentId}${qs}`,
+    { method: 'DELETE', skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Giáo viên chủ khóa học: lịch sử thay đổi điểm của một ô */
+export async function fetchGradeHistory(
+  courseId: string,
+  gradeItemId: string,
+  studentId: string,
+): Promise<GradeHistoryResponse> {
+  const res = await apiFetch<ApiEnvelope<GradeHistoryResponse>>(
+    `/courses/${courseId}/gradebook/items/${gradeItemId}/students/${studentId}/history`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Giáo viên chủ khóa học: tải sổ điểm dạng CSV / Excel về máy, trả về tên tệp */
+export async function downloadCourseGradebook(
+  courseId: string,
+  format: GradebookExportFormat,
+): Promise<string> {
+  const res = await apiFetchRaw(`/courses/${courseId}/gradebook/export?format=${format}`, {
+    skipAuthRedirect: true,
+  });
+  if (!res.ok) {
+    let message = 'Không thể xuất sổ điểm';
+    try {
+      const body = (await res.json()) as { message?: string };
+      if (body?.message) message = body.message;
+    } catch {
+      // body không phải JSON → giữ thông báo mặc định
+    }
+    throw new Error(message);
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const fileName = encoded ? decodeURIComponent(encoded) : `so-diem.${format}`;
+
+  const objectUrl = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+  return fileName;
+}
+
+/** Học viên: điểm của chính mình trong một khóa học */
+export async function fetchMyCourseGrades(courseId: string): Promise<MyCourseGradesResponse> {
+  const res = await apiFetch<ApiEnvelope<MyCourseGradesResponse>>(
+    `/courses/${courseId}/gradebook/me`,
+    { skipAuthRedirect: true },
   );
   return unwrap(res);
 }

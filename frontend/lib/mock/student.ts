@@ -7,7 +7,6 @@ import type {
   AssignmentComment,
   ContentClassGroup,
   DayScheduleItem,
-  GradeRow,
   StudentAssignment,
   StudentClass,
   StudentDeadline,
@@ -242,67 +241,6 @@ export const assignmentComments: AssignmentComment[] = [
 
 /* ---------- Kiểm tra ---------- */
 /* ---------- Sổ điểm ---------- */
-export const gradeRows: GradeRow[] = [
-  {
-    code: "WEB301", name: "Lập trình Web nâng cao", teacher: "GV: Nguyễn Văn A", credits: 3,
-    midterm: 8.0, final: 8.5, total: 8.3, result: "pass", icon: "💻",
-    detail: [
-      { label: "Bài tập", ratio: "20%", score: 8.0, max: 10, note: "4/5 bài" },
-      { label: "Kiểm tra trắc nghiệm", ratio: "10%", score: 9.0, max: 10, note: "Trung bình 3 bài" },
-      { label: "Dự án nhóm", ratio: "10%", score: 7.5, max: 10, note: "Website bán hàng" },
-      { label: "Thi cuối kỳ", ratio: "60%", score: 8.5, max: 10, note: "Thi viết" },
-    ],
-  },
-  {
-    code: "PY101", name: "Python cơ bản", teacher: "GV: Trần Thị B", credits: 3,
-    midterm: 9.0, final: 9.0, total: 9.0, result: "pass", icon: "🐍",
-    detail: [
-      { label: "Bài tập", ratio: "20%", score: 9.0, max: 10, note: "5/5 bài" },
-      { label: "Kiểm tra trắc nghiệm", ratio: "10%", score: 9.5, max: 10, note: "Trung bình 2 bài" },
-      { label: "Dự án nhóm", ratio: "10%", score: 8.5, max: 10, note: "App quản lý" },
-      { label: "Thi cuối kỳ", ratio: "60%", score: 9.0, max: 10, note: "Thi viết" },
-    ],
-  },
-  {
-    code: "DB201", name: "Cơ sở dữ liệu", teacher: "GV: Lê Minh C", credits: 3,
-    midterm: 7.5, final: 6.8, total: 7.1, result: "pass", icon: "🗄️",
-    detail: [
-      { label: "Bài tập", ratio: "20%", score: 7.0, max: 10, note: "7/8 bài" },
-      { label: "Kiểm tra trắc nghiệm", ratio: "10%", score: 8.0, max: 10, note: "Trung bình 4 bài" },
-      { label: "Dự án nhóm", ratio: "10%", score: 7.5, max: 10, note: "ERD thư viện" },
-      { label: "Thi cuối kỳ", ratio: "60%", score: 6.8, max: 10, note: "Thi viết" },
-    ],
-  },
-  {
-    code: "DSA201", name: "Cấu trúc dữ liệu và giải thuật", teacher: "GV: Phạm Gia D", credits: 3,
-    midterm: 6.0, final: 6.5, total: 6.3, result: "pass", icon: "📊",
-    detail: [
-      { label: "Bài tập", ratio: "20%", score: 6.0, max: 10, note: "3/5 bài" },
-      { label: "Kiểm tra trắc nghiệm", ratio: "10%", score: 6.5, max: 10, note: "Trung bình 2 bài" },
-      { label: "Dự án nhóm", ratio: "10%", score: 6.0, max: 10, note: "Visualize sort" },
-      { label: "Thi cuối kỳ", ratio: "60%", score: 6.5, max: 10, note: "Thi viết" },
-    ],
-  },
-  {
-    code: "UI201", name: "Thiết kế giao diện Web", teacher: "GV: Hoàng Thị E", credits: 2,
-    midterm: 8.5, final: 8.0, total: 8.2, result: "pass", icon: "🎨",
-    detail: [
-      { label: "Bài tập", ratio: "30%", score: 8.5, max: 10, note: "4/4 bài" },
-      { label: "Kiểm tra trắc nghiệm", ratio: "10%", score: 8.0, max: 10, note: "1 bài" },
-      { label: "Đồ án", ratio: "60%", score: 8.0, max: 10, note: "Figma prototype" },
-    ],
-  },
-  {
-    code: "BE301", name: "Phát triển API với Node.js", teacher: "GV: Nguyễn Văn F", credits: 3,
-    midterm: null, final: null, total: null, result: "ongoing", icon: "⬢",
-    detail: [
-      { label: "Bài tập", ratio: "20%", score: null, max: 10, note: "0/4 bài" },
-      { label: "Kiểm tra trắc nghiệm", ratio: "10%", score: null, max: 10, note: "Chưa có" },
-      { label: "Dự án nhóm", ratio: "10%", score: null, max: 10, note: "Chưa có" },
-      { label: "Thi cuối kỳ", ratio: "60%", score: null, max: 10, note: "Chưa thi" },
-    ],
-  },
-];
 
 /* ---------- Thông báo ---------- */
 export const studentInbox: StudentInboxItem[] = [

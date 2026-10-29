@@ -15,6 +15,7 @@ import {
   Clock,
   Download,
   FileText,
+  History,
   Loader2,
   MessageSquareText,
   Paperclip,
@@ -43,6 +44,7 @@ import RichTextEditor from "@/components/editor/RichTextEditor";
 import InlineOfficePreview, { officeKindOf } from "@/components/resource/InlineOfficePreview";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
+import { TeacherGradeHistoryModal } from "./ActivityGradeHistory";
 
 interface GradingViewProps {
   courseId: string;
@@ -118,6 +120,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState<null | "save" | "next" | "ungrade">(null);
   const [formError, setFormError] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   const applySubmission = useCallback((s: SubmissionDto) => {
@@ -405,7 +408,21 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
 
             {/* ===================== Bảng điểm & nhận xét ===================== */}
             <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">
-              <Card title="Điểm & nhận xét" icon={Award}>
+              <Card
+                title="Điểm & nhận xét"
+                icon={Award}
+                aside={
+                  assignment.gradeItemId && (
+                    <button
+                      type="button"
+                      onClick={() => setHistoryOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                    >
+                      <History className="h-3.5 w-3.5" /> Lịch sử điểm
+                    </button>
+                  )
+                }
+              >
                 <div className="space-y-4 px-5 py-4">
                   <div>
                     <label className="text-[13px] font-semibold text-slate-700">
@@ -553,6 +570,17 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
           </div>
         )}
       </main>
+
+      {historyOpen && assignment?.gradeItemId && submission && (
+        <TeacherGradeHistoryModal
+          courseId={courseId}
+          gradeItemId={assignment.gradeItemId}
+          category="ASSIGNMENT"
+          student={{ id: submission.studentId, fullName: submission.student.fullName }}
+          activityTitle={assignment.title}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
     </CourseShell>
   );
