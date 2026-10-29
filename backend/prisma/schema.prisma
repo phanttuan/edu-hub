@@ -155,25 +155,26 @@ model User {
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Quan hệ 1-nhiều
-  ownedCourses          Course[]          @relation("CourseOwner")
-  enrollments           Enrollment[]
-  createdLessons        Lesson[]          @relation("LessonCreator")
-  lessonProgresses      LessonProgress[]
-  uploadedResources     Resource[]        @relation("ResourceUploader")
-  createdAssignments    Assignment[]      @relation("AssignmentCreator")
-  submissions           Submission[]
-  receivedGrades        Grade[]           @relation("StudentGrade")
-  givenGrades           Grade[]           @relation("TeacherGraded")
-  gradeHistories        GradeHistory[]    @relation("GradeHistoryActor")
-  questionBanks         QuestionBank[]    @relation("QuestionBankOwner")
-  questionSets          QuestionSet[]     @relation("QuestionSetOwner")
-  createdQuizzes        Quiz[]            @relation("QuizCreator")
-  quizAttempts          QuizAttempt[]
-  authoredAnnouncements Announcement[]    @relation("AnnouncementAuthor")
-  notifications         Notification[]
-  calendarEvents        CalendarEvent[]   @relation("CalendarEventCreator")
-  auditLogs             AuditLog[]        @relation("AuditLogActor")
-  refreshTokens         RefreshToken[]
+  ownedCourses            Course[]         @relation("CourseOwner")
+  enrollments             Enrollment[]
+  createdLessons          Lesson[]         @relation("LessonCreator")
+  lessonProgresses        LessonProgress[]
+  uploadedResources       Resource[]       @relation("ResourceUploader")
+  createdAssignments      Assignment[]     @relation("AssignmentCreator")
+  submissions             Submission[]
+  receivedGrades          Grade[]          @relation("StudentGrade")
+  givenGrades             Grade[]          @relation("TeacherGraded")
+  gradeHistories          GradeHistory[]   @relation("GradeHistoryActor")
+  gradeHistoriesAsStudent GradeHistory[]   @relation("GradeHistoryStudent")
+  questionBanks           QuestionBank[]   @relation("QuestionBankOwner")
+  questionSets            QuestionSet[]    @relation("QuestionSetOwner")
+  createdQuizzes          Quiz[]           @relation("QuizCreator")
+  quizAttempts            QuizAttempt[]
+  authoredAnnouncements   Announcement[]   @relation("AnnouncementAuthor")
+  notifications           Notification[]
+  calendarEvents          CalendarEvent[]  @relation("CalendarEventCreator")
+  auditLogs               AuditLog[]       @relation("AuditLogActor")
+  refreshTokens           RefreshToken[]
 
   @@map("users")
 }
@@ -193,14 +194,14 @@ model Course {
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Quan hệ
-  owner          User            @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  enrollments    Enrollment[]
-  modules        Module[]
-  assignments    Assignment[]
-  gradeItems     GradeItem[]
-  gradeConfig    GradeConfig?
-  quizzes        Quiz[]
-  announcements  Announcement[]
+  owner                User            @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  enrollments          Enrollment[]
+  modules              Module[]
+  assignments          Assignment[]
+  gradeItems           GradeItem[]
+  gradeConfig          GradeConfig?
+  quizzes              Quiz[]
+  announcements        Announcement[]
   calendarEvents       CalendarEvent[] @relation("CourseCalendarEvents")
   taggedPersonalEvents CalendarEvent[] @relation("PersonalTaggedCalendarEvents")
 
@@ -261,10 +262,11 @@ model Lesson {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  module     Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  creator    User?            @relation("LessonCreator", fields: [createdBy], references: [id], onDelete: SetNull)
-  progresses LessonProgress[]
-  resources  Resource[]
+  module         Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator        User?            @relation("LessonCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  progresses     LessonProgress[]
+  resources      Resource[]
+  calendarEvents CalendarEvent[]  @relation("LessonCalendarEvents")
 
   @@unique([moduleId, orderIndex], name: "uk_lessons_module_order")
   @@map("lessons")
@@ -308,31 +310,32 @@ model Resource {
 // ==============================================================================
 
 model Assignment {
-  id          BigInt         @id @default(autoincrement())
-  courseId    BigInt         @map("course_id")
-  moduleId    BigInt         @map("module_id")
-  createdBy   BigInt         @map("created_by")
-  title       String         @db.VarChar(255)
-  description String?        @db.Text
-  maxScore    Decimal        @map("max_score") @db.Decimal(10, 2)
-  openAt      DateTime       @map("open_at") @db.Timestamptz(6)
-  dueAt       DateTime       @map("due_at") @db.Timestamptz(6)
-  status      ActivityStatus @default(DRAFT)
-  publishedAt DateTime?      @map("published_at") @db.Timestamptz(6)
+  id                  BigInt         @id @default(autoincrement())
+  courseId            BigInt         @map("course_id")
+  moduleId            BigInt         @map("module_id")
+  createdBy           BigInt         @map("created_by")
+  title               String         @db.VarChar(255)
+  description         String?        @db.Text
+  maxScore            Decimal        @map("max_score") @db.Decimal(10, 2)
+  openAt              DateTime       @map("open_at") @db.Timestamptz(6)
+  dueAt               DateTime       @map("due_at") @db.Timestamptz(6)
+  status              ActivityStatus @default(DRAFT)
+  publishedAt         DateTime?      @map("published_at") @db.Timestamptz(6)
   // Tùy chọn nộp bài do giáo viên thiết lập (giống Moodle): nộp trễ / bài làm trực tuyến / tệp đính kèm
-  allowLateSubmission Boolean @default(false) @map("allow_late_submission")
-  allowTextSubmission Boolean @default(true) @map("allow_text_submission")
-  allowFileSubmission Boolean @default(true) @map("allow_file_submission")
+  allowLateSubmission Boolean        @default(false) @map("allow_late_submission")
+  allowTextSubmission Boolean        @default(true) @map("allow_text_submission")
+  allowFileSubmission Boolean        @default(true) @map("allow_file_submission")
   /// Vị trí trong topic, dùng chung dãy số với Lesson.orderIndex để kéo thả xen kẽ bài học / bài tập
-  orderIndex  Int            @default(0) @map("order_index")
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  orderIndex          Int            @default(0) @map("order_index")
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  module      Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  creator     User         @relation("AssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict)
-  submissions Submission[]
-  gradeItem   GradeItem?
+  course         Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module         Module          @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator        User            @relation("AssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  submissions    Submission[]
+  gradeItem      GradeItem?
+  calendarEvents CalendarEvent[] @relation("AssignmentCalendarEvents")
 
   @@map("assignments")
 }
@@ -366,10 +369,11 @@ model GradeItem {
   maxScore     Decimal       @map("max_score") @db.Decimal(10, 2)
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  course     Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  assignment Assignment? @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  quiz       Quiz?       @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  grades     Grade[]
+  course         Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  assignment     Assignment?    @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  quiz           Quiz?          @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  grades         Grade[]
+  gradeHistories GradeHistory[]
 
   @@map("grade_items")
 }
@@ -394,11 +398,15 @@ model Grade {
   @@map("grades")
 }
 
+/// Lịch sử điểm gắn với (đầu điểm, học viên) — vẫn còn khi điểm bị xóa / bỏ chấm (gradeId → null)
 model GradeHistory {
   id          BigInt    @id @default(autoincrement())
-  gradeId     BigInt    @map("grade_id")
+  gradeId     BigInt?   @map("grade_id")
+  gradeItemId BigInt    @map("grade_item_id")
+  studentId   BigInt    @map("student_id")
   oldScore    Decimal?  @map("old_score") @db.Decimal(10, 2)
-  newScore    Decimal   @map("new_score") @db.Decimal(10, 2)
+  /// null = điểm bị xóa (bỏ chấm / xóa điểm trong sổ điểm)
+  newScore    Decimal?  @map("new_score") @db.Decimal(10, 2)
   oldFeedback String?   @map("old_feedback") @db.Text
   newFeedback String?   @map("new_feedback") @db.Text
   actorType   ActorType @map("actor_type")
@@ -406,9 +414,12 @@ model GradeHistory {
   changedAt   DateTime  @default(now()) @map("changed_at") @db.Timestamptz(6)
   reason      String?   @db.VarChar(255)
 
-  grade Grade @relation(fields: [gradeId], references: [id], onDelete: Cascade)
-  actor User? @relation("GradeHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+  grade     Grade?    @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  gradeItem GradeItem @relation(fields: [gradeItemId], references: [id], onDelete: Cascade)
+  student   User      @relation("GradeHistoryStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("GradeHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  @@index([gradeItemId, studentId, changedAt], map: "idx_grade_histories_item_student_changed")
   @@map("grade_histories")
 }
 
@@ -438,7 +449,8 @@ model QuestionSet {
   owner     User           @relation("QuestionSetOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   questions QuestionBank[]
 
-  @@unique([ownerId, name], name: "uk_question_sets_owner_name")
+  // map: khớp tên index đã tạo trong migration 20261020120000_question_sets (tránh Prisma báo lệch schema)
+  @@unique([ownerId, name], name: "uk_question_sets_owner_name", map: "uk_question_sets_owner_name")
   @@map("question_sets")
 }
 
@@ -480,34 +492,35 @@ model QuestionChoice {
 }
 
 model Quiz {
-  id                     BigInt         @id @default(autoincrement())
-  courseId               BigInt         @map("course_id")
-  moduleId               BigInt         @map("module_id")
-  createdBy              BigInt         @map("created_by")
-  title                  String         @db.VarChar(255)
-  instructions           String?        @db.Text
-  openAt                 DateTime       @map("open_at") @db.Timestamptz(6)
-  dueAt                  DateTime       @map("due_at") @db.Timestamptz(6)
-  durationMinutes        Int?           @map("duration_minutes")
-  maxAttempts            Int            @default(1) @map("max_attempts") @db.SmallInt
-  scoringEnabled         Boolean        @default(true) @map("scoring_enabled")
-  showAnswersAfterSubmit Boolean        @default(false) @map("show_answers_after_submit")
+  id                     BigInt               @id @default(autoincrement())
+  courseId               BigInt               @map("course_id")
+  moduleId               BigInt               @map("module_id")
+  createdBy              BigInt               @map("created_by")
+  title                  String               @db.VarChar(255)
+  instructions           String?              @db.Text
+  openAt                 DateTime             @map("open_at") @db.Timestamptz(6)
+  dueAt                  DateTime             @map("due_at") @db.Timestamptz(6)
+  durationMinutes        Int?                 @map("duration_minutes")
+  maxAttempts            Int                  @default(1) @map("max_attempts") @db.SmallInt
+  scoringEnabled         Boolean              @default(true) @map("scoring_enabled")
+  showAnswersAfterSubmit Boolean              @default(false) @map("show_answers_after_submit")
   /// Điểm ghi sổ khi có nhiều lượt: cao nhất / lượt mới nhất / trung bình
   attemptGrading         AttemptGradingMethod @default(HIGHEST) @map("attempt_grading")
   /// Trộn thứ tự câu hỏi / đáp án theo từng lượt (chống chép bài)
-  shuffleQuestions       Boolean        @default(false) @map("shuffle_questions")
-  shuffleChoices         Boolean        @default(false) @map("shuffle_choices")
-  status                 ActivityStatus @default(DRAFT)
-  publishedAt            DateTime?      @map("published_at") @db.Timestamptz(6)
-  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  shuffleQuestions       Boolean              @default(false) @map("shuffle_questions")
+  shuffleChoices         Boolean              @default(false) @map("shuffle_choices")
+  status                 ActivityStatus       @default(DRAFT)
+  publishedAt            DateTime?            @map("published_at") @db.Timestamptz(6)
+  createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course        Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  module        Module         @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  creator       User           @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: Restrict)
-  quizQuestions QuizQuestion[]
-  attempts      QuizAttempt[]
-  gradeItem     GradeItem?
+  course         Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module         Module          @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator        User            @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  quizQuestions  QuizQuestion[]
+  attempts       QuizAttempt[]
+  gradeItem      GradeItem?
+  calendarEvents CalendarEvent[] @relation("QuizCalendarEvents")
 
   @@map("quizzes")
 }
@@ -631,26 +644,34 @@ model Notification {
 }
 
 model CalendarEvent {
-  id          BigInt             @id @default(autoincrement())
-  courseId    BigInt?            @map("course_id")
-  tagCourseId BigInt?            @map("tag_course_id")
-  createdBy   BigInt?            @map("created_by")
-  scope       CalendarEventScope @default(COURSE)
-  itemType    CalendarItemType   @default(EVENT) @map("item_type")
-  title       String             @db.VarChar(255)
-  description String?            @db.Text
-  location    String?            @db.VarChar(500)
-  isCompleted Boolean            @default(false) @map("is_completed")
-  startAt     DateTime           @map("start_at") @db.Timestamptz(6)
-  endAt       DateTime           @map("end_at") @db.Timestamptz(6)
-  sourceType  EventSource        @default(MANUAL) @map("source_type")
-  sourceId    BigInt?            @map("source_id")
-  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                 BigInt             @id @default(autoincrement())
+  courseId           BigInt?            @map("course_id")
+  tagCourseId        BigInt?            @map("tag_course_id")
+  createdBy          BigInt?            @map("created_by")
+  scope              CalendarEventScope @default(COURSE)
+  itemType           CalendarItemType   @default(EVENT) @map("item_type")
+  title              String             @db.VarChar(255)
+  description        String?            @db.Text
+  location           String?            @db.VarChar(500)
+  isCompleted        Boolean            @default(false) @map("is_completed")
+  startAt            DateTime           @map("start_at") @db.Timestamptz(6)
+  endAt              DateTime           @map("end_at") @db.Timestamptz(6)
+  sourceType         EventSource        @default(MANUAL) @map("source_type")
+  sourceId           BigInt?            @map("source_id")
+  /// Hoạt động liên quan của sự kiện khóa học (tối đa một): nút "Đi tới hoạt động" dẫn thẳng tới đây.
+  /// Xóa hoạt động → bỏ liên kết (SetNull), sự kiện vẫn giữ.
+  linkedLessonId     BigInt?            @map("linked_lesson_id")
+  linkedAssignmentId BigInt?            @map("linked_assignment_id")
+  linkedQuizId       BigInt?            @map("linked_quiz_id")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course    Course? @relation("CourseCalendarEvents", fields: [courseId], references: [id], onDelete: Cascade)
-  tagCourse Course? @relation("PersonalTaggedCalendarEvents", fields: [tagCourseId], references: [id], onDelete: SetNull)
-  creator   User?   @relation("CalendarEventCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  course           Course?     @relation("CourseCalendarEvents", fields: [courseId], references: [id], onDelete: Cascade)
+  tagCourse        Course?     @relation("PersonalTaggedCalendarEvents", fields: [tagCourseId], references: [id], onDelete: SetNull)
+  creator          User?       @relation("CalendarEventCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  linkedLesson     Lesson?     @relation("LessonCalendarEvents", fields: [linkedLessonId], references: [id], onDelete: SetNull)
+  linkedAssignment Assignment? @relation("AssignmentCalendarEvents", fields: [linkedAssignmentId], references: [id], onDelete: SetNull)
+  linkedQuiz       Quiz?       @relation("QuizCalendarEvents", fields: [linkedQuizId], references: [id], onDelete: SetNull)
 
   @@index([courseId, startAt], name: "idx_calendar_events_course_start")
   @@index([createdBy, scope, startAt], name: "idx_calendar_events_creator_scope_start")
@@ -710,4 +731,3 @@ model RefreshToken {
   @@index([userId], name: "idx_refresh_tokens_user")
   @@map("refresh_tokens")
 }
-

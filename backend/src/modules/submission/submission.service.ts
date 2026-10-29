@@ -121,6 +121,13 @@ export class SubmissionService {
     };
   }
 
+  /** Sinh viên đã có điểm cho bài tập này trong sổ điểm (chấm bài nộp hoặc nhập thẳng, vd. nộp giấy) */
+  private async hasGrade(db: Prisma.TransactionClient | PrismaService, assignmentId: bigint, studentId: bigint) {
+    const gradeItem = await db.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } });
+    if (!gradeItem) return false;
+    return (await db.grade.count({ where: { gradeItemId: gradeItem.id, studentId } })) > 0;
+  }
+
   private async loadAssignment(courseId: bigint, assignmentId: bigint) {
     const assignment = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
@@ -150,13 +157,13 @@ export class SubmissionService {
     if (!gradeItem) return grades;
     const rows = await this.prisma.grade.findMany({
       where: { gradeItemId: gradeItem.id, studentId: { in: studentIds } },
-      select: { studentId: true, score: true, feedback: true, gradedAt: true, updatedAt: true },
+      select: { studentId: true, score: true, feedback: true, gradedAt: true },
     });
     for (const g of rows) {
       grades.set(g.studentId, {
         score: g.score.toFixed(2),
         feedback: g.feedback,
-        gradedAt: g.updatedAt,
+        gradedAt: g.gradedAt,
       });
     }
     return grades;
@@ -205,15 +212,20 @@ export class SubmissionService {
     }
     const submission = await this.findMySubmission(assignmentId, studentId);
     const window = SubmissionService.computeWindow(assignment);
-    if (submission?.status === SubmissionStatus.GRADED) {
+    // Luôn nạp điểm: giáo viên có thể nhập điểm trong sổ điểm dù sinh viên chưa nộp bài (nộp giấy, làm bù...)
+    const grades = await this.loadGrades(assignmentId, [studentId]);
+    const grade = grades.get(studentId) ?? null;
+    // Đã có điểm (chấm bài nộp hoặc nhập thẳng trong sổ điểm) → không nộp / sửa bài nữa, tránh điểm lệch bài làm
+    if (submission?.status === SubmissionStatus.GRADED || grade) {
       window.canSubmit = false;
       window.wouldBeLate = false;
       window.reason = 'GRADED';
     }
-    const grades = submission ? await this.loadGrades(assignmentId, [studentId]) : new Map<bigint, GradeSummary>();
 
     return {
-      submission: submission ? this.formatSubmission(submission, grades.get(studentId) ?? null) : null,
+      submission: submission ? this.formatSubmission(submission, grade) : null,
+      /** Điểm ghi sổ của sinh viên cho bài tập — có thể tồn tại khi chưa có bài nộp */
+      grade,
       window,
       rules: this.getFileRules(),
       serverTime: new Date(),
@@ -254,7 +266,8 @@ export class SubmissionService {
     }
 
     const existing = await this.findMySubmission(assignmentId, studentId);
-    if (existing?.status === SubmissionStatus.GRADED) {
+    // Chặn sớm (trước khi tải tệp lên Cloudinary): đã chấm bài nộp hoặc đã có điểm nhập thẳng trong sổ điểm
+    if (existing?.status === SubmissionStatus.GRADED || (await this.hasGrade(this.prisma, assignmentId, studentId))) {
       throw new ConflictException(BLOCK_MESSAGES.GRADED);
     }
 
@@ -311,6 +324,16 @@ export class SubmissionService {
     let saved: SubmissionWithRelations;
     try {
       saved = await this.prisma.$transaction(async (tx) => {
+        // Kiểm tra lại ngay trước khi ghi: giáo viên có thể vừa chấm trong lúc tệp đang tải lên Cloudinary.
+        // Truy vấn tuần tự (một transaction = một kết nối, không chạy song song).
+        const current = await tx.submission.findUnique({
+          where: { uk_submissions_assignment_student: { assignmentId, studentId } },
+          select: { status: true },
+        });
+        if (current?.status === SubmissionStatus.GRADED || (await this.hasGrade(tx, assignmentId, studentId))) {
+          throw new ConflictException(BLOCK_MESSAGES.GRADED);
+        }
+
         const submission = await tx.submission.upsert({
           where: { uk_submissions_assignment_student: { assignmentId, studentId } },
           create: {
@@ -367,7 +390,8 @@ export class SubmissionService {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     const existing = await this.findMySubmission(assignmentId, studentId);
     if (!existing) throw new NotFoundException('Bạn chưa nộp bài cho bài tập này');
-    if (existing.status === SubmissionStatus.GRADED) {
+    // Đồng bộ với nộp bài / trang của sinh viên: đã có điểm thì không loại bỏ bài nộp được
+    if (existing.status === SubmissionStatus.GRADED || (await this.hasGrade(this.prisma, assignmentId, studentId))) {
       throw new ConflictException(BLOCK_MESSAGES.GRADED);
     }
     const window = SubmissionService.computeWindow(assignment);
@@ -401,9 +425,10 @@ export class SubmissionService {
         include: { resource: true, student: { select: studentSelect } },
       }),
     ]);
+    // Điểm của mọi sinh viên trong lớp (kể cả chưa nộp nhưng đã được nhập điểm trong sổ điểm)
     const grades = await this.loadGrades(
       assignmentId,
-      submissions.map((s) => s.studentId),
+      enrollments.map((e) => e.student.id),
     );
 
     const byStudent = new Map(submissions.map((s) => [s.studentId, s]));
@@ -417,6 +442,7 @@ export class SubmissionService {
           avatarUrl: student.avatarUrl,
         },
         submission: s ? this.formatSubmission(s, grades.get(student.id) ?? null) : null,
+        grade: grades.get(student.id) ?? null,
       };
     });
 
@@ -427,7 +453,8 @@ export class SubmissionService {
         submitted: submitted.length,
         notSubmitted: rows.length - submitted.length,
         late: submitted.filter((r) => r.submission!.isLate).length,
-        graded: submitted.filter((r) => r.submission!.status === SubmissionStatus.GRADED).length,
+        // Đếm theo điểm ghi sổ (gồm cả sinh viên chưa nộp nhưng được nhập điểm trong sổ điểm)
+        graded: rows.filter((r) => r.grade).length,
       },
       window: SubmissionService.computeWindow(assignment),
       rows,
@@ -522,6 +549,8 @@ export class SubmissionService {
       await tx.gradeHistory.create({
         data: {
           gradeId: saved.id,
+          gradeItemId: gradeItem.id,
+          studentId: submission.studentId,
           oldScore: existing?.score ?? null,
           newScore: score,
           oldFeedback: existing?.feedback ?? null,
@@ -542,8 +571,12 @@ export class SubmissionService {
   }
 
   /** Bỏ chấm: xóa điểm (kèm lịch sử) và cho phép sinh viên nộp lại khi còn hạn */
-  async ungrade(courseId: bigint, assignmentId: bigint, submissionId: bigint) {
-    await this.loadAssignment(courseId, assignmentId);
+  async ungrade(courseId: bigint, assignmentId: bigint, submissionId: bigint, actorId: bigint | null = null) {
+    const assignment = await this.loadAssignment(courseId, assignmentId);
+    // Khóa đã lưu trữ là chỉ đọc — đồng bộ với chấm điểm / sửa / xóa điểm trong sổ điểm
+    if (assignment.course.status === CourseStatus.ARCHIVED) {
+      throw new ConflictException(BLOCK_MESSAGES.COURSE_ARCHIVED.replace('nộp bài', 'bỏ chấm điểm'));
+    }
     const submission = await this.prisma.submission.findUnique({
       where: { id: submissionId },
       select: { id: true, assignmentId: true, studentId: true, status: true },
@@ -551,14 +584,39 @@ export class SubmissionService {
     if (!submission || submission.assignmentId !== assignmentId) {
       throw new NotFoundException('Bài nộp không tồn tại');
     }
-    if (submission.status !== SubmissionStatus.GRADED) {
+    // Có điểm trong sổ (kể cả khi trạng thái bài nộp chưa kịp chuyển GRADED do chấm đúng lúc sinh viên nộp) → cho bỏ chấm
+    if (
+      submission.status !== SubmissionStatus.GRADED &&
+      !(await this.hasGrade(this.prisma, assignmentId, submission.studentId))
+    ) {
       throw new ConflictException('Bài nộp chưa được chấm điểm');
     }
 
     await this.prisma.$transaction(async (tx) => {
       const gradeItem = await tx.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } });
       if (gradeItem) {
-        await tx.grade.deleteMany({ where: { gradeItemId: gradeItem.id, studentId: submission.studentId } });
+        const existing = await tx.grade.findUnique({
+          where: { uk_grades_grade_item_student: { gradeItemId: gradeItem.id, studentId: submission.studentId } },
+          select: { id: true, score: true, feedback: true },
+        });
+        if (existing) {
+          // Ghi lại việc bỏ chấm trước khi xóa điểm — lịch sử được giữ (gradeId → null), không mất dấu vết
+          await tx.gradeHistory.create({
+            data: {
+              gradeId: existing.id,
+              gradeItemId: gradeItem.id,
+              studentId: submission.studentId,
+              oldScore: existing.score,
+              newScore: null,
+              oldFeedback: existing.feedback,
+              newFeedback: null,
+              actorType: ActorType.USER,
+              actorId,
+              reason: 'Bỏ chấm bài nộp',
+            },
+          });
+          await tx.grade.delete({ where: { id: existing.id } });
+        }
       }
       await tx.submission.update({ where: { id: submission.id }, data: { status: SubmissionStatus.SUBMITTED } });
     });
@@ -621,7 +679,7 @@ export class SubmissionService {
   }
 }
 
-interface GradeSummary {
+export interface GradeSummary {
   score: string;
   feedback: string | null;
   gradedAt: Date;

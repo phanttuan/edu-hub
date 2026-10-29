@@ -275,7 +275,7 @@ export default function StudentDashboardPage() {
           </section>
 
           <section className="rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-            <SectionHead title="Điểm gần đây" onAction={() => router.push("/student/grades")} />
+            <SectionHead title="Điểm gần đây" onAction={() => router.push("/student/content")} />
             <ul className="space-y-3">
               {studentRecentScores.map((s) => (
                 <li key={s.id} className="flex items-center gap-2.5">

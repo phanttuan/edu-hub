@@ -1,24 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
+import { createPortal } from "react-dom";
+import Link from "next/link";
 import {
-  Calendar,
+  AlertCircle,
+  ArrowRight,
+  BookOpen,
   CheckCircle2,
   Circle,
+  ClipboardList,
   Clock,
   Edit2,
-  Globe,
-  Lock,
+  Flag,
+  Hourglass,
+  Link2,
+  ListChecks,
+  Loader2,
   MapPin,
+  RotateCcw,
+  Star,
   Tag,
+  Timer,
   Trash2,
+  User,
+  Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import type { CalendarEventDto } from "@/lib/types/calendar";
-import {
-  deleteCalendarEvent,
-  updateCalendarEvent,
-} from "@/lib/api/calendar-api";
+import { deleteCalendarEvent, updateCalendarEvent } from "@/lib/api/calendar-api";
+import { deadlineActionLabel, eventSpan } from "./calendar-helpers";
 
 interface CalendarEventDetailModalProps {
   event: CalendarEventDto | null;
@@ -27,6 +40,45 @@ interface CalendarEventDetailModalProps {
   onEdit: (event: CalendarEventDto) => void;
   onDeleted: (eventId: string) => void;
   onTaskToggled?: (updated: CalendarEventDto) => void;
+  /** Đường dẫn tới bài tập / đề kiểm tra của sự kiện hạn nộp (theo vai trò người xem) */
+  activityHref?: (event: CalendarEventDto) => string | null;
+  /** Đường dẫn tới trang khóa học (sự kiện khóa học / lịch cá nhân có gắn thẻ khóa) */
+  courseHref?: (courseId: string) => string;
+  /** Mốc thời gian để xét "đã quá hạn" (truyền từ ngoài, tránh gọi Date.now() khi render) */
+  openedAt?: number;
+  role?: "TEACHER" | "STUDENT";
+}
+
+type Kind = "ASSIGNMENT" | "QUIZ" | "COURSE" | "PERSONAL" | "TASK";
+
+/** Màu đầu popup theo loại — trùng chú thích màu trên lịch */
+const KIND_META: Record<Kind, { label: string; header: string; icon: LucideIcon }> = {
+  ASSIGNMENT: { label: "Bài tập", header: "from-rose-500 to-rose-600", icon: ClipboardList },
+  QUIZ: { label: "Đề kiểm tra", header: "from-violet-500 to-violet-600", icon: ListChecks },
+  COURSE: { label: "Sự kiện khóa học", header: "from-[#0f6cbf] to-[#0c599e]", icon: Users },
+  PERSONAL: { label: "Sự kiện cá nhân", header: "from-emerald-500 to-emerald-600", icon: User },
+  TASK: { label: "Việc cần làm", header: "from-amber-500 to-amber-600", icon: CheckCircle2 },
+};
+
+function kindOf(evt: CalendarEventDto): Kind {
+  if (evt.sourceType === "ASSIGNMENT_DEADLINE") return "ASSIGNMENT";
+  if (evt.sourceType === "QUIZ_DEADLINE") return "QUIZ";
+  if (evt.scope === "COURSE") return "COURSE";
+  return evt.itemType === "TASK" ? "TASK" : "PERSONAL";
+}
+
+const WEEKDAY = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"];
+const p2 = (n: number) => String(n).padStart(2, "0");
+const fmtTime = (d: Date) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const fmtDate = (d: Date) => `${WEEKDAY[d.getDay()]}, ${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
+const fmtScore = (s: string) => (Number.isInteger(Number(s)) ? String(Number(s)) : s);
+
+function timeText(evt: CalendarEventDto): string {
+  const s = new Date(evt.startAt);
+  const e = new Date(evt.endAt);
+  if (evt.withoutDuration || s.getTime() === e.getTime()) return `${fmtDate(s)}, ${fmtTime(s)}`;
+  if (s.toDateString() === e.toDateString()) return `${fmtDate(s)}, ${fmtTime(s)} – ${fmtTime(e)}`;
+  return `${fmtDate(s)}, ${fmtTime(s)} → ${fmtDate(e)}, ${fmtTime(e)}`;
 }
 
 export default function CalendarEventDetailModal({
@@ -36,217 +88,321 @@ export default function CalendarEventDetailModal({
   onEdit,
   onDeleted,
   onTaskToggled,
+  activityHref,
+  courseHref,
+  openedAt,
+  role,
 }: CalendarEventDetailModalProps) {
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [isToggling, setIsToggling] = useState(false);
+  const [busy, setBusy] = useState<"delete" | "toggle" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bàn phím: đưa focus vào popup khi mở, Tab chạy vòng trong popup, đóng thì trả focus về chỗ cũ
+  const dialogRef = useDialogFocus(isOpen && Boolean(event));
 
-  if (!isOpen || !event) return null;
+  // Đổi sự kiện → reset trạng thái xác nhận / lỗi
+  const [prevId, setPrevId] = useState<string | null>(null);
+  if ((event?.id ?? null) !== prevId) {
+    setPrevId(event?.id ?? null);
+    setConfirmDelete(false);
+    setError(null);
+  }
 
-  const start = new Date(event.startAt);
-  const end = new Date(event.endAt);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [isOpen, onClose]);
 
-  const fmtDate = (d: Date) =>
-    `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-  const fmtTime = (d: Date) =>
-    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (!isOpen || !event || typeof document === "undefined") return null;
 
-  const timeString = event.withoutDuration || start.getTime() === end.getTime()
-    ? `${fmtTime(start)}, ngày ${fmtDate(start)}`
-    : fmtDate(start) === fmtDate(end)
-      ? `${fmtTime(start)} - ${fmtTime(end)}, ngày ${fmtDate(start)}`
-      : `${fmtTime(start)} (${fmtDate(start)}) - ${fmtTime(end)} (${fmtDate(end)})`;
+  const kind = kindOf(event);
+  const meta = KIND_META[kind];
+  const HeaderIcon = meta.icon;
+  const isDeadline = kind === "ASSIGNMENT" || kind === "QUIZ";
+  const act = event.activity;
+  const due = new Date(event.startAt).getTime();
+  const isPastDue = isDeadline && openedAt !== undefined && openedAt > 0 && due < openedAt;
+  const isClosed = event.sourceStatus === "CLOSED";
+  const linkedCourse = event.course ?? event.tagCourse;
+  const courseLink = linkedCourse && courseHref ? courseHref(linkedCourse.id) : null;
+  // Hoạt động liên quan do giáo viên gắn vào sự kiện khóa học → đi thẳng tới bài học / bài tập / đề
+  const linked = event.linkedActivity ?? null;
+  const linkedHref =
+    linked && event.courseId && courseHref
+      ? `${courseHref(event.courseId)}/${linked.type === "LESSON" ? "lessons" : linked.type === "ASSIGNMENT" ? "assignments" : "quizzes"}/${linked.id}`
+      : null;
+  const sourceHref = isDeadline && activityHref ? activityHref(event) : linkedHref;
+  const canManage = event.canEdit && event.sourceType === "MANUAL";
+  const displayTitle = act?.title ?? event.title;
+  // Kéo dài sang ngày khác, hoặc là bài tập / đề kiểm tra (mở → hạn chót) → hiển thị 2 dòng Bắt đầu / Kết thúc
+  const span = eventSpan(event);
+  const showSpan = span.multiDay || (isDeadline && Boolean(act));
 
   const handleToggleTask = async () => {
-    if (!event || event.itemType !== "TASK" || isToggling) return;
+    if (event.itemType !== "TASK" || busy) return;
     try {
-      setIsToggling(true);
+      setBusy("toggle");
       setError(null);
-      const updated = await updateCalendarEvent(event.id, {
-        isCompleted: !event.isCompleted,
-      });
+      const updated = await updateCalendarEvent(event.id, { isCompleted: !event.isCompleted });
       onTaskToggled?.(updated);
-    } catch (err: any) {
-      setError(err?.message || "Không thể cập nhật trạng thái");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể cập nhật trạng thái");
     } finally {
-      setIsToggling(false);
+      setBusy(null);
     }
   };
 
   const handleDelete = async () => {
-    if (!event || isDeleting) return;
+    if (busy) return;
     try {
-      setIsDeleting(true);
+      setBusy("delete");
       setError(null);
       await deleteCalendarEvent(event.id);
       onDeleted(event.id);
       onClose();
-    } catch (err: any) {
-      setError(err?.message || "Không thể hủy sự kiện");
-    } finally {
-      setIsDeleting(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể xóa sự kiện");
       setConfirmDelete(false);
+    } finally {
+      setBusy(null);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-      <div className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl bg-white shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 p-5 pb-3">
-          <div className="flex items-center gap-2">
-            {event.sourceType === "ASSIGNMENT_DEADLINE" ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600">
-                Hạn nộp bài tập
-              </span>
-            ) : event.sourceType === "QUIZ_DEADLINE" ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-700">
-                Hạn kiểm tra
-              </span>
-            ) : event.scope === "COURSE" ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
-                <Globe className="h-3 w-3" />
-                Sự kiện khóa học
-              </span>
-            ) : event.itemType === "TASK" ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-                <Lock className="h-3 w-3" />
-                Việc cần làm cá nhân
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
-                <Lock className="h-3 w-3" />
-                Lịch tự học cá nhân
-              </span>
-            )}
+  // Nhãn tình trạng của người xem với hoạt động nguồn
+  // Tô đỏ hạn chót chỉ khi học viên thật sự trễ: đã qua hạn mà chưa nộp / chưa làm (đã chấm, đã nộp → bình thường)
+  const my = act?.my;
+  const pendingOverdue =
+    isPastDue && !isClosed && Boolean(my) && (kind === "ASSIGNMENT" ? my?.state === "NOT_SUBMITTED" : my?.state !== "ATTEMPTED");
 
-            {event.itemType === "TASK" && (
-              <span
-                className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
-                  event.isCompleted
-                    ? "bg-slate-100 text-slate-500"
-                    : "bg-amber-50 text-amber-700"
-                }`}
-              >
-                {event.isCompleted ? "Đã xong" : "Chưa hoàn thành"}
+  const statusChip = (() => {
+    if (!isDeadline) return null;
+    if (isClosed) return { text: "Đã đóng", cls: "bg-white/20 text-white" };
+    if (act?.my) {
+      const m = act.my;
+      if (kind === "ASSIGNMENT") {
+        if (m.state === "GRADED") return { text: "Đã chấm điểm", cls: "bg-white text-emerald-700" };
+        if (m.state === "SUBMITTED") return { text: m.isLate ? "Đã nộp (trễ)" : "Đã nộp", cls: "bg-white text-emerald-700" };
+        return isPastDue
+          ? { text: act.allowLateSubmission ? "Quá hạn · còn nộp trễ" : "Quá hạn", cls: "bg-white text-rose-700" }
+          : { text: "Chưa nộp", cls: "bg-white/20 text-white" };
+      }
+      if (m.inProgress) return { text: "Đang làm dở", cls: "bg-white text-amber-700" };
+      if (m.state === "ATTEMPTED") return { text: `Đã làm ${m.attemptsUsed}/${act.maxAttempts ?? "?"} lượt`, cls: "bg-white text-emerald-700" };
+      return isPastDue ? { text: "Quá hạn", cls: "bg-white text-rose-700" } : { text: "Chưa làm", cls: "bg-white/20 text-white" };
+    }
+    return isPastDue ? { text: "Đã qua hạn", cls: "bg-white/20 text-white" } : { text: "Còn hạn", cls: "bg-white/20 text-white" };
+  })();
+
+  // Nhãn nút đi tới hoạt động (như "Đi tới hoạt động" của Moodle nhưng rõ hành động)
+  // Hạn nộp dùng chung nhãn với danh sách "Mốc thời gian" để hai nơi luôn khớp nhau
+  const goLabel = (() => {
+    if (!isDeadline) {
+      if (!linked) return "";
+      return linked.type === "LESSON" ? "Đi tới bài học" : linked.type === "ASSIGNMENT" ? "Đi tới bài tập" : "Đi tới đề kiểm tra";
+    }
+    const label = deadlineActionLabel(event, role ?? "STUDENT");
+    return label === "Xem" ? "Đi tới hoạt động" : label;
+  })();
+
+  const overview: { icon: LucideIcon; label: string; value: string }[] = [];
+  // Hai mốc mở / hạn chót đã nằm ở dòng Bắt đầu / Kết thúc phía trên → ô tổng quan chỉ còn thông số
+  if (act) {
+    if (act.maxScore) overview.push({ icon: Star, label: "Thang điểm", value: fmtScore(act.maxScore) });
+    if (kind === "QUIZ") {
+      overview.push({ icon: Timer, label: "Thời gian làm", value: act.durationMinutes ? `${act.durationMinutes} phút` : "Không giới hạn" });
+      overview.push({ icon: RotateCcw, label: "Số lượt", value: `${act.maxAttempts ?? 1} lượt` });
+    } else {
+      overview.push({ icon: Hourglass, label: "Nộp trễ", value: act.allowLateSubmission ? "Cho phép" : "Không cho phép" });
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+      {/* Bấm ra ngoài để đóng */}
+      <button
+        type="button"
+        aria-label="Đóng"
+        tabIndex={-1}
+        onClick={onClose}
+        className="absolute inset-0 animate-[confirmFade_150ms_ease-out] cursor-default bg-slate-900/50 backdrop-blur-[3px]"
+      />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="event-detail-title"
+        className="relative flex max-h-[88vh] w-full max-w-lg animate-[confirmPop_180ms_cubic-bezier(0.16,1,0.3,1)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl shadow-slate-900/25"
+      >
+        {/* Đầu popup màu theo loại */}
+        <div className={`relative bg-gradient-to-br px-6 pb-5 pt-5 text-white ${meta.header}`}>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng"
+            className="absolute right-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-lg text-white/80 transition hover:bg-white/15 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <div className="flex flex-wrap items-center gap-2 pr-10 text-[12px] font-semibold uppercase tracking-wide text-white/85">
+            <span className="grid h-6 w-6 place-items-center rounded-md bg-white/20">
+              <HeaderIcon className="h-3.5 w-3.5" />
+            </span>
+            {meta.label}
+            {statusChip && (
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal ${statusChip.cls}`}>{statusChip.text}</span>
+            )}
+            {kind === "TASK" && (
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal ${event.isCompleted ? "bg-white text-emerald-700" : "bg-white/20 text-white"}`}>
+                {event.isCompleted ? "Đã xong" : "Chưa xong"}
               </span>
             )}
           </div>
-
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <h3 id="event-detail-title" className={`mt-2 pr-8 text-[19px] font-bold leading-snug ${event.isCompleted ? "line-through opacity-80" : ""}`}>
+            {displayTitle}
+          </h3>
         </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {error && (
-            <div className="rounded-xl bg-rose-50 p-3 text-xs font-medium text-rose-700">
-              {error}
-            </div>
+            <p className="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-[12.5px] font-medium text-rose-700">
+              <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+            </p>
           )}
 
-          {/* Title & Quick Task Complete Toggle */}
-          <div className="flex items-start gap-3">
-            {event.itemType === "TASK" && event.canEdit && (
-              <button
-                type="button"
-                onClick={handleToggleTask}
-                disabled={isToggling}
-                className="mt-0.5 shrink-0 text-slate-400 hover:text-emerald-600 transition"
-                title={
-                  event.isCompleted
-                    ? "Đánh dấu chưa hoàn thành"
-                    : "Đánh dấu đã hoàn thành"
-                }
-              >
-                {event.isCompleted ? (
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                ) : (
-                  <Circle className="h-5 w-5 text-slate-400 hover:text-emerald-600" />
-                )}
-              </button>
+          {/* Thông tin chính (kiểu Moodle: biểu tượng + dòng thông tin) */}
+          <ul className="space-y-2.5 text-[13.5px] text-slate-700">
+            {showSpan ? (
+              // Tách rõ thời điểm bắt đầu và kết thúc (bài tập / đề kiểm tra: lúc mở và hạn chót)
+              <>
+                <SpanLine
+                  icon={Clock}
+                  label="Bắt đầu"
+                  hint={isDeadline ? (kind === "QUIZ" ? "mở làm bài" : "mở nộp bài") : undefined}
+                  date={span.start}
+                />
+                <SpanLine
+                  icon={Flag}
+                  label="Kết thúc"
+                  hint={isDeadline ? (kind === "QUIZ" ? "hạn làm bài" : "hạn nộp bài") : undefined}
+                  date={span.end}
+                  danger={pendingOverdue}
+                />
+              </>
+            ) : (
+              <InfoLine icon={Clock}>
+                <span className={`font-semibold ${isPastDue && !isClosed ? "text-rose-600" : "text-slate-800"}`}>{timeText(event)}</span>
+              </InfoLine>
             )}
+            {linkedCourse && (
+              <InfoLine icon={kind === "PERSONAL" || kind === "TASK" ? Tag : BookOpen}>
+                {kind === "PERSONAL" || kind === "TASK" ? "Gắn với " : ""}
+                {courseLink ? (
+                  <Link href={courseLink} onClick={onClose} className="font-semibold text-[#0f6cbf] hover:underline">
+                    {linkedCourse.courseCode} · {linkedCourse.name}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-slate-800">
+                    {linkedCourse.courseCode} · {linkedCourse.name}
+                  </span>
+                )}
+              </InfoLine>
+            )}
+            {event.location && <InfoLine icon={MapPin}>{event.location}</InfoLine>}
+            {linked && (
+              <InfoLine icon={Link2}>
+                {linked.type === "LESSON" ? "Bài học" : linked.type === "ASSIGNMENT" ? "Bài tập" : "Đề kiểm tra"}:{" "}
+                {linkedHref ? (
+                  <Link href={linkedHref} onClick={onClose} className="font-semibold text-[#0f6cbf] hover:underline">
+                    {linked.title}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-slate-800">{linked.title}</span>
+                )}
+                {linked.status === "DRAFT" && (
+                  <span className="ml-1.5 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">Nháp — học viên chưa thấy</span>
+                )}
+              </InfoLine>
+            )}
+          </ul>
 
-            <h3
-              className={`text-base font-bold text-slate-800 ${
-                event.isCompleted ? "line-through text-slate-400" : ""
-              }`}
-            >
-              {event.title}
-            </h3>
-          </div>
-
-          {/* Time */}
-          <div className="flex items-center gap-2.5 text-xs text-slate-600">
-            <Clock className="h-4 w-4 text-slate-400 shrink-0" />
-            <span className="font-medium">{timeString}</span>
-          </div>
-
-          {/* Course Info */}
-          {event.scope === "COURSE" && event.course && (
-            <div className="flex items-center gap-2.5 text-xs text-slate-600">
-              <Globe className="h-4 w-4 text-blue-500 shrink-0" />
-              <span>
-                Khóa học:{" "}
-                <strong className="text-slate-800">
-                  {event.course.courseCode} - {event.course.name}
-                </strong>
-              </span>
+          {/* Tổng quan hoạt động nguồn (bài tập / đề kiểm tra) */}
+          {overview.length > 0 && (
+            <div className="mt-4 space-y-2">
+              {/* Một hàng thông số đều cột (bài tập: 2 ô, đề kiểm tra: 3 ô) */}
+              <div className={`grid gap-2 ${overview.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+                {overview.map((o) => (
+                  <div key={o.label} className="rounded-xl border border-slate-200 px-3 py-2">
+                    <p className="flex items-center gap-1 text-[11.5px] font-semibold text-slate-500">
+                      <o.icon className="h-3.5 w-3.5" /> {o.label}
+                    </p>
+                    <p className="mt-0.5 text-[13px] font-bold tabular-nums text-slate-800">{o.value}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          {/* Tag Course Info */}
-          {event.scope === "PERSONAL" && event.tagCourse && (
-            <div className="flex items-center gap-2.5 text-xs text-slate-600">
-              <Tag className="h-4 w-4 text-emerald-500 shrink-0" />
-              <span>
-                Thẻ môn học:{" "}
-                <strong className="text-slate-800">
-                  {event.tagCourse.courseCode} - {event.tagCourse.name}
-                </strong>
-              </span>
+          {/* Giáo viên: tiến độ nộp / làm bài của lớp */}
+          {act?.stats && (
+            <div className="mt-3 rounded-xl border border-slate-200 px-3.5 py-3">
+              <div className="flex items-center justify-between text-[12.5px]">
+                <span className="font-semibold text-slate-600">{kind === "ASSIGNMENT" ? "Học viên đã nộp bài" : "Học viên đã làm bài"}</span>
+                <span className="font-bold tabular-nums text-slate-800">
+                  {act.stats.done}/{act.stats.total}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-[#0f6cbf]"
+                  style={{ width: `${act.stats.total ? Math.round((act.stats.done / act.stats.total) * 100) : 0}%` }}
+                />
+              </div>
             </div>
           )}
 
-          {/* Location */}
-          {event.location && (
-            <div className="flex items-start gap-2.5 text-xs text-slate-600">
-              <MapPin className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
-              <span>{event.location}</span>
+          {/* Mô tả / hướng dẫn */}
+          {(act?.descriptionHtml || event.description) && (
+            <div className="mt-4">
+              <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-slate-400">{isDeadline ? "Mô tả hoạt động" : "Ghi chú"}</p>
+              {act?.descriptionHtml ? (
+                <div
+                  className="prose prose-sm max-h-64 max-w-none overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-[13.5px] leading-relaxed text-slate-700"
+                  dangerouslySetInnerHTML={{ __html: act.descriptionHtml }}
+                />
+              ) : (
+                <p className="whitespace-pre-wrap rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-[13.5px] leading-relaxed text-slate-700">
+                  {event.description}
+                </p>
+              )}
             </div>
           )}
 
-          {/* Description */}
-          {event.description && (
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-              {event.description}
-            </div>
-          )}
-
-          {/* Confirmation Box for Deletion */}
+          {/* Xác nhận xóa */}
           {confirmDelete && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-2">
-              <p className="text-xs font-semibold text-rose-800">
-                Bạn có chắc chắn muốn hủy sự kiện này không?
-              </p>
-              <div className="flex gap-2">
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3.5">
+              <p className="text-[13px] font-semibold text-rose-800">{kind === "TASK" ? "Xóa việc cần làm này?" : "Xóa sự kiện này?"} Thao tác không thể hoàn tác.</p>
+              <div className="mt-2.5 flex gap-2">
                 <button
                   type="button"
                   onClick={handleDelete}
-                  disabled={isDeleting}
-                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition"
+                  disabled={busy !== null}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
                 >
-                  {isDeleting ? "Đang hủy..." : "Xác nhận hủy"}
+                  {busy === "delete" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {kind === "TASK" ? "Xóa việc" : "Xóa sự kiện"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 transition hover:bg-slate-50"
                 >
                   Không
                 </button>
@@ -255,45 +411,117 @@ export default function CalendarEventDetailModal({
           )}
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex items-center justify-between border-t border-slate-100 p-4">
-          <div>
-            {event.canEdit && event.sourceType === "MANUAL" && !confirmDelete && (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 transition"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Hủy sự kiện
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {event.canEdit && event.sourceType === "MANUAL" && (
+        {/* Chân popup */}
+        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-3">
+          {canManage && !confirmDelete && (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] font-semibold text-rose-600 transition hover:bg-rose-50"
+            >
+              <Trash2 className="h-4 w-4" /> Xóa
+            </button>
+          )}
+          {kind === "TASK" && event.canEdit && (
+            <button
+              type="button"
+              onClick={handleToggleTask}
+              disabled={busy !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-60"
+            >
+              {busy === "toggle" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : event.isCompleted ? (
+                <Circle className="h-4 w-4" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              )}
+              {event.isCompleted ? "Đánh dấu chưa xong" : "Đánh dấu đã xong"}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            {canManage && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   onEdit(event);
                 }}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"
               >
-                <Edit2 className="h-3.5 w-3.5" />
-                Chỉnh sửa
+                <Edit2 className="h-4 w-4" /> Chỉnh sửa
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition"
-            >
-              Đóng
-            </button>
+            {/* Sự kiện khóa học chưa gắn hoạt động: nút phụ mở trang khóa học */}
+            {!sourceHref && kind === "COURSE" && courseLink && (
+              <Link
+                href={courseLink}
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0f6cbf] bg-white px-3.5 py-2 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+              >
+                <BookOpen className="h-4 w-4" /> Mở khóa học
+              </Link>
+            )}
+            {/* Nút chính đi thẳng tới hoạt động: hạn bài tập / đề, hoặc hoạt động giáo viên gắn vào sự kiện */}
+            {sourceHref ? (
+              <Link
+                href={sourceHref}
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#0c599e]"
+              >
+                {goLabel} <ArrowRight className="h-4 w-4" />
+              </Link>
+            ) : (
+              !canManage && !(kind === "COURSE" && courseLink) && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  Đóng
+                </button>
+              )
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
+  );
+}
+
+function InfoLine({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-3">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+      <span className="min-w-0">{children}</span>
+    </li>
+  );
+}
+
+/** Dòng mốc Bắt đầu / Kết thúc */
+function SpanLine({
+  icon,
+  label,
+  hint,
+  date,
+  danger,
+}: {
+  icon: LucideIcon;
+  label: string;
+  hint?: string;
+  date: Date;
+  danger?: boolean;
+}) {
+  return (
+    <InfoLine icon={icon}>
+      <span className="text-slate-500">
+        {label}
+        {hint && <span className="text-slate-400"> ({hint})</span>}:
+      </span>{" "}
+      <span className={`whitespace-nowrap font-semibold ${danger ? "text-rose-600" : "text-slate-800"}`}>
+        {fmtDate(date)}, {fmtTime(date)}
+      </span>
+    </InfoLine>
   );
 }

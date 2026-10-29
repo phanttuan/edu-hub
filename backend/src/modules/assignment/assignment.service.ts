@@ -199,13 +199,17 @@ export class AssignmentService {
     assignmentId: bigint,
     viewer: AssignmentViewer,
   ) {
-    const assignment = await this.prisma.assignment.findUnique({
+    const found = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
+      include: { gradeItem: { select: { id: true } } },
     });
 
-    if (!assignment || assignment.courseId !== courseId) {
+    if (!found || found.courseId !== courseId) {
       throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
     }
+    // Đầu điểm trong sổ điểm → giao diện mở được lịch sử điểm ngay tại trang bài tập
+    const { gradeItem, ...assignment } = found;
+    const gradeItemId = gradeItem?.id;
 
     if (viewer.role === UserRole.STUDENT) {
       if (assignment.status === ActivityStatus.DRAFT) {
@@ -224,11 +228,12 @@ export class AssignmentService {
       });
 
       return this.formatAssignment(assignment, {
+        gradeItemId,
         mySubmission: toMySubmission(submission ?? undefined),
       });
     }
 
-    return this.formatAssignment(assignment);
+    return this.formatAssignment(assignment, { gradeItemId });
   }
 
   /**
@@ -325,6 +330,17 @@ export class AssignmentService {
 
     if (dto.maxScore !== undefined) {
       const newMaxScore = new Prisma.Decimal(dto.maxScore);
+      // Không cho hạ thang điểm thấp hơn điểm đã chấm → tránh điểm vượt thang (vd. 88/10) làm sai điểm tổng kết
+      const highest = await this.prisma.grade.aggregate({
+        where: { gradeItem: { assignmentId } },
+        _max: { score: true },
+      });
+      if (highest._max.score && highest._max.score.greaterThan(newMaxScore)) {
+        throw new ConflictException(
+          `Đã có điểm ${highest._max.score.toFixed(2)} cao hơn thang điểm mới ${newMaxScore.toFixed(2)}. ` +
+            'Hãy sửa các điểm này trước khi hạ thang điểm.',
+        );
+      }
       const updated = await this.prisma.$transaction(async (tx) => {
         const updatedAssignment = await tx.assignment.update({
           where: { id: assignmentId },

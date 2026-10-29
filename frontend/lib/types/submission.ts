@@ -63,8 +63,16 @@ export interface SubmissionFileRulesDto {
 }
 
 /** GET /courses/:courseId/assignments/:assignmentId/submission */
+/** Điểm ghi sổ của sinh viên cho bài tập (có thể có khi chưa nộp: giáo viên nhập trong sổ điểm) */
+export interface AssignmentGradeDto {
+  score: string;
+  feedback: string | null;
+  gradedAt: string;
+}
+
 export interface MySubmissionResponse {
   submission: SubmissionDto | null;
+  grade: AssignmentGradeDto | null;
   window: SubmissionWindowDto;
   rules: SubmissionFileRulesDto;
   serverTime: string;
@@ -82,5 +90,5 @@ export interface SubmissionSummaryDto {
 export interface TeacherSubmissionListResponse {
   summary: SubmissionSummaryDto;
   window: SubmissionWindowDto;
-  rows: { student: SubmissionStudentDto; submission: SubmissionDto | null }[];
+  rows: { student: SubmissionStudentDto; submission: SubmissionDto | null; grade: AssignmentGradeDto | null }[];
 }

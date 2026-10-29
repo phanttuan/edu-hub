@@ -31,7 +31,6 @@ interface NavItem {
 const NAV: NavItem[] = [
   { id: "home", label: "Tổng quan", icon: "home", href: "/student" },
   { id: "content", label: "Khóa học", icon: "content", href: "/student/content" },
-  { id: "grades", label: "Sổ điểm", icon: "gradebook", href: "/student/grades" },
   { id: "notifs", label: "Thông báo", icon: "bell", href: "/student/notifications" },
   { id: "schedule", label: "Lịch", icon: "calendar", href: "/student/schedule" },
 ];

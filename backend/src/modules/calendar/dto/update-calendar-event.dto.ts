@@ -3,19 +3,22 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
-  IsNumberString,
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import {
   CalendarEventScope,
   CalendarItemType,
 } from '../../../generated/prisma/enums.js';
+import { LINKED_ACTIVITY_TYPES, type LinkedActivityType } from './create-calendar-event.dto.js';
 
 export class UpdateCalendarEventDto {
   @IsOptional()
@@ -38,11 +41,11 @@ export class UpdateCalendarEventDto {
   itemType?: CalendarItemType;
 
   @IsOptional()
-  @IsNumberString({}, { message: 'Mã khóa học (courseId) không hợp lệ' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã khóa học (courseId) không hợp lệ' })
   courseId?: string | null;
 
   @IsOptional()
-  @IsNumberString({}, { message: 'Mã thẻ khóa học (tagCourseId) không hợp lệ' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã thẻ khóa học (tagCourseId) không hợp lệ' })
   tagCourseId?: string | null;
 
   @IsOptional()
@@ -83,4 +86,15 @@ export class UpdateCalendarEventDto {
   @IsOptional()
   @IsBoolean({ message: 'Trạng thái hoàn thành (isCompleted) phải là boolean' })
   isCompleted?: boolean;
+
+  /** Hoạt động liên quan: không gửi → giữ nguyên; null → bỏ liên kết */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsIn(LINKED_ACTIVITY_TYPES, { message: 'Loại hoạt động liên quan phải là LESSON, ASSIGNMENT hoặc QUIZ' })
+  linkedType?: LinkedActivityType | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Matches(/^[1-9]\d*$/, { message: 'Mã hoạt động liên quan không hợp lệ' })
+  linkedId?: string | null;
 }

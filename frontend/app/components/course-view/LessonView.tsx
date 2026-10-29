@@ -205,7 +205,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
     const updated = formatDate(lesson.updatedAt);
     if (updated) stats.push({ dot: "slate", label: `Cập nhật ${updated}` });
     if (role === "STUDENT" && isCompleted) stats.push({ icon: Check, highlight: true, label: "Đã hoàn thành" });
-    if (isArchived) stats.push({ dot: "slate", label: "Khóa học đã lưu trữ (chỉ đọc)" });
+    if (isArchived) stats.push({ dot: "slate", label: role === "TEACHER" ? "Khóa học đã lưu trữ (chỉ đọc)" : "Khóa học đã lưu trữ" });
     return stats;
   };
 
@@ -252,13 +252,13 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         const showPageAside = role === "TEACHER" || (page && page.headings.length > 0);
         return (
           <div className={showPageAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
-            <article className="rounded-2xl border border-slate-200/90 bg-white px-6 py-8 shadow-xs sm:px-10 lg:px-14 lg:py-12">
+            <article className="rounded-2xl border border-slate-200/90 bg-white px-6 py-8 shadow-xs sm:px-8 lg:px-10 lg:py-10">
               {lesson.description && (
                 <div className="mb-8 rounded-xl border-l-4 border-[#0f6cbf] bg-blue-50/60 px-5 py-4">
                   <RichContent html={lesson.description} className="!text-[14.5px] text-slate-700" />
                 </div>
               )}
-              <RichContent html={page?.html} className="mx-auto max-w-[920px] !text-[16px] !leading-[1.8]" />
+              <RichContent html={page?.html} className="!text-[16px] !leading-[1.8]" />
             </article>
 
             {showPageAside && (

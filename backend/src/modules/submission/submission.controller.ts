@@ -172,6 +172,7 @@ export class SubmissionController {
       req.course!.id,
       parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
       parseId(submissionIdParam, 'Mã bài nộp (submissionId)'),
+      BigInt(req.user!.id),
     );
     return { message: 'Đã bỏ chấm bài nộp', data };
   }

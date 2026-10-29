@@ -105,7 +105,7 @@ export default function StudentContentPage() {
       searchValue={topSearch}
       onSearchChange={setTopSearch}
     >
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto w-full">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

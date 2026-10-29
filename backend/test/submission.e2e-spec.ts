@@ -340,6 +340,17 @@ describe('Student Submission (E2E)', () => {
     expect(ungraded.body.data).toMatchObject({ status: SubmissionStatus.SUBMITTED, score: null });
     const editAgain = await request(server).put(submissionUrl(assignmentId)).set('Authorization', `Bearer ${student.token}`).field('content', '<p>Sửa</p>');
     expect(editAgain.status).toBe(200);
+
+    // Khóa đã lưu trữ là chỉ đọc: bỏ chấm cũng bị chặn (409), điểm giữ nguyên
+    expect((await request(server).put(gradeUrl).set('Authorization', `Bearer ${teacher.token}`).send({ score: 7 })).status).toBe(200);
+    await prisma.course.update({ where: { id: courseId }, data: { status: 'ARCHIVED' } });
+    try {
+      const blocked = await request(server).delete(gradeUrl).set('Authorization', `Bearer ${teacher.token}`);
+      expect(blocked.status).toBe(409);
+      expect(await prisma.grade.count({ where: { gradeItemId: gradeItem.id } })).toBe(1);
+    } finally {
+      await prisma.course.update({ where: { id: courseId }, data: { status: 'ACTIVE' } });
+    }
   });
 
   it('8. Tải toàn bộ tệp bài nộp: trả về .zip (tệp không có trên Cloudinary được ghi vào README)', async () => {

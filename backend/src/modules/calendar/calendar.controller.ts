@@ -53,6 +53,23 @@ export class CalendarController {
     };
   }
 
+  /** Giáo viên chủ khóa học: hoạt động (bài học / bài tập / đề kiểm tra) có thể gắn vào sự kiện khóa học */
+  @Get('linkable-activities')
+  async listLinkableActivities(
+    @Req() req: RequestWithUser,
+    @Query('courseId') courseIdParam: string,
+  ) {
+    const trimmed = (courseIdParam ?? '').trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) {
+      throw new BadRequestException('Mã khóa học (courseId) không hợp lệ hoặc bị thiếu');
+    }
+    const data = await this.calendarService.listLinkableActivities(
+      { id: BigInt(req.user!.id), role: req.user!.role },
+      BigInt(trimmed),
+    );
+    return { message: 'Lấy danh sách hoạt động thành công', data };
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async createEvent(

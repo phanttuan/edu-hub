@@ -35,6 +35,9 @@ describe('AssignmentService', () => {
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
     };
+    grade: {
+      aggregate: ReturnType<typeof vi.fn>;
+    };
     submission: {
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
@@ -84,6 +87,10 @@ describe('AssignmentService', () => {
       gradeItem: {
         create: vi.fn(),
         update: vi.fn(),
+      },
+      // Mặc định chưa có điểm nào → đổi thang điểm thoải mái
+      grade: {
+        aggregate: vi.fn().mockResolvedValue({ _max: { score: null } }),
       },
       submission: {
         findUnique: vi.fn(),
@@ -349,6 +356,15 @@ describe('AssignmentService', () => {
         }),
       });
       expect(result.allowLateSubmission).toBe(true);
+    });
+
+    it('rejects lowering maxScore below an existing grade (409) and does not touch GradeItem', async () => {
+      prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
+      prisma.grade.aggregate.mockResolvedValue({ _max: { score: new Prisma.Decimal(88) } });
+      await expect(
+        service.update(teacherId, courseId, assignmentId, { maxScore: 10 }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.gradeItem.update).not.toHaveBeenCalled();
     });
 
     it('should update both assignment and GradeItem.maxScore in transaction when maxScore changes', async () => {

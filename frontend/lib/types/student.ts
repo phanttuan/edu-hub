@@ -127,19 +127,6 @@ export interface AssignmentComment {
   text: string;
 }
 
-export interface GradeRow {
-  code: string;
-  name: string;
-  teacher: string;
-  credits: number;
-  midterm: number | null;
-  final: number | null;
-  total: number | null;
-  result: "pass" | "ongoing";
-  icon: string;
-  detail: { label: string; ratio: string; score: number | null; max: number; note: string }[];
-}
-
 export interface StudentInboxItem {
   id: string;
   title: string;
