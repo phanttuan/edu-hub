@@ -83,6 +83,8 @@ describe('SubmissionService', () => {
       findUnique: ReturnType<typeof vi.fn>;
       upsert: ReturnType<typeof vi.fn>;
       deleteMany: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
     };
     gradeHistory: { create: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
@@ -117,6 +119,8 @@ describe('SubmissionService', () => {
         findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({ id: 77n }),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+        delete: vi.fn().mockResolvedValue({ id: 77n }),
+        count: vi.fn().mockResolvedValue(0),
       },
       gradeHistory: { create: vi.fn() },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
@@ -177,7 +181,7 @@ describe('SubmissionService', () => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow({ status: SubmissionStatus.GRADED }));
       prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
       prisma.grade.findMany.mockResolvedValue([
-        { studentId, score: { toFixed: () => '8.50' }, feedback: '<p>Khá tốt</p>', updatedAt: now },
+        { studentId, score: { toFixed: () => '8.50' }, feedback: '<p>Khá tốt</p>', gradedAt: now },
       ]);
 
       const res = await service.getMySubmission(courseId, assignmentId, studentId);
@@ -399,11 +403,15 @@ describe('SubmissionService', () => {
   });
 
   describe('ungrade', () => {
-    it('xóa điểm và trả bài nộp về SUBMITTED; chưa chấm → 409', async () => {
+    it('xóa điểm (giữ lịch sử "Bỏ chấm") và trả bài nộp về SUBMITTED; chưa chấm → 409', async () => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow({ status: SubmissionStatus.GRADED }));
       prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
-      await service.ungrade(courseId, assignmentId, 900n);
-      expect(prisma.grade.deleteMany).toHaveBeenCalledWith({ where: { gradeItemId: 5n, studentId } });
+      prisma.grade.findUnique.mockResolvedValue({ id: 77n, score: new Prisma.Decimal(8), feedback: '<p>ok</p>' });
+      await service.ungrade(courseId, assignmentId, 900n, 10n);
+      expect(prisma.gradeHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ gradeId: 77n, gradeItemId: 5n, studentId, newScore: null, actorId: 10n, reason: 'Bỏ chấm bài nộp' }),
+      });
+      expect(prisma.grade.delete).toHaveBeenCalledWith({ where: { id: 77n } });
       expect(prisma.submission.update).toHaveBeenCalledWith({ where: { id: 900n }, data: { status: SubmissionStatus.SUBMITTED } });
 
       prisma.submission.findUnique.mockResolvedValue(submissionRow());

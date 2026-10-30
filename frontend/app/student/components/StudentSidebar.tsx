@@ -5,9 +5,7 @@ import Link from "next/link";
 import {
   Bell,
   BookOpen,
-  CalendarDays,
-  CheckSquare,
-  ChevronDown,
+  CalendarDays,  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -19,7 +17,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-type NavIcon = "home" | "classes" | "content" | "assignment" | "quiz" | "gradebook" | "bell" | "calendar" | "profile";
+type NavIcon = "home" | "classes" | "content" | "assignment" | "gradebook" | "bell" | "calendar" | "profile";
 
 interface NavItem {
   id: string;
@@ -33,7 +31,6 @@ interface NavItem {
 const NAV: NavItem[] = [
   { id: "home", label: "Tổng quan", icon: "home", href: "/student" },
   { id: "content", label: "Khóa học", icon: "content", href: "/student/content" },
-  { id: "grades", label: "Sổ điểm", icon: "gradebook", href: "/student/grades" },
   { id: "notifs", label: "Thông báo", icon: "bell", href: "/student/notifications" },
   { id: "schedule", label: "Lịch", icon: "calendar", href: "/student/schedule" },
 ];
@@ -42,9 +39,7 @@ const ICON_MAP: Record<NavIcon, LucideIcon> = {
   home: Home,
   classes: Users,
   content: NotebookPen,
-  assignment: ClipboardList,
-  quiz: CheckSquare,
-  gradebook: BookOpen,
+  assignment: ClipboardList,  gradebook: BookOpen,
   bell: Bell,
   calendar: CalendarDays,
   profile: User,

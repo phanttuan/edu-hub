@@ -5,14 +5,20 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Archive,
+  Check,
+  CheckCircle2,
+  CheckSquare,
   ClipboardList,
   Eye,
   EyeOff,
   FilePen,
   Lightbulb,
+  ListChecks,
   PencilLine,
+  Plus,
   RefreshCw,
   Save,
+  Search,
   ExternalLink,
   FileText,
   Loader2,
@@ -46,6 +52,28 @@ import {
   updateAssignment,
 } from "@/lib/api/assignment-api";
 import {
+  addQuizQuestion,
+  createQuestionBankQuestion,
+  createQuiz,
+  fetchQuestionBank,
+  fetchQuestionSets,
+  fetchQuizDetail,
+  formatQuizApiError,
+  publishQuiz,
+  removeQuizQuestion,
+  updateQuiz,
+  updateQuizQuestion,
+} from "@/lib/api/quiz-api";
+import type {
+  QuestionBankQuestionDto,
+  QuestionSetDto,
+  QuestionTypeKey,
+  QuizQuestionDto,
+  QuizStatus,
+  AttemptGradingMethod,
+} from "@/lib/types/quiz";
+import { ATTEMPT_GRADING_OPTIONS } from "@/lib/quiz-utils";
+import {
   CHOOSER_ITEMS,
   DISPLAY_OPTIONS,
   LESSON_TYPE_META,
@@ -61,7 +89,7 @@ import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import ActivityChooser from "./ActivityChooser";
 import CourseHero, { HeroButton } from "./CourseHero";
 
-export type EditorActivityType = LessonTypeKey | "ASSIGNMENT";
+export type EditorActivityType = LessonTypeKey | "ASSIGNMENT" | "QUIZ";
 
 const ASSIGNMENT_ITEM: ChooserItem = {
   key: "assign",
@@ -73,6 +101,27 @@ const ASSIGNMENT_ITEM: ChooserItem = {
   icon: ClipboardList,
   iconClass: "bg-pink-50 text-pink-600",
 };
+
+const QUIZ_ITEM: ChooserItem = {
+  key: "quiz",
+  type: null,
+  category: "activity",
+  label: "Đề kiểm tra",
+  summary:
+    "Bài kiểm tra trắc nghiệm có thời gian, chấm điểm tự động và đồng bộ vào sổ điểm.",
+  icon: CheckSquare,
+  iconClass: "bg-pink-50 text-pink-600",
+};
+
+/** Câu hỏi đang nằm trong đề (đã lưu trên máy chủ hoặc vừa chọn từ ngân hàng) */
+interface ChosenQuizQuestion {
+  quizQuestionId?: string;
+  questionId: string;
+  content: string;
+  questionType: QuestionTypeKey;
+  choices: Array<{ content: string; isCorrect: boolean }>;
+  maxScore: string;
+}
 
 function toDatetimeLocalValue(iso?: string | null): string {
   const date = iso ? new Date(iso) : new Date();
@@ -127,6 +176,13 @@ const TYPE_TIPS: Record<EditorActivityType, string[]> = {
     "Chọn 'Lưu bản nháp' nếu bài tập chưa sẵn sàng hiển thị cho sinh viên.",
     "Bài tập đã xuất bản vẫn chỉnh sửa được (gia hạn, bật nộp trễ, đổi hình thức nộp…); chỉ bài tập đã đóng mới bị khóa.",
   ],
+  QUIZ: [
+    "Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản.",
+    "Câu hỏi được sao lưu (snapshot) tại thời điểm thêm vào đề — sửa ngân hàng sau đó không làm thay đổi đề đã tạo.",
+    "Chỉ đề ở trạng thái nháp (DRAFT) mới được sửa câu hỏi, đổi topic hoặc xóa.",
+    "Khi xuất bản, tổng điểm các câu hỏi được chốt vào sổ điểm nếu bật chấm điểm.",
+    "Tắt chấm điểm với bài khảo sát/luyện tập — hệ thống sẽ không tạo cột điểm.",
+  ],
 };
 
 /** Nút chuyển Soạn thảo / Xem trước cho nội dung HTML */
@@ -175,6 +231,7 @@ interface LessonEditorProps {
   /** Chỉnh sửa */
   lessonId?: string;
   assignmentId?: string;
+  quizId?: string;
 }
 
 const selectClass =
@@ -186,21 +243,26 @@ export default function LessonEditor({
   type: typeFromQuery,
   lessonId,
   assignmentId,
+  quizId,
 }: LessonEditorProps) {
   const router = useRouter();
   const confirm = useConfirm();
-  const isAssignment = typeFromQuery === "ASSIGNMENT" || Boolean(assignmentId);
-  const isEdit = Boolean(lessonId) || Boolean(assignmentId);
+  const isQuiz = typeFromQuery === "QUIZ" || Boolean(quizId);
+  const isAssignment =
+    typeFromQuery === "ASSIGNMENT" || Boolean(assignmentId);
+  const isEdit = Boolean(lessonId) || Boolean(assignmentId) || Boolean(quizId);
   const coursePath = coursePathOf("TEACHER", courseId);
   const { course } = useCourseContent(courseId);
 
   const [lesson, setLesson] = useState<LessonDto | null>(null);
   const [loadError, setLoadError] = useState("");
-  const type: EditorActivityType | undefined = isAssignment
-    ? "ASSIGNMENT"
-    : isEdit
-      ? lesson?.type
-      : typeFromQuery;
+  const type: EditorActivityType | undefined = isQuiz
+    ? "QUIZ"
+    : isAssignment
+      ? "ASSIGNMENT"
+      : isEdit
+        ? lesson?.type
+        : typeFromQuery;
 
   // Giá trị form
   const [moduleId, setModuleId] = useState(sectionId ?? "");
@@ -227,6 +289,65 @@ export default function LessonEditor({
   const [allowLateSubmission, setAllowLateSubmission] = useState(false);
   // Trạng thái bài tập đang chỉnh sửa — bài đã xuất bản thì nhắc rằng thay đổi có hiệu lực ngay với sinh viên
   const [assignmentStatus, setAssignmentStatus] = useState<"DRAFT" | "PUBLISHED" | "CLOSED" | null>(null);
+
+  // Trường riêng cho Đề kiểm tra
+  const [quizStatus, setQuizStatus] = useState<QuizStatus | null>(null);
+  const [quizInstructions, setQuizInstructions] = useState("");
+  const [quizDuration, setQuizDuration] = useState("45");
+  const [quizMaxAttempts, setQuizMaxAttempts] = useState("1");
+  const [quizScoring, setQuizScoring] = useState(true);
+  const [quizShowAnswers, setQuizShowAnswers] = useState(false);
+  // Cách tính điểm khi làm nhiều lượt + trộn đề theo từng lượt
+  const [quizAttemptGrading, setQuizAttemptGrading] = useState<AttemptGradingMethod>("HIGHEST");
+  const [quizShuffleQuestions, setQuizShuffleQuestions] = useState(false);
+  const [quizShuffleChoices, setQuizShuffleChoices] = useState(false);
+  const [quizTab, setQuizTab] = useState<"config" | "questions">("config");
+  const [chosenQuestions, setChosenQuestions] = useState<ChosenQuizQuestion[]>([]);
+  const [removedQuizQuestionIds, setRemovedQuizQuestionIds] = useState<string[]>([]);
+  const [bankQuestions, setBankQuestions] = useState<QuestionBankQuestionDto[]>([]);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankLoaded, setBankLoaded] = useState(false);
+  const [bankSearch, setBankSearch] = useState("");
+  const [bankSets, setBankSets] = useState<QuestionSetDto[]>([]);
+  const [bankSetFilter, setBankSetFilter] = useState("all");
+  const [newQuestionOpen, setNewQuestionOpen] = useState(false);
+  const [newQuestionContent, setNewQuestionContent] = useState("");
+  const [newQuestionType, setNewQuestionType] = useState<QuestionTypeKey>("SINGLE");
+  const [newQuestionScore, setNewQuestionScore] = useState("1");
+  const [newQuestionSetId, setNewQuestionSetId] = useState("");
+  const [newQuestionChoices, setNewQuestionChoices] = useState([
+    { content: "", isCorrect: true },
+    { content: "", isCorrect: false },
+  ]);
+  const [newQuestionError, setNewQuestionError] = useState("");
+  const [creatingQuestion, setCreatingQuestion] = useState(false);
+
+  const changeNewQuestionType = (next: QuestionTypeKey) => {
+    setNewQuestionType(next);
+    if (next === "SINGLE") {
+      setNewQuestionChoices((prev) => {
+        const firstCorrect = prev.findIndex((choice) => choice.isCorrect);
+        const keep = firstCorrect >= 0 ? firstCorrect : 0;
+        return prev.map((choice, index) => ({
+          ...choice,
+          isCorrect: index === keep,
+        }));
+      });
+    }
+  };
+
+  const toggleNewQuestionCorrect = (index: number) => {
+    setNewQuestionChoices((prev) =>
+      prev.map((choice, choiceIndex) => {
+        if (newQuestionType === "SINGLE") {
+          return { ...choice, isCorrect: choiceIndex === index };
+        }
+        return choiceIndex === index
+          ? { ...choice, isCorrect: !choice.isCorrect }
+          : choice;
+      }),
+    );
+  };
 
   // Tệp
   const [existingFiles, setExistingFiles] = useState<ResourceDto[]>([]);
@@ -290,6 +411,75 @@ export default function LessonEditor({
     };
   }, [courseId, assignmentId]);
 
+  // Tải đề kiểm tra cần chỉnh sửa
+  useEffect(() => {
+    if (!quizId) return;
+    let active = true;
+    fetchQuizDetail(courseId, quizId)
+      .then((quiz) => {
+        if (!active) return;
+        setModuleId(quiz.moduleId);
+        setTitle(quiz.title);
+        setQuizInstructions(quiz.instructions ?? "");
+        setOpenAt(toDatetimeLocalValue(quiz.openAt));
+        setDueAt(toDatetimeLocalValue(quiz.dueAt));
+        setQuizDuration(quiz.durationMinutes ? String(quiz.durationMinutes) : "");
+        setQuizMaxAttempts(String(quiz.maxAttempts ?? 1));
+        setQuizScoring(quiz.scoringEnabled);
+        setQuizShowAnswers(quiz.showAnswersAfterSubmit);
+        setQuizAttemptGrading(quiz.attemptGrading ?? "HIGHEST");
+        setQuizShuffleQuestions(quiz.shuffleQuestions ?? false);
+        setQuizShuffleChoices(quiz.shuffleChoices ?? false);
+        setQuizStatus(quiz.status);
+        setVisible(quiz.status === "PUBLISHED");
+        setChosenQuestions(
+          (quiz.questions ?? []).map((question: QuizQuestionDto) => ({
+            quizQuestionId: question.id,
+            questionId: question.questionId,
+            content: question.questionSnapshot.content,
+            questionType: question.questionSnapshot.questionType,
+            choices: (question.questionSnapshot.choices ?? []).map((choice) => ({
+              content: choice.content,
+              isCorrect: choice.isCorrect,
+            })),
+            maxScore: String(Number(question.maxScore) || question.maxScore),
+          })),
+        );
+      })
+      .catch((err) =>
+        active &&
+        setLoadError((err as Error)?.message || "Không tải được thông tin đề kiểm tra"),
+      );
+    return () => {
+      active = false;
+    };
+  }, [courseId, quizId]);
+
+  // Tải ngân hàng câu hỏi khi mở tab câu hỏi của đề kiểm tra
+  useEffect(() => {
+    if (!isQuiz || bankLoaded || quizTab !== "questions") return;
+    let active = true;
+    // Đẩy setState sang microtask để không tạo render dây chuyền ngay trong effect
+    void Promise.resolve().then(() => {
+      if (active) setBankLoading(true);
+    });
+    Promise.all([fetchQuestionBank(), fetchQuestionSets()])
+      .then(([questions, sets]) => {
+        if (!active) return;
+        setBankQuestions(questions);
+        setBankSets(sets);
+        setBankLoaded(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setSubmitError(formatQuizApiError(err, "Không tải được ngân hàng câu hỏi"));
+      })
+      .finally(() => active && setBankLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [isQuiz, bankLoaded, quizTab]);
+
   // Cảnh báo khi rời trang mà chưa lưu
   useEffect(() => {
     if (!dirty) return;
@@ -300,8 +490,37 @@ export default function LessonEditor({
 
   const targetModuleId = moduleId || course?.modules[0]?.id || "";
   const targetModule = course?.modules.find((m) => m.id === targetModuleId);
-  const meta = type === "ASSIGNMENT" ? ASSIGNMENT_ITEM : type ? LESSON_TYPE_META[type] : undefined;
+  const meta =
+    type === "ASSIGNMENT"
+      ? ASSIGNMENT_ITEM
+      : type === "QUIZ"
+        ? QUIZ_ITEM
+        : type
+          ? LESSON_TYPE_META[type]
+          : undefined;
   const backToCourse = `${coursePath}#module-section-${targetModuleId}`;
+  // Đề đã đóng: khóa toàn bộ. Đề đã xuất bản: sửa được cấu hình, nhưng câu hỏi / điểm câu / chấm điểm vào sổ đã chốt.
+  const quizLocked = isQuiz && quizStatus === "CLOSED";
+  const quizQuestionsLocked = isQuiz && quizStatus !== null && quizStatus !== "DRAFT";
+  const quizEditPublished = isEdit && isQuiz && quizStatus === "PUBLISHED";
+  const quizEditDraft = isEdit && isQuiz && quizStatus === "DRAFT";
+  const quizScoreTotal = chosenQuestions.reduce((sum, question) => {
+    const score = Number(question.maxScore);
+    return sum + (Number.isFinite(score) ? score : 0);
+  }, 0);
+  const filteredBankQuestions = bankQuestions.filter((question) => {
+    if (
+      bankSetFilter !== "all" &&
+      (bankSetFilter === "unfiled"
+        ? question.setId !== null
+        : question.setId !== bankSetFilter)
+    ) {
+      return false;
+    }
+    const keyword = bankSearch.trim().toLowerCase();
+    if (!keyword) return true;
+    return question.content.toLowerCase().includes(keyword);
+  });
 
   const updateSetting = <K extends keyof LessonSettings>(key: K, value: LessonSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -432,8 +651,269 @@ export default function LessonEditor({
    * course: lưu theo "Khả năng hiển thị" rồi quay về khóa học.
    * draft : lưu ở trạng thái ẩn với sinh viên rồi quay về khóa học.
    */
+  const toggleBankQuestion = (question: QuestionBankQuestionDto) => {
+    const alreadyChosen = chosenQuestions.find((q) => q.questionId === question.id);
+    if (alreadyChosen) {
+      setChosenQuestions((prev) => prev.filter((q) => q.questionId !== question.id));
+      if (alreadyChosen.quizQuestionId) {
+        setRemovedQuizQuestionIds((prev) => [...prev, alreadyChosen.quizQuestionId!]);
+      }
+      markDirty();
+      return;
+    }
+    setChosenQuestions((prev) => [
+      ...prev,
+      {
+        questionId: question.id,
+        content: question.content,
+        questionType: question.questionType,
+        choices: question.choices.map((choice) => ({
+          content: choice.content,
+          isCorrect: choice.isCorrect,
+        })),
+        maxScore: String(Number(question.defaultScore) || question.defaultScore),
+      },
+    ]);
+    markDirty();
+  };
+
+  const updateChosenScore = (questionId: string, value: string) => {
+    setChosenQuestions((prev) =>
+      prev.map((q) => (q.questionId === questionId ? { ...q, maxScore: value } : q)),
+    );
+    markDirty();
+  };
+
+  const removeChosenQuestion = (question: ChosenQuizQuestion) => {
+    setChosenQuestions((prev) => prev.filter((q) => q.questionId !== question.questionId));
+    if (question.quizQuestionId) {
+      setRemovedQuizQuestionIds((prev) => [...prev, question.quizQuestionId!]);
+    }
+    markDirty();
+  };
+
+  const createBankQuestion = async () => {
+    setNewQuestionError("");
+    const trimmedContent = newQuestionContent.trim();
+    if (!trimmedContent) {
+      setNewQuestionError("Nội dung câu hỏi không được để trống.");
+      return;
+    }
+    if (newQuestionChoices.length < 2) {
+      setNewQuestionError("Câu hỏi phải có ít nhất 2 lựa chọn.");
+      return;
+    }
+    const choices = newQuestionChoices.map((choice) => ({
+      content: choice.content.trim(),
+      isCorrect: choice.isCorrect,
+    }));
+    if (choices.some((c) => !c.content)) {
+      setNewQuestionError("Nội dung lựa chọn không được để trống.");
+      return;
+    }
+    const correctCount = choices.filter((choice) => choice.isCorrect).length;
+    if (correctCount === 0) {
+      setNewQuestionError("Câu hỏi phải có ít nhất một lựa chọn đúng.");
+      return;
+    }
+    if (newQuestionType === "SINGLE" && correctCount !== 1) {
+      setNewQuestionError("Câu hỏi một đáp án chỉ được có đúng một lựa chọn đúng.");
+      return;
+    }
+    if (newQuestionType === "MULTIPLE" && correctCount < 2) {
+      setNewQuestionError("Câu hỏi nhiều đáp án phải có ít nhất hai lựa chọn đúng.");
+      return;
+    }
+    const score = Number(newQuestionScore);
+    if (!Number.isFinite(score) || score < 0.01) {
+      setNewQuestionError("Điểm mặc định phải là số lớn hơn hoặc bằng 0.01.");
+      return;
+    }
+
+    setCreatingQuestion(true);
+    try {
+      const targetSetId = newQuestionSetId ? newQuestionSetId : undefined;
+      const created = await createQuestionBankQuestion({
+        content: trimmedContent,
+        questionType: newQuestionType,
+        defaultScore: score,
+        ...(targetSetId ? { setId: targetSetId } : {}),
+        choices,
+      });
+      setBankQuestions((prev) => [created, ...prev]);
+      if (targetSetId) {
+        setBankSets((prev) =>
+          prev.map((s) =>
+            s.id === targetSetId
+              ? { ...s, questionCount: s.questionCount + 1 }
+              : s
+          )
+        );
+      }
+      setChosenQuestions((prev) => [
+        ...prev,
+        {
+          questionId: created.id,
+          content: created.content,
+          questionType: created.questionType,
+          choices: created.choices.map((choice) => ({
+            content: choice.content,
+            isCorrect: choice.isCorrect,
+          })),
+          maxScore: String(score),
+        },
+      ]);
+      setNewQuestionContent("");
+      setNewQuestionType("SINGLE");
+      setNewQuestionScore("1");
+      setNewQuestionSetId("");
+      setNewQuestionChoices([
+        { content: "", isCorrect: true },
+        { content: "", isCorrect: false },
+      ]);
+      setNewQuestionOpen(false);
+      markDirty();
+    } catch (err) {
+      setNewQuestionError(formatQuizApiError(err, "Không tạo được câu hỏi."));
+    } finally {
+      setCreatingQuestion(false);
+    }
+  };
+
+  const handleSaveQuiz = async (mode: "course" | "draft") => {
+    setSubmitError("");
+    if (quizLocked) {
+      setSubmitError("Đề kiểm tra đã đóng nên không thể chỉnh sửa.");
+      return;
+    }
+
+    const nextErrors: Record<string, string> = {};
+    if (!title.trim()) nextErrors.title = "Vui lòng nhập tên đề kiểm tra";
+    else if (title.trim().length > 255) {
+      nextErrors.title = "Tên đề kiểm tra không được vượt quá 255 ký tự";
+    }
+
+    const openDate = new Date(openAt);
+    const dueDate = new Date(dueAt);
+    if (Number.isNaN(openDate.getTime())) {
+      nextErrors.openAt = "Vui lòng chọn thời gian mở đề";
+    }
+    if (Number.isNaN(dueDate.getTime())) {
+      nextErrors.dueAt = "Vui lòng chọn hạn đóng đề";
+    }
+    if (
+      !Number.isNaN(openDate.getTime()) &&
+      !Number.isNaN(dueDate.getTime()) &&
+      dueDate <= openDate
+    ) {
+      nextErrors.dueAt = "Hạn đóng phải sau thời gian mở đề";
+    }
+
+    const duration = quizDuration.trim() ? Number(quizDuration) : undefined;
+    if (duration !== undefined && (!Number.isInteger(duration) || duration < 1)) {
+      nextErrors.duration = "Thời lượng làm bài phải là số nguyên dương (phút)";
+    }
+    const attempts = Number(quizMaxAttempts);
+    if (!Number.isInteger(attempts) || attempts < 1) {
+      nextErrors.maxAttempts = "Số lần làm tối đa phải là số nguyên dương";
+    }
+
+    const invalidScore = chosenQuestions.find((q) => {
+      const score = Number(q.maxScore);
+      return !Number.isFinite(score) || score < 0.01;
+    });
+    if (invalidScore) {
+      nextErrors.scores = "Điểm của mỗi câu hỏi phải là số lớn hơn hoặc bằng 0.01";
+    }
+    if (mode === "course" && chosenQuestions.length === 0 && !quizEditPublished) {
+      nextErrors.questions = "Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      if (nextErrors.questions || nextErrors.scores) setQuizTab("questions");
+      return;
+    }
+
+    const targetMod = moduleId || targetModuleId;
+    if (!targetMod) {
+      setSubmitError("Vui lòng chọn topic cho đề kiểm tra");
+      return;
+    }
+
+    const payload = {
+      moduleId: targetMod,
+      title: title.trim(),
+      instructions: quizInstructions.trim(),
+      openAt: openDate.toISOString(),
+      dueAt: dueDate.toISOString(),
+      durationMinutes: duration,
+      maxAttempts: attempts,
+      // Đề đã xuất bản: tổng điểm đã chốt vào sổ nên không gửi lại scoringEnabled
+      ...(quizEditPublished ? {} : { scoringEnabled: quizScoring }),
+      showAnswersAfterSubmit: quizShowAnswers,
+      attemptGrading: quizAttemptGrading,
+      shuffleQuestions: quizShuffleQuestions,
+      shuffleChoices: quizShuffleChoices,
+    };
+
+    setSaving(mode);
+    try {
+      // Đề đã xuất bản: chỉ cập nhật cấu hình (câu hỏi đã khóa, không xuất bản lại)
+      if (quizEditPublished && quizId) {
+        await updateQuiz(courseId, quizId, payload);
+        toast.success("Đã cập nhật đề kiểm tra", "Thay đổi có hiệu lực ngay với sinh viên; lượt đang làm giữ nguyên đề.");
+        setDirty(false);
+        router.push(`${coursePath}/quizzes/${quizId}`);
+        return;
+      }
+
+      let savedQuizId = quizId;
+      if (savedQuizId) {
+        await updateQuiz(courseId, savedQuizId, payload);
+      } else {
+        const created = await createQuiz(courseId, payload);
+        savedQuizId = created.id;
+      }
+
+      for (const removedId of removedQuizQuestionIds) {
+        await removeQuizQuestion(courseId, savedQuizId, removedId);
+      }
+
+      for (const question of chosenQuestions) {
+        if (!question.quizQuestionId) {
+          await addQuizQuestion(courseId, savedQuizId, {
+            questionId: question.questionId,
+            maxScore: Number(question.maxScore),
+          });
+        } else {
+          await updateQuizQuestion(
+            courseId,
+            savedQuizId,
+            question.quizQuestionId,
+            Number(question.maxScore),
+          );
+        }
+      }
+
+      if (mode === "course") {
+        await publishQuiz(courseId, savedQuizId);
+        toast.success("Đã tạo và xuất bản đề kiểm tra", "Tổng điểm đã được chốt vào sổ điểm.");
+      } else {
+        toast.success("Đã lưu bản nháp đề kiểm tra", "Đề đang ẩn với sinh viên cho đến khi bạn xuất bản.");
+      }
+
+      setDirty(false);
+      router.push(`${coursePath}#module-section-${targetMod}`);
+    } catch (err) {
+      setSubmitError(formatQuizApiError(err, "Không thể lưu đề kiểm tra"));
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const handleSave = async (mode: "course" | "draft") => {
-    if (!type || type === "ASSIGNMENT" || !validate()) return;
+    if (!type || type === "ASSIGNMENT" || type === "QUIZ" || !validate()) return;
 
     // Hệ thống không giữ song song bản công khai + bản nháp → lưu nháp sẽ ẩn mục đang hiển thị
     if (mode === "draft" && isEdit && lesson?.status === "PUBLISHED") {
@@ -503,7 +983,14 @@ export default function LessonEditor({
   };
   const handleCancel = () => leaveTo(isEdit && lessonId ? `${coursePath}/lessons/${lessonId}` : backToCourse);
 
-  const typeInfo = type === "ASSIGNMENT" ? ASSIGNMENT_ITEM : type ? CHOOSER_ITEMS.find((i) => i.type === type) : undefined;
+  const typeInfo =
+    type === "ASSIGNMENT"
+      ? ASSIGNMENT_ITEM
+      : type === "QUIZ"
+        ? QUIZ_ITEM
+        : type
+          ? CHOOSER_ITEMS.find((i) => i.type === type)
+          : undefined;
 
   return (
     <CourseShell
@@ -564,6 +1051,10 @@ export default function LessonEditor({
               <HeroButton href={`${coursePath}/lessons/${lesson.id}`}>
                 <Eye className="h-4 w-4" /> Xem trang hiện tại
               </HeroButton>
+            ) : isEdit && quizId ? (
+              <HeroButton href={`${coursePath}/quizzes/${quizId}`}>
+                <Eye className="h-4 w-4" /> Xem đề kiểm tra
+              </HeroButton>
             ) : isEdit && assignmentId ? (
               <HeroButton href={`${coursePath}/assignments/${assignmentId}`}>
                 <Eye className="h-4 w-4" /> Xem bài tập
@@ -599,7 +1090,7 @@ export default function LessonEditor({
           </div>
         ) : loadError ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{loadError}</div>
-        ) : isEdit && !isAssignment && !lesson ? (
+        ) : isEdit && !isAssignment && !isQuiz && !lesson ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
             <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
           </div>
@@ -610,6 +1101,9 @@ export default function LessonEditor({
             }
             onSelectAssign={() =>
               router.replace(`/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}&type=ASSIGNMENT`)
+            }
+            onSelectQuiz={() =>
+              router.replace(`/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}&type=QUIZ`)
             }
           />
         ) : (
@@ -816,6 +1310,733 @@ export default function LessonEditor({
                     >
                       {saving === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FilePen className="h-4 w-4" />}
                       Lưu bản nháp
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!!saving}
+                    onClick={handleCancel}
+                    className="rounded-lg px-5 py-2.5 text-[14px] font-semibold text-slate-600 hover:bg-slate-200/60 disabled:opacity-60"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            ) : isQuiz ? (
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSaveQuiz(quizEditDraft ? "draft" : "course");
+                }}
+                className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+              >
+                {quizLocked && (
+                  <div className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-6 py-3.5 text-[13.5px] text-amber-900">
+                    <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600" />
+                    <span>Đề kiểm tra đã đóng nên chỉ xem được, không thể chỉnh sửa.</span>
+                  </div>
+                )}
+                {quizEditPublished && (
+                  <div className="flex items-start gap-3 border-b border-sky-200 bg-sky-50 px-6 py-3.5 text-[13.5px] text-sky-900">
+                    <Eye className="mt-0.5 h-4.5 w-4.5 shrink-0 text-sky-600" />
+                    <span>
+                      Đề <b>đã xuất bản</b> — bạn vẫn sửa được thời gian, số lượt, cách tính điểm, trộn đề, hiện đáp án.
+                      Câu hỏi, điểm từng câu và chấm điểm vào sổ đã được chốt (muốn đổi đề phải tạo đề mới). Đổi cách tính điểm
+                      sẽ tính lại điểm sổ của các sinh viên đã làm.
+                    </span>
+                  </div>
+                )}
+
+                {/* ============ TAB ============ */}
+                <div className="flex gap-1 border-b border-slate-200 bg-slate-50/70 px-6 py-2.5">
+                  {[
+                    { key: "config" as const, label: "Cấu hình", icon: ClipboardList },
+                    { key: "questions" as const, label: `Câu hỏi (${chosenQuestions.length})`, icon: ListChecks },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setQuizTab(tab.key);
+                        setErrors((er) => ({ ...er, questions: "", scores: "" }));
+                      }}
+                      className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13.5px] font-semibold transition ${
+                        quizTab === tab.key
+                          ? "bg-white text-[#0f6cbf] shadow-xs"
+                          : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      <tab.icon className="h-4 w-4" />
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {quizTab === "config" ? (
+                  <>
+                    <Fieldset title="Chung">
+                      <Field label="Tên đề kiểm tra" required error={errors.title}>
+                        <input
+                          value={title}
+                          onChange={(e) => {
+                            setTitle(e.target.value);
+                            setErrors((er) => ({ ...er, title: "" }));
+                            markDirty();
+                          }}
+                          maxLength={255}
+                          disabled={quizLocked}
+                          placeholder="VD: Kiểm tra giữa kỳ — Cơ sở dữ liệu"
+                          className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500"
+                        />
+                      </Field>
+
+                      {course && (
+                        <Field label="Topic" required>
+                          <select
+                            value={targetModuleId}
+                            onChange={(e) => {
+                              setModuleId(e.target.value);
+                              markDirty();
+                            }}
+                            disabled={quizLocked}
+                            className={selectClass}
+                          >
+                            {course.modules.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.title}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      )}
+
+                      <Field label="Hướng dẫn làm bài">
+                        <div className={quizLocked ? "pointer-events-none opacity-60" : ""}>
+                          <RichTextEditor
+                            value={quizInstructions}
+                            onChange={(html) => {
+                              setQuizInstructions(html);
+                              markDirty();
+                            }}
+                            onUploadImage={(file) => uploadContentImage(courseId, file)}
+                            onUploadAttachment={(file) => uploadContentAttachment(courseId, file)}
+                            placeholder="Mô tả phạm vi kiến thức, quy định làm bài, cách tính điểm..."
+                            minHeight={160}
+                          />
+                        </div>
+                      </Field>
+                    </Fieldset>
+
+                    <Fieldset title="Thời gian & Làm bài">
+                      <Field label="Thời gian mở / đóng đề" required error={errors.openAt || errors.dueAt}>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <label className="block">
+                            <span className="text-[13px] font-medium text-slate-600">Thời gian mở</span>
+                            <input
+                              type="datetime-local"
+                              value={openAt}
+                              onChange={(e) => {
+                                setOpenAt(e.target.value);
+                                setErrors((er) => ({ ...er, openAt: "" }));
+                                markDirty();
+                              }}
+                              disabled={quizLocked}
+                              className={`mt-1.5 h-10 w-full rounded-lg border px-3 text-sm outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500 ${
+                                errors.openAt ? "border-red-400" : "border-slate-300"
+                              }`}
+                            />
+                            <span className="mt-1.5 block text-[12.5px] text-slate-500">
+                              Sinh viên bắt đầu làm bài từ thời điểm này
+                            </span>
+                          </label>
+                          <label className="block">
+                            <span className="text-[13px] font-medium text-slate-600">Hạn đóng đề</span>
+                            <input
+                              type="datetime-local"
+                              value={dueAt}
+                              onChange={(e) => {
+                                setDueAt(e.target.value);
+                                setErrors((er) => ({ ...er, dueAt: "" }));
+                                markDirty();
+                              }}
+                              disabled={quizLocked}
+                              className={`mt-1.5 h-10 w-full rounded-lg border px-3 text-sm outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500 ${
+                                errors.dueAt ? "border-red-400" : "border-slate-300"
+                              }`}
+                            />
+                            <span className="mt-1.5 block text-[12.5px] text-slate-500">
+                              Sau thời điểm này sinh viên không thể bắt đầu làm bài
+                            </span>
+                          </label>
+                        </div>
+                      </Field>
+
+                      <Field
+                        label="Thời lượng làm bài"
+                        error={errors.duration}
+                        hint="Tính bằng phút. Để trống nếu sinh viên làm bài không giới hạn thời gian."
+                      >
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={quizDuration}
+                          onChange={(e) => {
+                            setQuizDuration(e.target.value);
+                            setErrors((er) => ({ ...er, duration: "" }));
+                            markDirty();
+                          }}
+                          disabled={quizLocked}
+                          placeholder="VD: 45"
+                          className="h-10 w-full max-w-sm rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500"
+                        />
+                      </Field>
+
+                      <Field
+                        label="Số lần làm tối đa"
+                        required
+                        error={errors.maxAttempts}
+                        hint="Mỗi lần làm bài được chấm điểm tự động theo đáp án đã chọn."
+                      >
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={quizMaxAttempts}
+                          onChange={(e) => {
+                            setQuizMaxAttempts(e.target.value);
+                            setErrors((er) => ({ ...er, maxAttempts: "" }));
+                            markDirty();
+                          }}
+                          disabled={quizLocked}
+                          className="h-10 w-full max-w-sm rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500"
+                        />
+                      </Field>
+
+                      {/* Chỉ hiện khi cho làm từ 2 lượt — chọn đúng một cách tính điểm */}
+                      {Number(quizMaxAttempts) >= 2 && (
+                        <Field
+                          label="Cách tính điểm"
+                          required
+                          hint="Áp dụng khi sinh viên làm nhiều lượt. Đổi sau khi xuất bản sẽ tính lại điểm sổ của sinh viên đã làm."
+                        >
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            {ATTEMPT_GRADING_OPTIONS.map((opt) => {
+                              const active = quizAttemptGrading === opt.value;
+                              return (
+                                <label
+                                  key={opt.value}
+                                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-3 transition ${
+                                    active ? "border-[#0f6cbf] bg-blue-50/60 ring-2 ring-blue-100" : "border-slate-200 hover:border-slate-300"
+                                  } ${quizLocked ? "cursor-not-allowed opacity-60" : ""}`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name="attemptGrading"
+                                    value={opt.value}
+                                    checked={active}
+                                    disabled={quizLocked}
+                                    onChange={() => {
+                                      setQuizAttemptGrading(opt.value);
+                                      markDirty();
+                                    }}
+                                    className="mt-0.5 h-4 w-4 border-slate-300 text-[#0f6cbf] focus:ring-[#0f6cbf]"
+                                  />
+                                  <span>
+                                    <span className="block text-[13.5px] font-semibold text-slate-800">{opt.label}</span>
+                                    <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">{opt.hint}</span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </Field>
+                      )}
+                    </Fieldset>
+
+                    <Fieldset title="Trộn đề">
+                      <Field
+                        label="Chống chép bài"
+                        hint="Mỗi lượt làm bài nhận một thứ tự riêng; đáp án đúng vẫn được chấm theo đề gốc."
+                      >
+                        <div className="space-y-3">
+                          <Checkbox
+                            checked={quizShuffleQuestions}
+                            onChange={(v) => {
+                              setQuizShuffleQuestions(v);
+                              markDirty();
+                            }}
+                            disabled={quizLocked}
+                            label="Trộn thứ tự câu hỏi"
+                          />
+                          <Checkbox
+                            checked={quizShuffleChoices}
+                            onChange={(v) => {
+                              setQuizShuffleChoices(v);
+                              markDirty();
+                            }}
+                            disabled={quizLocked}
+                            label="Trộn thứ tự đáp án trong mỗi câu"
+                          />
+                        </div>
+                      </Field>
+                    </Fieldset>
+
+                    <Fieldset title="Tùy chọn chấm điểm">
+                      <Field label="Chấm điểm">
+                        <div className="space-y-3">
+                          <Checkbox
+                            checked={quizScoring}
+                            onChange={(v) => {
+                              setQuizScoring(v);
+                              markDirty();
+                            }}
+                            disabled={quizQuestionsLocked}
+                            label="Đưa điểm đề kiểm tra vào sổ điểm"
+                            hint="Khi xuất bản, tổng điểm các câu hỏi được chốt thành một cột điểm trong Gradebook. Tắt với bài khảo sát hoặc luyện tập."
+                          />
+                          <Checkbox
+                            checked={quizShowAnswers}
+                            onChange={(v) => {
+                              setQuizShowAnswers(v);
+                              markDirty();
+                            }}
+                            disabled={quizLocked}
+                            label="Cho sinh viên xem đáp án sau khi nộp"
+                            hint="Hiển thị đáp án đúng và điểm từng câu sau khi sinh viên hoàn tất lượt làm bài."
+                          />
+                        </div>
+                      </Field>
+                    </Fieldset>
+                  </>
+                ) : (
+                  <div className="space-y-5 px-6 py-5">
+                    {(errors.questions || errors.scores) && (
+                      <p className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
+                        <AlertCircle className="h-4 w-4 shrink-0" />
+                        {errors.questions || errors.scores}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[15px] font-bold text-slate-900">
+                          Câu hỏi trong đề ({chosenQuestions.length})
+                        </p>
+                        <p className="mt-0.5 text-[13px] text-slate-500">
+                          Tổng điểm:{" "}
+                          <span className="font-semibold text-slate-700">
+                            {Number.isInteger(quizScoreTotal) ? quizScoreTotal : quizScoreTotal.toFixed(2)}
+                          </span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={quizQuestionsLocked}
+                        onClick={() => {
+                          setNewQuestionError("");
+                          setNewQuestionSetId(
+                            bankSetFilter !== "all" && bankSetFilter !== "unfiled"
+                              ? bankSetFilter
+                              : ""
+                          );
+                          setNewQuestionOpen(true);
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-[#0f6cbf] bg-blue-50 px-3.5 py-2 text-[13.5px] font-semibold text-[#0f6cbf] hover:bg-blue-100 disabled:opacity-50"
+                      >
+                        <Plus className="h-4 w-4" /> Tạo câu hỏi mới
+                      </button>
+                    </div>
+
+                    {chosenQuestions.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-5 py-10 text-center">
+                        <ListChecks className="mx-auto h-8 w-8 text-slate-400" />
+                        <p className="mt-2 text-[14px] font-semibold text-slate-700">Đề chưa có câu hỏi nào</p>
+                        <p className="mt-1 text-[13px] text-slate-500">
+                          Chọn câu hỏi từ ngân hàng bên dưới hoặc tạo câu hỏi mới để bắt đầu.
+                        </p>
+                      </div>
+                    ) : (
+                      <ol className="space-y-3">
+                        {chosenQuestions.map((question, index) => (
+                          <li
+                            key={question.questionId}
+                            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+                          >
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-100 text-[12.5px] font-bold text-slate-600">
+                                {index + 1}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[14px] font-semibold text-slate-900">{question.content}</p>
+                                <p className="mt-0.5 text-[12px] font-medium text-slate-400">
+                                  {question.questionType === "MULTIPLE" ? "Nhiều đáp án đúng" : "Một đáp án đúng"}
+                                </p>
+                                <ul className="mt-2 space-y-1">
+                                  {question.choices.map((choice, choiceIndex) => (
+                                    <li
+                                      key={`${question.questionId}-${choiceIndex}`}
+                                      className="flex items-start gap-1.5 text-[13px] text-slate-600"
+                                    >
+                                      {choice.isCorrect ? (
+                                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                      ) : (
+                                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300" />
+                                      )}
+                                      <span className={choice.isCorrect ? "font-medium text-slate-800" : ""}>
+                                        {choice.content}
+                                      </span>
+                                      {choice.isCorrect && (
+                                        <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
+                                          Đáp án
+                                        </span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <label className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500">
+                                  Điểm
+                                  <input
+                                    type="number"
+                                    min="0.01"
+                                    step="any"
+                                    value={question.maxScore}
+                                    disabled={quizQuestionsLocked}
+                                    onChange={(e) => updateChosenScore(question.questionId, e.target.value)}
+                                    className="h-9 w-20 rounded-lg border border-slate-300 px-2 text-[13px] text-slate-800 outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  disabled={quizQuestionsLocked}
+                                  onClick={() => removeChosenQuestion(question)}
+                                  title="Bỏ câu hỏi khỏi đề"
+                                  className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+
+                    {newQuestionOpen && (
+                      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                          <div>
+                            <p className="text-[15px] font-bold text-slate-900">Tạo câu hỏi mới</p>
+                            <p className="mt-0.5 text-[12.5px] text-slate-500">
+                              Câu hỏi được lưu vào ngân hàng của bạn và thêm ngay vào đề.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setNewQuestionOpen(false)}
+                            aria-label="Đóng biểu mẫu"
+                            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <label className="block">
+                          <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+                            Nội dung câu hỏi <span className="text-red-500">*</span>
+                          </span>
+                          <textarea
+                            autoFocus
+                            value={newQuestionContent}
+                            onChange={(e) => {
+                              setNewQuestionContent(e.target.value);
+                              setNewQuestionError("");
+                            }}
+                            rows={3}
+                            maxLength={5000}
+                            placeholder="Nhập nội dung câu hỏi..."
+                            className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+                          />
+                        </label>
+
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <label className="block">
+                            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+                              Loại câu hỏi
+                            </span>
+                            <select
+                              value={newQuestionType}
+                              onChange={(e) =>
+                                changeNewQuestionType(e.target.value as QuestionTypeKey)
+                              }
+                              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-[#0f6cbf]"
+                            >
+                              <option value="SINGLE">Một đáp án</option>
+                              <option value="MULTIPLE">Nhiều đáp án</option>
+                            </select>
+                          </label>
+                          <label className="block">
+                            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+                              Điểm mặc định
+                            </span>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              value={newQuestionScore}
+                              onChange={(e) => {
+                                setNewQuestionScore(e.target.value);
+                                setNewQuestionError("");
+                              }}
+                              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+                              Bộ câu hỏi
+                            </span>
+                            <select
+                              value={newQuestionSetId}
+                              onChange={(e) => setNewQuestionSetId(e.target.value)}
+                              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-[#0f6cbf]"
+                            >
+                              <option value="">Chưa phân bộ</option>
+                              {bankSets.map((set) => (
+                                <option key={set.id} value={set.id}>
+                                  {set.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+
+                        <div>
+                          <div className="mb-2 flex items-center justify-between gap-3">
+                            <div>
+                              <p className="text-[13px] font-semibold text-slate-700">
+                                Lựa chọn trả lời <span className="text-red-500">*</span>
+                              </p>
+                              <p className="mt-0.5 text-[12px] text-slate-500">
+                                {newQuestionType === "SINGLE"
+                                  ? "Chọn đúng một đáp án."
+                                  : "Chọn ít nhất hai đáp án đúng."}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewQuestionChoices((prev) => [
+                                  ...prev,
+                                  { content: "", isCorrect: false },
+                                ])
+                              }
+                              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50"
+                            >
+                              <Plus className="h-3.5 w-3.5" /> Thêm lựa chọn
+                            </button>
+                          </div>
+
+                          <div className="space-y-2">
+                            {newQuestionChoices.map((choice, index) => (
+                              <div
+                                key={index}
+                                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2"
+                              >
+                                <input
+                                  type={newQuestionType === "SINGLE" ? "radio" : "checkbox"}
+                                  name="new-quiz-question-choice"
+                                  checked={choice.isCorrect}
+                                  onChange={() => toggleNewQuestionCorrect(index)}
+                                  title="Đánh dấu đáp án đúng"
+                                  className="h-4 w-4 shrink-0 accent-[#0f6cbf]"
+                                />
+                                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-[11.5px] font-bold text-slate-500">
+                                  {String.fromCharCode(65 + index)}
+                                </span>
+                                <input
+                                  value={choice.content}
+                                  onChange={(e) =>
+                                    setNewQuestionChoices((prev) =>
+                                      prev.map((item, choiceIndex) =>
+                                        choiceIndex === index
+                                          ? { ...item, content: e.target.value }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                  placeholder={`Nội dung lựa chọn ${String.fromCharCode(65 + index)}`}
+                                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+                                />
+                                {choice.isCorrect && (
+                                  <span className="hidden shrink-0 items-center gap-1 text-[11.5px] font-semibold text-green-700 sm:flex">
+                                    <Check className="h-3.5 w-3.5" /> Đúng
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={newQuestionChoices.length <= 2}
+                                  onClick={() =>
+                                    setNewQuestionChoices((prev) =>
+                                      prev.filter((_, choiceIndex) => choiceIndex !== index),
+                                    )
+                                  }
+                                  title="Xóa lựa chọn"
+                                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {newQuestionError && (
+                          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
+                            {newQuestionError}
+                          </p>
+                        )}
+
+                        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                          <button
+                            type="button"
+                            disabled={creatingQuestion}
+                            onClick={() => setNewQuestionOpen(false)}
+                            className="rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            disabled={creatingQuestion}
+                            onClick={() => void createBankQuestion()}
+                            className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                          >
+                            {creatingQuestion && <Loader2 className="h-4 w-4 animate-spin" />}
+                            Lưu câu hỏi
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="border-t border-slate-200 pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[14px] font-bold text-slate-900">Ngân hàng câu hỏi</p>
+                        <div className="flex w-full max-w-md flex-col gap-2 sm:flex-row">
+                          <select
+                            value={bankSetFilter}
+                            onChange={(e) => setBankSetFilter(e.target.value)}
+                            className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-[#0f6cbf]"
+                          >
+                            <option value="all">Tất cả bộ câu hỏi</option>
+                            <option value="unfiled">Chưa phân bộ</option>
+                            {bankSets.map((set) => (
+                              <option key={set.id} value={set.id}>
+                                {set.name} ({set.questionCount})
+                              </option>
+                            ))}
+                          </select>
+                          <div className="relative min-w-0 flex-1">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                            <input
+                              value={bankSearch}
+                              onChange={(e) => setBankSearch(e.target.value)}
+                              placeholder="Tìm theo nội dung câu hỏi..."
+                              className="h-9 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-[13.5px] outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3">
+                        {bankLoading ? (
+                          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-6 text-[13px] text-slate-500">
+                            <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" /> Đang tải ngân hàng câu hỏi...
+                          </div>
+                        ) : filteredBankQuestions.length === 0 ? (
+                          <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center text-[13px] text-slate-500">
+                            {bankQuestions.length === 0
+                              ? "Ngân hàng chưa có câu hỏi nào. Hãy tạo câu hỏi mới ở phía trên."
+                              : "Không tìm thấy câu hỏi phù hợp với từ khóa."}
+                          </p>
+                        ) : (
+                          <ul className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
+                            {filteredBankQuestions.map((question) => {
+                              const chosen = chosenQuestions.some((item) => item.questionId === question.id);
+                              return (
+                                <li
+                                  key={question.id}
+                                  className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-[13.5px] font-medium text-slate-800">{question.content}</p>
+                                    <p className="mt-0.5 text-[12px] text-slate-500">
+                                      {question.questionType === "MULTIPLE" ? "Nhiều đáp án" : "Một đáp án"} ·{" "}
+                                      {question.choices.length} lựa chọn · mặc định {question.defaultScore} điểm
+                                      {question.setName ? ` · ${question.setName}` : ""}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={quizQuestionsLocked}
+                                    onClick={() => toggleBankQuestion(question)}
+                                    className={`shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40 ${
+                                      chosen
+                                        ? "border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                                        : "bg-[#0f6cbf] text-white hover:bg-[#0c599e]"
+                                    }`}
+                                  >
+                                    {chosen ? "Bỏ chọn" : "Thêm vào đề"}
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ============ NÚT LƯU ============ */}
+                <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-200 bg-slate-50/70 px-6 py-4">
+                  {submitError && (
+                    <p className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
+                      <AlertCircle className="h-4 w-4 shrink-0" /> {submitError}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={!!saving || quizLocked}
+                    className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e] disabled:opacity-60"
+                  >
+                    {saving === (quizEditDraft ? "draft" : "course") && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    {isEdit ? "Lưu thay đổi" : "Lưu và xuất bản"}
+                  </button>
+                  {(quizEditDraft || !isEdit) && (
+                    <button
+                      type="button"
+                      disabled={!!saving || quizLocked}
+                      onClick={() => void handleSaveQuiz(quizEditDraft ? "course" : "draft")}
+                      title={
+                        quizEditDraft
+                          ? "Xuất bản đề để sinh viên có thể làm bài"
+                          : "Lưu ở trạng thái bản nháp (DRAFT) rồi quay lại khóa học"
+                      }
+                      className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      {saving === (quizEditDraft ? "course" : "draft") ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : quizEditDraft ? (
+                        <Eye className="h-4 w-4" />
+                      ) : (
+                        <FilePen className="h-4 w-4" />
+                      )}
+                      {quizEditDraft ? "Xuất bản đề" : "Lưu bản nháp"}
                     </button>
                   )}
                   <button
@@ -1231,7 +2452,49 @@ export default function LessonEditor({
 
               <section className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
                 <p className="text-[13.5px] font-bold text-slate-800">Lưu thay đổi</p>
-                {isAssignment ? (
+                {isQuiz ? (
+                  <>
+                    <p className="text-[12.5px] text-slate-500">
+                      {quizLocked
+                        ? "Đề đã đóng nên không thể chỉnh sửa."
+                        : quizEditPublished
+                          ? "Cập nhật cấu hình đề đã xuất bản; câu hỏi và tổng điểm giữ nguyên."
+                          : isEdit
+                            ? "Cập nhật đề nháp. Xuất bản để sinh viên có thể làm bài và chốt điểm vào sổ điểm."
+                            : "Lưu đề vào khóa học. Sinh viên có thể làm bài khi đến thời gian mở."}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={!!saving || quizLocked}
+                      onClick={() => void handleSaveQuiz(quizEditDraft ? "draft" : "course")}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                    >
+                      {saving === (quizEditDraft ? "draft" : "course") ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4" />
+                      )}
+                      {isEdit ? "Lưu thay đổi" : "Lưu và xuất bản"}
+                    </button>
+                    {(quizEditDraft || !isEdit) && (
+                      <button
+                        type="button"
+                        disabled={!!saving || quizLocked}
+                        onClick={() => void handleSaveQuiz(quizEditDraft ? "course" : "draft")}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        {saving === (quizEditDraft ? "course" : "draft") ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : quizEditDraft ? (
+                          <Eye className="h-4 w-4" />
+                        ) : (
+                          <FilePen className="h-4 w-4" />
+                        )}
+                        {quizEditDraft ? "Xuất bản đề" : "Lưu bản nháp"}
+                      </button>
+                    )}
+                  </>
+                ) : isAssignment ? (
                   <>
                     <p className="text-[12.5px] text-slate-500">
                       {isEdit

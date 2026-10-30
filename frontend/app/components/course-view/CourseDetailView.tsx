@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Circle,
   GripVertical,
-  Award,
   Sparkles,
   Check,
   Eye,
@@ -24,6 +23,7 @@ import {
   FileText,
   Download,
   ClipboardList,
+  CheckSquare,
   AlertTriangle,
   CalendarDays,
   Loader2,
@@ -34,6 +34,7 @@ import {
 import type { LessonDto, ModuleDto, ResourceDto } from "@/lib/types/learning-content";
 import type { CourseMembersResponse, CourseMemberDto } from "@/lib/types/course";
 import type { AssignmentDto } from "@/lib/types/assignment";
+import type { QuizDto } from "@/lib/types/quiz";
 import {
   createModule,
   updateModule,
@@ -50,7 +51,16 @@ import {
   fetchCourseAssignments,
   publishAssignment,
   closeAssignment,
+  updateAssignment,
 } from "@/lib/api/assignment-api";
+import {
+  fetchCourseQuizzes,
+  publishQuiz,
+  closeQuiz,
+  deleteQuiz,
+  updateQuiz,
+  formatQuizApiError,
+} from "@/lib/api/quiz-api";
 import DocumentPreview from "@/components/resource/DocumentPreview";
 import RichContent from "@/components/content/RichContent";
 import KebabMenu from "@/components/ui/KebabMenu";
@@ -60,11 +70,20 @@ import { formatDateTime, formatScore, submissionStateLabel, type SubmissionState
 import CourseShell, { coursePathOf, useCourseContent, useCurrentUser } from "./CourseShell";
 import CourseHero, { type HeroStatusTone } from "./CourseHero";
 import CourseSkeleton from "./CourseSkeleton";
+import CourseGradebookTab from "./CourseGradebookTab";
+import StudentGradesView from "./StudentGradesView";
 
-/** Một mục trong topic: bài học hoặc bài tập, sắp theo orderIndex chung */
+/** Một mục trong topic: bài học, bài tập hoặc đề kiểm tra, sắp theo orderIndex chung */
 type ModuleItem =
   | { kind: "lesson"; id: string; order: number; lesson: LessonDto }
-  | { kind: "assignment"; id: string; order: number; assignment: AssignmentDto };
+  | { kind: "assignment"; id: string; order: number; assignment: AssignmentDto }
+  | { kind: "quiz"; id: string; order: number; quiz: QuizDto };
+
+const ITEM_KIND_RANK: Record<ModuleItem["kind"], number> = {
+  lesson: 0,
+  assignment: 1,
+  quiz: 2,
+};
 
 /** Màu badge trạng thái nộp bài của sinh viên trên dòng bài tập */
 const SUBMISSION_BADGE: Record<SubmissionStateTone, string> = {
@@ -100,14 +119,18 @@ interface CourseDetailViewProps {
   courseId: string;
   role: "TEACHER" | "STUDENT";
   backHref: string;
+  /** Tab mở sẵn (vd. từ link "Sửa trong Sổ điểm" → ?tab=grades) */
+  initialTab?: CourseTab;
 }
 
-export default function CourseDetailView({ courseId, role, backHref }: CourseDetailViewProps) {
+type CourseTab = "course" | "members" | "grades" | "competency";
+
+export default function CourseDetailView({ courseId, role, backHref, initialTab = "course" }: CourseDetailViewProps) {
   const router = useRouter();
   const confirm = useConfirm();
   const { course, setCourse, loading, error: loadError, reload: reloadData } = useCourseContent(courseId);
   const coursePath = coursePathOf(role, courseId);
-  const [activeTab, setActiveTab] = useState<"course" | "members" | "grades" | "competency">("course");
+  const [activeTab, setActiveTab] = useState<CourseTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeNavId, setActiveNavId] = useState<string>("");
   // Mốc thời gian lúc mở trang để so với hạn nộp bài tập (không gọi Date.now() trong lúc render)
@@ -236,6 +259,29 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
     };
   }, [courseId]);
 
+  // Danh sách đề kiểm tra trong khóa học
+  const [quizzes, setQuizzes] = useState<QuizDto[]>([]);
+  const refreshQuizzes = useCallback(async () => {
+    try {
+      const data = await fetchCourseQuizzes(courseId);
+      setQuizzes(data);
+    } catch {
+      // Bỏ qua lỗi tải đề kiểm tra phụ
+    }
+  }, [courseId]);
+
+  useEffect(() => {
+    let active = true;
+    fetchCourseQuizzes(courseId)
+      .then((data) => {
+        if (active) setQuizzes(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
   // Toast
   const [toastMessage, setToastMessage] = useState("");
   const toastTimer = useRef<number | undefined>(undefined);
@@ -250,7 +296,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
   // Mục đang kéo (bài học hoặc bài tập) — index tính trên danh sách gộp của topic
   const [draggedItemInfo, setDraggedItemInfo] = useState<{ moduleId: string; index: number } | null>(null);
 
-  /** Bài học + bài tập của topic gộp thành một danh sách theo orderIndex (cùng dãy số ở backend) */
+  /** Bài học + bài tập + đề kiểm tra của topic gộp thành một danh sách để hiển thị và kéo thả */
   const moduleItems = useCallback(
     (m: ModuleDto): ModuleItem[] => {
       const items: ModuleItem[] = [
@@ -258,11 +304,19 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
         ...assignments
           .filter((a) => a.moduleId === m.id)
           .map((assignment) => ({ kind: "assignment" as const, id: assignment.id, order: assignment.orderIndex, assignment })),
+        // Quiz không có orderIndex: xếp sau bài học/bài tập, trong nhóm quiz theo createdAt tăng dần
+        ...quizzes
+          .filter((quiz) => quiz.moduleId === m.id)
+          .map((quiz) => ({
+            kind: "quiz" as const,
+            id: quiz.id,
+            order: 1_000_000 + (Date.parse(quiz.createdAt) || 0),
+            quiz,
+          })),
       ];
-      // orderIndex trùng (dữ liệu cũ) → bài học trước, bài tập sau
-      return items.sort((a, b) => a.order - b.order || (a.kind === b.kind ? 0 : a.kind === "lesson" ? -1 : 1));
+      return items.sort((a, b) => a.order - b.order || ITEM_KIND_RANK[a.kind] - ITEM_KIND_RANK[b.kind]);
     },
-    [assignments],
+    [assignments, quizzes],
   );
 
   const isExpanded = (modId: string) => !collapsedModules[modId];
@@ -441,7 +495,16 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
   const handleModuleDrop = async (e: React.DragEvent, dropIndex: number) => {
     e.preventDefault();
     e.stopPropagation();
-    if (draggedModuleIndex === null || draggedModuleIndex === dropIndex || !course?.modules) return;
+    if (!course?.modules) return;
+
+    // Đang kéo một mục (bài tập / đề kiểm tra) → thả vào header topic = chuyển sang topic đó
+    if (draggedItemInfo) {
+      const target = course.modules[dropIndex];
+      if (target) await handleItemDrop(e, target.id, 0);
+      return;
+    }
+
+    if (draggedModuleIndex === null || draggedModuleIndex === dropIndex) return;
 
     let updated = [...course.modules];
     const [moved] = updated.splice(draggedModuleIndex, 1);
@@ -467,16 +530,76 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
     setDraggedItemInfo({ moduleId, index });
   };
 
-  /** Thả bài học / bài tập vào vị trí mới trong cùng topic → cập nhật orderIndex cả hai loại */
+  /**
+   * Thả một mục vào topic / vị trí mới.
+   * - Cùng topic: đổi thứ tự bài học & bài tập (quiz không có orderIndex nên không đổi chỗ).
+   * - Khác topic: chỉ bài tập / đề kiểm tra đang DRAFT mới được chuyển.
+   */
   const handleItemDrop = async (e: React.DragEvent, targetModId: string, dropIndex: number) => {
     e.preventDefault();
     e.stopPropagation();
     if (!draggedItemInfo || !course?.modules) return;
-    const sourceMod = course.modules.find((m) => m.id === draggedItemInfo.moduleId);
-    if (!sourceMod || draggedItemInfo.moduleId !== targetModId) return;
-    if (draggedItemInfo.index === dropIndex) return;
 
-    const items = moduleItems(sourceMod);
+    const sourceMod = course.modules.find((m) => m.id === draggedItemInfo.moduleId);
+    if (!sourceMod) return;
+
+    const sourceItems = moduleItems(sourceMod);
+    const movedItem = sourceItems[draggedItemInfo.index];
+    if (!movedItem) return;
+
+    if (sourceMod.id === targetModId && draggedItemInfo.index === dropIndex) {
+      setDraggedItemInfo(null);
+      return;
+    }
+
+    // ===== Chuyển sang topic khác =====
+    if (sourceMod.id !== targetModId) {
+      setDraggedItemInfo(null);
+
+      if (movedItem.kind === "lesson") {
+        showToast("Chỉ bài tập và đề kiểm tra mới có thể chuyển sang topic khác");
+        return;
+      }
+
+      if (movedItem.kind === "assignment") {
+        if (movedItem.assignment.status !== "DRAFT") {
+          showToast("Chỉ bài tập ở trạng thái nháp mới có thể chuyển topic");
+          return;
+        }
+        try {
+          const updated = await updateAssignment(courseId, movedItem.id, { moduleId: targetModId });
+          setAssignments((prev) => prev.map((a) => (a.id === movedItem.id ? { ...a, ...updated } : a)));
+          showToast("Đã chuyển bài tập sang topic mới");
+        } catch (err) {
+          showToast((err as Error)?.message || "Không chuyển được bài tập sang topic khác");
+          await refreshAssignments();
+        }
+        return;
+      }
+
+      if (movedItem.quiz.status !== "DRAFT") {
+        showToast("Chỉ đề kiểm tra ở trạng thái nháp mới có thể chuyển topic");
+        return;
+      }
+      try {
+        const updated = await updateQuiz(courseId, movedItem.id, { moduleId: targetModId });
+        setQuizzes((prev) => prev.map((q) => (q.id === movedItem.id ? { ...q, ...updated } : q)));
+        showToast("Đã chuyển đề kiểm tra sang topic mới");
+      } catch (err) {
+        showToast(formatQuizApiError(err, "Không chuyển được đề kiểm tra sang topic khác"));
+        await refreshQuizzes();
+      }
+      return;
+    }
+
+    // ===== Đổi thứ tự trong cùng topic =====
+    if (movedItem.kind === "quiz") {
+      setDraggedItemInfo(null);
+      showToast("Đề kiểm tra không hỗ trợ đổi thứ tự trong cùng topic — hãy kéo sang topic khác");
+      return;
+    }
+
+    const items = [...sourceItems];
     const [moved] = items.splice(draggedItemInfo.index, 1);
     items.splice(dropIndex, 0, moved);
     const reordered = items.map((item, i) => ({ ...item, order: i + 1 }));
@@ -485,7 +608,11 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
     const updatedLessons = reordered
       .filter((i): i is Extract<ModuleItem, { kind: "lesson" }> => i.kind === "lesson")
       .map((i) => ({ ...i.lesson, orderIndex: i.order }));
-    const assignmentOrder = new Map(reordered.filter((i) => i.kind === "assignment").map((i) => [i.id, i.order]));
+    const assignmentOrder = new Map(
+      reordered
+        .filter((i): i is Extract<ModuleItem, { kind: "assignment" }> => i.kind === "assignment")
+        .map((i) => [i.id, i.order]),
+    );
     setCourse({
       ...course,
       modules: course.modules.map((m) => (m.id === targetModId ? { ...m, lessons: updatedLessons } : m)),
@@ -496,7 +623,9 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
     try {
       await reorderModuleItems(
         targetModId,
-        reordered.map((i) => ({ type: i.kind === "lesson" ? ("LESSON" as const) : ("ASSIGNMENT" as const), id: i.id })),
+        reordered
+          .filter((i): i is Exclude<ModuleItem, { kind: "quiz" }> => i.kind !== "quiz")
+          .map((i) => ({ type: i.kind === "lesson" ? ("LESSON" as const) : ("ASSIGNMENT" as const), id: i.id })),
       );
       showToast("Đã cập nhật thứ tự");
     } catch {
@@ -521,8 +650,14 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
       : course.modules
           .map((mod) => {
             if (mod.title.toLowerCase().includes(query)) return mod;
-            const matched = mod.lessons?.filter((l) => l.title.toLowerCase().includes(query));
-            return matched?.length ? { ...mod, lessons: matched } : null;
+            const matchedLessons = mod.lessons?.some((l) => l.title.toLowerCase().includes(query));
+            const matchedAssignments = assignments.some(
+              (a) => a.moduleId === mod.id && a.title.toLowerCase().includes(query),
+            );
+            const matchedQuizzes = quizzes.some(
+              (q) => q.moduleId === mod.id && q.title.toLowerCase().includes(query),
+            );
+            return matchedLessons || matchedAssignments || matchedQuizzes ? mod : null;
           })
           .filter((m): m is NonNullable<typeof m> => m !== null);
 
@@ -829,6 +964,180 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
     );
   };
 
+  /** Một dòng đề kiểm tra trong topic — có thể kéo sang topic khác khi còn nháp */
+  const renderQuiz = (m: ModuleDto, quiz: QuizDto, idx: number) => {
+    const hidden = quiz.status === "DRAFT";
+    const canDrag = role === "TEACHER" && editMode && !isSearching;
+    const editHref = `/teacher/content/courses/${courseId}/lessons/new?section=${quiz.moduleId}&type=QUIZ&quizId=${quiz.id}`;
+    // Trang đề kiểm tra: sinh viên xem lượt làm / bắt đầu làm; giáo viên xem bảng kết quả
+    const viewHref = `${coursePath}/quizzes/${quiz.id}`;
+    const isPastDue = new Date(quiz.dueAt).getTime() < openedAt;
+    const attempts = quiz.attemptStats;
+    const mine = quiz.myAttempts;
+    const quizState =
+      role !== "STUDENT"
+        ? null
+        : mine?.inProgressAttemptId
+          ? { label: "Đang làm", tone: "warning" as const }
+          : mine && mine.count > 0
+            ? { label: "Đã làm", tone: "success" as const }
+            : isPastDue
+              ? { label: "Chưa làm (quá hạn)", tone: "danger" as const }
+              : { label: "Chưa làm", tone: "neutral" as const };
+
+    return (
+      <div
+        key={`quiz-${quiz.id}`}
+        draggable={canDrag}
+        onDragStart={(e) => handleItemDragStart(e, m.id, idx)}
+        onDragOver={handleDragOver}
+        onDrop={(e) => handleItemDrop(e, m.id, idx)}
+        className={`group flex items-start gap-3 rounded-lg px-4 py-3.5 transition hover:bg-slate-50/80 ${hidden ? "bg-slate-50/60" : ""}`}
+      >
+        {canDrag && (
+          <span title="Kéo thả để chuyển topic" className="mt-2 cursor-grab text-slate-300 hover:text-slate-600">
+            <GripVertical className="h-4 w-4" />
+          </span>
+        )}
+        <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600 ${hidden ? "opacity-60" : ""}`}>
+          <CheckSquare className="h-5 w-5" />
+        </div>
+        <div className={`min-w-0 flex-1 ${hidden ? "opacity-70" : ""}`}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-600">Đề kiểm tra</p>
+          <Link href={viewHref} className="text-[15px] font-semibold leading-snug text-[#0f6cbf] hover:underline">
+            {quiz.title}
+          </Link>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
+            <span className={isPastDue && quiz.status === "PUBLISHED" ? "text-red-600" : ""}>
+              Hạn làm: {formatDateTime(quiz.dueAt)}
+            </span>
+            <span>·</span>
+            <span>Tổng điểm: {formatScore(quiz.totalMaxScore)}</span>
+            <span>·</span>
+            <span>{quiz.questionCount} câu</span>
+            {quiz.durationMinutes ? (
+              <>
+                <span>·</span>
+                <span>{quiz.durationMinutes} phút</span>
+              </>
+            ) : null}
+            {quiz.status === "CLOSED" && (
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                Đã đóng
+              </span>
+            )}
+            {role === "TEACHER" && attempts && (
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                {attempts.submitted}/{attempts.total} đã làm
+              </span>
+            )}
+          </div>
+          {quiz.instructions && (
+            <RichContent html={quiz.instructions} className="mt-1.5 !text-[13px] text-slate-600 line-clamp-3" />
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {quizState && (
+            <span className={`inline-flex select-none items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold ${SUBMISSION_BADGE[quizState.tone]}`}>
+              {quizState.tone === "success" ? <CheckCircle2 className="h-3.5 w-3.5" /> : quizState.tone === "warning" || quizState.tone === "danger" ? <AlertTriangle className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
+              {quizState.label}
+            </span>
+          )}
+          {role === "TEACHER" && (
+            <>
+              {hidden && (
+                <span className="inline-flex select-none items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600">
+                  <EyeOff className="h-3.5 w-3.5" /> Bản nháp
+                </span>
+              )}
+
+              {editMode && (
+                <KebabMenu
+                  items={[
+                    {
+                      label: "Xem kết quả làm bài",
+                      icon: Eye,
+                      onClick: () => router.push(viewHref),
+                    },
+                    ...(quiz.status !== "CLOSED"
+                      ? [
+                          {
+                            label: "Chỉnh sửa đề kiểm tra",
+                            icon: Pencil,
+                            onClick: () => router.push(editHref),
+                          },
+                        ]
+                      : []),
+                    ...(quiz.status === "DRAFT"
+                      ? [
+                          {
+                            label: "Xuất bản đề kiểm tra",
+                            icon: Eye,
+                            onClick: async () => {
+                              try {
+                                await publishQuiz(courseId, quiz.id);
+                                showToast("Đã xuất bản đề kiểm tra");
+                                void refreshQuizzes();
+                              } catch (err) {
+                                showToast(formatQuizApiError(err, "Không thể xuất bản đề kiểm tra"));
+                              }
+                            },
+                          },
+                          {
+                            label: "Xóa đề kiểm tra",
+                            icon: Trash2,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await confirm({
+                                tone: "danger",
+                                title: "Xóa đề kiểm tra?",
+                                message: (
+                                  <>
+                                    Đề <strong className="text-slate-800">{quiz.title}</strong> sẽ bị xóa vĩnh viễn.
+                                  </>
+                                ),
+                                confirmText: "Xóa",
+                              });
+                              if (!ok) return;
+                              try {
+                                await deleteQuiz(courseId, quiz.id);
+                                showToast("Đã xóa đề kiểm tra");
+                                void refreshQuizzes();
+                              } catch (err) {
+                                showToast(formatQuizApiError(err, "Không thể xóa đề kiểm tra"));
+                              }
+                            },
+                          },
+                        ]
+                      : []),
+                    ...(quiz.status === "PUBLISHED"
+                      ? [
+                          {
+                            label: "Đóng đề kiểm tra",
+                            icon: EyeOff,
+                            onClick: async () => {
+                              try {
+                                await closeQuiz(courseId, quiz.id);
+                                showToast("Đã đóng đề kiểm tra");
+                                void refreshQuizzes();
+                              } catch (err) {
+                                showToast(formatQuizApiError(err, "Không thể đóng đề kiểm tra"));
+                              }
+                            },
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <CourseShell
       course={course}
@@ -848,7 +1157,8 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
               role="switch"
               aria-checked={editMode}
               onClick={() => setEditMode((prev) => !prev)}
-              className={`group flex items-center gap-2.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all duration-200 ${
+              aria-label={editMode ? "Tắt chế độ chỉnh sửa" : "Bật chế độ chỉnh sửa"}
+              className={`group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 sm:gap-2.5 sm:px-3.5 ${
                 editMode
                   ? "border border-blue-300 bg-blue-50/90 text-blue-700 shadow-xs hover:bg-blue-100/90"
                   : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
@@ -856,7 +1166,8 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
               title={editMode ? "Tắt chế độ chỉnh sửa" : "Bật chế độ chỉnh sửa khóa học"}
             >
               <Pencil className={`h-3.5 w-3.5 ${editMode ? "text-blue-600" : "text-slate-500"}`} />
-              <span className="select-none">{editMode ? "Đang bật chỉnh sửa" : "Bật chỉnh sửa"}</span>
+              {/* Màn hình hẹp chỉ giữ biểu tượng + công tắc để thanh trên không tràn ngang */}
+              <span className="hidden select-none sm:inline">{editMode ? "Đang bật chỉnh sửa" : "Bật chỉnh sửa"}</span>
               <span
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
                   editMode ? "bg-blue-600" : "bg-slate-300 group-hover:bg-slate-400/80"
@@ -913,10 +1224,17 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             <p className="flex items-center gap-2.5 text-[13.5px] text-slate-700">
               <Archive className="h-5 w-5 shrink-0 text-slate-500" />
               <span>
-                <strong className="text-slate-900">Khóa học đã lưu trữ — chế độ chỉ đọc.</strong>{" "}
-                {role === "TEACHER"
-                  ? "Nội dung, bài nộp và điểm số được giữ nguyên nhưng không thể chỉnh sửa."
-                  : "Bạn vẫn xem lại được nội dung nhưng khóa học không còn hoạt động."}
+                {role === "TEACHER" ? (
+                  <>
+                    <strong className="text-slate-900">Khóa học đã lưu trữ — chế độ chỉ đọc.</strong> Nội dung, bài nộp và
+                    điểm số được giữ nguyên nhưng không thể chỉnh sửa.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-slate-900">Khóa học đã lưu trữ.</strong> Bạn vẫn xem lại được nội dung và điểm
+                    số của mình.
+                  </>
+                )}
               </span>
             </p>
             {role === "TEACHER" && (
@@ -932,11 +1250,11 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
         )}
 
         {/* Thanh Tab trắng nằm bên dưới banner (Ảnh 2, 3: Khoá học, Danh sách thành viên, Điểm số, Năng lực) */}
-        <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-2 shadow-xs sm:px-4">
+        <div className="mt-3 flex items-center justify-between overflow-x-auto rounded-xl border border-slate-200/90 bg-white px-2 shadow-xs [scrollbar-width:none] sm:px-4">
           <div className="flex items-center gap-1 sm:gap-2">
             <button
               onClick={() => setActiveTab("course")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-bold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-bold transition sm:px-4 ${
                 activeTab === "course"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -946,7 +1264,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </button>
             <button
               onClick={() => setActiveTab("members")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "members"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -956,17 +1274,17 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </button>
             <button
               onClick={() => setActiveTab("grades")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "grades"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
               }`}
             >
-              Điểm số
+              {role === "TEACHER" ? "Sổ điểm" : "Điểm số"}
             </button>
             <button
               onClick={() => setActiveTab("competency")}
-              className={`border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "competency"
                   ? "border-[#0f6cbf] text-[#0f6cbf]"
                   : "border-transparent text-slate-600 hover:text-slate-900"
@@ -987,22 +1305,22 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {editMode && role === "TEACHER" && (
-                  <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                  <span className="hidden rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 sm:inline-block">
                     💡 Kéo-thả để đổi thứ tự Topic và hoạt động
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-3">
                 {role === "TEACHER" && editMode && (
                   <button
                     onClick={handleOpenCreateModule}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-[#0c599e]"
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-[#0c599e]"
                   >
                     <Plus className="h-4 w-4" /> Thêm Topic
                   </button>
                 )}
-                <button onClick={toggleAllModules} className="text-[13px] font-medium text-[#0f6cbf] hover:underline">
+                <button onClick={toggleAllModules} className="whitespace-nowrap text-[13px] font-medium text-[#0f6cbf] hover:underline">
                   {allExpanded ? "Thu gọn toàn bộ" : "Mở rộng toàn bộ"}
                 </button>
               </div>
@@ -1078,10 +1396,18 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
                     {expanded && (
                       <div className="divide-y divide-slate-100 px-2 py-1">
                         {moduleItems(m).map((item, idx) =>
-                          item.kind === "lesson" ? renderLesson(m, item.lesson, idx) : renderAssignment(m, item.assignment, idx),
+                          item.kind === "lesson"
+                            ? renderLesson(m, item.lesson, idx)
+                            : item.kind === "assignment"
+                              ? renderAssignment(m, item.assignment, idx)
+                              : renderQuiz(m, item.quiz, idx),
                         )}
                         {moduleItems(m).length === 0 && (
-                          <div className="py-6 text-center text-xs text-slate-400">
+                          <div
+                            onDragOver={handleDragOver}
+                            onDrop={(e) => handleItemDrop(e, m.id, 0)}
+                            className="py-6 text-center text-xs text-slate-400"
+                          >
                             Chưa có nội dung trong topic này.
                           </div>
                         )}
@@ -1260,19 +1586,16 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
             </div>
           </div>
         ) : activeTab === "grades" ? (
-          <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
-            <h3 className="text-base font-bold text-slate-900">Sổ điểm đánh giá quá trình</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Tổng hợp điểm các bài tập và hoạt động học tập.
-            </p>
-            <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-10 text-center">
-              <Award className="h-10 w-10 text-[#0f6cbf] mb-2" />
-              <p className="font-bold text-slate-800">Sổ điểm khóa học</p>
-              <p className="text-xs text-slate-500 max-w-sm mt-1">
-                Điểm số các bài tập và bài kiểm tra sẽ được đồng bộ trực tiếp tại đây.
-              </p>
-            </div>
-          </div>
+          role === "TEACHER" ? (
+            <CourseGradebookTab
+              courseId={courseId}
+              coursePath={coursePath}
+              isArchived={course?.status === "ARCHIVED"}
+              onToast={(msg) => showToast(msg)}
+            />
+          ) : (
+            <StudentGradesView courseId={courseId} coursePath={coursePath} />
+          )
         ) : (
           <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
             <h3 className="text-base font-bold text-slate-900">Khung năng lực học phần</h3>
@@ -1434,11 +1757,17 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
       {/* Dialog xác nhận gỡ học sinh khỏi khóa học */}
       {removingStudent &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+            onClick={() => {
+              if (!removingLoading) setRemovingStudent(null);
+            }}
+          >
             <div
               className="my-auto w-full max-w-md overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl animate-in zoom-in-95 duration-150"
               role="alertdialog"
               aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
             >
             <div className="flex items-start gap-3.5">
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-100 text-rose-600">

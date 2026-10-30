@@ -90,7 +90,7 @@ export default function TeacherTopbar({
         )}
 
         {/* Search */}
-        <div className="relative w-full max-w-[560px]">
+        <div className="relative w-full min-w-0 max-w-[560px]">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
           <input
             value={searchQuery}
@@ -100,7 +100,7 @@ export default function TeacherTopbar({
           />
         </div>
 
-        <div className="ml-auto flex items-center gap-2 sm:gap-4">
+        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4">
           {actionRight}
 
           {/* Bell */}

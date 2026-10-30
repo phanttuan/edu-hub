@@ -65,6 +65,7 @@ import DocumentPreview from "@/components/resource/DocumentPreview";
 import Modal from "@/app/teacher/components/Modal";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
+import { StudentGradeHistoryButton, TeacherGradeHistoryModal } from "./ActivityGradeHistory";
 
 interface AssignmentViewProps {
   courseId: string;
@@ -123,7 +124,7 @@ function InfoRow({ icon: Icon, label, value }: { icon: typeof FileText; label: s
     <div className="flex items-start gap-3 px-5 py-2.5">
       <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
       <span className="w-28 shrink-0 text-[13px] text-slate-500">{label}</span>
-      <span className="min-w-0 flex-1 break-words text-[13.5px] font-medium text-slate-800">{value}</span>
+      <span className="min-w-0 flex-1 break-words text-[13.5px] font-medium tabular-nums text-slate-800">{value}</span>
     </div>
   );
 }
@@ -321,6 +322,8 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const [filter, setFilter] = useState<"all" | "ungraded" | "graded" | "late" | "missing">("all");
   // Phân trang bảng bài nộp (phía client — danh sách lớp thường vài chục sinh viên)
   const [page, setPage] = useState(1);
+  // Giáo viên bấm vào điểm → xem lịch sử điểm của học viên đó
+  const [historyFor, setHistoryFor] = useState<{ student: { id: string; fullName: string }; submissionId: string | null } | null>(null);
   const [zipping, setZipping] = useState(false);
 
   const handleDownloadAll = async () => {
@@ -367,6 +370,8 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const topic = course?.modules.find((m) => m.id === assignment?.moduleId);
   const isArchived = course?.status === "ARCHIVED";
   const submission = mine?.submission ?? null;
+  // Điểm ghi sổ: có thể có dù chưa nộp bài (giáo viên nhập trong sổ điểm)
+  const grade = mine?.grade ?? null;
   const window_ = role === "STUDENT" ? mine?.window : teacherData?.window;
   const remaining = useMemo(
     () => (assignment ? timeRemainingLabel(assignment.dueAt, submission, now) : null),
@@ -424,7 +429,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
     if (role === "TEACHER" && teacherData) {
       stats.push({ dot: "slate", label: `${teacherData.summary.submitted}/${teacherData.summary.enrolled} đã nộp` });
     }
-    if (isArchived) stats.push({ dot: "slate", label: "Khóa học đã lưu trữ (chỉ đọc)" });
+    if (isArchived) stats.push({ dot: "slate", label: role === "TEACHER" ? "Khóa học đã lưu trữ (chỉ đọc)" : "Khóa học đã lưu trữ" });
     return stats;
   };
 
@@ -545,22 +550,25 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
             <StateBadge submission={submission} isPastDue={mine.window.isPastDue} />
           </StatusRow>
           <StatusRow label="Trạng thái chấm điểm">
-            {submission?.status === "GRADED" ? (
-              <span className="font-semibold text-sky-700">
-                Đã chấm: {formatScore(submission.score)}/{formatScore(assignment.maxScore)} điểm
+            {grade ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-semibold text-sky-700">
+                  Đã chấm: {formatScore(grade.score)}/{formatScore(assignment.maxScore)} điểm
+                </span>
+                <StudentGradeHistoryButton courseId={courseId} category="ASSIGNMENT" sourceId={assignmentId} />
               </span>
             ) : (
               <span className="text-slate-600">Chưa chấm</span>
             )}
           </StatusRow>
-          {submission?.status === "GRADED" && (
+          {grade && (
             <StatusRow label="Nhận xét của giáo viên" highlight>
-              {submission.feedback ? (
+              {grade.feedback ? (
                 <div className="rounded-xl border border-sky-200 bg-white px-4 py-3">
-                  <RichContent html={submission.feedback} className="!text-[13.5px]" />
-                  {submission.gradedAt && (
+                  <RichContent html={grade.feedback} className="!text-[13.5px]" />
+                  {grade.gradedAt && (
                     <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-slate-400">
-                      <MessageSquareText className="h-3.5 w-3.5" /> Chấm lúc {formatDateTime(submission.gradedAt)}
+                      <MessageSquareText className="h-3.5 w-3.5" /> Chấm lúc {formatDateTime(grade.gradedAt)}
                     </p>
                   )}
                 </div>
@@ -609,7 +617,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const renderTeacherTable = () => {
     if (!assignment || !teacherData) return null;
     const { summary, rows } = teacherData;
-    const ungraded = summary.submitted - summary.graded;
+    const ungraded = rows.filter((r) => r.submission && !r.grade).length;
     const gradeHref = (id: string) => `${coursePath}/assignments/${assignmentId}/submissions/${id}`;
     const filters: { key: typeof filter; label: string; count: number }[] = [
       { key: "all", label: "Tất cả", count: rows.length },
@@ -618,9 +626,9 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
       { key: "late", label: "Nộp trễ", count: summary.late },
       { key: "missing", label: "Chưa nộp", count: summary.notSubmitted },
     ];
-    const visibleRows = rows.filter(({ submission: s }) => {
-      if (filter === "ungraded") return s && s.status !== "GRADED";
-      if (filter === "graded") return s?.status === "GRADED";
+    const visibleRows = rows.filter(({ submission: s, grade: g }) => {
+      if (filter === "ungraded") return s && !g;
+      if (filter === "graded") return Boolean(g);
       if (filter === "late") return s?.isLate;
       if (filter === "missing") return !s;
       return true;
@@ -683,7 +691,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                       </td>
                     </tr>
                   )}
-                  {pagedRows.map(({ student, submission: s }) => {
+                  {pagedRows.map(({ student, submission: s, grade: g }) => {
                     const lateBy = s?.isLate ? timeRemainingLabel(assignment.dueAt, s, now) : null;
                     return (
                       <tr key={student.id} className={`align-middle ${s?.isLate ? "bg-amber-50/40" : ""}`}>
@@ -704,7 +712,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                         <td className="px-3 py-3 text-center">
                           <StateBadge submission={s} isPastDue={teacherData.window.isPastDue} fixed />
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-center text-slate-700">
+                        <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums text-slate-700">
                           {s ? (
                             <>
                               {formatDateTime(s.submittedAt)}
@@ -744,7 +752,21 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                           )}
                         </td>
                         <td className="px-3 py-3 text-center font-semibold text-slate-800">
-                          {s?.status === "GRADED" ? `${formatScore(s.score)}/${formatScore(assignment.maxScore)}` : "—"}
+                          {g && assignment.gradeItemId ? (
+                            // Bấm để xem lịch sử điểm (đồng bộ với trang đề kiểm tra)
+                            <button
+                              type="button"
+                              onClick={() => setHistoryFor({ student, submissionId: s?.id ?? null })}
+                              title="Bấm để xem lịch sử điểm"
+                              className="rounded-md px-1.5 py-0.5 underline decoration-dotted decoration-slate-300 underline-offset-4 transition hover:bg-slate-100"
+                            >
+                              {formatScore(g.score)}/{formatScore(assignment.maxScore)}
+                            </button>
+                          ) : g ? (
+                            `${formatScore(g.score)}/${formatScore(assignment.maxScore)}`
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="px-5 py-3 text-center">
                           {s ? (
@@ -823,6 +845,23 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
               </Card>
 
               {role === "STUDENT" ? renderStudentStatus() : renderTeacherTable()}
+              {historyFor && assignment.gradeItemId && (
+                <TeacherGradeHistoryModal
+                  courseId={courseId}
+                  gradeItemId={assignment.gradeItemId}
+                  category="ASSIGNMENT"
+                  student={historyFor.student}
+                  activityTitle={assignment.title}
+                  // Có bài nộp → sửa ở trang chấm bài; điểm nhập thẳng trong sổ (không có bài nộp) → sang Sổ điểm
+                  editHref={
+                    historyFor.submissionId
+                      ? `${coursePath}/assignments/${assignmentId}/submissions/${historyFor.submissionId}`
+                      : `${coursePath}?tab=grades`
+                  }
+                  editLabel={historyFor.submissionId ? "Mở trang chấm bài" : "Sửa trong Sổ điểm"}
+                  onClose={() => setHistoryFor(null)}
+                />
+              )}
             </div>
 
             <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">

@@ -41,6 +41,20 @@ export async function fetchTeacherCourses(params?: {
   return unwrap(res);
 }
 
+/**
+ * Lấy toàn bộ khóa học của người dùng (đi qua mọi trang, 50 khóa / trang).
+ * Dùng cho bộ lọc / form ở trang Lịch, nơi không được thiếu khóa nào vì phân trang mặc định 20.
+ */
+export async function fetchAllMyCourses(): Promise<CourseDto[]> {
+  const all: CourseDto[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const res = await fetchTeacherCourses({ page, limit: 50 });
+    all.push(...(res.items ?? []));
+    if (!res.meta || page >= res.meta.totalPages) break;
+  }
+  return all;
+}
+
 export async function fetchCourseDetail(courseId: string): Promise<CourseDto> {
   const res = await apiFetch<ApiEnvelope<CourseDto> | CourseDto>(`/courses/${courseId}`);
   return unwrap(res);

@@ -66,6 +66,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!options) return;
+    // Nhớ phần tử đang focus để trả lại khi đóng hộp (vd. nút "Xóa điểm" trong popup sửa điểm)
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Thao tác nguy hiểm: focus nút Hủy để Enter vô tình không xóa dữ liệu
     (options.tone === "danger" ? cancelRef : confirmRef).current?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -80,6 +82,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
+      if (opener && document.contains(opener)) opener.focus();
     };
   }, [options, close]);
 
@@ -118,11 +121,16 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               <div className={`grid h-14 w-14 place-items-center rounded-full ${tone.iconBox}`}>
                 <Icon className="h-6 w-6" />
               </div>
-              <h2 id="confirm-title" className="mt-5 text-[18px] font-bold leading-snug text-slate-900">
+              <h2 id="confirm-title" className="mt-5 text-balance text-[18px] font-bold leading-snug text-slate-900">
                 {options.title}
               </h2>
               {options.message && (
-                <div id="confirm-message" className="mt-2 text-[14px] leading-relaxed text-slate-500">
+                /* Căn giữa + cân dòng: các dòng dài gần bằng nhau, không giãn khoảng trắng như căn đều trong hộp hẹp,
+                   không rớt 1 chữ lẻ xuống dòng cuối */
+                <div
+                  id="confirm-message"
+                  className="mx-auto mt-2 max-w-[340px] text-balance text-center text-[14px] leading-relaxed text-slate-500"
+                >
                   {options.message}
                 </div>
               )}

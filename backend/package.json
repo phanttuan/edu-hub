@@ -21,6 +21,7 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
+    "pretest:e2e": "prisma migrate deploy && prisma generate",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "db:sync": "node ../scripts/sync-deps.mjs && prisma migrate deploy && prisma generate && tsx prisma/seed.ts --if-changed",
     "db:reset": "prisma migrate reset --force && prisma generate && tsx prisma/seed.ts",
@@ -45,6 +46,7 @@
     "class-validator": "^0.15.1",
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
+    "exceljs": "^4.4.0",
     "file-type": "^21.0.0",
     "google-auth-library": "^11.1.0",
     "multer": "^2.2.0",
@@ -84,5 +86,11 @@
     "typescript": "^6.0.2",
     "vite-tsconfig-paths": "^5.1.4",
     "vitest": "^4.1.2"
+  },
+  "allowScripts": {
+    "@prisma/engines": true,
+    "bcrypt": true,
+    "esbuild": true,
+    "prisma": true
   }
 }

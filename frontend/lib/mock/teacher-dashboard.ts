@@ -52,7 +52,7 @@ export const dashboardStats: DashboardStat[] = [
     value: 4,
     tone: "purple",
     icon: "assignments",
-    detailHref: "/teacher/assignments",
+    detailHref: "/teacher/content/courses",
   },
   {
     id: "stat-quizzes",
@@ -60,7 +60,7 @@ export const dashboardStats: DashboardStat[] = [
     value: 2,
     tone: "orange",
     icon: "quizzes",
-    detailHref: "/teacher/quizzes",
+    detailHref: "/teacher/content/courses",
   },
 ];
 
@@ -194,7 +194,12 @@ export const teacherSidebarNav: SidebarItem[] = [
     icon: "content",
     href: "/teacher/content/courses",
   },
-  { id: "grades", label: "Sổ điểm", icon: "gradebook", href: "/teacher/grades" },
+  {
+    id: "question-bank",
+    label: "Ngân hàng câu hỏi",
+    icon: "quiz",
+    href: "/teacher/question-bank",
+  },
   { id: "notifs", label: "Thông báo", icon: "bell", href: "/teacher/notifications" },
   { id: "schedule", label: "Lịch", icon: "calendar", href: "/teacher/schedule" },
   { id: "profile", label: "Hồ sơ cá nhân", icon: "profile", href: "/teacher/profile" },
