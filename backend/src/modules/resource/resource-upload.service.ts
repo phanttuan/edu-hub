@@ -72,8 +72,14 @@ async function removeTempFiles(files: Express.Multer.File[] | undefined) {
   );
 }
 
-/** Giới hạn cứng cho multer (giới hạn thật lấy từ UPLOAD_MAX_FILE_MB) */
+/** Trần tuyệt đối cho multer — UPLOAD_MAX_FILE_MB không được vượt quá mức này */
 export const MULTER_HARD_LIMIT_BYTES = 100 * 1024 * 1024;
+
+/** Dung lượng tối đa 1 tệp theo UPLOAD_MAX_FILE_MB (mặc định 20MB, tối đa MULTER_HARD_LIMIT_BYTES) */
+export function resolveMaxFileBytes(uploadMaxFileMb: string | undefined): number {
+  const mb = Number(uploadMaxFileMb) || 20;
+  return Math.min(mb * 1024 * 1024, MULTER_HARD_LIMIT_BYTES);
+}
 
 /**
  * Multer giải mã originalname theo latin1 → tên tiếng Việt bị lỗi font.
@@ -117,8 +123,7 @@ export class ResourceUploadService {
     private readonly cloudinary: CloudinaryService,
     configService: ConfigService,
   ) {
-    const mb = Number(configService.get<string>('UPLOAD_MAX_FILE_MB')) || 20;
-    this.maxFileBytes = Math.min(mb * 1024 * 1024, MULTER_HARD_LIMIT_BYTES);
+    this.maxFileBytes = resolveMaxFileBytes(configService.get<string>('UPLOAD_MAX_FILE_MB'));
   }
 
   private assertCanManageCourse(
@@ -288,9 +293,12 @@ export class ResourceUploadService {
             where: { id: { in: previous.map((r) => r.id) } },
           });
         }
-        return Promise.all(
-          uploaded.map((u) =>
-            tx.resource.create({
+        // Chạy tuần tự: một kết nối trong transaction không nhận nhiều query song song
+        // (pg cảnh báo "client is already executing a query")
+        const rows = [];
+        for (const u of uploaded) {
+          rows.push(
+            await tx.resource.create({
               data: {
                 parentType: ResourceParent.LESSON,
                 lessonId,
@@ -310,8 +318,9 @@ export class ResourceUploadService {
                 createdAt: true,
               },
             }),
-          ),
-        );
+          );
+        }
+        return rows;
       })
       .catch(async (error: unknown) => {
         // Lưu DB lỗi → tệp vừa tải lên Cloudinary thành mồ côi, dọn ngay

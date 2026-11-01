@@ -341,7 +341,8 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                 </div>
               </Card>
 
-              {assignment.allowTextSubmission && (
+              {/* Vẫn hiện bài làm đã nộp dù giáo viên đã tắt hình thức nộp sau đó */}
+              {(assignment.allowTextSubmission || submission.content) && (
                 <Card title="Bài làm văn bản" icon={FileText}>
                   {submission.content ? (
                     <RichContent html={submission.content} className="px-6 py-5 !text-[15px] !leading-[1.75]" />
@@ -351,7 +352,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                 </Card>
               )}
 
-              {assignment.allowFileSubmission && (
+              {(assignment.allowFileSubmission || file) && (
                 <Card
                   title="Tệp đính kèm"
                   icon={Paperclip}
@@ -432,7 +433,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                       <input
                         type="number"
                         inputMode="decimal"
-                        step="0.25"
+                        step="0.01"
                         min={0}
                         max={maxScore}
                         value={score}

@@ -181,8 +181,9 @@ describe.skipIf(!canReachDatabase)('Quiz Controller & Guards Integration Matrix'
         moduleId: moduleId.toString(),
         title: 'Đề kiểm tra Nháp Kiểm Thử',
         instructions: 'Làm bài nghiêm túc',
-        openAt: '2026-11-01T08:00:00.000Z',
-        dueAt: '2026-11-05T23:59:59.000Z',
+        // Ngày tương đối: publish từ chối đề đã quá hạn đóng
+        openAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+        dueAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString(),
         durationMinutes: 45,
         maxAttempts: 1,
         scoringEnabled: true,

@@ -542,7 +542,7 @@ const COURSES: SeedCourse[] = [
         questions: [{ content: 'Câu hỏi nháp', choices: [['A', true], ['B', false]] }],
       },
     ],
-    // Sự kiện lịch của khóa học (học viên ACTIVE và giáo viên phụ trách đều thấy)
+    // Sự kiện lịch của khóa học (sinh viên ACTIVE và giáo viên phụ trách đều thấy)
     events: [
       { title: 'Buổi học trực tuyến: Chương 2 — NestJS & Prisma', startInDays: 2, hour: 19, durationMinutes: 120, location: 'Google Meet (link trong Chương 2)', description: 'Chữa Bài tập 2, demo transaction và migration.', link: { type: 'LESSON', title: 'Module, Controller và Provider' } },
       { title: 'Ôn tập giữa kỳ', startInDays: 9, hour: 14, durationMinutes: 90, location: 'Phòng B1-205', description: 'Tổng hợp 4 chương, giải đáp thắc mắc trước đề 40 câu.', link: { type: 'QUIZ', title: 'Kiểm tra giữa kỳ: 40 câu tổng hợp Web' } },

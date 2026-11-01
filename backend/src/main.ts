@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   ConsoleLogger,
   Logger,
@@ -7,7 +8,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import { AppModule } from './app.module.js';
+
+/** Giới hạn kích thước body JSON / form (không ảnh hưởng upload multipart do Multer xử lý riêng) */
+const BODY_SIZE_LIMIT = '1mb';
 
 /**
  * Logger tùy chỉnh: loại bỏ các log khởi tạo rườm rà của NestJS (InstanceLoader, RoutesResolver, RouterExplorer)
@@ -26,7 +31,7 @@ class AppLogger extends ConsoleLogger {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new AppLogger(),
   });
   const logger = new Logger('App');
@@ -38,14 +43,36 @@ async function bootstrap() {
     'http://localhost:3000',
   ]);
   const nodeEnv = configService.get<string>('app.nodeEnv', 'development');
+  const isProduction = nodeEnv === 'production';
 
   // 1. Kích hoạt Graceful Shutdown
   app.enableShutdownHooks();
 
-  // 2. Middleware phân tích Cookie (đọc HttpOnly token)
+  // 2. Tin tưởng reverse proxy (1 hop) để req.ip / rate-limit nhận đúng IP client thay vì IP của proxy.
+  //    Tự bật ở production, hoặc bật thủ công qua TRUST_PROXY=true.
+  const trustProxy = configService.get<boolean>('TRUST_PROXY') ?? isProduction;
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
+
+  // 3. Header bảo mật cơ bản (helmet). API chỉ trả JSON nên tắt CSP;
+  //    CORP đặt cross-origin để frontend ở origin khác vẫn tải được tệp / ảnh từ API.
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
+
+  // 4. Giới hạn kích thước body JSON / urlencoded (đăng ký trước để Nest không gắn parser mặc định không giới hạn)
+  app.useBodyParser('json', { limit: BODY_SIZE_LIMIT });
+  app.useBodyParser('urlencoded', { extended: true, limit: BODY_SIZE_LIMIT });
+
+  // 5. Middleware phân tích Cookie (đọc HttpOnly token)
   app.use(cookieParser());
 
-  // 3. Cấu hình CORS (cho phép gửi kèm credentials/cookie)
+  // 6. Cấu hình CORS (cho phép gửi kèm credentials/cookie)
   app.enableCors({
     origin: corsOrigins,
     credentials: true,
@@ -55,12 +82,12 @@ async function bootstrap() {
     exposedHeaders: ['Content-Disposition', 'X-Submission-Files'],
   });
 
-  // 3. Thiết lập tiền tố API toàn cục
+  // 7. Thiết lập tiền tố API toàn cục
   app.setGlobalPrefix(apiPrefix, {
     exclude: ['/'],
   });
 
-  // 4. Global Validation Pipe với format lỗi chuẩn theo từng trường input
+  // 8. Global Validation Pipe với format lỗi chuẩn theo từng trường input
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -84,11 +111,11 @@ async function bootstrap() {
     }),
   );
 
-  // 5. Khởi động ứng dụng
+  // 9. Khởi động ứng dụng
   await app.listen(port);
 
   logger.log(
-    `🚀 Ứng dụng sẵn sàng: http://localhost:${port}/${apiPrefix} [${nodeEnv}]`,
+    `🚀 Ứng dụng sẵn sàng: http://localhost:${port}/${apiPrefix} [${nodeEnv}]${trustProxy ? ' (trust proxy)' : ''}`,
   );
 }
 

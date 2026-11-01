@@ -26,16 +26,9 @@ import type { RequestWithUser } from '../../common/interfaces/request-with-user.
 import {
   CONTENT_IMAGE_MAX_BYTES,
   LESSON_FILES_STORAGE,
-  MULTER_HARD_LIMIT_BYTES,
   ResourceUploadService,
 } from './resource-upload.service.js';
-
-function parseBigIntParam(value: string, name: string): bigint {
-  if (!value || !/^[1-9]\d*$/.test(value.trim())) {
-    throw new BadRequestException(`${name} không hợp lệ`);
-  }
-  return BigInt(value.trim());
-}
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
 
 function toUser(req: RequestWithUser) {
   return { id: BigInt(req.user!.id), role: req.user!.role as UserRole };
@@ -51,13 +44,9 @@ export class ResourceUploadController {
   /** Tải tệp lên bài học FILE / FOLDER — multipart field `files` */
   @Post('lessons/:lessonId/resources')
   @HttpCode(HttpStatus.CREATED)
-  // Ghi tạm ra đĩa rồi stream lên Cloudinary — không giữ tệp lớn trong RAM
-  @UseInterceptors(
-    FilesInterceptor('files', 20, {
-      storage: LESSON_FILES_STORAGE,
-      limits: { fileSize: MULTER_HARD_LIMIT_BYTES },
-    }),
-  )
+  // Ghi tạm ra đĩa rồi stream lên Cloudinary — không giữ tệp lớn trong RAM.
+  // Giới hạn dung lượng (limits.fileSize) lấy từ MulterModule của ResourceModule (UPLOAD_MAX_FILE_MB)
+  @UseInterceptors(FilesInterceptor('files', 20, { storage: LESSON_FILES_STORAGE }))
   async uploadLessonFiles(
     @Req() req: RequestWithUser,
     @Param('lessonId') lessonIdParam: string,
@@ -108,12 +97,8 @@ export class ResourceUploadController {
   /** Tải tệp đính kèm chèn trong trình soạn thảo (PDF, Word, Excel, ZIP...) — multipart field `file` */
   @Post('courses/:courseId/content-attachments')
   @HttpCode(HttpStatus.CREATED)
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: LESSON_FILES_STORAGE,
-      limits: { fileSize: MULTER_HARD_LIMIT_BYTES },
-    }),
-  )
+  // Giới hạn dung lượng theo UPLOAD_MAX_FILE_MB (MulterModule của ResourceModule)
+  @UseInterceptors(FileInterceptor('file', { storage: LESSON_FILES_STORAGE }))
   async uploadContentAttachment(
     @Req() req: RequestWithUser,
     @Param('courseId') courseIdParam: string,

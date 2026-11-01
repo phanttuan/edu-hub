@@ -38,7 +38,7 @@ export interface CalendarActivityOverview {
   allowLateSubmission: boolean;
   durationMinutes: number | null;
   maxAttempts: number | null;
-  /** Tình trạng của chính học viên (null với giáo viên) */
+  /** Tình trạng của chính sinh viên (null với giáo viên) */
   my: {
     state: 'NOT_SUBMITTED' | 'SUBMITTED' | 'GRADED' | 'NOT_ATTEMPTED' | 'ATTEMPTED';
     isLate: boolean;
@@ -46,7 +46,7 @@ export interface CalendarActivityOverview {
     attemptsUsed: number | null;
     inProgress: boolean;
   } | null;
-  /** Số học viên đã nộp / đã làm trên tổng học viên (chỉ giáo viên) */
+  /** Số sinh viên đã nộp / đã làm trên tổng sinh viên (chỉ giáo viên) */
   stats: { done: number; total: number } | null;
 }
 
@@ -74,7 +74,7 @@ export interface CalendarEventDto {
   createdBy: string | null;
   /** Máy chủ quyết định: chỉ người tạo (và với sự kiện khóa học: giáo viên phụ trách) mới sửa / xóa được */
   canEdit: boolean;
-  /** Hoạt động liên quan (sự kiện khóa học); học viên chỉ nhận được khi hoạt động đã công bố */
+  /** Hoạt động liên quan (sự kiện khóa học); sinh viên chỉ nhận được khi hoạt động đã công bố */
   linkedActivity?: CalendarLinkedActivity | null;
   createdAt: string;
   updatedAt: string;

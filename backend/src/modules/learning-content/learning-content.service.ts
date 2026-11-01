@@ -18,6 +18,23 @@ import { UpdateLessonDto } from './dto/update-lesson.dto.js';
 import { DEFAULT_MODULE_TITLE } from './learning-content.constants.js';
 
 /**
+ * Trường tệp đính kèm trả cho client — không kèm `storageKey` (đường dẫn Cloudinary nội bộ).
+ * Xem / tải tệp luôn đi qua /resources/:id/preview|download để ký URL có hạn.
+ */
+const LESSON_RESOURCE_SELECT = {
+  id: true,
+  parentType: true,
+  lessonId: true,
+  fileName: true,
+  fileSizeBytes: true,
+  mimeType: true,
+  createdAt: true,
+} satisfies Prisma.ResourceSelect;
+
+/** Bảng có cột order_index được sắp xếp bằng kéo thả (tên bảng thật trong Postgres) */
+type OrderedTable = 'modules' | 'lessons' | 'assignments';
+
+/**
  * Quản lý nội dung học tập theo mô hình Course (Môn học) → Module → Lesson.
  * Việc tạo / sửa / đổi trạng thái Course do CourseModule đảm nhiệm.
  */
@@ -58,14 +75,35 @@ export class LearningContentService {
   private async cleanupContentImages(candidates: Iterable<string>) {
     const ids = [...candidates];
     if (!ids.length) return;
-    const usage = await Promise.all(
-      ids.map((id) =>
-        this.prisma.lesson.count({
-          where: { OR: [{ content: { contains: id } }, { description: { contains: id } }] },
-        }),
-      ),
-    );
-    await this.cloudinary.destroyContentImages(ids.filter((_, i) => usage[i] === 0));
+    // Một truy vấn lấy mọi bài còn chứa ít nhất một ảnh ứng viên, rồi đối chiếu từng ảnh trong bộ nhớ
+    const lessons = await this.prisma.lesson.findMany({
+      where: {
+        OR: ids.flatMap((id) => [{ content: { contains: id } }, { description: { contains: id } }]),
+      },
+      select: { content: true, description: true },
+    });
+    const stillUsed = (id: string) =>
+      lessons.some((l) => (l.content?.includes(id) ?? false) || (l.description?.includes(id) ?? false));
+    await this.cloudinary.destroyContentImages(ids.filter((id) => !stillUsed(id)));
+  }
+
+  /**
+   * Gán order_index 1..n cho các dòng theo thứ tự `ids` (hoặc theo `positions` nếu truyền) bằng 2 câu UPDATE:
+   * chuyển tạm sang âm để không đụng ràng buộc unique (module_id/course_id, order_index) rồi gán vị trí mới
+   * bằng `CASE id WHEN ... END` — thay cho 2n lệnh UPDATE tuần tự.
+   */
+  private async bulkSetOrderIndex(
+    tx: Prisma.TransactionClient,
+    table: OrderedTable,
+    ids: bigint[],
+    positions?: number[],
+  ) {
+    if (!ids.length) return;
+    const tableSql = Prisma.raw(table);
+    const idList = Prisma.join(ids);
+    const cases = ids.map((id, i) => Prisma.sql`WHEN ${id}::bigint THEN ${positions?.[i] ?? i + 1}::int`);
+    await tx.$executeRaw`UPDATE ${tableSql} SET order_index = -order_index - 1 WHERE id IN (${idList})`;
+    await tx.$executeRaw`UPDATE ${tableSql} SET order_index = CASE id ${Prisma.join(cases, ' ')} END WHERE id IN (${idList})`;
   }
 
   /** Lấy storageKey các tệp đính kèm để dọn trên Cloudinary sau khi xóa trong DB */
@@ -212,10 +250,10 @@ export class LearningContentService {
                     progresses: {
                       where: { studentId: userId },
                     },
-                    resources: true,
+                    resources: { select: LESSON_RESOURCE_SELECT },
                   }
                 : {
-                    resources: true,
+                    resources: { select: LESSON_RESOURCE_SELECT },
                   },
             },
           },
@@ -363,22 +401,7 @@ export class LearningContentService {
       throw new BadRequestException('Danh sách topic không hợp lệ hoặc không thuộc khóa học này');
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      // Bước 1: chuyển tạm sang âm
-      for (let i = 0; i < parsedIds.length; i++) {
-        await tx.module.update({
-          where: { id: parsedIds[i] },
-          data: { orderIndex: -(i + 1) },
-        });
-      }
-      // Bước 2: gán vị trí mới dương (1-based)
-      for (let i = 0; i < parsedIds.length; i++) {
-        await tx.module.update({
-          where: { id: parsedIds[i] },
-          data: { orderIndex: i + 1 },
-        });
-      }
-    });
+    await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'modules', parsedIds));
 
     return { message: 'Đã cập nhật thứ tự topic thành công' };
   }
@@ -417,7 +440,7 @@ export class LearningContentService {
         publishedAt: initialStatus === LessonStatus.PUBLISHED ? new Date() : null,
         orderIndex: nextOrder,
       },
-      include: { resources: true },
+      include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
   }
 
@@ -428,7 +451,7 @@ export class LearningContentService {
         module: {
           select: { courseId: true },
         },
-        resources: true,
+        resources: { select: LESSON_RESOURCE_SELECT },
       },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
@@ -488,10 +511,36 @@ export class LearningContentService {
       }
     }
 
+    // Chuyển sang topic khác (kéo thả trên trang khóa học): topic đích phải cùng khóa học, xếp cuối topic đó
+    const targetModuleId = dto.moduleId !== undefined ? BigInt(dto.moduleId) : undefined;
+    if (targetModuleId !== undefined && targetModuleId !== lesson.moduleId) {
+      const targetModule = await this.prisma.module.findUnique({
+        where: { id: targetModuleId },
+        select: { courseId: true },
+      });
+      if (!targetModule || targetModule.courseId !== lesson.module.courseId) {
+        throw new BadRequestException('Topic đích không tồn tại hoặc không thuộc khóa học này');
+      }
+      const [maxLesson, maxAssignment] = await Promise.all([
+        this.prisma.lesson.findFirst({
+          where: { moduleId: targetModuleId },
+          orderBy: { orderIndex: 'desc' },
+          select: { orderIndex: true },
+        }),
+        this.prisma.assignment.findFirst({
+          where: { moduleId: targetModuleId },
+          orderBy: { orderIndex: 'desc' },
+          select: { orderIndex: true },
+        }),
+      ]);
+      updateData.module = { connect: { id: targetModuleId } };
+      updateData.orderIndex = Math.max(maxLesson?.orderIndex ?? 0, maxAssignment?.orderIndex ?? 0) + 1;
+    }
+
     const updated = await this.prisma.lesson.update({
       where: { id: lessonId },
       data: updateData,
-      include: { resources: true },
+      include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
 
     // Ảnh bị gỡ khỏi nội dung / mô tả → dọn trên Cloudinary nếu không bài nào khác còn dùng
@@ -541,22 +590,7 @@ export class LearningContentService {
       throw new BadRequestException('Danh sách bài học không hợp lệ hoặc không thuộc topic này');
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      // Bước 1: chuyển tạm sang âm
-      for (let i = 0; i < parsedIds.length; i++) {
-        await tx.lesson.update({
-          where: { id: parsedIds[i] },
-          data: { orderIndex: -(i + 1) },
-        });
-      }
-      // Bước 2: gán vị trí mới dương (1-based)
-      for (let i = 0; i < parsedIds.length; i++) {
-        await tx.lesson.update({
-          where: { id: parsedIds[i] },
-          data: { orderIndex: i + 1 },
-        });
-      }
-    });
+    await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'lessons', parsedIds));
 
     return { message: 'Đã cập nhật thứ tự bài học thành công' };
   }
@@ -597,18 +631,12 @@ export class LearningContentService {
       throw new BadRequestException('Danh sách mục không hợp lệ hoặc không khớp với nội dung topic');
     }
 
+    // Vị trí 1-based trong danh sách gộp, tách theo từng bảng
+    const positionsOf = (type: 'LESSON' | 'ASSIGNMENT') =>
+      items.map((item, i) => (item.type === type ? i + 1 : -1)).filter((p) => p > 0);
     await this.prisma.$transaction(async (tx) => {
-      // Chuyển tạm sang âm để không đụng ràng buộc / giá trị cũ, rồi gán vị trí mới 1-based
-      for (const [i, item] of items.entries()) {
-        const data = { orderIndex: -(i + 1) };
-        if (item.type === 'LESSON') await tx.lesson.update({ where: { id: BigInt(item.id) }, data });
-        else await tx.assignment.update({ where: { id: BigInt(item.id) }, data });
-      }
-      for (const [i, item] of items.entries()) {
-        const data = { orderIndex: i + 1 };
-        if (item.type === 'LESSON') await tx.lesson.update({ where: { id: BigInt(item.id) }, data });
-        else await tx.assignment.update({ where: { id: BigInt(item.id) }, data });
-      }
+      await this.bulkSetOrderIndex(tx, 'lessons', lessonIds, positionsOf('LESSON'));
+      await this.bulkSetOrderIndex(tx, 'assignments', assignmentIds, positionsOf('ASSIGNMENT'));
     });
 
     return { message: 'Đã cập nhật thứ tự nội dung topic' };
@@ -621,7 +649,7 @@ export class LearningContentService {
   async toggleLessonProgress(studentId: bigint, lessonId: bigint, forcedState?: boolean) {
     const lesson = await this.prisma.lesson.findUnique({
       where: { id: lessonId },
-      include: { module: { select: { courseId: true } } },
+      include: { module: { select: { courseId: true, course: { select: { status: true } } } } },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
 
@@ -630,6 +658,10 @@ export class LearningContentService {
     }
     if (lesson.type === LessonType.LABEL) {
       throw new BadRequestException('Văn bản và phương tiện không có trạng thái hoàn thành');
+    }
+    // Khóa học đã lưu trữ là chỉ đọc: tiến độ cũng không đổi được nữa
+    if (lesson.module.course.status === CourseStatus.ARCHIVED) {
+      throw new BadRequestException('Khóa học đã lưu trữ, không thể thay đổi tiến độ học tập');
     }
 
     await this.verifyCourseMemberOrTeacherAccess(lesson.module.courseId, studentId, UserRole.STUDENT);

@@ -21,15 +21,23 @@ export default function AccessDenied({
 }: AccessDeniedProps) {
   const [currentUser, setCurrentUser] = useState<{ role?: string } | null>(null);
 
+  // Đọc user từ localStorage sau khi mount; đặt state qua microtask để không set-state đồng bộ trong effect
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('user');
-      if (raw) {
-        setCurrentUser(JSON.parse(raw));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const raw = localStorage.getItem('user');
+        if (raw) {
+          setCurrentUser(JSON.parse(raw));
+        }
+      } catch {
+        // Bỏ qua lỗi parse
       }
-    } catch {
-      // Bỏ qua lỗi parse
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Xác định đường dẫn dashboard theo vai trò của người dùng

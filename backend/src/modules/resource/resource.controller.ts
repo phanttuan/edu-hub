@@ -4,19 +4,12 @@ import {
   Param,
   Req,
   UseGuards,
-  BadRequestException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { ResourceService } from './resource.service.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
 import { UserRole } from '../../generated/prisma/enums.js';
-
-function parseBigIntParam(value: string, name: string): bigint {
-  if (!value || !/^[1-9]\d*$/.test(value.trim())) {
-    throw new BadRequestException(`${name} không hợp lệ`);
-  }
-  return BigInt(value.trim());
-}
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
 
 @UseGuards(JwtAuthGuard)
 @Controller('resources')
@@ -62,7 +55,7 @@ export class LessonResourceController {
   constructor(private readonly resourceService: ResourceService) {}
 
   /**
-   * Lấy danh sách tài liệu của bài học (đã lọc theo quyền học sinh / giáo viên)
+   * Lấy danh sách tài liệu của bài học (đã lọc theo quyền sinh viên / giáo viên)
    */
   @Get(':lessonId/resources')
   async getLessonResources(

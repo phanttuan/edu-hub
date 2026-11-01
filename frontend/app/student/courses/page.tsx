@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -11,19 +11,24 @@ import {
   Users,
   Copy,
   Check,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import StudentShell, { Toast } from "../components/StudentShell";
 import JoinCourseModal from "../components/JoinCourseModal";
 import { TONE_BOX } from "../components/student-shared";
 import { daySchedule24, studentNotifs } from "@/lib/mock/student";
 import type { StudentClass } from "@/lib/types/student";
-import { fetchStudentCourses } from "@/lib/api/course-api";
+import { fetchAllMyCourses } from "@/lib/api/course-api";
 import {
   mapCourseDtoToStudentClass,
   type CourseDto,
 } from "@/lib/types/course";
 
 type Tab = "all" | "ongoing" | "finished";
+
+/** Số môn học mỗi trang (lưới 2 cột) */
+const PAGE_SIZE = 8;
 
 export default function StudentCoursesPage() {
   const router = useRouter();
@@ -32,6 +37,12 @@ export default function StudentCoursesPage() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("Mới nhất");
   const [copied, setCopied] = useState("");
+  // Trang hiện tại gắn với bộ lọc lúc chọn: đổi tab / từ khóa / sắp xếp → tự về trang 1 (không cần effect)
+  const filterKey = `${tab}|${query}|${topSearch}|${sort}`;
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number | ((prev: number) => number)) =>
+    setPageState({ key: filterKey, page: typeof next === "function" ? next(page) : next });
   const [joinModalOpen, setJoinModalOpen] = useState(false);
   const [courses, setCourses] = useState<StudentClass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,23 +64,23 @@ export default function StudentCoursesPage() {
     window.setTimeout(() => setCopied(""), 1500);
   };
 
-  const loadCourses = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetchStudentCourses();
-      const mapped = (res.items || []).map(mapCourseDtoToStudentClass);
-      setCourses(mapped);
-    } catch (err: unknown) {
-      const error = err as { message?: string };
-      showToast(error?.message || "Không thể tải danh sách môn học");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  // Lấy toàn bộ môn học (mọi trang, kể cả khóa đã lưu trữ để hiện ở tab "Đã kết thúc")
   useEffect(() => {
-    loadCourses();
-  }, [loadCourses]);
+    let active = true;
+    fetchAllMyCourses({ status: "all" })
+      .then((items) => {
+        if (active) setCourses(items.map(mapCourseDtoToStudentClass));
+      })
+      .catch((err: unknown) => {
+        if (active) showToast((err as Error)?.message || "Không thể tải danh sách môn học");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleJoinSuccess = (joinedDto: CourseDto, message: string) => {
     const newCourse = mapCourseDtoToStudentClass(joinedDto);
@@ -104,6 +115,11 @@ export default function StudentCoursesPage() {
     if (sort === "Sĩ số nhiều nhất") list = [...list].sort((a, b) => (b.memberCount ?? 0) - (a.memberCount ?? 0));
     return list;
   }, [courses, tab, query, topSearch, sort]);
+
+  // Phân trang phía client trên danh sách đã lọc
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
     <StudentShell
@@ -191,7 +207,7 @@ export default function StudentCoursesPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {filtered.map((c) => (
+                {paged.map((c) => (
                   <article
                     key={c.id}
                     className="group relative flex flex-col rounded-2xl border border-slate-200/80 bg-white transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-lg hover:shadow-slate-100"
@@ -203,6 +219,7 @@ export default function StudentCoursesPage() {
                       }`}
                     >
                       {c.coverImageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- ảnh bìa từ nguồn ngoài, không qua next/image
                         <img
                           src={c.coverImageUrl}
                           alt={c.name}
@@ -243,7 +260,7 @@ export default function StudentCoursesPage() {
                       {/* 3. Tên môn */}
                       <h2
                         className="text-[16px] font-extrabold text-slate-800 line-clamp-1 transition group-hover:text-blue-600 cursor-pointer"
-                        onClick={() => router.push("/student/content")}
+                        onClick={() => router.push(`/student/content/courses/${c.id}`)}
                         title={c.name}
                       >
                         {c.name}
@@ -289,7 +306,7 @@ export default function StudentCoursesPage() {
                             <span className="font-semibold text-slate-700">
                               {c.memberCount ?? 0}
                             </span>{" "}
-                            học sinh
+                            sinh viên
                           </span>
                         </div>
                       </div>
@@ -297,7 +314,7 @@ export default function StudentCoursesPage() {
                       {/* Nút hành động Vào môn học */}
                       <div className="mt-4 pt-1">
                         <button
-                          onClick={() => router.push("/student/content")}
+                          onClick={() => router.push(`/student/content/courses/${c.id}`)}
                           className="w-full rounded-xl bg-slate-50 py-2 text-center text-[12.5px] font-semibold text-slate-700 transition hover:bg-blue-600 hover:text-white cursor-pointer"
                         >
                           Vào môn học
@@ -306,6 +323,46 @@ export default function StudentCoursesPage() {
                     </div>
                   </article>
                 ))}
+              </div>
+            )}
+
+            {!loading && filtered.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-slate-500">
+                <span>
+                  Hiển thị {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} trong {filtered.length} môn học
+                </span>
+                {totalPages > 1 && (
+                  <span className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      disabled={currentPage === 1}
+                      aria-label="Trang trước"
+                      className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-white"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                      <button
+                        key={p}
+                        onClick={() => setPage(p)}
+                        aria-current={p === currentPage ? "page" : undefined}
+                        className={`grid h-8 min-w-8 place-items-center rounded-lg px-2 font-bold ${
+                          p === currentPage ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                    <button
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={currentPage === totalPages}
+                      aria-label="Trang sau"
+                      className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-white"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </span>
+                )}
               </div>
             )}
           </div>

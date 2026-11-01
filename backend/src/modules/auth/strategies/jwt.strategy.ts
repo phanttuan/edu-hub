@@ -30,12 +30,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         ExtractJwt.fromAuthHeaderAsBearerToken(),
       ]),
       ignoreExpiration: false,
+      // Không có giá trị mặc định: JWT_SECRET đã được env.validation bắt buộc
       secretOrKey:
         configService.get<string>('JWT_SECRET') ||
-        configService.get<string>(
-          'JWT_ACCESS_SECRET',
-          'eduhub_super_secret_jwt_access_key_2026_dev_hcmute',
-        ),
+        configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
     });
   }
 

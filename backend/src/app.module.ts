@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';
 import { appConfig } from './config/app.config.js';
 import { validateEnvironment } from './config/env.validation.js';
 import { AppController } from './app.controller.js';
@@ -37,6 +38,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
         limit: 60,
       },
     ]),
+    ScheduleModule.forRoot(),
     DatabaseModule,
     UserModule,
     MailModule,

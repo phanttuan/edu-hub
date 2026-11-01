@@ -15,8 +15,6 @@ import {
   AlertCircle,
   CheckCircle2,
   RefreshCw,
-  Sparkles,
-  X,
   ShieldCheck,
   Clock,
   ArrowLeft,
@@ -72,7 +70,6 @@ function RegisterFormContent() {
   const [expirySeconds, setExpirySeconds] = useState(300); // 5 phút
   const [isResending, setIsResending] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
-  const [showGoogleNotice, setShowGoogleNotice] = useState(false);
 
   // Refs cho 6 ô input OTP
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -122,7 +119,7 @@ function RegisterFormContent() {
   }, [password]);
 
   // Xóa lỗi trường khi người dùng gõ
-  const handleFieldChange = (field: keyof typeof fieldErrors, value: any) => {
+  const handleFieldChange = (field: keyof typeof fieldErrors) => {
     if (fieldErrors[field]) {
       setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
     }
@@ -385,7 +382,7 @@ function RegisterFormContent() {
       `Tài khoản ${fullName} đã sẵn sàng bắt đầu hành trình.`,
       {
         icon: "register",
-        badge: role === "TEACHER" ? "Giảng viên" : "Học sinh",
+        badge: role === "TEACHER" ? "Giảng viên" : "Sinh viên",
       },
     );
     router.push(role === "TEACHER" ? "/teacher" : "/student");
@@ -460,26 +457,7 @@ function RegisterFormContent() {
                 </div>
               )}
 
-              {/* Thông báo tính năng Google đang phát triển */}
-              {showGoogleNotice && (
-                <div className="mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm flex items-center justify-between gap-2 animate-fadeIn">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-                    <span>
-                      Tính năng <strong>Đăng ký nhanh với Google</strong> đang được phát triển theo lộ trình của hệ thống.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowGoogleNotice(false)}
-                    className="text-amber-600 hover:text-amber-800 p-0.5 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {/* Chọn vai trò (Giáo viên / Học sinh) */}
+              {/* Chọn vai trò (Giáo viên / Sinh viên) */}
               <div className="mb-2.5 sm:mb-3">
                 <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
                   <button
@@ -502,7 +480,7 @@ function RegisterFormContent() {
                       }`}
                   >
                     <BookOpenCheck className="w-4 h-4 shrink-0" />
-                    <span>Học sinh / Sinh viên</span>
+                    <span>Sinh viên / Sinh viên</span>
                   </button>
                 </div>
               </div>
@@ -528,7 +506,7 @@ function RegisterFormContent() {
                         value={fullName}
                         onChange={(e) => {
                           setFullName(e.target.value);
-                          handleFieldChange("fullName", e.target.value);
+                          handleFieldChange("fullName");
                         }}
                         placeholder={role === "TEACHER" ? "Nguyễn Văn Teacher" : "Nguyễn Thị Student"}
                         autoComplete="name"
@@ -564,7 +542,7 @@ function RegisterFormContent() {
                         value={email}
                         onChange={(e) => {
                           setEmail(e.target.value);
-                          handleFieldChange("email", e.target.value);
+                          handleFieldChange("email");
                         }}
                         placeholder="name@example.com"
                         autoComplete="email"
@@ -600,7 +578,7 @@ function RegisterFormContent() {
                         value={password}
                         onChange={(e) => {
                           setPassword(e.target.value);
-                          handleFieldChange("password", e.target.value);
+                          handleFieldChange("password");
                         }}
                         placeholder="Tối thiểu 8 ký tự"
                         autoComplete="new-password"
@@ -659,7 +637,7 @@ function RegisterFormContent() {
                         value={confirmPassword}
                         onChange={(e) => {
                           setConfirmPassword(e.target.value);
-                          handleFieldChange("confirmPassword", e.target.value);
+                          handleFieldChange("confirmPassword");
                         }}
                         placeholder="Nhập lại mật khẩu"
                         autoComplete="new-password"
@@ -695,7 +673,7 @@ function RegisterFormContent() {
                       checked={acceptTerms}
                       onChange={(e) => {
                         setAcceptTerms(e.target.checked);
-                        handleFieldChange("acceptTerms", e.target.checked);
+                        handleFieldChange("acceptTerms");
                       }}
                       className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 transition-colors cursor-pointer"
                     />
@@ -914,7 +892,7 @@ function RegisterFormContent() {
                 <p className="mt-1">
                   với vai trò{" "}
                   <span className="font-semibold text-blue-600">
-                    {role === "TEACHER" ? "Giáo viên / Giảng viên" : "Học sinh / Sinh viên"}
+                    {role === "TEACHER" ? "Giáo viên / Giảng viên" : "Sinh viên / Sinh viên"}
                   </span>{" "}
                   đã được kích hoạt thành công trên hệ thống.
                 </p>

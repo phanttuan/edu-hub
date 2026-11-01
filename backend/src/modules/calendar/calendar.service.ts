@@ -98,7 +98,7 @@ export class CalendarService {
     courseId: bigint,
     viewer: CalendarViewer,
   ) {
-    if (viewer.role !== UserRole.TEACHER) {
+    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
       throw new ForbiddenException(
         'Chỉ giáo viên mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
       );
@@ -119,7 +119,7 @@ export class CalendarService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
-    if (course.ownerId !== viewer.id) {
+    if (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Bạn không phải giáo viên chủ khóa học này');
     }
 
@@ -139,12 +139,12 @@ export class CalendarService {
     tagCourseId: bigint,
     viewer: CalendarViewer,
   ): Promise<bigint> {
-    if (viewer.role === UserRole.TEACHER) {
+    if (viewer.role === UserRole.TEACHER || viewer.role === UserRole.ADMIN) {
       const course = await this.prisma.course.findUnique({
         where: { id: tagCourseId },
         select: { id: true, ownerId: true },
       });
-      if (!course || course.ownerId !== viewer.id) {
+      if (!course || (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN)) {
         throw new BadRequestException(
           'Không thể gắn thẻ khóa học mà bạn không sở hữu',
         );
@@ -182,7 +182,7 @@ export class CalendarService {
    *  - Sự kiện hệ thống (hạn bài tập / đề kiểm tra): không ai.
    *  - PERSONAL: chỉ người tạo.
    *  - COURSE: chỉ giáo viên phụ trách khóa học, đồng thời là người tạo, khi khóa học chưa lưu trữ.
-   *    Học viên luôn chỉ được xem sự kiện của khóa học.
+   *    Sinh viên luôn chỉ được xem sự kiện của khóa học.
    */
   private canManage(
     ev: {
@@ -228,7 +228,7 @@ export class CalendarService {
     if (ev.scope === CalendarEventScope.COURSE) {
       if (viewer.role !== UserRole.TEACHER) {
         throw new ForbiddenException(
-          `Học viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
+          `Sinh viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
         );
       }
       if (!ev.course || ev.course.ownerId !== viewer.id || ev.createdBy !== viewer.id) {
@@ -280,7 +280,7 @@ export class CalendarService {
 
   /**
    * Hoạt động liên quan để hiển thị nút "Đi tới hoạt động".
-   * Học viên chỉ thấy liên kết khi hoạt động đã công bố (bài học PUBLISHED, bài tập / đề PUBLISHED hoặc CLOSED).
+   * Sinh viên chỉ thấy liên kết khi hoạt động đã công bố (bài học PUBLISHED, bài tập / đề PUBLISHED hoặc CLOSED).
    */
   private formatLinkedActivity(ev: EventWithRelations, viewer: CalendarViewer) {
     const isStudent = viewer.role === UserRole.STUDENT;
@@ -300,11 +300,11 @@ export class CalendarService {
 
   /** Giáo viên chủ khóa học: danh sách hoạt động có thể gắn vào sự kiện (theo thứ tự topic) */
   async listLinkableActivities(viewer: CalendarViewer, courseId: bigint) {
-    if (viewer.role !== UserRole.TEACHER) {
+    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Chỉ giáo viên mới gắn được hoạt động vào sự kiện');
     }
     const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { ownerId: true } });
-    if (!course || course.ownerId !== viewer.id) {
+    if (!course || (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN)) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
     const modules = await this.prisma.module.findMany({
@@ -512,7 +512,7 @@ export class CalendarService {
 
   /**
    * Hạn nộp bài tập / hạn làm đề kiểm tra (FR-EDU-108, 109) — tự gộp từ dueAt lúc đọc, không sinh bản ghi CalendarEvent.
-   * Chỉ hoạt động PUBLISHED / CLOSED của khóa học người dùng có quyền thấy (giáo viên phụ trách, học viên ACTIVE).
+   * Chỉ hoạt động PUBLISHED / CLOSED của khóa học người dùng có quyền thấy (giáo viên phụ trách, sinh viên ACTIVE).
    * Mã sự kiện dạng "assignment-<id>" / "quiz-<id>" nên không thể sửa / xóa qua API sự kiện (parseEventId từ chối).
    */
   private async listDeadlineEvents(
@@ -576,7 +576,7 @@ export class CalendarService {
       }),
     ]);
 
-    // Tình trạng của người xem: học viên → bài nộp / số lượt của mình; giáo viên → số bài đã nộp / số học viên đã làm
+    // Tình trạng của người xem: sinh viên → bài nộp / số lượt của mình; giáo viên → số bài đã nộp / số sinh viên đã làm
     const assignmentIds = assignments.map((a) => a.id);
     const quizIds = quizzes.map((q) => q.id);
     const isStudent = viewer.role === UserRole.STUDENT;
@@ -624,7 +624,7 @@ export class CalendarService {
     const submissionByAssignment = new Map(mySubmissions.map((s) => [s.assignmentId.toString(), s]));
     const gradedAssignmentIds = new Set(myAssignmentGrades.map((g) => g.gradeItem.assignmentId?.toString()));
 
-    // Thống kê lớp chỉ tính học viên đang tham gia (người đã rời lớp không làm "đã nộp" vượt sĩ số)
+    // Thống kê lớp chỉ tính sinh viên đang tham gia (người đã rời lớp không làm "đã nộp" vượt sĩ số)
     const enrolledKey = new Set(activeEnrollments.map((e) => `${e.courseId}:${e.studentId}`));
     const enrolledByCourse = new Map<string, number>();
     for (const e of activeEnrollments) {
@@ -762,7 +762,7 @@ export class CalendarService {
       throw new NotFoundException('Sự kiện không tồn tại');
     }
 
-    // Một nguồn kiểm tra quyền duy nhất (học viên không bao giờ sửa được sự kiện khóa học)
+    // Một nguồn kiểm tra quyền duy nhất (sinh viên không bao giờ sửa được sự kiện khóa học)
     this.assertCanManage(existing, viewer, 'chỉnh sửa');
 
     const targetScope = dto.scope ?? existing.scope;

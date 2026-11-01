@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { CourseService } from './course.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
-import { CourseStatus, EnrollmentStatus } from '../../generated/prisma/enums.js';
+import { CourseStatus, EnrollmentStatus, UserRole } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 
 describe('CourseService', () => {
@@ -286,25 +286,35 @@ describe('CourseService', () => {
   });
 
   describe('findMembers', () => {
-    it('should return owner and active students', async () => {
-      const courseId = 1n;
-      const joinedAt = new Date('2026-09-01T00:00:00Z');
+    const courseId = 1n;
+    const joinedAt = new Date('2026-09-01T00:00:00Z');
+    const owner = { id: 10n, fullName: 'Thầy A', email: 'teacher@school.edu.vn', avatarUrl: null };
+    const mockMembers = () =>
       prisma.course.findUnique.mockResolvedValue({
-        owner: { id: 10n, fullName: 'Thầy A', email: 'teacher@school.edu.vn', avatarUrl: null },
+        owner,
         enrollments: [
           {
             status: EnrollmentStatus.ACTIVE,
             joinedAt,
             student: { id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null },
           },
+          {
+            status: EnrollmentStatus.ACTIVE,
+            joinedAt,
+            student: { id: 21n, fullName: 'Sinh viên C', email: 'svc@school.edu.vn', avatarUrl: null },
+          },
         ],
       });
 
-      const result = await service.findMembers(courseId);
+    it('should return owner and active students with emails for the course owner', async () => {
+      mockMembers();
 
-      expect(result.owner).toEqual({ id: 10n, fullName: 'Thầy A', email: 'teacher@school.edu.vn', avatarUrl: null });
+      const result = await service.findMembers(courseId, { id: 10n, role: UserRole.TEACHER });
+
+      expect(result.owner).toEqual(owner);
       expect(result.students).toEqual([
         { id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
+        { id: 21n, fullName: 'Sinh viên C', email: 'svc@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
       ]);
       expect(prisma.course.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -317,9 +327,32 @@ describe('CourseService', () => {
       );
     });
 
+    it('should include student emails for admin', async () => {
+      mockMembers();
+
+      const result = await service.findMembers(courseId, { id: 999n, role: UserRole.ADMIN });
+
+      expect(result.students.map((s) => s.email)).toEqual(['sv@school.edu.vn', 'svc@school.edu.vn']);
+    });
+
+    it('should hide classmates emails from a student (only own email kept)', async () => {
+      mockMembers();
+
+      const result = await service.findMembers(courseId, { id: 20n, role: UserRole.STUDENT });
+
+      expect(result.owner).toEqual(owner);
+      expect(result.students[0]).toEqual({
+        id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
+      });
+      expect(result.students[1]).toEqual({
+        id: 21n, fullName: 'Sinh viên C', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
+      });
+      expect(result.students[1]).not.toHaveProperty('email');
+    });
+
     it('should throw NotFoundException if course not found', async () => {
       prisma.course.findUnique.mockResolvedValue(null);
-      await expect(service.findMembers(99n)).rejects.toThrow(NotFoundException);
+      await expect(service.findMembers(99n, { id: 10n, role: UserRole.TEACHER })).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -602,7 +635,7 @@ describe('CourseService', () => {
       ).rejects.toThrow(ForbiddenException);
       await expect(
         service.removeMember(otherTeacherId, courseId, studentId),
-      ).rejects.toThrow('Chỉ chủ sở hữu khóa học mới có quyền gỡ học sinh');
+      ).rejects.toThrow('Chỉ chủ sở hữu khóa học mới có quyền gỡ sinh viên');
     });
 
     it('should throw NotFoundException if enrollment not found or already REMOVED', async () => {
@@ -663,7 +696,7 @@ describe('CourseService', () => {
         data: { tagCourseId: null },
       });
       expect(result).toEqual({
-        message: 'Đã gỡ học sinh khỏi khóa học',
+        message: 'Đã gỡ sinh viên khỏi khóa học',
         data: updatedEnrollment,
       });
     });

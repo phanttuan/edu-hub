@@ -52,7 +52,6 @@ import {
   updateAssignment,
 } from "@/lib/api/assignment-api";
 import {
-  addQuizQuestion,
   createQuestionBankQuestion,
   createQuiz,
   fetchQuestionBank,
@@ -60,9 +59,8 @@ import {
   fetchQuizDetail,
   formatQuizApiError,
   publishQuiz,
-  removeQuizQuestion,
+  replaceQuizQuestions,
   updateQuiz,
-  updateQuizQuestion,
 } from "@/lib/api/quiz-api";
 import type {
   QuestionBankQuestionDto,
@@ -303,7 +301,6 @@ export default function LessonEditor({
   const [quizShuffleChoices, setQuizShuffleChoices] = useState(false);
   const [quizTab, setQuizTab] = useState<"config" | "questions">("config");
   const [chosenQuestions, setChosenQuestions] = useState<ChosenQuizQuestion[]>([]);
-  const [removedQuizQuestionIds, setRemovedQuizQuestionIds] = useState<string[]>([]);
   const [bankQuestions, setBankQuestions] = useState<QuestionBankQuestionDto[]>([]);
   const [bankLoading, setBankLoading] = useState(false);
   const [bankLoaded, setBankLoaded] = useState(false);
@@ -351,6 +348,8 @@ export default function LessonEditor({
 
   // Tệp
   const [existingFiles, setExistingFiles] = useState<ResourceDto[]>([]);
+  // Tệp đã có bị đánh dấu xóa — chỉ gọi API xóa khi bấm Lưu (bấm Hủy thì bài đã công bố vẫn giữ nguyên tệp)
+  const [removedFileIds, setRemovedFileIds] = useState<string[]>([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -535,25 +534,29 @@ export default function LessonEditor({
     markDirty();
   };
 
+  /** Tệp còn giữ lại sau khi trừ các tệp đã đánh dấu xóa */
+  const keptFiles = existingFiles.filter((f) => !removedFileIds.includes(f.id));
+
   const removeExistingFile = async (r: ResourceDto) => {
     const ok = await confirm({
       tone: "danger",
       title: "Xóa tệp này?",
       message: (
         <>
-          Tệp <strong className="text-slate-800">{r.fileName}</strong> sẽ bị xóa ngay khỏi kho lưu trữ và không thể khôi
-          phục.
+          Tệp <strong className="text-slate-800">{r.fileName}</strong> sẽ bị xóa khỏi kho lưu trữ khi bạn bấm{" "}
+          <strong className="text-slate-800">Lưu</strong> và không thể khôi phục. Bấm Hủy ở cuối trang nếu đổi ý.
         </>
       ),
-      confirmText: "Xóa tệp",
+      confirmText: "Đánh dấu xóa",
     });
     if (!ok) return;
-    try {
-      await deleteResource(r.id);
-      setExistingFiles((prev) => prev.filter((f) => f.id !== r.id));
-    } catch (err) {
-      setSubmitError((err as Error)?.message || "Xóa tệp thất bại");
-    }
+    setRemovedFileIds((prev) => (prev.includes(r.id) ? prev : [...prev, r.id]));
+    markDirty();
+  };
+
+  const undoRemoveFile = (r: ResourceDto) => {
+    setRemovedFileIds((prev) => prev.filter((id) => id !== r.id));
+    markDirty();
   };
 
   const validate = () => {
@@ -568,8 +571,8 @@ export default function LessonEditor({
       if (!externalUrl.trim()) next.externalUrl = "Vui lòng nhập URL";
       else if (!/^(https?:\/\/)?[^\s/$.?#].[^\s]*$/i.test(externalUrl.trim())) next.externalUrl = "URL không hợp lệ";
     }
-    if (type === "FILE" && existingFiles.length + pendingFiles.length === 0) next.files = "Vui lòng chọn một tệp";
-    if (type === "FOLDER" && existingFiles.length + pendingFiles.length === 0)
+    if (type === "FILE" && keptFiles.length + pendingFiles.length === 0) next.files = "Vui lòng chọn một tệp";
+    if (type === "FOLDER" && keptFiles.length + pendingFiles.length === 0)
       next.files = "Vui lòng thêm ít nhất một tệp";
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -655,9 +658,6 @@ export default function LessonEditor({
     const alreadyChosen = chosenQuestions.find((q) => q.questionId === question.id);
     if (alreadyChosen) {
       setChosenQuestions((prev) => prev.filter((q) => q.questionId !== question.id));
-      if (alreadyChosen.quizQuestionId) {
-        setRemovedQuizQuestionIds((prev) => [...prev, alreadyChosen.quizQuestionId!]);
-      }
       markDirty();
       return;
     }
@@ -684,11 +684,22 @@ export default function LessonEditor({
     markDirty();
   };
 
+  /** Điểm câu hỏi lưu ở CSDL với 2 chữ số thập phân → làm tròn ngay ở client thay vì để máy chủ làm tròn im lặng */
+  const roundScore = (value: number) => Math.round(value * 100) / 100;
+  const normalizeChosenScore = (questionId: string) => {
+    setChosenQuestions((prev) =>
+      prev.map((q) => {
+        if (q.questionId !== questionId) return q;
+        const score = Number(q.maxScore);
+        if (!Number.isFinite(score) || score < 0.01) return q;
+        const rounded = roundScore(score);
+        return rounded === score ? q : { ...q, maxScore: String(rounded) };
+      }),
+    );
+  };
+
   const removeChosenQuestion = (question: ChosenQuizQuestion) => {
     setChosenQuestions((prev) => prev.filter((q) => q.questionId !== question.questionId));
-    if (question.quizQuestionId) {
-      setRemovedQuizQuestionIds((prev) => [...prev, question.quizQuestionId!]);
-    }
     markDirty();
   };
 
@@ -862,7 +873,10 @@ export default function LessonEditor({
       // Đề đã xuất bản: chỉ cập nhật cấu hình (câu hỏi đã khóa, không xuất bản lại)
       if (quizEditPublished && quizId) {
         await updateQuiz(courseId, quizId, payload);
-        toast.success("Đã cập nhật đề kiểm tra", "Thay đổi có hiệu lực ngay với sinh viên; lượt đang làm giữ nguyên đề.");
+        toast.success(
+          "Đã cập nhật đề kiểm tra",
+          "Thay đổi có hiệu lực với lượt bắt đầu từ bây giờ; lượt đang làm giữ nguyên hạn chót đã chốt khi bắt đầu.",
+        );
         setDirty(false);
         router.push(`${coursePath}/quizzes/${quizId}`);
         return;
@@ -876,25 +890,14 @@ export default function LessonEditor({
         savedQuizId = created.id;
       }
 
-      for (const removedId of removedQuizQuestionIds) {
-        await removeQuizQuestion(courseId, savedQuizId, removedId);
-      }
-
-      for (const question of chosenQuestions) {
-        if (!question.quizQuestionId) {
-          await addQuizQuestion(courseId, savedQuizId, {
-            questionId: question.questionId,
-            maxScore: Number(question.maxScore),
-          });
-        } else {
-          await updateQuizQuestion(
-            courseId,
-            savedQuizId,
-            question.quizQuestionId,
-            Number(question.maxScore),
-          );
-        }
-      }
+      // Toàn bộ danh sách câu hỏi (thêm / bỏ / đổi điểm / thứ tự) đi trong MỘT request, máy chủ xử lý nguyên tử
+      await replaceQuizQuestions(courseId, savedQuizId, {
+        questions: chosenQuestions.map((question, index) => ({
+          questionId: question.questionId,
+          maxScore: roundScore(Number(question.maxScore)),
+          orderIndex: index + 1,
+        })),
+      });
 
       if (mode === "course") {
         await publishQuiz(courseId, savedQuizId);
@@ -931,16 +934,20 @@ export default function LessonEditor({
     setSaving(mode);
     setSubmitError("");
 
+    const targetStatus: LessonPayload["status"] = mode === "draft" ? "DRAFT" : visible ? "PUBLISHED" : "DRAFT";
+    // Tạo mới kèm tệp: tạo ở trạng thái DRAFT → tải tệp → mới công bố, để sinh viên không thấy bài FILE trống
+    const publishAfterUpload = !(isEdit && lessonId) && pendingFiles.length > 0 && targetStatus === "PUBLISHED";
     const payload: LessonPayload = {
       title: title.trim(),
       description,
       content: type === "PAGE" || type === "LABEL" ? content : undefined,
       externalUrl: type === "URL" ? externalUrl.trim() : undefined,
       settings,
-      status: mode === "draft" ? "DRAFT" : visible ? "PUBLISHED" : "DRAFT",
+      status: publishAfterUpload ? "DRAFT" : targetStatus,
     };
 
     let createdId: string | null = null;
+    let metadataSaved = false;
     try {
       let saved: LessonDto;
       if (isEdit && lessonId) {
@@ -949,8 +956,17 @@ export default function LessonEditor({
         saved = await createLesson(targetModuleId, { ...payload, type });
         createdId = saved.id;
       }
+      metadataSaved = true;
+
+      // Tệp đã đánh dấu xóa chỉ bị xóa thật ở bước Lưu (bấm Hủy thì giữ nguyên)
+      for (const resourceId of removedFileIds) {
+        await deleteResource(resourceId);
+      }
       if (pendingFiles.length) {
         await uploadLessonFiles(saved.id, pendingFiles);
+      }
+      if (publishAfterUpload) {
+        await updateLesson(saved.id, { status: "PUBLISHED" });
       }
       setDirty(false);
 
@@ -959,9 +975,17 @@ export default function LessonEditor({
       }
       router.push(`${coursePath}#module-section-${targetModuleId}`);
     } catch (err) {
-      // Tạo mới nhưng tải tệp lỗi → xóa bản ghi vừa tạo để không còn tài nguyên rỗng
-      if (createdId) await deleteLesson(createdId).catch(() => {});
-      setSubmitError((err as Error)?.message || "Lưu thất bại, vui lòng thử lại");
+      const message = (err as Error)?.message || "Lưu thất bại, vui lòng thử lại";
+      if (createdId) {
+        // Tạo mới nhưng tải tệp lỗi → xóa bản ghi vừa tạo để không còn tài nguyên rỗng
+        await deleteLesson(createdId).catch(() => {});
+        setSubmitError(`${message}. Mục vừa tạo đã được gỡ bỏ, vui lòng thử lại.`);
+      } else if (metadataSaved) {
+        // Đang sửa: nội dung đã lưu, chỉ bước xóa / tải tệp lỗi → nói rõ để giáo viên không tưởng mất hết
+        setSubmitError(`Nội dung đã được lưu nhưng xử lý tệp thất bại: ${message}. Vui lòng tải lại trang và thử lại phần tệp.`);
+      } else {
+        setSubmitError(message);
+      }
       setSaving(null);
     }
   };
@@ -1702,10 +1726,11 @@ export default function LessonEditor({
                                   <input
                                     type="number"
                                     min="0.01"
-                                    step="any"
+                                    step="0.01"
                                     value={question.maxScore}
                                     disabled={quizQuestionsLocked}
                                     onChange={(e) => updateChosenScore(question.questionId, e.target.value)}
+                                    onBlur={() => normalizeChosenScore(question.questionId)}
                                     className="h-9 w-20 rounded-lg border border-slate-300 px-2 text-[13px] text-slate-800 outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50"
                                   />
                                 </label>
@@ -2240,20 +2265,32 @@ export default function LessonEditor({
                         <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
                           {existingFiles.map((r) => {
                             const replaced = type === "FILE" && pendingFiles.length > 0;
+                            const removed = removedFileIds.includes(r.id);
                             return (
                               <li
                                 key={r.id}
-                                className={`flex items-center gap-3 px-4 py-2.5 ${replaced ? "opacity-50" : ""}`}
+                                className={`flex items-center gap-3 px-4 py-2.5 ${replaced || removed ? "opacity-50" : ""}`}
                               >
                                 <FileText className="h-5 w-5 shrink-0 text-sky-600" />
                                 <span
-                                  className={`min-w-0 flex-1 truncate text-[13.5px] ${replaced ? "line-through" : ""}`}
+                                  className={`min-w-0 flex-1 truncate text-[13.5px] ${replaced || removed ? "line-through" : ""}`}
                                 >
                                   {r.fileName}
                                 </span>
                                 <span className="text-[12px] text-slate-400">{formatFileSize(r.fileSizeBytes)}</span>
                                 {replaced ? (
                                   <span className="text-[11.5px] text-amber-600">Sẽ được thay thế</span>
+                                ) : removed ? (
+                                  <>
+                                    <span className="text-[11.5px] text-red-600">Sẽ xóa khi lưu</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => undoRemoveFile(r)}
+                                      className="text-[11.5px] font-semibold text-[#0f6cbf] hover:underline"
+                                    >
+                                      Hoàn tác
+                                    </button>
+                                  </>
                                 ) : (
                                   <button
                                     type="button"

@@ -112,41 +112,49 @@ export default function DocumentPreview({
 
   const docxContainerRef = useRef<HTMLDivElement | null>(null);
   const retryCountRef = useRef<number>(0);
+  // Workbook Excel đã đọc — đổi sheet chỉ render lại từ bộ nhớ, không tải lại tệp (như InlineOfficePreview)
+  const workbookRef = useRef<import('xlsx').WorkBook | null>(null);
 
-  const loadPreview = useCallback(async (isRetry = false) => {
+  const loadPreview = useCallback(async () => {
     if (!resourceId) return;
     setLoading(true);
     setError(null);
 
-    try {
-      const data = await fetchResourcePreview(resourceId);
-      setPreviewData(data);
-      retryCountRef.current = 0;
-    } catch (err: any) {
-      if (!isRetry && retryCountRef.current === 0) {
-        // Tự động retry 1 lần khi URL hoặc phiên gặp sự cố (401/403)
-        retryCountRef.current += 1;
-        await loadPreview(true);
-        return;
+    // Tự động thử lại 1 lần khi URL hoặc phiên gặp sự cố (401/403)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const data = await fetchResourcePreview(resourceId);
+        setPreviewData(data);
+        retryCountRef.current = 0;
+        break;
+      } catch (err: unknown) {
+        if (attempt === 0) continue;
+        setError((err as Error)?.message || 'Không thể tải đường dẫn xem trước của tài liệu này.');
       }
-      setError(
-        err?.message || 'Không thể tải đường dẫn xem trước của tài liệu này.',
-      );
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [resourceId]);
 
   useEffect(() => {
-    if (isOpen && resourceId) {
-      retryCountRef.current = 0;
-      setSheetNames([]);
-      setSheetHtml('');
-      loadPreview(false);
-    } else {
-      setPreviewData(null);
-      setError(null);
-    }
+    let active = true;
+    retryCountRef.current = 0;
+    workbookRef.current = null;
+    // Đặt lại trạng thái rồi tải trong microtask để không setState đồng bộ ngay trong effect
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      if (isOpen && resourceId) {
+        setSheetNames([]);
+        setSheetHtml('');
+        setActiveSheet('');
+        void loadPreview();
+      } else {
+        setPreviewData(null);
+        setError(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen, resourceId, loadPreview]);
 
   // Đóng modal khi nhấn Escape
@@ -180,7 +188,7 @@ export default function DocumentPreview({
           // Token hết hạn, tự làm mới
           if (retryCountRef.current === 0) {
             retryCountRef.current += 1;
-            await loadPreview(true);
+            await loadPreview();
             return;
           }
           throw new Error('Liên kết tài liệu đã hết hạn.');
@@ -192,7 +200,7 @@ export default function DocumentPreview({
         const docx = await import('docx-preview');
         container.innerHTML = '';
         await docx.renderAsync(blob, container);
-      } catch (err: any) {
+      } catch {
         if (!isMounted) return;
         container.innerHTML = `
           <div class="p-6 text-center text-slate-500">
@@ -210,7 +218,7 @@ export default function DocumentPreview({
     };
   }, [previewData, initialMimeType, initialFileName, loadPreview]);
 
-  // Render file Excel / CSV
+  // Tải file Excel / CSV một lần, đọc workbook vào bộ nhớ và hiện sheet đầu tiên
   useEffect(() => {
     if (!previewData?.url) return;
     const category = getFileTypeCategory(
@@ -222,13 +230,13 @@ export default function DocumentPreview({
 
     let isMounted = true;
 
-    async function renderSpreadsheet() {
+    async function loadSpreadsheet() {
       try {
         const response = await fetch(previewData!.url);
         if (response.status === 401 || response.status === 403) {
           if (retryCountRef.current === 0) {
             retryCountRef.current += 1;
-            await loadPreview(true);
+            await loadPreview();
             return;
           }
           throw new Error('Liên kết tài liệu đã hết hạn.');
@@ -239,31 +247,47 @@ export default function DocumentPreview({
 
         const XLSX = await import('xlsx');
         const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+        if (!isMounted) return;
+        workbookRef.current = workbook;
         const names = workbook.SheetNames || [];
         setSheetNames(names);
 
-        const currentSheet = activeSheet || names[0];
-        setActiveSheet(currentSheet);
-
-        if (currentSheet && workbook.Sheets[currentSheet]) {
-          const html = XLSX.utils.sheet_to_html(workbook.Sheets[currentSheet], {
-            id: 'spreadsheet-table',
-            editable: false,
-          });
-          setSheetHtml(html);
-        }
-      } catch (err: any) {
+        const first = names[0] ?? '';
+        setActiveSheet(first);
+        setSheetHtml(
+          first && workbook.Sheets[first]
+            ? XLSX.utils.sheet_to_html(workbook.Sheets[first], { id: 'spreadsheet-table', editable: false })
+            : '',
+        );
+      } catch {
         if (!isMounted) return;
+        workbookRef.current = null;
         setSheetHtml('');
       }
     }
 
-    renderSpreadsheet();
+    loadSpreadsheet();
 
     return () => {
       isMounted = false;
     };
-  }, [previewData, activeSheet, initialMimeType, initialFileName, loadPreview]);
+  }, [previewData, initialMimeType, initialFileName, loadPreview]);
+
+  // Đổi sheet: render lại từ workbook đã đọc, không tải lại toàn bộ tệp
+  useEffect(() => {
+    const workbook = workbookRef.current;
+    if (!workbook || !activeSheet || !workbook.Sheets[activeSheet]) return;
+    let isMounted = true;
+    import('xlsx').then((XLSX) => {
+      if (!isMounted) return;
+      setSheetHtml(
+        XLSX.utils.sheet_to_html(workbook.Sheets[activeSheet], { id: 'spreadsheet-table', editable: false }),
+      );
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [activeSheet]);
 
   const handleDownload = async () => {
     if (!resourceId) return;
@@ -271,8 +295,8 @@ export default function DocumentPreview({
       setDownloading(true);
       const fileName = previewData?.fileName || initialFileName;
       await triggerResourceDownload(resourceId, fileName);
-    } catch (err: any) {
-      toast.error('Không tải được tài liệu', err?.message || 'Vui lòng thử lại sau');
+    } catch (err: unknown) {
+      toast.error('Không tải được tài liệu', (err as Error)?.message || 'Vui lòng thử lại sau');
     } finally {
       setDownloading(false);
     }
@@ -325,7 +349,7 @@ export default function DocumentPreview({
 
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => loadPreview(false)}
+              onClick={() => void loadPreview()}
               disabled={loading}
               title="Tải lại tài liệu"
               className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition disabled:opacity-40"
@@ -357,7 +381,7 @@ export default function DocumentPreview({
               <p className="text-sm text-slate-500 mb-4">{error}</p>
               <div className="flex items-center justify-center space-x-2">
                 <button
-                  onClick={() => loadPreview(false)}
+                  onClick={() => void loadPreview()}
                   className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center space-x-1.5"
                 >
                   <RotateCw className="h-3.5 w-3.5" />

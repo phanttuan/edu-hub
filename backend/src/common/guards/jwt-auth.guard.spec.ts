@@ -2,8 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { UserRole } from '../../generated/prisma/enums.js';
+import { JwtAuthGuard, invalidateUserStateCache } from './jwt-auth.guard.js';
+import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
+import type { PrismaService } from '../../database/prisma.service.js';
 
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
@@ -212,6 +213,69 @@ describe('JwtAuthGuard', () => {
     const result = await guard.canActivate(context);
     expect(result).toBe(true);
     expect(req.user.id).toBe('60');
+  });
+
+  describe('XT-3: kiểm tra trạng thái tài khoản trong DB (có cache)', () => {
+    let prisma: { user: { findUnique: ReturnType<typeof vi.fn> } };
+
+    const validPayload = (sub: string) => ({
+      sub,
+      email: 'db_user@eduhub.vn',
+      role: UserRole.STUDENT,
+    });
+
+    beforeEach(() => {
+      prisma = { user: { findUnique: vi.fn() } };
+      guard = new JwtAuthGuard(
+        jwtService as unknown as JwtService,
+        configService as unknown as ConfigService,
+        undefined,
+        prisma as unknown as PrismaService,
+      );
+    });
+
+    it('should reject when the user no longer exists in DB', async () => {
+      invalidateUserStateCache('700');
+      jwtService.verifyAsync.mockResolvedValue(validPayload('700'));
+      prisma.user.findUnique.mockResolvedValue(null);
+      const context = createMockContext({ headers: { authorization: 'Bearer t' } });
+
+      await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: BigInt(700) },
+        select: { role: true, status: true },
+      });
+    });
+
+    it('should reject LOCKED accounts even when the token is still valid', async () => {
+      invalidateUserStateCache('701');
+      jwtService.verifyAsync.mockResolvedValue(validPayload('701'));
+      prisma.user.findUnique.mockResolvedValue({ role: UserRole.STUDENT, status: UserStatus.LOCKED });
+      const context = createMockContext({ headers: { authorization: 'Bearer t' } });
+
+      await expect(guard.canActivate(context)).rejects.toThrow(/bị khóa/);
+    });
+
+    it('should use DB role, cache the lookup, and re-query after invalidation', async () => {
+      invalidateUserStateCache('702');
+      jwtService.verifyAsync.mockResolvedValue(validPayload('702'));
+      prisma.user.findUnique.mockResolvedValue({ role: UserRole.TEACHER, status: UserStatus.ACTIVE });
+
+      const req1: any = { headers: { authorization: 'Bearer t' } };
+      await guard.canActivate(createMockContext(req1));
+      expect(req1.user.role).toBe(UserRole.TEACHER);
+
+      const req2: any = { headers: { authorization: 'Bearer t' } };
+      await guard.canActivate(createMockContext(req2));
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+
+      invalidateUserStateCache('702');
+      prisma.user.findUnique.mockResolvedValue({ role: UserRole.TEACHER, status: UserStatus.LOCKED });
+      await expect(guard.canActivate(createMockContext({ headers: { authorization: 'Bearer t' } }))).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+    });
   });
 });
 

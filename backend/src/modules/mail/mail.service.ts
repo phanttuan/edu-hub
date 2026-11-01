@@ -47,10 +47,12 @@ export class MailService {
     this.logger.log(`📧 Đang gửi email mã OTP [${type}] tới địa chỉ: <${to}>...`);
 
     if (!this.resend) {
-      const errorMsg =
-        'Hệ thống gửi email chưa được cấu hình khóa RESEND_API_KEY trong file .env. Vui lòng kiểm tra lại cấu hình.';
-      this.logger.error(errorMsg);
-      throw new BadRequestException(errorMsg);
+      this.logger.error(
+        'Hệ thống gửi email chưa được cấu hình khóa RESEND_API_KEY trong file .env. Vui lòng kiểm tra lại cấu hình.',
+      );
+      throw new BadRequestException(
+        'Hệ thống gửi email tạm thời chưa sẵn sàng. Vui lòng thử lại sau hoặc liên hệ quản trị viên.',
+      );
     }
 
     try {
@@ -83,11 +85,12 @@ export class MailService {
       });
 
       if (data.error) {
+        // Chi tiết lỗi (domain chưa xác thực, API key, ...) chỉ ghi log server, không trả cho client
         this.logger.error(
-          `Lỗi từ Resend API khi gửi mail tới <${to}>: ${data.error.message}`,
+          `Lỗi từ Resend API khi gửi mail tới <${to}>: [${data.error.name}] ${data.error.message}`,
         );
         throw new BadRequestException(
-          `Không thể gửi email xác thực: ${data.error.message}`,
+          'Không thể gửi mã xác nhận qua email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
         );
       }
 
@@ -104,7 +107,7 @@ export class MailService {
         err.stack,
       );
       throw new BadRequestException(
-        'Không thể gửi mã xác nhận qua email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc cấu hình mail service.',
+        'Không thể gửi mã xác nhận qua email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
       );
     }
   }

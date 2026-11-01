@@ -5,7 +5,7 @@ import type { CalendarCourseRef } from "@/lib/types/calendar";
 import { fetchAllMyCourses } from "@/lib/api/course-api";
 
 /**
- * Khóa học dùng cho trang Lịch (bộ lọc + form tạo sự kiện), dùng chung cho giáo viên và học viên:
+ * Khóa học dùng cho trang Lịch (bộ lọc + form tạo sự kiện), dùng chung cho giáo viên và sinh viên:
  *  - lấy đủ mọi trang (không bị cắt ở 20 khóa đầu),
  *  - bỏ khóa đã lưu trữ (không còn hoạt động, không tạo được sự kiện).
  */

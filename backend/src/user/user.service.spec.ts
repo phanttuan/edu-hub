@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { UserService } from './user.service.js';
 import { UserRole, UserStatus } from '../generated/prisma/enums.js';
 
@@ -27,7 +27,8 @@ describe('UserService', () => {
         update: vi.fn(),
       },
     };
-    service = new UserService(mockPrisma);
+    // Cloudinary / upload chỉ dùng cho ảnh đại diện — không cần trong các test này
+    service = new UserService(mockPrisma, {} as any, {} as any);
   });
 
   describe('getProfile', () => {
@@ -74,6 +75,25 @@ describe('UserService', () => {
 
       expect(result.message).toBe('Đổi mật khẩu thành công');
       expect(mockPrisma.user.update).toHaveBeenCalled();
+    });
+
+    it('should reject change password for Google OAuth accounts with a clear message', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, passwordHash: 'GOOGLE_OAUTH:123456' });
+
+      await expect(
+        service.changePassword(BigInt(1), { currentPassword: 'whatever', newPassword: 'NewSecret456' }),
+      ).rejects.toThrow(/Google/);
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should expose authProvider in profile', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, passwordHash: 'GOOGLE_OAUTH:123456' });
+      const google = await service.getProfile(BigInt(1));
+      expect(google.authProvider).toBe('GOOGLE');
+
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+      const local = await service.getProfile(BigInt(1));
+      expect(local.authProvider).toBe('LOCAL');
     });
 
     it('should throw BadRequestException when current password is wrong', async () => {

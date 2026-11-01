@@ -28,8 +28,9 @@ import type { AttemptAnswerInputDto } from './dto/save-answers.dto.js';
 /**
  * Gia hạn kỹ thuật sau hạn chót (bù trễ mạng / lệch đồng hồ) — chỉ áp dụng cho việc lưu nháp đáp án.
  * Nộp bài không nhận đáp án nên không cần gia hạn: chỉ chấm những gì đã lưu trong khoảng này.
+ * Trong khoảng gia hạn, chỉ nhận đáp án có `answeredAt` (thời điểm chọn, đã bù lệch giờ máy chủ) trước hạn.
  */
-export const SUBMIT_GRACE_MS = 30_000;
+export const SUBMIT_GRACE_MS = 10_000;
 
 export type AttemptBlockReason =
   | 'DRAFT'
@@ -104,12 +105,23 @@ export class QuizAttemptService {
     return quiz;
   }
 
-  /** Hạn chót của một lượt: hết thời lượng làm bài hoặc hạn đóng đề — tùy cái nào đến trước */
+  /** Hạn chót tính từ cấu hình đề: hết thời lượng làm bài hoặc hạn đóng đề — tùy cái nào đến trước */
   static deadlineOf(quiz: Pick<QuizRow, 'dueAt' | 'durationMinutes'>, startedAt: Date | null): Date {
     const started = startedAt ?? new Date();
     if (!quiz.durationMinutes) return quiz.dueAt;
     const byDuration = new Date(started.getTime() + quiz.durationMinutes * 60_000);
     return byDuration < quiz.dueAt ? byDuration : quiz.dueAt;
+  }
+
+  /**
+   * Hạn chót thật của một lượt: giá trị đã chốt lúc bắt đầu (`deadlineAt`) để giáo viên đổi thời lượng /
+   * hạn đóng sau đó không ảnh hưởng lượt đang làm; lượt cũ chưa có cột → tính động như trước.
+   */
+  static attemptDeadline(
+    quiz: Pick<QuizRow, 'dueAt' | 'durationMinutes'>,
+    attempt: { startedAt: Date | null; deadlineAt?: Date | null },
+  ): Date {
+    return attempt.deadlineAt ?? QuizAttemptService.deadlineOf(quiz, attempt.startedAt);
   }
 
   /** Cửa sổ làm bài tại thời điểm `now` (mirror computeWindow của bài tập + số lượt) */
@@ -152,7 +164,7 @@ export class QuizAttemptService {
 
   /** Lượt đang làm: câu hỏi (không có đáp án đúng) + đáp án đã lưu nháp */
   private formatInProgress(quiz: QuizRow, attempt: AttemptRow) {
-    const deadlineAt = QuizAttemptService.deadlineOf(quiz, attempt.startedAt);
+    const deadlineAt = QuizAttemptService.attemptDeadline(quiz, attempt);
     return {
       id: attempt.id.toString(),
       quizId: attempt.quizId.toString(),
@@ -243,10 +255,10 @@ export class QuizAttemptService {
     });
   }
 
-  /** Tự nộp lượt đã quá hạn khi sinh viên quay lại (không cần cron) */
+  /** Tự nộp lượt đã quá hạn khi sinh viên quay lại / giáo viên mở bảng / job định kỳ (QuizAttemptScheduler) */
   private async finalizeIfExpired(quiz: QuizRow, attempt: AttemptRow): Promise<AttemptRow> {
     if (attempt.status !== AttemptStatus.IN_PROGRESS) return attempt;
-    const deadline = QuizAttemptService.deadlineOf(quiz, attempt.startedAt);
+    const deadline = QuizAttemptService.attemptDeadline(quiz, attempt);
     const now = Date.now();
     // Giáo viên đã đóng đề / khóa học lưu trữ → kết thúc lượt dở ngay với đáp án đã lưu
     const forcedEnd = quiz.status === ActivityStatus.CLOSED || quiz.course.status === CourseStatus.ARCHIVED;
@@ -267,7 +279,7 @@ export class QuizAttemptService {
     for (const attempt of open) {
       const quiz = await this.prisma.quiz.findUnique({ where: { id: attempt.quizId }, include: quizInclude });
       if (!quiz) continue;
-      const deadline = QuizAttemptService.deadlineOf(quiz, attempt.startedAt);
+      const deadline = QuizAttemptService.attemptDeadline(quiz, attempt);
       const now = new Date();
       await this.gradeAndFinalize(quiz, attempt, now < deadline ? now : deadline);
     }
@@ -300,15 +312,23 @@ export class QuizAttemptService {
    */
   private async gradeAndFinalize(quiz: QuizRow, attempt: AttemptRow, submittedAt: Date) {
     await this.prisma.$transaction(async (tx) => {
-      // Chỉ lượt đang làm mới được chốt — chặn nộp hai lần (idempotent)
+      // Chỉ lượt đang làm mới được chốt — chặn nộp hai lần (idempotent). UPDATE giữ khóa hàng tới khi commit,
+      // nên một saveAnswers đang chạy song song phải chờ (hoặc đã commit xong trước đó).
       const locked = await tx.quizAttempt.updateMany({
         where: { id: attempt.id, status: AttemptStatus.IN_PROGRESS },
         data: { status: AttemptStatus.SUBMITTED, submittedAt },
       });
       if (locked.count === 0) return;
 
+      // Đọc lại đáp án SAU khi đã khóa: đáp án tải trước transaction có thể đã bị lưu nháp đè lên
+      const attemptQuestions = await tx.attemptQuestion.findMany({
+        where: { attemptId: attempt.id },
+        orderBy: { orderIndex: 'asc' },
+        include: attemptInclude.attemptQuestions.include,
+      });
+
       let total = new Prisma.Decimal(0);
-      for (const q of attempt.attemptQuestions) {
+      for (const q of attemptQuestions) {
         const selected = q.attemptAnswer?.selectedChoices.map((c) => c.choiceId.toString()) ?? [];
         const { isCorrect, awardedScore } = gradeQuestion(parseSnapshot(q.questionSnapshot), selected, q.maxScore);
         total = total.plus(awardedScore);
@@ -369,7 +389,7 @@ export class QuizAttemptService {
       gradeScore: fmt(gradeScore),
       gradeOverridden: grade?.gradingMethod === GradingMethod.MANUAL,
       attemptGrading: quiz.attemptGrading,
-      inProgressDeadlineAt: inProgress ? QuizAttemptService.deadlineOf(quiz, inProgress.startedAt) : null,
+      inProgressDeadlineAt: inProgress ? QuizAttemptService.attemptDeadline(quiz, inProgress) : null,
       serverTime: new Date(),
     };
   }
@@ -401,6 +421,8 @@ export class QuizAttemptService {
     });
     const ordered = quiz.shuffleQuestions ? shuffle(questions) : questions;
     const startedAt = new Date();
+    // Chốt hạn chót ngay lúc bắt đầu — đổi cấu hình đề sau đó không làm lượt này bị tự nộp sớm
+    const deadlineAt = QuizAttemptService.deadlineOf(quiz, startedAt);
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -411,6 +433,7 @@ export class QuizAttemptService {
             attemptNumber: attempts.length + 1,
             status: AttemptStatus.IN_PROGRESS,
             startedAt,
+            deadlineAt,
           },
           select: { id: true },
         });
@@ -449,8 +472,19 @@ export class QuizAttemptService {
     return { mode: 'RESULT' as const, attempt: this.formatResult(quiz, attempt, quiz.showAnswersAfterSubmit) };
   }
 
-  /** Lưu nháp đáp án (gọi mỗi khi sinh viên đổi lựa chọn) */
-  async saveAnswers(courseId: bigint, quizId: bigint, attemptId: bigint, studentId: bigint, inputs: AttemptAnswerInputDto[]) {
+  /**
+   * Lưu nháp đáp án (gọi mỗi khi sinh viên đổi lựa chọn).
+   * `answeredAt`: thời điểm sinh viên chọn (đã bù lệch giờ với máy chủ) — trong khoảng gia hạn kỹ thuật
+   * sau hạn chót chỉ nhận đáp án đã chọn trước hạn; không bao giờ tin giá trị lớn hơn giờ máy chủ.
+   */
+  async saveAnswers(
+    courseId: bigint,
+    quizId: bigint,
+    attemptId: bigint,
+    studentId: bigint,
+    inputs: AttemptAnswerInputDto[],
+    answeredAtInput?: string,
+  ) {
     const quiz = await this.loadQuiz(courseId, quizId);
     let attempt = await this.loadAttempt(quizId, attemptId);
     this.assertOwner(attempt, studentId);
@@ -458,15 +492,30 @@ export class QuizAttemptService {
     if (attempt.status !== AttemptStatus.IN_PROGRESS) {
       throw new ConflictException('Lượt làm bài đã kết thúc, không thể lưu thêm đáp án');
     }
-    const deadlineAt = QuizAttemptService.deadlineOf(quiz, attempt.startedAt);
+    const deadlineAt = QuizAttemptService.attemptDeadline(quiz, attempt);
+    const now = new Date();
+    const claimed = answeredAtInput ? new Date(answeredAtInput) : now;
+    const answeredAt = Number.isNaN(claimed.getTime()) || claimed > now ? now : claimed;
+    if (answeredAt > deadlineAt) {
+      throw new ConflictException('Đã hết giờ làm bài, đáp án chọn sau hạn không được ghi nhận');
+    }
     const answers = this.normalizeAnswers(attempt, inputs);
 
     await this.prisma.$transaction(async (tx) => {
+      // Khóa lượt trong transaction: nếu đã bị chốt (tự nộp / giáo viên đóng đề) ngay trước đó thì không ghi đè
+      // đáp án sau khi đã chấm; UPDATE giữ khóa hàng nên gradeAndFinalize chạy song song phải chờ lưu xong.
+      const locked = await tx.quizAttempt.updateMany({
+        where: { id: attempt.id, status: AttemptStatus.IN_PROGRESS },
+        data: { status: AttemptStatus.IN_PROGRESS },
+      });
+      if (locked.count === 0) {
+        throw new ConflictException('Lượt làm bài đã kết thúc, không thể lưu thêm đáp án');
+      }
       for (const { question, choiceIds } of answers) {
         const answer = await tx.attemptAnswer.upsert({
           where: { attemptQuestionId: question.id },
-          create: { attemptQuestionId: question.id },
-          update: { answeredAt: new Date() },
+          create: { attemptQuestionId: question.id, answeredAt },
+          update: { answeredAt },
           select: { id: true },
         });
         await tx.attemptAnswerChoice.deleteMany({ where: { attemptAnswerId: answer.id } });
@@ -493,7 +542,7 @@ export class QuizAttemptService {
       // Đã nộp trước đó (bấm hai lần / mất mạng) → trả lại kết quả, không lỗi
       return this.formatResult(quiz, attempt, quiz.showAnswersAfterSubmit);
     }
-    const deadlineAt = QuizAttemptService.deadlineOf(quiz, attempt.startedAt);
+    const deadlineAt = QuizAttemptService.attemptDeadline(quiz, attempt);
     const now = new Date();
     await this.gradeAndFinalize(quiz, attempt, now < deadlineAt ? now : deadlineAt);
     const graded = await this.loadAttempt(quizId, attemptId);
@@ -583,6 +632,8 @@ export class QuizAttemptService {
       attemptGrading: quiz.attemptGrading,
       totalMaxScore: fmt(quiz.gradeItem?.maxScore) ?? null,
       rows,
+      // Giờ máy chủ → trang giáo viên hiển thị "Đang mở / Đã hết hạn" không phụ thuộc đồng hồ máy khách
+      serverTime: new Date(),
     };
   }
 }

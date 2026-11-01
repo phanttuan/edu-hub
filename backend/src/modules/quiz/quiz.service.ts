@@ -11,7 +11,9 @@ import {
   ActivityStatus,
   AttemptGradingMethod,
   AttemptStatus,
+  EnrollmentStatus,
   GradeCategory,
+  QuestionStatus,
   UserRole,
 } from '../../generated/prisma/enums.js';
 import { QuizGradeSyncService } from '../quiz-attempt/quiz-grade-sync.service.js';
@@ -22,6 +24,7 @@ import { CreateQuizDto } from './dto/create-quiz.dto.js';
 import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { AddQuizQuestionDto } from './dto/add-quiz-question.dto.js';
 import { UpdateQuizQuestionDto } from './dto/update-quiz-question.dto.js';
+import { ReplaceQuizQuestionsDto } from './dto/replace-quiz-questions.dto.js';
 
 export interface QuizViewer {
   id: bigint;
@@ -118,7 +121,7 @@ export class QuizService {
   /**
    * Danh sách đề kiểm tra theo khóa học.
    * - Giáo viên/Admin: thấy cả DRAFT + thống kê lượt làm bài.
-   * - Học sinh: chỉ thấy PUBLISHED/CLOSED và không có danh sách câu hỏi/đáp án.
+   * - Sinh viên: chỉ thấy PUBLISHED/CLOSED và không có danh sách câu hỏi/đáp án.
    */
   async findAll(
     courseId: bigint,
@@ -173,31 +176,40 @@ export class QuizService {
       where.status = upper as ActivityStatus;
     }
 
-    const quizzes = await this.prisma.quiz.findMany({
-      where,
-      // Quiz không có orderIndex: giữ thứ tự tạo (cũ → mới) theo trình tự nội dung.
-      orderBy: { createdAt: 'asc' },
-      include: {
-        gradeItem: { select: { id: true } },
-        quizQuestions: { select: { maxScore: true } },
-        attempts: { select: { status: true } },
-      },
-    });
+    const [quizzes, enrolledCount] = await Promise.all([
+      this.prisma.quiz.findMany({
+        where,
+        // Quiz không có orderIndex: giữ thứ tự tạo (cũ → mới) theo trình tự nội dung.
+        orderBy: { createdAt: 'asc' },
+        include: {
+          gradeItem: { select: { id: true } },
+          quizQuestions: { select: { maxScore: true } },
+          attempts: { select: { studentId: true, status: true } },
+        },
+      }),
+      // Mẫu số "X/Y đã làm" = sĩ số đang học, không phải số lượt
+      this.prisma.enrollment.count({
+        where: { courseId, status: EnrollmentStatus.ACTIVE },
+      }),
+    ]);
 
     return quizzes.map(({ attempts, ...quiz }) => {
-      const submitted = attempts.filter(
-        (attempt) => attempt.status !== AttemptStatus.IN_PROGRESS,
-      ).length;
+      // Đếm số SINH VIÊN đã nộp ít nhất một lượt (đề nhiều lượt: một người làm 3 lượt vẫn tính 1)
+      const submitted = new Set(
+        attempts
+          .filter((attempt) => attempt.status !== AttemptStatus.IN_PROGRESS)
+          .map((attempt) => attempt.studentId.toString()),
+      ).size;
       return this.formatQuiz(quiz, {
         ...quiz,
-        attemptStats: { submitted, total: attempts.length },
+        attemptStats: { submitted, total: enrolledCount },
       });
     });
   }
 
   /**
    * Chi tiết đề kiểm tra.
-   * Bảo mật: học sinh không bao giờ nhận mảng `questions` (chứa đáp án đúng).
+   * Bảo mật: sinh viên không bao giờ nhận mảng `questions` (chứa đáp án đúng).
    */
   async findOne(courseId: bigint, quizId: bigint, viewer: QuizViewer) {
     const quiz = await this.prisma.quiz.findFirst({
@@ -376,6 +388,12 @@ export class QuizService {
     }
 
     this.assertValidDateRange(existing.openAt, existing.dueAt);
+    // Đề đã quá hạn đóng mà vẫn xuất bản → sinh viên không bao giờ làm được; yêu cầu gia hạn trước
+    if (existing.dueAt.getTime() <= Date.now()) {
+      throw new BadRequestException(
+        'Hạn đóng đề kiểm tra đã qua, hãy gia hạn (dueAt) trước khi xuất bản',
+      );
+    }
     const totalMaxScore = sumScores(questions);
 
     return this.prisma.$transaction(async (tx) => {
@@ -444,6 +462,55 @@ export class QuizService {
     });
   }
 
+  /**
+   * Mở lại đề CLOSED → PUBLISHED (bấm nhầm "Đóng đề").
+   * Chỉ cho phép khi chưa có lượt nào bị chốt DO việc đóng đề: khi đóng, lượt dở bị nộp với
+   * `submittedAt` = thời điểm đóng, còn `updatedAt` của đề cũng là thời điểm đóng (đề CLOSED không sửa được),
+   * nên lượt có `submittedAt >= updatedAt` chính là lượt bị chốt vì đóng đề.
+   */
+  async reopen(courseId: bigint, quizId: bigint) {
+    const existing = await this.prisma.quiz.findFirst({
+      where: { id: quizId, courseId },
+      include: {
+        gradeItem: { select: { id: true } },
+        quizQuestions: { select: { maxScore: true } },
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Đề kiểm tra không tồn tại trong khóa học này');
+    }
+    if (existing.status !== ActivityStatus.CLOSED) {
+      throw new ConflictException(
+        'Chỉ có thể mở lại đề kiểm tra đang ở trạng thái đã đóng (CLOSED)',
+      );
+    }
+
+    const forcedByClose = await this.prisma.quizAttempt.count({
+      where: {
+        quizId,
+        status: { not: AttemptStatus.IN_PROGRESS },
+        submittedAt: { gte: existing.updatedAt },
+      },
+    });
+    if (forcedByClose > 0) {
+      throw new ConflictException(
+        'Đã có lượt làm bài bị chốt khi đóng đề nên không thể mở lại; hãy tạo đề mới nếu cần',
+      );
+    }
+
+    const updated = await this.prisma.quiz.update({
+      where: { id: quizId },
+      data: { status: ActivityStatus.PUBLISHED },
+      include: { gradeItem: { select: { id: true } } },
+    });
+
+    return this.formatQuiz(updated, {
+      quizQuestions: existing.quizQuestions,
+      gradeItem: updated.gradeItem,
+    });
+  }
+
   /** Xóa đề kiểm tra — chỉ khi DRAFT. */
   async remove(courseId: bigint, quizId: bigint) {
     const existing = await this.prisma.quiz.findFirst({
@@ -477,31 +544,12 @@ export class QuizService {
   ) {
     await this.assertQuizDraft(courseId, quizId);
 
-    const question = await this.prisma.questionBank.findUnique({
-      where: { id: BigInt(dto.questionId) },
-      include: { choices: { orderBy: { orderIndex: 'asc' } } },
-    });
+    const question = await this.loadBankQuestion(teacherId, BigInt(dto.questionId));
 
-    if (!question) {
-      throw new NotFoundException(
-        'Câu hỏi không tồn tại trong ngân hàng câu hỏi',
-      );
-    }
-
-    // Chống IDOR: giáo viên chỉ được dùng câu hỏi thuộc ngân hàng của mình.
-    if (BigInt(question.ownerId) !== BigInt(teacherId)) {
-      throw new ForbiddenException(
-        'Bạn không có quyền sử dụng câu hỏi từ ngân hàng của giáo viên khác',
-      );
-    }
-
-    const duplicated = await this.prisma.quizQuestion.findUnique({
-      where: {
-        uk_quiz_questions_quiz_question: {
-          quizId,
-          questionId: question.id,
-        },
-      },
+    // Chống trùng theo questionKey: sửa câu đã dùng tạo bản mới (id khác) nhưng vẫn là cùng một câu
+    const duplicated = await this.prisma.quizQuestion.findFirst({
+      where: { quizId, question: { questionKey: question.questionKey } },
+      select: { id: true },
     });
     if (duplicated) {
       throw new ConflictException('Câu hỏi này đã có trong đề kiểm tra');
@@ -518,21 +566,6 @@ export class QuizService {
     });
     const orderIndex = (aggregate._max.orderIndex ?? 0) + 1;
 
-    const snapshot: Prisma.InputJsonValue = {
-      questionId: question.id.toString(),
-      questionKey: question.questionKey,
-      version: question.version,
-      content: question.content,
-      questionType: question.questionType,
-      defaultScore: formatScore(question.defaultScore),
-      choices: question.choices.map((choice) => ({
-        id: choice.id.toString(),
-        content: choice.content,
-        isCorrect: choice.isCorrect,
-        orderIndex: choice.orderIndex,
-      })),
-    };
-
     try {
       const created = await this.prisma.quizQuestion.create({
         data: {
@@ -540,7 +573,7 @@ export class QuizService {
           questionId: question.id,
           orderIndex,
           maxScore,
-          questionSnapshot: snapshot,
+          questionSnapshot: this.buildSnapshot(question),
         },
       });
       return this.formatQuizQuestion(created);
@@ -553,6 +586,75 @@ export class QuizService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Thay toàn bộ danh sách câu hỏi của đề trong MỘT transaction (chỉ khi DRAFT) — thay cho chuỗi
+   * xóa / thêm / sửa điểm từng câu từ trình soạn thảo, tránh đề lưu dở khi mất mạng giữa chừng.
+   * Thứ tự = `orderIndex` gửi lên (nếu có), không thì theo thứ tự mảng.
+   */
+  async replaceQuestions(
+    teacherId: bigint,
+    courseId: bigint,
+    quizId: bigint,
+    dto: ReplaceQuizQuestionsDto,
+  ) {
+    await this.assertQuizDraft(courseId, quizId);
+
+    const ordered = dto.questions
+      .map((item, index) => ({ ...item, sortKey: item.orderIndex ?? index + 1, index }))
+      .sort((a, b) => a.sortKey - b.sortKey || a.index - b.index);
+
+    const ids = ordered.map((item) => BigInt(item.questionId));
+    if (new Set(ids.map(String)).size !== ids.length) {
+      throw new ConflictException('Danh sách có câu hỏi bị lặp lại');
+    }
+
+    const bank = ids.length
+      ? await this.prisma.questionBank.findMany({
+          where: { id: { in: ids } },
+          include: { choices: { orderBy: { orderIndex: 'asc' } } },
+        })
+      : [];
+    const byId = new Map(bank.map((question) => [question.id.toString(), question]));
+    const seenKeys = new Set<string>();
+    const rows = ordered.map((item, position) => {
+      const question = byId.get(item.questionId);
+      if (!question || question.status !== QuestionStatus.ACTIVE) {
+        throw new NotFoundException(
+          'Câu hỏi không tồn tại hoặc đã bị ẩn khỏi ngân hàng câu hỏi',
+        );
+      }
+      if (BigInt(question.ownerId) !== BigInt(teacherId)) {
+        throw new ForbiddenException(
+          'Bạn không có quyền sử dụng câu hỏi từ ngân hàng của giáo viên khác',
+        );
+      }
+      if (seenKeys.has(question.questionKey)) {
+        throw new ConflictException('Câu hỏi này đã có trong đề kiểm tra');
+      }
+      seenKeys.add(question.questionKey);
+      return {
+        quizId,
+        questionId: question.id,
+        orderIndex: position + 1,
+        maxScore:
+          item.maxScore !== undefined
+            ? new Prisma.Decimal(item.maxScore)
+            : question.defaultScore,
+        questionSnapshot: this.buildSnapshot(question),
+      };
+    });
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.quizQuestion.deleteMany({ where: { quizId } });
+      if (rows.length) await tx.quizQuestion.createMany({ data: rows });
+      const saved = await tx.quizQuestion.findMany({
+        where: { quizId },
+        orderBy: { orderIndex: 'asc' },
+      });
+      return saved.map((question) => this.formatQuizQuestion(question));
+    });
   }
 
   /** Sửa điểm của một câu hỏi trong đề — chỉ khi DRAFT. */
@@ -626,6 +728,56 @@ export class QuizService {
       );
     }
     return quiz;
+  }
+
+  /**
+   * Câu hỏi ngân hàng dùng được cho đề: phải còn ACTIVE (không lấy bản đã ẩn / phiên bản cũ)
+   * và thuộc ngân hàng của chính giáo viên (chống IDOR).
+   */
+  private async loadBankQuestion(teacherId: bigint, questionId: bigint) {
+    const question = await this.prisma.questionBank.findFirst({
+      where: { id: questionId, status: QuestionStatus.ACTIVE },
+      include: { choices: { orderBy: { orderIndex: 'asc' } } },
+    });
+
+    if (!question) {
+      throw new NotFoundException(
+        'Câu hỏi không tồn tại hoặc đã bị ẩn khỏi ngân hàng câu hỏi',
+      );
+    }
+
+    if (BigInt(question.ownerId) !== BigInt(teacherId)) {
+      throw new ForbiddenException(
+        'Bạn không có quyền sử dụng câu hỏi từ ngân hàng của giáo viên khác',
+      );
+    }
+    return question;
+  }
+
+  /** Snapshot câu hỏi tại thời điểm thêm vào đề (đóng băng nội dung + đáp án đúng) */
+  private buildSnapshot(question: {
+    id: bigint;
+    questionKey: string;
+    version: number;
+    content: string;
+    questionType: string;
+    defaultScore: ScoreValue;
+    choices: Array<{ id: bigint; content: string; isCorrect: boolean; orderIndex: number }>;
+  }): Prisma.InputJsonValue {
+    return {
+      questionId: question.id.toString(),
+      questionKey: question.questionKey,
+      version: question.version,
+      content: question.content,
+      questionType: question.questionType,
+      defaultScore: formatScore(question.defaultScore),
+      choices: question.choices.map((choice) => ({
+        id: choice.id.toString(),
+        content: choice.content,
+        isCorrect: choice.isCorrect,
+        orderIndex: choice.orderIndex,
+      })),
+    };
   }
 
   private async findQuizQuestion(quizId: bigint, quizQuestionId: bigint) {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { PrismaService } from '../database/prisma.service.js';
 import { UserService } from './user.service.js';
 import { UserRole, UserStatus } from '../generated/prisma/enums.js';
@@ -14,7 +14,8 @@ describe('UserService Real DB Integration Test', () => {
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    service = new UserService(prisma);
+    // Cloudinary / upload chỉ dùng cho ảnh đại diện — không cần trong test này
+    service = new UserService(prisma, {} as any, {} as any);
 
     // Tạo user mẫu thực tế vào DB PostgreSQL
     const passwordHash = await bcrypt.hash(initialPassword, 10);

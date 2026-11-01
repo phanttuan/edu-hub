@@ -625,14 +625,19 @@ export class SubmissionService {
   }
 
   /**
-   * Gói toàn bộ tệp bài nộp của bài tập thành .zip (stream — không giữ cả gói trong RAM).
-   * Mỗi sinh viên một thư mục `<Họ tên> (<email>)/<tên tệp>`; tệp không tải được từ Cloudinary
-   * (ví dụ dữ liệu mẫu) được liệt kê trong README.txt thay vì làm hỏng cả gói.
+   * Gói toàn bộ bài nộp của bài tập thành .zip (stream — không giữ cả gói trong RAM).
+   * Chỉ lấy bài của sinh viên đang tham gia khóa học (khớp bảng bài nộp / số "Đã nộp").
+   * Mỗi sinh viên một thư mục `<Họ tên> (<email>)/`: tệp đính kèm (nếu có) và `bai-lam.html`
+   * (bài làm văn bản, nếu có). Tệp không tải được từ Cloudinary (ví dụ dữ liệu mẫu)
+   * được liệt kê trong README.txt thay vì làm hỏng cả gói.
    */
   async buildSubmissionsArchive(courseId: bigint, assignmentId: bigint) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     const submissions = await this.prisma.submission.findMany({
-      where: { assignmentId, resource: { isNot: null } },
+      where: {
+        assignmentId,
+        student: { enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } } },
+      },
       include: { resource: true, student: { select: studentSelect } },
       orderBy: { student: { fullName: 'asc' } },
     });
@@ -640,11 +645,27 @@ export class SubmissionService {
     const archive = archiver('zip', { zlib: { level: 6 } });
     const missing: string[] = [];
     const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim();
+    const hasText = (content: string | null) =>
+      !!content && (htmlToPlainText(content).length > 0 || /<img\b/i.test(content));
 
+    let withFile = 0;
+    let withText = 0;
     const fill = async () => {
       for (const s of submissions) {
-        const r = s.resource!;
         const folder = `${safe(s.student.fullName)} (${safe(s.student.email)})${s.isLate ? ' [NOP TRE]' : ''}`;
+
+        // Bài làm văn bản → bai-lam.html (content đã được làm sạch khi nộp; làm sạch lại cho chắc)
+        if (hasText(s.content)) {
+          withText += 1;
+          archive.append(buildTextSubmissionHtml(assignment.title, s.student.fullName, s.content!), {
+            name: `${folder}/bai-lam.html`,
+            date: s.submittedAt,
+          });
+        }
+
+        const r = s.resource;
+        if (!r) continue;
+        withFile += 1;
         const entry = `${folder}/${safe(r.fileName)}`;
         try {
           const signed = this.cloudinary.generateSignedUrl(r.storageKey, {
@@ -661,7 +682,9 @@ export class SubmissionService {
       }
       const lines = [
         `Bài tập: ${assignment.title}`,
-        `Số bài nộp có tệp: ${submissions.length}`,
+        `Số bài nộp (sinh viên đang tham gia khóa học): ${submissions.length}`,
+        `  - Có tệp đính kèm: ${withFile}`,
+        `  - Có bài làm văn bản (bai-lam.html trong thư mục của sinh viên): ${withText}`,
         `Tải lúc: ${new Date().toISOString()}`,
         '',
         missing.length ? `Không tải được ${missing.length} tệp:` : 'Đã tải đủ toàn bộ tệp.',
@@ -683,4 +706,32 @@ export interface GradeSummary {
   score: string;
   feedback: string | null;
   gradedAt: Date;
+}
+
+/** Thoát ký tự đặc biệt khi chèn chuỗi thuần vào HTML (tiêu đề / họ tên) */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** Bọc bài làm văn bản (HTML đã làm sạch) thành một trang HTML tối thiểu để mở ngoại tuyến */
+function buildTextSubmissionHtml(assignmentTitle: string, studentName: string, content: string): string {
+  const title = `${escapeHtml(studentName)} — ${escapeHtml(assignmentTitle)}`;
+  return [
+    '<!DOCTYPE html>',
+    '<html lang="vi">',
+    '<head>',
+    '<meta charset="utf-8">',
+    `<title>${title}</title>`,
+    '<style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:800px;margin:32px auto;padding:0 16px;line-height:1.7;color:#1e293b}img{max-width:100%}</style>',
+    '</head>',
+    '<body>',
+    `<h1 style="font-size:18px">${title}</h1>`,
+    sanitizeRichHtml(content),
+    '</body>',
+    '</html>',
+  ].join('\n');
 }

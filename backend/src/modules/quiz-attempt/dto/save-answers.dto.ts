@@ -3,7 +3,9 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsNotEmpty,
+  IsOptional,
   Matches,
   ValidateNested,
 } from 'class-validator';
@@ -28,4 +30,9 @@ export class SaveAnswersDto {
   @ValidateNested({ each: true })
   @Type(() => AttemptAnswerInputDto)
   answers!: AttemptAnswerInputDto[];
+
+  /** Thời điểm sinh viên chọn đáp án (ISO, đã bù lệch giờ máy chủ) — máy chủ chỉ dùng để từ chối đáp án chọn sau hạn */
+  @IsOptional()
+  @IsDateString({}, { message: 'Thời điểm trả lời (answeredAt) không hợp lệ' })
+  answeredAt?: string;
 }

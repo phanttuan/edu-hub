@@ -75,19 +75,21 @@ export default function TeacherDashboardPage() {
   };
 
   useEffect(() => {
-    // 1. Tải profile ngay từ localStorage nếu có
-    try {
-      const raw = localStorage.getItem("user");
-      if (raw) {
-        const u = JSON.parse(raw);
-        setProfile({
-          id: u.id ? String(u.id) : "gv-001",
-          fullName: u.fullName || teacherProfile.fullName,
-          role: u.role === "TEACHER" ? "Giáo viên" : u.role === "ADMIN" ? "Quản trị viên" : u.role === "STUDENT" ? "Học sinh" : (u.role || "Giáo viên"),
-          avatarUrl: u.avatarUrl || "/images/teacher.webp",
-        });
-      }
-    } catch {}
+    // 1. Tải profile ngay từ localStorage nếu có (đặt state qua microtask để không set-state đồng bộ trong effect)
+    queueMicrotask(() => {
+      try {
+        const raw = localStorage.getItem("user");
+        if (raw) {
+          const u = JSON.parse(raw);
+          setProfile({
+            id: u.id ? String(u.id) : "gv-001",
+            fullName: u.fullName || teacherProfile.fullName,
+            role: u.role === "TEACHER" ? "Giáo viên" : u.role === "ADMIN" ? "Quản trị viên" : u.role === "STUDENT" ? "Sinh viên" : (u.role || "Giáo viên"),
+            avatarUrl: u.avatarUrl || "/images/teacher.webp",
+          });
+        }
+      } catch {}
+    });
 
     // 2. Fetch profile mới nhất từ CSDL qua /users/me
     fetchUserProfile()
@@ -96,7 +98,7 @@ export default function TeacherDashboardPage() {
           setProfile({
             id: data.id,
             fullName: data.fullName || teacherProfile.fullName,
-            role: data.role === "TEACHER" ? "Giáo viên" : data.role === "ADMIN" ? "Quản trị viên" : data.role === "STUDENT" ? "Học sinh" : "Giáo viên",
+            role: data.role === "TEACHER" ? "Giáo viên" : data.role === "ADMIN" ? "Quản trị viên" : data.role === "STUDENT" ? "Sinh viên" : "Giáo viên",
             avatarUrl: data.avatarUrl || "/images/teacher.webp",
           });
         }
@@ -121,7 +123,7 @@ export default function TeacherDashboardPage() {
         setProfile((prev) => ({
           id: detail.id || prev.id,
           fullName: detail.fullName || prev.fullName,
-          role: detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : detail.role === "STUDENT" ? "Học sinh" : prev.role,
+          role: detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : detail.role === "STUDENT" ? "Sinh viên" : prev.role,
           avatarUrl: detail.avatarUrl || prev.avatarUrl || "/images/teacher.webp",
         }));
       }

@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../../database/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
+  ActivityStatus,
   QuestionStatus,
   QuestionType,
 } from '../../generated/prisma/enums.js';
@@ -155,11 +156,13 @@ export class QuestionBankService {
    * Cập nhật câu hỏi.
    * - Chỉ đổi bộ/điểm: cập nhật trực tiếp.
    * - Đổi nội dung khi câu hỏi chưa được dùng: cập nhật trực tiếp.
-   * - Đổi nội dung khi câu hỏi đã được dùng: tạo phiên bản mới, bản cũ chuyển RETIRED.
+   * - Đổi nội dung khi câu hỏi đã được dùng: tạo phiên bản mới, bản cũ chuyển RETIRED;
+   *   đề DRAFT đang dùng bản cũ được chuyển sang bản mới (làm mới snapshot) vì chưa chốt gì.
+   * Câu RETIRED (đã ẩn / phiên bản cũ) không sửa được — tránh "hồi sinh" câu đã ẩn qua nhánh versioning.
    */
   async update(ownerId: bigint, id: bigint, dto: UpdateQuestionDto) {
     const existing = await this.prisma.questionBank.findFirst({
-      where: { id, ownerId },
+      where: { id, ownerId, status: QuestionStatus.ACTIVE },
       include: {
         choices: { orderBy: { orderIndex: 'asc' } },
         set: { select: { id: true, name: true } },
@@ -280,7 +283,7 @@ export class QuestionBankService {
         data: { status: QuestionStatus.RETIRED },
       });
 
-      return tx.questionBank.create({
+      const next = await tx.questionBank.create({
         data: {
           ownerId,
           questionKey: existing.questionKey,
@@ -303,9 +306,45 @@ export class QuestionBankService {
         },
         include: this.questionInclude(),
       });
+
+      // Đề DRAFT chưa xuất bản (chưa có lượt làm, điểm chưa chốt) → chuyển sang bản mới và làm mới snapshot,
+      // để giáo viên đang soạn đề thấy đúng nội dung vừa sửa. Đề PUBLISHED/CLOSED giữ nguyên bản cũ.
+      const draftUses = await tx.quizQuestion.findMany({
+        where: { questionId: existing.id, quiz: { status: ActivityStatus.DRAFT } },
+        select: { id: true },
+      });
+      if (draftUses.length) {
+        const snapshot = this.buildSnapshot(next);
+        for (const row of draftUses) {
+          await tx.quizQuestion.update({
+            where: { id: row.id },
+            data: { questionId: next.id, questionSnapshot: snapshot },
+          });
+        }
+      }
+
+      return { ...next, _count: { quizQuestions: draftUses.length } };
     });
 
     return this.formatQuestion(created);
+  }
+
+  /** Snapshot câu hỏi cho QuizQuestion (cùng định dạng với QuizService.addQuestion) */
+  private buildSnapshot(question: QuestionRecord): Prisma.InputJsonValue {
+    return {
+      questionId: question.id.toString(),
+      questionKey: question.questionKey,
+      version: question.version,
+      content: question.content,
+      questionType: question.questionType,
+      defaultScore: formatScore(question.defaultScore),
+      choices: question.choices.map((choice) => ({
+        id: choice.id.toString(),
+        content: choice.content,
+        isCorrect: choice.isCorrect,
+        orderIndex: choice.orderIndex,
+      })),
+    };
   }
 
   /** Xóa mềm: câu hỏi chuyển RETIRED để không làm hỏng quiz đã dùng nó */

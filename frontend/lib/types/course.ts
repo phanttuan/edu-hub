@@ -53,7 +53,8 @@ export interface CourseListResponse {
 export interface CourseMemberDto {
   id: string;
   fullName: string;
-  email: string;
+  /** Chỉ có khi người xem là chủ khóa / admin (hoặc là chính mình) — email bạn học được ẩn */
+  email?: string;
   avatarUrl?: string | null;
   status?: string;
   joinedAt?: string;
@@ -118,8 +119,8 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
   const coverGradient = gradients[hash % gradients.length];
   const coverEmoji = emojis[hash % emojis.length];
 
-  const status: StudentClassStatus =
-    dto.status === 'CLOSED' || dto.status === 'ARCHIVED' ? 'finished' : 'studying';
+  // CLOSED chỉ ngừng nhận sinh viên mới, vẫn học bình thường — chỉ ARCHIVED mới là "đã kết thúc"
+  const status: StudentClassStatus = dto.status === 'ARCHIVED' ? 'finished' : 'studying';
 
   return {
     id: dto.id,

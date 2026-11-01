@@ -47,7 +47,7 @@ const DEFAULT_WEIGHT = new Prisma.Decimal('50.00');
 const ZERO = new Prisma.Decimal(0);
 const TEN = new Prisma.Decimal(10);
 const DEFAULT_OVERRIDE_REASON = 'Giáo viên sửa điểm trong sổ điểm';
-/** Trung bình lớp chỉ hiện cho học viên khi có ít nhất ngần này học viên có điểm (tránh suy ra điểm người khác) */
+/** Trung bình lớp chỉ hiện cho sinh viên khi có ít nhất ngần này sinh viên có điểm (tránh suy ra điểm người khác) */
 export const MIN_GRADED_FOR_CLASS_AVERAGE = 5;
 
 /** Chỉ đầu điểm gắn với hoạt động đã công bố / đã đóng mới xuất hiện trong sổ điểm */
@@ -81,11 +81,11 @@ export class GradebookService {
   ) {}
 
   /**
-   * Xác thực quyền truy cập: Chỉ duy nhất TEACHER sở hữu khóa học được phép truy cập.
-   * Tất cả trường hợp khác (TEACHER khác IDOR, STUDENT, ADMIN, hoặc khóa học không tồn tại) đều trả về 404 Not Found.
+   * Xác thực quyền truy cập: TEACHER sở hữu khóa học hoặc ADMIN (toàn quyền như chủ khóa).
+   * Tất cả trường hợp khác (TEACHER khác IDOR, STUDENT, hoặc khóa học không tồn tại) đều trả về 404 Not Found.
    */
   async assertTeacherOwnerOr404(courseId: bigint, viewer: GradebookViewer) {
-    if (viewer.role !== UserRole.TEACHER) {
+    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -100,7 +100,8 @@ export class GradebookService {
       },
     });
 
-    if (!course || course.ownerId !== viewer.id) {
+    // ADMIN có quyền như giáo viên chủ khóa (thống nhất với RolesGuard / CourseOwnerGuard)
+    if (!course || (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN)) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -108,7 +109,7 @@ export class GradebookService {
   }
 
   /**
-   * Học viên: phải có Enrollment ACTIVE trong khóa học. Mọi trường hợp khác (IDOR, đã bị gỡ, không phải học viên)
+   * Sinh viên: phải có Enrollment ACTIVE trong khóa học. Mọi trường hợp khác (IDOR, đã bị gỡ, không phải sinh viên)
    * đều trả về 404 để không lộ sự tồn tại của khóa học.
    */
   private async assertActiveStudentOr404(courseId: bigint, viewer: GradebookViewer) {
@@ -215,8 +216,8 @@ export class GradebookService {
   }
 
   /**
-   * Tính ma trận sổ điểm của khóa học: học viên ACTIVE × đầu điểm hợp lệ (PUBLISHED/CLOSED, maxScore > 0).
-   * Dùng chung cho giáo viên xem, xuất tệp và học viên xem điểm của mình.
+   * Tính ma trận sổ điểm của khóa học: sinh viên ACTIVE × đầu điểm hợp lệ (PUBLISHED/CLOSED, maxScore > 0).
+   * Dùng chung cho giáo viên xem, xuất tệp và sinh viên xem điểm của mình.
    */
   private async computeMatrix(courseId: bigint) {
     const [config, enrollments, rawGradeItems] = await Promise.all([
@@ -331,7 +332,7 @@ export class GradebookService {
   }
 
   /**
-   * API Matrix Sổ điểm: Danh sách học viên ACTIVE × Đầu điểm (Assignment + Quiz đã PUBLISHED/CLOSED),
+   * API Matrix Sổ điểm: Danh sách sinh viên ACTIVE × Đầu điểm (Assignment + Quiz đã PUBLISHED/CLOSED),
    * kèm điểm trung bình từng nhóm, điểm tổng kết chuẩn hóa trọng số và trung bình chung của khóa học.
    */
   async getGradebook(courseId: bigint, viewer: GradebookViewer) {
@@ -406,7 +407,7 @@ export class GradebookService {
       enrollment.status !== EnrollmentStatus.ACTIVE ||
       enrollment.student.role !== UserRole.STUDENT
     ) {
-      throw new NotFoundException('Học viên không thuộc khóa học này');
+      throw new NotFoundException('Sinh viên không thuộc khóa học này');
     }
     return enrollment.student;
   }
@@ -432,7 +433,7 @@ export class GradebookService {
   }
 
   /**
-   * Sửa / nhập điểm thủ công một ô (đầu điểm × học viên): upsert Grade + ghi GradeHistory trong cùng transaction.
+   * Sửa / nhập điểm thủ công một ô (đầu điểm × sinh viên): upsert Grade + ghi GradeHistory trong cùng transaction.
    * Với bài tập: bài nộp (nếu có) chuyển sang GRADED. Với đề kiểm tra: điểm trở thành ghi đè thủ công.
    */
   async updateGrade(
@@ -522,7 +523,7 @@ export class GradebookService {
       })
       .catch((err: unknown) => {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-          throw new ConflictException('Điểm của học viên này vừa được người khác cập nhật, vui lòng tải lại sổ điểm');
+          throw new ConflictException('Điểm của sinh viên này vừa được người khác cập nhật, vui lòng tải lại sổ điểm');
         }
         throw err;
       });
@@ -580,7 +581,7 @@ export class GradebookService {
         where: { uk_grades_grade_item_student: { gradeItemId, studentId } },
         include: { grader: { select: { fullName: true } } },
       }),
-      // Lịch sử theo (đầu điểm, học viên): vẫn còn sau khi điểm bị xóa / bỏ chấm
+      // Lịch sử theo (đầu điểm, sinh viên): vẫn còn sau khi điểm bị xóa / bỏ chấm
       this.prisma.gradeHistory.findMany({
         where: { gradeItemId, studentId },
         orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
@@ -618,7 +619,7 @@ export class GradebookService {
         where: { uk_grades_grade_item_student: { gradeItemId, studentId } },
         select: { id: true, score: true, feedback: true },
       });
-      if (!existing) throw new NotFoundException('Học viên chưa có điểm ở đầu điểm này');
+      if (!existing) throw new NotFoundException('Sinh viên chưa có điểm ở đầu điểm này');
 
       await tx.gradeHistory.create({
         data: {
@@ -642,7 +643,7 @@ export class GradebookService {
           data: { status: SubmissionStatus.SUBMITTED },
         });
       } else if (item.quiz && this.quizGradeSync) {
-        // Bỏ điểm ghi đè → hệ thống chấm lại theo chính sách nhiều lượt (nếu học viên đã có lượt làm)
+        // Bỏ điểm ghi đè → hệ thống chấm lại theo chính sách nhiều lượt (nếu sinh viên đã có lượt làm)
         await this.quizGradeSync.syncStudentGrade(item.quiz.id, studentId, tx);
       }
     });
@@ -651,7 +652,7 @@ export class GradebookService {
   }
 
   // ===========================================================================
-  // HỌC VIÊN XEM ĐIỂM — chỉ điểm của chính mình (IDOR → 404)
+  // SINH VIÊN XEM ĐIỂM — chỉ điểm của chính mình (IDOR → 404)
   // ===========================================================================
 
   /** Điểm của tôi trong một khóa học: từng đầu điểm + nhận xét + lịch sử, điểm nhóm, tổng kết, TB lớp để so sánh */
@@ -682,7 +683,7 @@ export class GradebookService {
       historyByItem.set(k, [...(historyByItem.get(k) ?? []), h]);
     }
 
-    // Bảo mật: chỉ công bố trung bình lớp khi đủ số học viên có điểm, tránh suy ra điểm của bạn cùng lớp
+    // Bảo mật: chỉ công bố trung bình lớp khi đủ số sinh viên có điểm, tránh suy ra điểm của bạn cùng lớp
     const enough = (count: number) => count >= MIN_GRADED_FOR_CLASS_AVERAGE;
     const gradedCount = (itemId: string) => matrix.rows.filter((r) => r.grades[itemId]).length;
 
@@ -694,7 +695,7 @@ export class GradebookService {
       return {
         ...item,
         classAverage,
-        // Quy đổi thang 10 để so sánh được với cột "Thang 10" của chính học viên
+        // Quy đổi thang 10 để so sánh được với cột "Thang 10" của chính sinh viên
         classAverageOn10: classAverage ? formatDecimal(new Prisma.Decimal(classAverage).div(maxScore).mul(TEN)) : null,
         classAverageHidden: !visible,
         grade: grade ? this.formatCell(grade, maxScore, item.category) : null,
@@ -733,7 +734,7 @@ export class GradebookService {
         assignmentAvg: groupVisible.assignment ? matrix.averages.assignmentAvg : null,
         quizAvg: groupVisible.quiz ? matrix.averages.quizAvg : null,
         finalScore: groupVisible.final ? matrix.averages.finalScore : null,
-        /** Số học viên có điểm tối thiểu để công bố trung bình lớp */
+        /** Số sinh viên có điểm tối thiểu để công bố trung bình lớp */
         minGradedStudents: MIN_GRADED_FOR_CLASS_AVERAGE,
       },
     };

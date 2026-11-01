@@ -8,6 +8,10 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import {
+  FEEDBACK_MAX_LENGTH,
+  FEEDBACK_TOO_LONG_MESSAGE,
+} from '../../../common/constants/feedback.js';
 
 /**
  * PATCH /courses/:courseId/gradebook/items/:gradeItemId/students/:studentId
@@ -26,7 +30,7 @@ export class UpdateGradeDto {
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsString({ message: 'Nhận xét phải là chuỗi ký tự' })
-  @MaxLength(5000, { message: 'Nhận xét tối đa 5000 ký tự' })
+  @MaxLength(FEEDBACK_MAX_LENGTH, { message: FEEDBACK_TOO_LONG_MESSAGE })
   feedback?: string | null;
 
   /** Lý do sửa điểm — lưu vào lịch sử điểm để tra cứu */

@@ -67,7 +67,7 @@ export async function updateCourseGradeConfig(
   return unwrap(res);
 }
 
-/** Giáo viên chủ khóa học: sửa / nhập điểm thủ công một ô (đầu điểm × học viên) */
+/** Giáo viên chủ khóa học: sửa / nhập điểm thủ công một ô (đầu điểm × sinh viên) */
 export async function updateCourseGrade(
   courseId: string,
   gradeItemId: string,
@@ -142,7 +142,7 @@ export async function downloadCourseGradebook(
   return fileName;
 }
 
-/** Học viên: điểm của chính mình trong một khóa học */
+/** Sinh viên: điểm của chính mình trong một khóa học */
 export async function fetchMyCourseGrades(courseId: string): Promise<MyCourseGradesResponse> {
   const res = await apiFetch<ApiEnvelope<MyCourseGradesResponse>>(
     `/courses/${courseId}/gradebook/me`,

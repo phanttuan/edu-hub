@@ -278,8 +278,11 @@ describe('Quiz Attempt (E2E)', () => {
     const server = app.getHttpServer();
     const a = (await request(server).post(`${base(quizId)}/attempts`).set(auth(student))).body.data;
     await request(server).patch(`${base(quizId)}/attempts/${a.id}/answers`).set(auth(student)).send({ answers: [pick(a.questions[2], 'B')] });
-    // Giả lập đã bắt đầu từ 5 phút trước
-    await prisma.quizAttempt.update({ where: { id: BigInt(a.id) }, data: { startedAt: new Date(Date.now() - 5 * 60_000) } });
+    // Giả lập đã bắt đầu từ 5 phút trước (hạn chót chốt lúc bắt đầu = startedAt + 1 phút → đã qua)
+    await prisma.quizAttempt.update({
+      where: { id: BigInt(a.id) },
+      data: { startedAt: new Date(Date.now() - 5 * 60_000), deadlineAt: new Date(Date.now() - 4 * 60_000) },
+    });
 
     const late = await request(server).patch(`${base(quizId)}/attempts/${a.id}/answers`).set(auth(student)).send({ answers: [pick(a.questions[0], 'A')] });
     expect(late.status).toBe(409);

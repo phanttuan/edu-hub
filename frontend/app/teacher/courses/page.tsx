@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BarChart3,
   CalendarDays,
@@ -33,7 +33,7 @@ import {
 import { dashboardStats } from "@/lib/mock/teacher-dashboard";
 import type { TeacherClass } from "@/lib/types/teacher";
 import {
-  fetchTeacherCourses,
+  fetchAllMyCourses,
   createCourse,
   updateCourse,
   updateCourseStatus,
@@ -45,12 +45,8 @@ import {
 
 type CourseTab = "all" | "active" | "closed" | "archived";
 
-const demoAvatars = [
-  "https://i.pravatar.cc/64?img=47",
-  "https://i.pravatar.cc/64?img=12",
-  "https://i.pravatar.cc/64?img=32",
-  "https://i.pravatar.cc/64?img=56",
-];
+/** Số môn học mỗi trang (lưới 3 cột) */
+const PAGE_SIZE = 9;
 
 const TABS: { id: CourseTab; label: (counts: Record<CourseTab, number>) => string }[] = [
   { id: "all", label: (c) => `Tất cả (${c.all})` },
@@ -86,12 +82,19 @@ function StatusBadge({ status }: { status: TeacherClass["status"] }) {
 }
 
 export default function TeacherCoursesPage() {
+  const router = useRouter();
   const [topSearch, setTopSearch] = useState("");
   const [tab, setTab] = useState<CourseTab>("all");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("Mới cập nhật");
   const [copied, setCopied] = useState("");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  // Trang hiện tại gắn với bộ lọc lúc chọn: đổi tab / từ khóa / sắp xếp → tự về trang 1 (không cần effect)
+  const filterKey = `${tab}|${query}|${topSearch}|${sort}`;
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number | ((prev: number) => number)) =>
+    setPageState({ key: filterKey, page: typeof next === "function" ? next(page) : next });
 
   // Dữ liệu từ API
   const [courses, setCourses] = useState<TeacherClass[]>([]);
@@ -113,24 +116,24 @@ export default function TeacherCoursesPage() {
     window.setTimeout(() => setToast(""), 2500);
   };
 
-  // Tải danh sách môn học từ API
-  const loadCourses = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetchTeacherCourses();
-      const mapped = (res.items || []).map(mapCourseDtoToTeacherClass);
-      setCourses(mapped);
-    } catch (err: unknown) {
-      const error = err as { message?: string };
-      showToast(error?.message || "Không thể tải danh sách môn học");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  // Tải toàn bộ môn học từ API: status "all" để có cả khóa đã lưu trữ (backend mặc định ẩn),
+  // đi qua mọi trang để không thiếu khóa nào khi có hơn 20 môn
   useEffect(() => {
-    loadCourses();
-  }, [loadCourses]);
+    let active = true;
+    fetchAllMyCourses({ status: "all" })
+      .then((items) => {
+        if (active) setCourses(items.map(mapCourseDtoToTeacherClass));
+      })
+      .catch((err: unknown) => {
+        if (active) showToast((err as Error)?.message || "Không thể tải danh sách môn học");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const counts = useMemo(() => {
     const c: Record<CourseTab, number> = {
@@ -151,6 +154,11 @@ export default function TeacherCoursesPage() {
       list = [...list].sort((a, b) => b.studentCount - a.studentCount);
     return list;
   }, [courses, tab, query, topSearch, sort]);
+
+  // Phân trang phía client trên danh sách đã lọc
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const copyCode = async (code: string) => {
     try {
@@ -322,7 +330,7 @@ export default function TeacherCoursesPage() {
         {/* Cards */}
         {!loading && (
           <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {filtered.map((c) => (
+            {paged.map((c) => (
               <article key={c.id} className="overflow-hidden rounded-xl border border-slate-200/70 transition hover:shadow-lg hover:shadow-slate-200">
                 <div className={`relative grid h-[168px] place-items-center bg-gradient-to-br text-6xl ${c.coverGradient}`}>
                   <span aria-hidden>{c.coverEmoji}</span>
@@ -467,17 +475,6 @@ export default function TeacherCoursesPage() {
                     <CalendarDays className="h-4 w-4 text-slate-400" /> Cập nhật: {c.updatedAt}
                   </p>
 
-                  <div className="mt-2 flex items-center">
-                    {demoAvatars.slice(0, Math.min(c.studentCount, 4)).map((src) => (
-                      <span key={src} className="-ml-2 h-7 w-7 overflow-hidden rounded-full border-2 border-white bg-slate-200 first:ml-0">
-                        <Image src={src} alt="Sinh viên" width={28} height={28} className="h-full w-full object-cover" unoptimized />
-                      </span>
-                    ))}
-                    <span className="-ml-2 grid h-7 place-items-center rounded-full border-2 border-white bg-slate-100 px-1.5 text-[11px] font-medium text-slate-500">
-                      +{Math.max(c.studentCount - 4, 0)}
-                    </span>
-                  </div>
-
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {c.status === "archived" ? (
                       <>
@@ -512,7 +509,7 @@ export default function TeacherCoursesPage() {
                     ) : (
                       <>
                         <button
-                          onClick={() => showToast(`Mở quản lý môn ${c.code}`)}
+                          onClick={() => router.push(`/teacher/content/courses/${c.id}`)}
                           className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
                         >
                           <Settings className="h-4 w-4" /> Quản lý
@@ -538,18 +535,45 @@ export default function TeacherCoursesPage() {
           </p>
         )}
 
-        <div className="mt-5 flex items-center justify-between text-[13px] text-slate-500">
-          <span>Hiển thị {filtered.length} môn học</span>
-          <span className="flex items-center gap-1.5">
-            <button aria-label="Trang trước" className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-300">
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button className="grid h-8 w-8 place-items-center rounded-lg bg-blue-600 font-bold text-white">1</button>
-            <button aria-label="Trang sau" className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-300">
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </span>
-        </div>
+        {!loading && filtered.length > 0 && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-[13px] text-slate-500">
+            <span>
+              Hiển thị {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} trong {filtered.length} môn học
+            </span>
+            {totalPages > 1 && (
+              <span className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  aria-label="Trang trước"
+                  className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-transparent"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setPage(p)}
+                    aria-current={p === currentPage ? "page" : undefined}
+                    className={`grid h-8 min-w-8 place-items-center rounded-lg px-2 font-bold ${
+                      p === currentPage ? "bg-blue-600 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  aria-label="Trang sau"
+                  className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-transparent"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <CreateCourseModal

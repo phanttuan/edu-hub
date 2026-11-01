@@ -22,7 +22,7 @@ export interface QuizSnapshotChoice {
   orderIndex: number;
 }
 
-/** Snapshot câu hỏi tại thời điểm thêm vào đề — giáo viên thấy đáp án đúng, học sinh không nhận trường này */
+/** Snapshot câu hỏi tại thời điểm thêm vào đề — giáo viên thấy đáp án đúng, sinh viên không nhận trường này */
 export interface QuizQuestionSnapshot {
   questionId: string;
   questionKey?: string;
@@ -50,7 +50,7 @@ export interface QuizAttemptStatsDto {
 
 /**
  * Đề kiểm tra trả về từ /courses/:courseId/quizzes.
- * `questions` chỉ xuất hiện với giáo viên — học sinh không bao giờ nhận mảng này.
+ * `questions` chỉ xuất hiện với giáo viên — sinh viên không bao giờ nhận mảng này.
  */
 export interface QuizDto {
   id: string;
@@ -210,6 +210,8 @@ export interface TeacherAttemptListResponse {
   attemptGrading: AttemptGradingMethod;
   totalMaxScore: string | null;
   rows: TeacherAttemptRowDto[];
+  /** Giờ máy chủ lúc trả dữ liệu → tính lệch đồng hồ cho nhãn "Đang mở / Đã hết hạn" */
+  serverTime?: string;
 }
 
 export interface CreateQuizPayload {
@@ -245,6 +247,18 @@ export interface UpdateQuizPayload {
 export interface AddQuizQuestionPayload {
   questionId: string;
   maxScore?: number;
+}
+
+/** PUT …/quizzes/:id/questions — thay toàn bộ danh sách câu hỏi của đề (chỉ DRAFT) trong một transaction */
+export interface ReplaceQuizQuestionItem {
+  questionId: string;
+  maxScore?: number;
+  /** Không truyền → theo thứ tự mảng */
+  orderIndex?: number;
+}
+
+export interface ReplaceQuizQuestionsPayload {
+  questions: ReplaceQuizQuestionItem[];
 }
 
 /* =========================================================================

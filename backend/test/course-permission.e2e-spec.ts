@@ -76,7 +76,7 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
     );
     teacherB = { id: tB.id, token: tokenB };
 
-    // 3. Tạo Học sinh
+    // 3. Tạo Sinh viên
     const stu = await prisma.user.create({
       data: {
         email: `student_${now}@eduhub.com`,
@@ -113,7 +113,7 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
       expect(res.status).toBe(401);
     });
 
-    it('Học sinh cố tình tạo khóa học -> 403 Forbidden', async () => {
+    it('Sinh viên cố tình tạo khóa học -> 403 Forbidden', async () => {
       const res = await request(app.getHttpServer())
         .post('/courses')
         .set('Authorization', `Bearer ${student.token}`)
@@ -140,11 +140,11 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
   });
 
   describe('2. Quyền chỉnh sửa thông tin khóa học (PATCH /courses/:courseId)', () => {
-    it('Học sinh cố tình sửa khóa học -> 403 Forbidden (CourseOwnerGuard)', async () => {
+    it('Sinh viên cố tình sửa khóa học -> 403 Forbidden (CourseOwnerGuard)', async () => {
       const res = await request(app.getHttpServer())
         .patch(`/courses/${courseOfTeacherAId}`)
         .set('Authorization', `Bearer ${student.token}`)
-        .send({ name: 'Học sinh đổi tên' });
+        .send({ name: 'Sinh viên đổi tên' });
 
       expect(res.status).toBe(403);
     });
@@ -201,7 +201,7 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
       expect(res.status).toBe(403);
     });
 
-    it('Khóa học đang CLOSED -> Học sinh tham gia bị chặn 403 Forbidden', async () => {
+    it('Khóa học đang CLOSED -> Sinh viên tham gia bị chặn 403 Forbidden', async () => {
       const res = await request(app.getHttpServer())
         .post('/courses/join')
         .set('Authorization', `Bearer ${student.token}`)
@@ -220,14 +220,14 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
       expect(res.status).toBe(404);
     });
 
-    it('Giáo viên A mở lại khóa học (ACTIVE) và Học sinh tham gia thành công -> 200 OK', async () => {
+    it('Giáo viên A mở lại khóa học (ACTIVE) và Sinh viên tham gia thành công -> 200 OK', async () => {
       // 1. Thầy A mở lại môn
       await request(app.getHttpServer())
         .patch(`/courses/${courseOfTeacherAId}/status`)
         .set('Authorization', `Bearer ${teacherA.token}`)
         .send({ status: CourseStatus.ACTIVE });
 
-      // 2. Học sinh join
+      // 2. Sinh viên join
       const res = await request(app.getHttpServer())
         .post('/courses/join')
         .set('Authorization', `Bearer ${student.token}`)
@@ -238,7 +238,7 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
       expect(res.body.data.id).toBe(courseOfTeacherAId.toString());
     });
 
-    it('Học sinh tham gia lại khóa học đã có mặt -> 409 Conflict', async () => {
+    it('Sinh viên tham gia lại khóa học đã có mặt -> 409 Conflict', async () => {
       const res = await request(app.getHttpServer())
         .post('/courses/join')
         .set('Authorization', `Bearer ${student.token}`)
@@ -248,7 +248,7 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
       expect(res.body.message).toContain('đã là thành viên');
     });
 
-    it('Học sinh gọi GET /courses -> 200 OK, thấy khóa học mình đang tham gia', async () => {
+    it('Sinh viên gọi GET /courses -> 200 OK, thấy khóa học mình đang tham gia', async () => {
       const res = await request(app.getHttpServer())
         .get('/courses')
         .set('Authorization', `Bearer ${student.token}`);

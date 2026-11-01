@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import type { Archiver } from 'archiver';
 import { SubmissionService } from './submission.service.js';
 import type { PrismaService } from '../../database/prisma.service.js';
 import type { CloudinaryService } from '../resource/cloudinary.service.js';
@@ -89,7 +90,11 @@ describe('SubmissionService', () => {
     gradeHistory: { create: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
-  let cloudinary: { uploadFile: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> };
+  let cloudinary: {
+    uploadFile: ReturnType<typeof vi.fn>;
+    destroy: ReturnType<typeof vi.fn>;
+    generateSignedUrl: ReturnType<typeof vi.fn>;
+  };
   let uploads: {
     maxFileBytes: number;
     validateFile: ReturnType<typeof vi.fn>;
@@ -128,6 +133,7 @@ describe('SubmissionService', () => {
     cloudinary = {
       uploadFile: vi.fn().mockResolvedValue({ storageKey: 'raw:classroom-hub/submissions/1/100/20/x.pdf' }),
       destroy: vi.fn().mockResolvedValue(undefined),
+      generateSignedUrl: vi.fn().mockReturnValue({ url: 'https://cdn.example/x.pdf' }),
     };
     uploads = {
       maxFileBytes: 20 * 1024 * 1024,
@@ -437,6 +443,73 @@ describe('SubmissionService', () => {
         ['Lê Hoàng Nam', true],
         ['Võ Thanh Hà', null],
       ]);
+    });
+  });
+
+  describe('buildSubmissionsArchive', () => {
+    /** Gom tên các mục đã ghi vào zip rồi chờ gói hoàn tất */
+    const collectEntries = (archive: Archiver) =>
+      new Promise<string[]>((resolve, reject) => {
+        const names: string[] = [];
+        archive.on('entry', (e) => names.push(e.name));
+        archive.on('end', () => resolve(names));
+        archive.on('error', (err) => reject(err));
+        // Phải tiêu thụ stream thì archiver mới phát 'end'
+        archive.resume();
+      });
+
+    beforeEach(() => {
+      vi.useRealTimers();
+      prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, title: 'Bài tập 1' });
+    });
+
+    it('NB-1: chỉ lấy bài nộp của sinh viên đang tham gia khóa học', async () => {
+      const { archive, total } = await service.buildSubmissionsArchive(courseId, assignmentId);
+      await collectEntries(archive);
+
+      expect(total).toBe(0);
+
+      expect(prisma.submission.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            assignmentId,
+            student: { enrollments: { some: { courseId, status: 'ACTIVE' } } },
+          },
+        }),
+      );
+    });
+
+    it('NB-2: ghi bai-lam.html cho bài có văn bản, tệp đính kèm cho bài có tệp, README thống kê', async () => {
+      const s2 = { id: 21n, fullName: 'Lê Hoàng Nam', email: 's2@x.vn', avatarUrl: null };
+      prisma.submission.findMany.mockResolvedValue([
+        submissionRow({ content: '<p>Bài làm văn bản</p>' }),
+        submissionRow({
+          id: 901n,
+          studentId: 21n,
+          student: s2,
+          content: null,
+          isLate: true,
+          resource: { id: 7n, fileName: 'bai.pdf', storageKey: 'raw:x/bai.pdf' },
+        }),
+      ]);
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('PDF', { status: 200 }));
+
+      const { archive, total } = await service.buildSubmissionsArchive(courseId, assignmentId);
+      const names = await collectEntries(archive);
+      fetchSpy.mockRestore();
+
+      expect(total).toBe(2);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'Trần Thị Mai (s1@x.vn)/bai-lam.html',
+          'Lê Hoàng Nam (s2@x.vn) [NOP TRE]/bai.pdf',
+          'README.txt',
+        ]),
+      );
+      // Bài chỉ có tệp → không sinh bai-lam.html
+      expect(names).not.toContain('Lê Hoàng Nam (s2@x.vn) [NOP TRE]/bai-lam.html');
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { ASSIGNMENT_DESCRIPTION_MAX_LENGTH } from '../../../common/constants/feedback.js';
 
 export class CreateAssignmentDto {
   /** Cho phép sinh viên nộp sau hạn (bài nộp được đánh dấu "Nộp trễ") */
@@ -42,6 +43,7 @@ export class CreateAssignmentDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Mô tả bài tập phải là chuỗi' })
+  @MaxLength(ASSIGNMENT_DESCRIPTION_MAX_LENGTH, { message: 'Mô tả bài tập quá dài' })
   description?: string;
 
   @IsNumber({}, { message: 'Điểm tối đa phải là số' })

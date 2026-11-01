@@ -550,6 +550,8 @@ model QuizAttempt {
   attemptNumber Int           @default(1) @map("attempt_number") @db.SmallInt
   status        AttemptStatus @default(IN_PROGRESS)
   startedAt     DateTime?     @map("started_at") @db.Timestamptz(6)
+  /// Hạn chót của lượt, chốt lúc bắt đầu = min(startedAt + durationMinutes, dueAt); null với lượt cũ → tính động
+  deadlineAt    DateTime?     @map("deadline_at") @db.Timestamptz(6)
   submittedAt   DateTime?     @map("submitted_at") @db.Timestamptz(6)
   gradedAt      DateTime?     @map("graded_at") @db.Timestamptz(6)
   totalScore    Decimal?      @map("total_score") @db.Decimal(10, 2)

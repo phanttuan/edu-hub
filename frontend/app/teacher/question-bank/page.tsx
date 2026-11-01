@@ -126,9 +126,10 @@ export default function QuestionBankPage() {
   }, [search, selectedKey, typeFilter]);
 
   useEffect(() => {
-    loadSets().catch((err) =>
-      setError(bankErrorMessage(err, "Không tải được bộ câu hỏi.")),
-    );
+    // Đẩy sang microtask để không bị coi là setState đồng bộ ngay trong effect
+    void Promise.resolve()
+      .then(() => loadSets())
+      .catch((err) => setError(bankErrorMessage(err, "Không tải được bộ câu hỏi.")));
   }, [loadSets]);
 
   useEffect(() => {
@@ -223,7 +224,7 @@ export default function QuestionBankPage() {
       showToast("Đã ẩn câu hỏi khỏi ngân hàng.");
       setDeleteQuestionTarget(null);
     } catch (err) {
-      setError(bankErrorMessage(err, "Không xóa được câu hỏi."));
+      setError(bankErrorMessage(err, "Không ẩn được câu hỏi."));
     } finally {
       setDeletingQuestion(false);
     }
@@ -357,8 +358,8 @@ export default function QuestionBankPage() {
           </div>
 
           <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-[12px] leading-relaxed text-slate-500">
-            Xóa bộ chỉ bỏ phân loại, không xóa câu hỏi. Câu hỏi đã dùng trong quiz luôn
-            giữ snapshot tại thời điểm thêm vào đề.
+            Xóa bộ chỉ bỏ phân loại, không xóa câu hỏi. Câu hỏi đã dùng trong đề kiểm tra
+            đã xuất bản luôn giữ snapshot tại thời điểm thêm vào đề.
           </p>
         </aside>
 
@@ -461,8 +462,8 @@ export default function QuestionBankPage() {
                             }`}
                           >
                             {question.usageCount > 0
-                              ? `${question.usageCount} quiz đang dùng`
-                              : "Chưa dùng trong quiz"}
+                              ? `${question.usageCount} đề kiểm tra đang dùng`
+                              : "Chưa dùng trong đề kiểm tra"}
                           </span>
                           {question.setName && (
                             <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[11.5px] font-semibold text-purple-700">
@@ -472,8 +473,8 @@ export default function QuestionBankPage() {
                         </div>
                         {question.usageCount > 0 && (
                           <p className="mt-2 text-[12px] text-slate-500">
-                            Sửa nội dung sẽ tạo phiên bản mới; quiz cũ vẫn giữ câu hỏi
-                            và đáp án tại thời điểm đã thêm.
+                            Sửa nội dung sẽ tạo phiên bản mới; đề đã xuất bản vẫn giữ câu hỏi
+                            và đáp án tại thời điểm đã thêm, đề nháp được cập nhật theo bản mới.
                           </p>
                         )}
                       </div>
@@ -489,7 +490,7 @@ export default function QuestionBankPage() {
                         <button
                           type="button"
                           onClick={() => setDeleteQuestionTarget(question)}
-                          title="Xóa câu hỏi"
+                          title="Ẩn câu hỏi"
                           className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -604,12 +605,12 @@ export default function QuestionBankPage() {
       <Modal
         open={!!deleteQuestionTarget}
         onClose={() => !deletingQuestion && setDeleteQuestionTarget(null)}
-        title="Xóa câu hỏi?"
+        title="Ẩn câu hỏi?"
         widthClass="max-w-[480px]"
       >
         <div className="space-y-4">
           <p className="text-[13.5px] leading-relaxed text-slate-600">
-            Câu hỏi sẽ bị ẩn khỏi ngân hàng và không thể chọn cho quiz mới. Quiz đã
+            Câu hỏi sẽ bị ẩn khỏi ngân hàng và không thể chọn cho đề kiểm tra mới. Đề kiểm tra đã
             dùng câu hỏi này vẫn giữ nguyên nội dung snapshot.
           </p>
           {deleteQuestionTarget && (
@@ -633,7 +634,7 @@ export default function QuestionBankPage() {
               className="flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-red-700 disabled:opacity-60"
             >
               {deletingQuestion && <Loader2 className="h-4 w-4 animate-spin" />}
-              Xóa câu hỏi
+              Ẩn câu hỏi
             </button>
           </div>
         </div>
@@ -798,7 +799,7 @@ function QuestionFormModal({
         });
         await onSaved(
           updated.version > question.version
-            ? `Đã tạo phiên bản v${updated.version}; quiz cũ vẫn giữ câu hỏi phiên bản trước.`
+            ? `Đã tạo phiên bản v${updated.version}; đề đã xuất bản vẫn giữ phiên bản trước, đề nháp dùng bản mới.`
             : "Đã cập nhật câu hỏi.",
         );
       } else {
@@ -834,9 +835,9 @@ function QuestionFormModal({
       >
         {isUsed && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
-            Câu hỏi đang được <b>{question?.usageCount} quiz</b> sử dụng. Nếu bạn sửa
+            Câu hỏi đang được <b>{question?.usageCount} đề kiểm tra</b> sử dụng. Nếu bạn sửa
             nội dung, loại câu hỏi hoặc đáp án, hệ thống sẽ tạo phiên bản mới trong
-            cùng bộ câu hỏi hiện tại và giữ nguyên bản cũ cho các quiz đã tạo.
+            cùng bộ câu hỏi hiện tại; đề đã xuất bản giữ bản cũ, đề nháp chuyển sang bản mới.
           </div>
         )}
 

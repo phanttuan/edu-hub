@@ -27,6 +27,20 @@ export async function updateUserProfile(payload: UpdateProfilePayload): Promise<
   return res as UserProfile;
 }
 
+/** Tải ảnh đại diện (PNG / JPEG / WEBP, tối đa 2MB) lên Cloudinary — trả về hồ sơ với avatarUrl mới */
+export async function uploadUserAvatar(file: File): Promise<UserProfile> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await apiFetch<ApiEnvelope<UserProfile> | UserProfile>('/users/me/avatar', {
+    method: 'POST',
+    body: form,
+  });
+  if (res && typeof res === 'object' && 'data' in res && (res as ApiEnvelope<UserProfile>).data) {
+    return (res as ApiEnvelope<UserProfile>).data;
+  }
+  return res as UserProfile;
+}
+
 export async function changeUserPassword(payload: ChangePasswordPayload): Promise<{ message: string }> {
   const res = await apiFetch<ApiEnvelope<{ message: string }> | { message: string }>('/users/me/change-password', {
     method: 'POST',

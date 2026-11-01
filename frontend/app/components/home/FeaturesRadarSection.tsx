@@ -226,7 +226,7 @@ export default function FeaturesRadarSection() {
             <ScrollReveal variant="fade-up" delay={180} duration={800}>
               <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed">
                 Những tính năng cốt lõi giúp giáo viên dễ dàng tổ chức dạy học và
-                học sinh học tập hiệu quả hơn.
+                sinh viên học tập hiệu quả hơn.
               </p>
             </ScrollReveal>
 

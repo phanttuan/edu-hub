@@ -26,7 +26,7 @@ export default function CtaBannerSection() {
         <div className="absolute inset-0 bg-radial from-white/75 via-white/25 to-transparent pointer-events-none" />
       </div>
 
-      {/* 2. Content Container - Cân đối theo bố cục ảnh mẫu: Học sinh bên trái, nội dung ở giữa, chữ viết tay bên phải */}
+      {/* 2. Content Container - Cân đối theo bố cục ảnh mẫu: Sinh viên bên trái, nội dung ở giữa, chữ viết tay bên phải */}
       <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 w-full relative z-10 py-10 sm:py-12 lg:py-14">
         <div className="flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-4">
           

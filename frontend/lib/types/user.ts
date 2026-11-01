@@ -5,6 +5,8 @@ export interface UserProfile {
   avatarUrl: string | null;
   role: 'ADMIN' | 'TEACHER' | 'STUDENT';
   status: 'ACTIVE' | 'LOCKED';
+  /** LOCAL: email + mật khẩu; GOOGLE: đăng nhập Google (không có mật khẩu để đổi) */
+  authProvider?: 'LOCAL' | 'GOOGLE';
   createdAt: string;
 }
 

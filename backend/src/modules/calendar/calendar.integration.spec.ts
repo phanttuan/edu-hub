@@ -56,7 +56,15 @@ describe.skipIf(!canConnectLocalSocket)(
     let app: INestApplication;
     let jwtService: JwtService;
 
+    // JwtAuthGuard tra trạng thái tài khoản trong DB → giả lập theo role đã ký trong token
+    const userRoles = new Map<string, UserRole>();
     const mockPrisma = {
+      user: {
+        findUnique: vi.fn(async ({ where }: { where: { id: bigint } }) => {
+          const role = userRoles.get(where.id.toString());
+          return role ? { role, status: 'ACTIVE' } : null;
+        }),
+      },
       course: { findUnique: vi.fn(), findMany: vi.fn() },
       enrollment: { findUnique: vi.fn(), findMany: vi.fn() },
       calendarEvent: {
@@ -73,6 +81,7 @@ describe.skipIf(!canConnectLocalSocket)(
       email: string;
       role: UserRole;
     }) {
+      userRoles.set(payload.sub, payload.role);
       return jwtService.sign(payload, { secret: TEST_JWT_SECRET });
     }
 

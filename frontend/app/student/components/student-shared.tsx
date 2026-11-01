@@ -1,6 +1,6 @@
 "use client";
 
-/** UI dùng chung cho khu vực học sinh: stat, tiêu đề khối, progress, donut. */
+/** UI dùng chung cho khu vực sinh viên: stat, tiêu đề khối, progress, donut. */
 
 export function StatCard({
   icon,

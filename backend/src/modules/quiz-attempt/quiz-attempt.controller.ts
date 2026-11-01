@@ -92,6 +92,7 @@ export class QuizAttemptController {
       parseId(attemptIdParam, 'lượt làm bài'),
       BigInt(req.user!.id),
       dto.answers,
+      dto.answeredAt,
     );
     return { message: 'Đã lưu đáp án', data };
   }

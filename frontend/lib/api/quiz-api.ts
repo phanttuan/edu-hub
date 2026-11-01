@@ -15,6 +15,7 @@ import type {
   QuizDto,
   QuizQuestionDto,
   QuizStatus,
+  ReplaceQuizQuestionsPayload,
   UpdateQuestionPayload,
   UpdateQuizPayload,
 } from '../types/quiz';
@@ -147,6 +148,18 @@ export async function closeQuiz(
   return unwrap(res);
 }
 
+/** Mở lại đề đã đóng (CLOSED → PUBLISHED) — máy chủ từ chối (409) nếu đã có lượt bị chốt do đóng đề */
+export async function reopenQuiz(
+  courseId: string,
+  quizId: string,
+): Promise<QuizDto> {
+  const res = await apiFetch<ApiEnvelope<QuizDto> | QuizDto>(
+    `/courses/${courseId}/quizzes/${quizId}/reopen`,
+    { method: 'POST', skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
 export async function deleteQuiz(
   courseId: string,
   quizId: string,
@@ -171,6 +184,23 @@ export async function addQuizQuestion(
     `/courses/${courseId}/quizzes/${quizId}/questions`,
     {
       method: 'POST',
+      body: JSON.stringify(payload),
+      skipAuthRedirect: true,
+    },
+  );
+  return unwrap(res);
+}
+
+/** Thay toàn bộ danh sách câu hỏi của đề nháp trong một request (nguyên tử) */
+export async function replaceQuizQuestions(
+  courseId: string,
+  quizId: string,
+  payload: ReplaceQuizQuestionsPayload,
+): Promise<QuizQuestionDto[]> {
+  const res = await apiFetch<ApiEnvelope<QuizQuestionDto[]> | QuizQuestionDto[]>(
+    `/courses/${courseId}/quizzes/${quizId}/questions`,
+    {
+      method: 'PUT',
       body: JSON.stringify(payload),
       skipAuthRedirect: true,
     },
@@ -351,16 +381,21 @@ export async function fetchQuizAttempt(courseId: string, quizId: string, attempt
   return unwrap(res);
 }
 
-/** Sinh viên: lưu nháp đáp án */
+/** Sinh viên: lưu nháp đáp án. `answeredAt` = thời điểm chọn (đã bù lệch giờ máy chủ) — máy chủ chỉ nhận nếu trước hạn */
 export async function saveQuizAnswers(
   courseId: string,
   quizId: string,
   attemptId: string,
   answers: AttemptAnswerInput[],
+  answeredAt?: string,
 ): Promise<{ saved: number; deadlineAt: string; serverTime: string }> {
   const res = await apiFetch<ApiEnvelope<{ saved: number; deadlineAt: string; serverTime: string }>>(
     `${attemptsBase(courseId, quizId)}/${attemptId}/answers`,
-    { method: 'PATCH', body: JSON.stringify({ answers }), skipAuthRedirect: true },
+    {
+      method: 'PATCH',
+      body: JSON.stringify(answeredAt ? { answers, answeredAt } : { answers }),
+      skipAuthRedirect: true,
+    },
   );
   return unwrap(res);
 }

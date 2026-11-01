@@ -164,7 +164,7 @@ describe('CourseService Real DB Integration Test', () => {
   it('12. Giáo viên gỡ sinh viên khỏi khóa học qua service.removeMember (CH-91)', async () => {
     // 12a: Giáo viên gỡ sinh viên thành công
     const removeResult = await service.removeMember(testTeacherId, testCourseId, testStudentId);
-    expect(removeResult.message).toBe('Đã gỡ học sinh khỏi khóa học');
+    expect(removeResult.message).toBe('Đã gỡ sinh viên khỏi khóa học');
     expect(removeResult.data.status).toBe(EnrollmentStatus.REMOVED);
     expect(removeResult.data.removedAt).not.toBeNull();
 
@@ -179,7 +179,7 @@ describe('CourseService Real DB Integration Test', () => {
     ).rejects.toThrow();
 
     // 12d: Sinh viên sau khi bị gỡ không còn trong danh sách thành viên active
-    const members = await service.findMembers(testCourseId);
+    const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER });
     expect(members.students.some((s) => s.id === testStudentId)).toBe(false);
   });
 });

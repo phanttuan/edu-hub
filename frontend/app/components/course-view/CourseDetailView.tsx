@@ -57,6 +57,7 @@ import {
   fetchCourseQuizzes,
   publishQuiz,
   closeQuiz,
+  reopenQuiz,
   deleteQuiz,
   updateQuiz,
   formatQuizApiError,
@@ -160,20 +161,19 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState("");
 
+  // Chỉ chủ khóa học mới thấy cột "Gỡ" — chưa tải xong hồ sơ thì coi như chưa phải chủ (tránh bấm rồi nhận 403)
   const isCourseOwner =
     role === "TEACHER" &&
-    (!course?.owner?.id ||
-      !currentUser?.id ||
-      currentUser.id === course.owner.id ||
-      currentUser.id === members?.owner?.id ||
-      currentUser.id === "gv-001");
+    !!course?.owner?.id &&
+    !!currentUser?.id &&
+    String(currentUser.id) === String(course.owner.id);
 
   // Xem nhanh thông tin thành viên (style thẻ profile cá nhân)
   const [viewingMember, setViewingMember] = useState<
     (CourseMemberDto & { roleLabel: string }) | null
   >(null);
 
-  // Gỡ học sinh khỏi khóa học
+  // Gỡ sinh viên khỏi khóa học
   const [removingStudent, setRemovingStudent] = useState<CourseMemberDto | null>(null);
   const [removingLoading, setRemovingLoading] = useState(false);
 
@@ -215,7 +215,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       showToast(res.message || `Đã gỡ ${removingStudent.fullName} khỏi khóa học`);
       setRemovingStudent(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Gỡ học sinh thất bại");
+      showToast(err instanceof Error ? err.message : "Gỡ sinh viên thất bại");
     } finally {
       setRemovingLoading(false);
     }
@@ -337,13 +337,16 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  // Quay về từ trang bài học / trang soạn thảo với #module-section-<id> → cuộn tới topic đó
+  // Quay về từ trang bài học / trang soạn thảo với #module-section-<id> → cuộn tới topic đó;
+  // ?q=<từ khóa> (ô tìm kiếm trên thanh trên của các trang con) → tìm ngay trong khóa học
   const scrolledFromHash = useRef(false);
   useEffect(() => {
     if (!course || scrolledFromHash.current) return;
     scrolledFromHash.current = true;
     const match = window.location.hash.match(/^#module-section-(\d+)$/);
     if (match) window.setTimeout(() => scrollToModule(match[1]), 100);
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) window.setTimeout(() => setSearchQuery(q), 0);
   }, [course]);
 
   // ===================== Topic =====================
@@ -533,7 +536,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   /**
    * Thả một mục vào topic / vị trí mới.
    * - Cùng topic: đổi thứ tự bài học & bài tập (quiz không có orderIndex nên không đổi chỗ).
-   * - Khác topic: chỉ bài tập / đề kiểm tra đang DRAFT mới được chuyển.
+   * - Khác topic: bài học chuyển được bất kỳ lúc nào (xếp cuối topic đích);
+   *   bài tập / đề kiểm tra chỉ khi đang DRAFT.
    */
   const handleItemDrop = async (e: React.DragEvent, targetModId: string, dropIndex: number) => {
     e.preventDefault();
@@ -557,7 +561,28 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       setDraggedItemInfo(null);
 
       if (movedItem.kind === "lesson") {
-        showToast("Chỉ bài tập và đề kiểm tra mới có thể chuyển sang topic khác");
+        try {
+          const updated = await updateLesson(movedItem.id, { moduleId: targetModId });
+          // Cập nhật ngay trên giao diện: gỡ khỏi topic cũ, nối vào cuối topic đích
+          setCourse((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  modules: prev.modules.map((m) =>
+                    m.id === sourceMod.id
+                      ? { ...m, lessons: m.lessons.filter((l) => l.id !== movedItem.id) }
+                      : m.id === targetModId
+                        ? { ...m, lessons: [...m.lessons, { ...movedItem.lesson, ...updated }] }
+                        : m,
+                  ),
+                }
+              : prev,
+          );
+          showToast("Đã chuyển sang topic mới");
+        } catch (err) {
+          showToast((err as Error)?.message || "Không chuyển được sang topic khác");
+          await reloadData();
+        }
         return;
       }
 
@@ -773,7 +798,14 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         )}
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {role === "STUDENT" && lesson.type !== "LABEL" && (
+          {/* Khóa học đã lưu trữ: backend chặn đổi tiến độ → chỉ hiện trạng thái, không hiện nút */}
+          {role === "STUDENT" && lesson.type !== "LABEL" && isArchived && lesson.isCompleted && (
+            <span className="inline-flex select-none items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <span>Đã hoàn thành</span>
+            </span>
+          )}
+          {role === "STUDENT" && lesson.type !== "LABEL" && !isArchived && (
             <button
               onClick={() => handleToggleStudentProgress(lesson)}
               title={lesson.isCompleted ? "Bỏ hoàn thành" : "Đánh dấu hoàn thành"}
@@ -943,6 +975,19 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                             label: "Đóng bài tập",
                             icon: EyeOff,
                             onClick: async () => {
+                              const ok = await confirm({
+                                tone: "danger",
+                                icon: EyeOff,
+                                title: "Đóng bài tập?",
+                                message: (
+                                  <>
+                                    <strong className="text-slate-800">{assignment.title}</strong> sẽ ngừng nhận bài nộp và
+                                    không chỉnh sửa được nữa. Thao tác này <strong className="text-slate-800">không thể mở lại</strong>.
+                                  </>
+                                ),
+                                confirmText: "Đóng bài tập",
+                              });
+                              if (!ok) return;
                               try {
                                 await closeAssignment(courseId, assignment.id);
                                 showToast("Đã đóng bài tập");
@@ -1026,9 +1071,13 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 Đã đóng
               </span>
             )}
+            {/* attemptStats đếm số sinh viên đã làm (distinct) trên sĩ số, không phải số lượt */}
             {role === "TEACHER" && attempts && (
-              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                {attempts.submitted}/{attempts.total} đã làm
+              <span
+                className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600"
+                title={`${attempts.submitted} trên ${attempts.total} sinh viên đã làm bài`}
+              >
+                {attempts.submitted}/{attempts.total} sinh viên đã làm
               </span>
             )}
           </div>
@@ -1117,12 +1166,57 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                             label: "Đóng đề kiểm tra",
                             icon: EyeOff,
                             onClick: async () => {
+                              const ok = await confirm({
+                                tone: "danger",
+                                icon: EyeOff,
+                                title: "Đóng đề kiểm tra?",
+                                message: (
+                                  <>
+                                    Đề <strong className="text-slate-800">{quiz.title}</strong> sẽ ngừng nhận lượt làm mới;{" "}
+                                    <strong className="text-slate-800">mọi lượt đang làm dở sẽ bị nộp ngay lập tức</strong>. Chỉ có thể
+                                    mở lại nếu chưa có lượt nào bị chốt do đóng đề.
+                                  </>
+                                ),
+                                confirmText: "Đóng đề",
+                              });
+                              if (!ok) return;
                               try {
                                 await closeQuiz(courseId, quiz.id);
                                 showToast("Đã đóng đề kiểm tra");
                                 void refreshQuizzes();
                               } catch (err) {
                                 showToast(formatQuizApiError(err, "Không thể đóng đề kiểm tra"));
+                              }
+                            },
+                          },
+                        ]
+                      : []),
+                    ...(quiz.status === "CLOSED"
+                      ? [
+                          {
+                            label: "Mở lại đề kiểm tra",
+                            icon: RotateCcw,
+                            onClick: async () => {
+                              const ok = await confirm({
+                                tone: "primary",
+                                icon: RotateCcw,
+                                title: "Mở lại đề kiểm tra?",
+                                message: (
+                                  <>
+                                    Đề <strong className="text-slate-800">{quiz.title}</strong> sẽ nhận lượt làm trở lại cho tới hạn.
+                                    Backend từ chối nếu đã có lượt bị chốt do lần đóng trước.
+                                  </>
+                                ),
+                                confirmText: "Mở lại",
+                              });
+                              if (!ok) return;
+                              try {
+                                await reopenQuiz(courseId, quiz.id);
+                                showToast("Đã mở lại đề kiểm tra");
+                                void refreshQuizzes();
+                              } catch (err) {
+                                // 409 kèm message khi có lượt bị chốt do đóng đề → hiện nguyên văn
+                                showToast(formatQuizApiError(err, "Không thể mở lại đề kiểm tra"));
                               }
                             },
                           },
@@ -1539,7 +1633,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                                 <p className="font-semibold text-slate-900 group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
                                   {s.fullName}
                                 </p>
-                                <p className="text-xs text-slate-400">{s.email}</p>
+                                {s.email && <p className="text-xs text-slate-400">{s.email}</p>}
                               </div>
                             </button>
                           </td>
@@ -1720,12 +1814,15 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 </div>
 
                 <div className="mt-4 space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 text-sm text-slate-600">
-                  <div className="flex items-center gap-2.5">
-                    <Mail className="h-4 w-4 text-slate-400 shrink-0" />
-                    <span className="font-mono text-xs text-slate-700 select-all">
-                      {viewingMember.email}
-                    </span>
-                  </div>
+                  {/* Email bạn học được ẩn với sinh viên (chỉ chủ khóa / admin thấy) */}
+                  {viewingMember.email && (
+                    <div className="flex items-center gap-2.5">
+                      <Mail className="h-4 w-4 text-slate-400 shrink-0" />
+                      <span className="font-mono text-xs text-slate-700 select-all">
+                        {viewingMember.email}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2.5">
                     <CalendarDays className="h-4 w-4 text-slate-400 shrink-0" />
                     <span className="text-xs text-slate-600">
@@ -1754,7 +1851,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
           document.body,
         )}
 
-      {/* Dialog xác nhận gỡ học sinh khỏi khóa học */}
+      {/* Dialog xác nhận gỡ sinh viên khỏi khóa học */}
       {removingStudent &&
         createPortal(
           <div
@@ -1775,18 +1872,24 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               </div>
               <div className="flex-1">
                 <h3 className="text-base font-bold text-slate-900">
-                  Gỡ học sinh khỏi khóa học?
+                  Gỡ sinh viên khỏi khóa học?
                 </h3>
                 <p className="mt-1 text-sm text-slate-600">
                   Bạn có chắc chắn muốn gỡ{" "}
                   <strong className="text-slate-900 font-semibold">
                     {removingStudent.fullName}
-                  </strong>{" "}
-                  (<span className="text-slate-500">{removingStudent.email}</span>) khỏi khóa học này?
+                  </strong>
+                  {removingStudent.email && (
+                    <>
+                      {" "}
+                      (<span className="text-slate-500">{removingStudent.email}</span>)
+                    </>
+                  )}{" "}
+                  khỏi khóa học này?
                 </p>
 
                 <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs leading-relaxed text-amber-800">
-                  ⚠️ <strong>Lưu ý:</strong> Toàn bộ bài nộp và điểm số trước đó sẽ được giữ lại. Học sinh có thể tham gia lại bất kỳ lúc nào bằng mã khóa học.
+                  ⚠️ <strong>Lưu ý:</strong> Toàn bộ bài nộp và điểm số trước đó sẽ được giữ lại. Sinh viên có thể tham gia lại bất kỳ lúc nào bằng mã khóa học.
                 </div>
               </div>
             </div>
@@ -1814,7 +1917,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 ) : (
                   <>
                     <UserX className="h-3.5 w-3.5" />
-                    Gỡ học sinh
+                    Gỡ sinh viên
                   </>
                 )}
               </button>

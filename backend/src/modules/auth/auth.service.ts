@@ -30,10 +30,49 @@ export interface TokenPayload {
   role: UserRole;
 }
 
+const DEFAULT_ACCESS_EXPIRES_IN = '15m';
+const DEFAULT_REFRESH_EXPIRES_IN = '7d';
+/** Số phiên đăng nhập (refresh token) tối đa còn hiệu lực của một người dùng; phiên cũ nhất bị loại */
+const MAX_ACTIVE_SESSIONS = 10;
+/** Refresh token phát ra trước khi có `jti`: chỉ thử với vài phiên gần nhất (tránh quét bcrypt toàn bộ) */
+const LEGACY_TOKEN_SCAN_LIMIT = 5;
+
+/**
+ * Chuyển chuỗi thời hạn kiểu JWT ("15m", "7d", "1h", "30s", hoặc số giây) sang mili-giây.
+ * Trả về null nếu không phân tích được.
+ */
+export function parseDurationMs(value: string | undefined | null): number | null {
+  if (value === undefined || value === null) return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+
+  // Chỉ có số: jsonwebtoken hiểu là giây
+  if (/^\d+$/.test(raw)) {
+    return Number(raw) * 1000;
+  }
+
+  const match = raw.match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|w|y)$/i);
+  if (!match) return null;
+
+  const amount = Number(match[1]);
+  const unitMs: Record<string, number> = {
+    ms: 1,
+    s: 1000,
+    m: 60 * 1000,
+    h: 60 * 60 * 1000,
+    d: 24 * 60 * 60 * 1000,
+    w: 7 * 24 * 60 * 60 * 1000,
+    y: 365.25 * 24 * 60 * 60 * 1000,
+  };
+  const ms = amount * unitMs[match[2].toLowerCase()];
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms) : null;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly isProduction: boolean;
+  private readonly cookieDomain: string | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -43,6 +82,68 @@ export class AuthService {
   ) {
     this.isProduction =
       this.configService.get<string>('NODE_ENV') === 'production';
+    const cookieDomain = this.configService.get<string>('COOKIE_DOMAIN');
+    this.cookieDomain = cookieDomain && cookieDomain.trim() ? cookieDomain.trim() : undefined;
+  }
+
+  // ==============================================================================
+  // HELPER: Đọc cấu hình khóa ký & thời hạn token từ env (không có default hardcode cho secret)
+  // ==============================================================================
+
+  private getAccessSecret(): string {
+    const secret =
+      this.configService.get<string>('JWT_SECRET') ||
+      this.configService.get<string>('JWT_ACCESS_SECRET');
+    if (!secret) {
+      throw new Error('Thiếu cấu hình JWT_SECRET');
+    }
+    return secret;
+  }
+
+  private getRefreshSecret(): string {
+    const secret = this.configService.get<string>('JWT_REFRESH_SECRET');
+    if (!secret) {
+      throw new Error('Thiếu cấu hình JWT_REFRESH_SECRET');
+    }
+    return secret;
+  }
+
+  /** Thời hạn access token: chuỗi cho jsonwebtoken + mili-giây cho cookie/response (cùng một nguồn env) */
+  private getAccessExpiry(): { expiresIn: string; ms: number } {
+    const configured =
+      this.configService.get<string>('JWT_EXPIRES_IN') ||
+      this.configService.get<string>('JWT_ACCESS_EXPIRES_IN');
+    const ms = parseDurationMs(configured);
+    if (configured && ms !== null) {
+      return { expiresIn: configured, ms };
+    }
+    if (configured) {
+      this.logger.warn(
+        `JWT_EXPIRES_IN="${configured}" không hợp lệ, dùng mặc định ${DEFAULT_ACCESS_EXPIRES_IN}.`,
+      );
+    }
+    return {
+      expiresIn: DEFAULT_ACCESS_EXPIRES_IN,
+      ms: parseDurationMs(DEFAULT_ACCESS_EXPIRES_IN)!,
+    };
+  }
+
+  /** Thời hạn refresh token: chuỗi cho jsonwebtoken + mili-giây cho cookie/DB (cùng một nguồn env) */
+  private getRefreshExpiry(): { expiresIn: string; ms: number } {
+    const configured = this.configService.get<string>('JWT_REFRESH_EXPIRES_IN');
+    const ms = parseDurationMs(configured);
+    if (configured && ms !== null) {
+      return { expiresIn: configured, ms };
+    }
+    if (configured) {
+      this.logger.warn(
+        `JWT_REFRESH_EXPIRES_IN="${configured}" không hợp lệ, dùng mặc định ${DEFAULT_REFRESH_EXPIRES_IN}.`,
+      );
+    }
+    return {
+      expiresIn: DEFAULT_REFRESH_EXPIRES_IN,
+      ms: parseDurationMs(DEFAULT_REFRESH_EXPIRES_IN)!,
+    };
   }
 
   /**
@@ -140,7 +241,7 @@ export class AuthService {
     const roleName =
       dto.role === UserRole.TEACHER
         ? 'Giáo viên / Giảng viên'
-        : 'Học sinh / Sinh viên';
+        : 'Sinh viên / Sinh viên';
 
     await this.mailService.sendOtpEmail({
       to: email,
@@ -229,28 +330,46 @@ export class AuthService {
     // 4. Giải mã payload và tạo tài khoản chính thức
     const payload = JSON.parse(otpRecord.payload);
 
-    // Kiểm tra trùng lần cuối
-    const existing = await this.prisma.user.findUnique({
-      where: { email },
-    });
-    if (existing) {
-      throw new ConflictException('Tài khoản này đã tồn tại trên hệ thống.');
-    }
+    // Chỉ chấp nhận vai trò tự đăng ký (phòng payload OTP cũ chứa ADMIN)
+    const role: UserRole =
+      payload.role === UserRole.TEACHER ? UserRole.TEACHER : UserRole.STUDENT;
 
-    const newUser = await this.prisma.user.create({
-      data: {
-        email,
-        fullName: payload.fullName,
-        passwordHash: payload.passwordHash,
-        role: payload.role as UserRole,
-        status: UserStatus.ACTIVE,
-      },
-    });
+    // 5. Tạo tài khoản trong một transaction: dùng updateMany(consumedAt: null) làm khóa
+    //    để hai request verify đồng thời không cùng tạo user (tránh vỡ unique email -> 500)
+    const newUser = await this.prisma.$transaction(async (tx) => {
+      const consumed = await tx.otp.updateMany({
+        where: { id: otpRecord.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+      if (consumed.count === 0) {
+        throw new BadRequestException(
+          'Mã OTP này đã được sử dụng. Vui lòng đăng nhập hoặc yêu cầu mã mới.',
+        );
+      }
 
-    // 5. Đánh dấu bản ghi OTP đã được sử dụng (ngăn chặn Replay Attack)
-    await this.prisma.otp.update({
-      where: { id: otpRecord.id },
-      data: { consumedAt: now },
+      // Kiểm tra trùng lần cuối (trong transaction)
+      const existing = await tx.user.findUnique({ where: { email } });
+      if (existing) {
+        throw new ConflictException('Tài khoản này đã tồn tại trên hệ thống.');
+      }
+
+      try {
+        return await tx.user.create({
+          data: {
+            email,
+            fullName: payload.fullName,
+            passwordHash: payload.passwordHash,
+            role,
+            status: UserStatus.ACTIVE,
+          },
+        });
+      } catch (err: any) {
+        // P2002: vi phạm unique email do request đồng thời khác vừa tạo xong
+        if (err?.code === 'P2002') {
+          throw new ConflictException('Tài khoản này đã tồn tại trên hệ thống.');
+        }
+        throw err;
+      }
     });
 
     // 6. Cấp phát JWT token & lưu vào HttpOnly Cookie
@@ -349,7 +468,7 @@ export class AuthService {
     const roleName =
       payload.role === UserRole.TEACHER
         ? 'Giáo viên / Giảng viên'
-        : 'Học sinh / Sinh viên';
+        : 'Sinh viên / Sinh viên';
 
     await this.mailService.sendOtpEmail({
       to: email,
@@ -423,7 +542,9 @@ export class AuthService {
   }
 
   /**
-   * Xác thực Google Token (Hỗ trợ cả ID Token và Access Token)
+   * Xác thực Google Token (Hỗ trợ cả ID Token và Access Token).
+   * Cả hai nhánh đều bắt buộc kiểm tra `aud` khớp GOOGLE_CLIENT_ID của hệ thống:
+   * token do ứng dụng Google khác cấp cho nạn nhân không thể dùng để đăng nhập thay.
    */
   private async verifyGoogleToken(token: string) {
     const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
@@ -433,44 +554,64 @@ export class AuthService {
       );
     }
 
-    // 1. Thử xác thực theo chuẩn Google ID Token (JWT) bằng google-auth-library
-    try {
-      const client = new OAuth2Client(clientId);
-      const ticket = await client.verifyIdToken({
-        idToken: token,
-        audience: clientId,
-      });
-      const payload = ticket.getPayload();
-      if (payload && payload.email && payload.email_verified) {
-        return {
-          sub: payload.sub,
-          email: payload.email,
-          name: payload.name || payload.email.split('@')[0],
-          picture: payload.picture || null,
-        };
+    // 1. Thử xác thực theo chuẩn Google ID Token (JWT) bằng google-auth-library (đã kiểm `aud` qua audience)
+    if (token.split('.').length === 3) {
+      try {
+        const client = new OAuth2Client(clientId);
+        const ticket = await client.verifyIdToken({
+          idToken: token,
+          audience: clientId,
+        });
+        const payload = ticket.getPayload();
+        if (payload && payload.email && payload.email_verified) {
+          return {
+            sub: payload.sub,
+            email: payload.email,
+            name: payload.name || payload.email.split('@')[0],
+            picture: payload.picture || null,
+          };
+        }
+      } catch {
+        // Không phải ID token hợp lệ -> thử nhánh access token bên dưới
       }
-    } catch {
-      // Tiếp tục fallback sang kiểm tra Google UserInfo nếu là Access Token
     }
 
-    // 2. Fallback: Xác thực trực tiếp qua Google OAuth2 Userinfo API
+    // 2. Access Token (frontend dùng Google Identity Services initTokenClient):
+    //    kiểm `aud` qua tokeninfo trước, rồi mới lấy hồ sơ qua userinfo
     try {
-      const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const info = (await res.json()) as any;
-        if (info.email && info.email_verified !== false) {
-          return {
-            sub: info.sub as string,
-            email: info.email as string,
-            name: (info.name as string) || (info.email as string).split('@')[0],
-            picture: (info.picture as string) || null,
-          };
+      const tokenInfoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
+      );
+      if (tokenInfoRes.ok) {
+        const tokenInfo = (await tokenInfoRes.json()) as any;
+        const audienceOk =
+          tokenInfo.aud === clientId || tokenInfo.azp === clientId;
+        const notExpired =
+          !tokenInfo.expires_in || Number(tokenInfo.expires_in) > 0;
+
+        if (!audienceOk) {
+          this.logger.warn(
+            `[AuthService] Từ chối Google access token có aud/azp không khớp GOOGLE_CLIENT_ID.`,
+          );
+        } else if (notExpired) {
+          const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.ok) {
+            const info = (await res.json()) as any;
+            if (info.email && info.email_verified !== false) {
+              return {
+                sub: info.sub as string,
+                email: info.email as string,
+                name: (info.name as string) || (info.email as string).split('@')[0],
+                picture: (info.picture as string) || null,
+              };
+            }
+          }
         }
       }
     } catch {
-      // Bỏ qua
+      // Bỏ qua, báo lỗi chung bên dưới
     }
 
     throw new BadRequestException(
@@ -604,13 +745,8 @@ export class AuthService {
     }
 
     try {
-      const refreshSecret = this.configService.get<string>(
-        'JWT_REFRESH_SECRET',
-        'eduhub_super_secret_refresh_jwt_key_2026_dev_hcmute',
-      );
-
       const decoded = this.jwtService.verify(refreshTokenRaw, {
-        secret: refreshSecret,
+        secret: this.getRefreshSecret(),
       });
 
       const userId = BigInt(decoded.sub);
@@ -622,26 +758,12 @@ export class AuthService {
         throw new UnauthorizedException('Phiên đăng nhập không hợp lệ.');
       }
 
-      // Đối chiếu refresh token trong database
-      const storedTokens = await this.prisma.refreshToken.findMany({
-        where: {
-          userId,
-          revoked: false,
-          expiresAt: { gt: new Date() },
-        },
-      });
-
-      let matchedTokenRecord: any = null;
-      for (const tokenRecord of storedTokens) {
-        const isMatch = await bcrypt.compare(
-          refreshTokenRaw,
-          tokenRecord.tokenHash,
-        );
-        if (isMatch) {
-          matchedTokenRecord = tokenRecord;
-          break;
-        }
-      }
+      // Đối chiếu refresh token trong database (tra thẳng theo jti, không quét toàn bộ phiên)
+      const matchedTokenRecord = await this.findActiveRefreshToken(
+        userId,
+        refreshTokenRaw,
+        decoded?.jti,
+      );
 
       if (!matchedTokenRecord) {
         throw new UnauthorizedException(
@@ -698,22 +820,11 @@ export class AuthService {
       : null;
     const { allDevices = false, refreshTokenRaw, accessTokenRaw } = options;
 
-    const accessSecret =
-      this.configService.get<string>('JWT_SECRET') ||
-      this.configService.get<string>(
-        'JWT_ACCESS_SECRET',
-        'eduhub_super_secret_jwt_access_key_2026_dev_hcmute',
-      );
-    const refreshSecret = this.configService.get<string>(
-      'JWT_REFRESH_SECRET',
-      'eduhub_super_secret_refresh_jwt_key_2026_dev_hcmute',
-    );
-
     // 1. Nếu chưa có userId, cố gắng trích xuất từ Access Token (kể cả khi đã hết hạn)
     if (!resolvedUserId && accessTokenRaw) {
       try {
         const decoded = this.jwtService.verify(accessTokenRaw, {
-          secret: accessSecret,
+          secret: this.getAccessSecret(),
           ignoreExpiration: true,
         });
         if (decoded?.sub) {
@@ -728,7 +839,7 @@ export class AuthService {
     if (!resolvedUserId && refreshTokenRaw) {
       try {
         const decoded = this.jwtService.verify(refreshTokenRaw, {
-          secret: refreshSecret,
+          secret: this.getRefreshSecret(),
           ignoreExpiration: true,
         });
         if (decoded?.sub) {
@@ -757,54 +868,32 @@ export class AuthService {
             `[AuthService] User ${resolvedUserId} đã đăng xuất khỏi TẤT CẢ thiết bị (Đã thu hồi ${revokedCount} phiên).`,
           );
         } else if (refreshTokenRaw) {
-          // Thu hồi CHÍNH XÁC phiên đăng nhập hiện tại trên thiết bị này
-          const activeTokens = await this.prisma.refreshToken.findMany({
-            where: {
-              userId: resolvedUserId,
-              revoked: false,
-            },
-          });
-
-          for (const tokenRecord of activeTokens) {
-            const isMatch = await bcrypt.compare(
-              refreshTokenRaw,
-              tokenRecord.tokenHash,
-            );
-            if (isMatch) {
-              await this.prisma.refreshToken.update({
-                where: { id: tokenRecord.id },
-                data: { revoked: true },
-              });
-              revokedCount = 1;
-              break;
-            }
-          }
-
-          // Fallback: Nếu không khớp token cụ thể, thu hồi token hoạt động gần nhất
-          if (revokedCount === 0 && activeTokens.length > 0) {
-            const latest = activeTokens[activeTokens.length - 1];
+          // Thu hồi CHÍNH XÁC phiên đăng nhập hiện tại trên thiết bị này (tra thẳng theo jti)
+          const tokenRecord = await this.findActiveRefreshToken(
+            resolvedUserId,
+            refreshTokenRaw,
+            this.readRefreshJti(refreshTokenRaw),
+          );
+          if (tokenRecord) {
             await this.prisma.refreshToken.update({
-              where: { id: latest.id },
+              where: { id: tokenRecord.id },
               data: { revoked: true },
             });
             revokedCount = 1;
+          }
+
+          // Không khớp token nào (đã thu hồi / hết hạn): chỉ xóa cookie, KHÔNG thu hồi phiên khác
+          // để tránh đăng xuất nhầm thiết bị khác của cùng người dùng.
+          if (revokedCount === 0) {
+            this.logger.log(
+              `[AuthService] Logout của user ${resolvedUserId}: refresh token không khớp phiên nào đang hoạt động, chỉ xóa cookie.`,
+            );
           }
         } else {
-          // Không truyền refresh token: thu hồi phiên hoạt động gần nhất của user
-          const latestToken = await this.prisma.refreshToken.findFirst({
-            where: {
-              userId: resolvedUserId,
-              revoked: false,
-            },
-            orderBy: { createdAt: 'desc' },
-          });
-          if (latestToken) {
-            await this.prisma.refreshToken.update({
-              where: { id: latestToken.id },
-              data: { revoked: true },
-            });
-            revokedCount = 1;
-          }
+          // Không có refresh token: không thể xác định phiên cụ thể -> chỉ xóa cookie trên trình duyệt này
+          this.logger.log(
+            `[AuthService] Logout của user ${resolvedUserId} không kèm refresh token, chỉ xóa cookie.`,
+          );
         }
 
         // Tự động dọn dẹp các token rác đã hết hạn hoặc đã thu hồi lâu ngày (Housekeeping ngầm)
@@ -846,41 +935,63 @@ export class AuthService {
     };
   }
 
-  /**
-   * LẤY THÔNG TIN NGƯỜI DÙNG HIỆN TẠI (Get Profile)
-   */
-  async getMe(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: BigInt(userId) },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        role: true,
-        status: true,
-        avatarUrl: true,
-        createdAt: true,
-      },
-    });
-
-    if (!user) {
-      throw new NotFoundException('Không tìm thấy thông tin người dùng.');
-    }
-
-    return {
-      id: user.id.toString(),
-      email: user.email,
-      fullName: user.fullName,
-      role: user.role,
-      status: user.status,
-      avatarUrl: user.avatarUrl ?? null,
-      createdAt: user.createdAt,
-    };
-  }
-
   // ==============================================================================
   // HELPER METHODS: Quản lý JWT Token và HttpOnly Cookie
   // ==============================================================================
+
+  /**
+   * Tìm bản ghi refresh token còn hiệu lực khớp với token thô.
+   * Có `jti` (id bản ghi) → tra thẳng 1 bản ghi + 1 lần bcrypt.compare.
+   * Token cũ chưa có `jti` → chỉ thử LEGACY_TOKEN_SCAN_LIMIT phiên mới nhất.
+   */
+  private async findActiveRefreshToken(userId: bigint, refreshTokenRaw: string, jti: unknown) {
+    const now = new Date();
+    if (typeof jti === 'string' && /^[1-9]\d*$/.test(jti)) {
+      const record = await this.prisma.refreshToken.findUnique({ where: { id: BigInt(jti) } });
+      if (!record || record.userId !== userId || record.revoked || record.expiresAt <= now) {
+        return null;
+      }
+      return (await bcrypt.compare(refreshTokenRaw, record.tokenHash)) ? record : null;
+    }
+
+    const recent = await this.prisma.refreshToken.findMany({
+      where: { userId, revoked: false, expiresAt: { gt: now } },
+      orderBy: { createdAt: 'desc' },
+      take: LEGACY_TOKEN_SCAN_LIMIT,
+    });
+    for (const record of recent) {
+      if (await bcrypt.compare(refreshTokenRaw, record.tokenHash)) return record;
+    }
+    return null;
+  }
+
+  /** Đọc `jti` từ refresh token (bỏ qua hạn dùng — chỉ để định vị phiên khi đăng xuất) */
+  private readRefreshJti(refreshTokenRaw: string): unknown {
+    try {
+      return this.jwtService.verify(refreshTokenRaw, {
+        secret: this.getRefreshSecret(),
+        ignoreExpiration: true,
+      })?.jti;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Dọn phiên đã thu hồi / hết hạn và giữ tối đa MAX_ACTIVE_SESSIONS phiên mới nhất của người dùng */
+  private async pruneRefreshTokens(userId: bigint) {
+    await this.prisma.refreshToken.deleteMany({
+      where: { userId, OR: [{ revoked: true }, { expiresAt: { lte: new Date() } }] },
+    });
+    const overflow = await this.prisma.refreshToken.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      skip: MAX_ACTIVE_SESSIONS,
+      select: { id: true },
+    });
+    if (overflow.length) {
+      await this.prisma.refreshToken.deleteMany({ where: { id: { in: overflow.map((t) => t.id) } } });
+    }
+  }
 
   private async generateAndSetTokens(user: any, res: Response) {
     const payload: TokenPayload = {
@@ -890,76 +1001,69 @@ export class AuthService {
       role: user.role,
     };
 
-    const accessSecret =
-      this.configService.get<string>('JWT_SECRET') ||
-      this.configService.get<string>(
-        'JWT_ACCESS_SECRET',
-        'eduhub_super_secret_jwt_access_key_2026_dev_hcmute',
-      );
-    const refreshSecret = this.configService.get<string>(
-      'JWT_REFRESH_SECRET',
-      'eduhub_super_secret_refresh_jwt_key_2026_dev_hcmute',
-    );
-    const accessExpiresIn = (this.configService.get<string>('JWT_EXPIRES_IN') ||
-      this.configService.get<string>('JWT_ACCESS_EXPIRES_IN', '15m')) as any;
-    const refreshExpiresIn = (this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') ||
-      '7d') as any;
+    // Thời hạn JWT, cookie và bản ghi DB đều tính từ cùng một giá trị env (XT-6)
+    const accessExpiry = this.getAccessExpiry();
+    const refreshExpiry = this.getRefreshExpiry();
 
     const accessToken = this.jwtService.sign(payload, {
-      secret: accessSecret,
-      expiresIn: accessExpiresIn,
+      secret: this.getAccessSecret(),
+      expiresIn: accessExpiry.expiresIn as any,
+    });
+
+    // Lưu Refresh Token vào Database để quản lý phiên.
+    // Tạo bản ghi trước để lấy id làm `jti` → khi làm mới / đăng xuất tra thẳng đúng 1 bản ghi
+    // thay vì so bcrypt lần lượt với mọi phiên của người dùng (chậm dần theo số lần đăng nhập).
+    const expiresAt = new Date(Date.now() + refreshExpiry.ms);
+    const sessionRecord = await this.prisma.refreshToken.create({
+      data: { userId: user.id, tokenHash: '', expiresAt },
+      select: { id: true },
     });
 
     const refreshToken = this.jwtService.sign(
-      { sub: user.id.toString() },
+      { sub: user.id.toString(), jti: sessionRecord.id.toString() },
       {
-        secret: refreshSecret,
-        expiresIn: refreshExpiresIn,
+        secret: this.getRefreshSecret(),
+        expiresIn: refreshExpiry.expiresIn as any,
       },
     );
 
-    // Lưu Refresh Token vào Database để quản lý phiên
-    const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        tokenHash: refreshTokenHash,
-        expiresAt,
-      },
+    await this.prisma.refreshToken.update({
+      where: { id: sessionRecord.id },
+      data: { tokenHash: await bcrypt.hash(refreshToken, 10) },
     });
+    await this.pruneRefreshTokens(BigInt(user.id));
 
     // Thiết lập Cookie bảo mật chuẩn HttpOnly chống tấn công XSS
     res.cookie('auth_token', accessToken, {
-      httpOnly: true, // Bảo mật tuyệt đối: ngăn chặn hoàn toàn XSS đánh cắp access token
-      secure: this.isProduction,
-      sameSite: this.isProduction ? 'none' : 'lax',
-      maxAge: 15 * 60 * 1000, // 15 phút (Access token ngắn hạn theo chuẩn OWASP)
-      path: '/',
+      ...this.baseCookieOptions(),
+      maxAge: accessExpiry.ms, // Access token ngắn hạn theo chuẩn OWASP
     });
 
     res.cookie('refresh_token', refreshToken, {
-      httpOnly: true, // Bảo mật tuyệt đối: Refresh token lưu an toàn trong cookie
-      secure: this.isProduction,
-      sameSite: this.isProduction ? 'none' : 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày (Refresh token dài hạn)
-      path: '/',
+      ...this.baseCookieOptions(),
+      maxAge: refreshExpiry.ms, // Refresh token dài hạn
     });
 
+    // Token chỉ nằm trong HttpOnly cookie; client không lưu token vào localStorage / cookie JS.
     return {
-      accessToken,
-      refreshToken,
-      expiresIn: 15 * 60,
+      expiresIn: Math.floor(accessExpiry.ms / 1000),
+    };
+  }
+
+  /** Thuộc tính cookie dùng chung (HttpOnly, Secure/SameSite theo môi trường, Domain tùy chọn) */
+  private baseCookieOptions() {
+    return {
+      httpOnly: true,
+      secure: this.isProduction,
+      sameSite: (this.isProduction ? 'none' : 'lax') as 'none' | 'lax',
+      path: '/',
+      ...(this.cookieDomain && { domain: this.cookieDomain }),
     };
   }
 
   private clearAuthCookies(res: Response) {
     const cookieOptions = {
-      httpOnly: true,
-      secure: this.isProduction,
-      sameSite: (this.isProduction ? 'none' : 'lax') as 'none' | 'lax',
-      path: '/',
+      ...this.baseCookieOptions(),
       maxAge: 0,
       expires: new Date(0),
     };

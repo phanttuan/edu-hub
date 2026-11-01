@@ -89,7 +89,7 @@ export default function HeroSection() {
                     ...
                   </div>
                   <div className="text-[11px] sm:text-xs text-slate-300 mt-1.5 font-medium">
-                    Học sinh sử dụng
+                    Sinh viên sử dụng
                   </div>
                 </div>
                 <div className="pl-5">

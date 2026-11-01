@@ -320,14 +320,21 @@ describe.skipIf(!canReachDatabase)(
     });
 
     it('sửa câu hỏi đã dùng kèm đổi bộ tạo version mới mang setId mới', async () => {
-      // Gắn câu hỏi hiện tại vào quiz để mô phỏng đã được sử dụng
+      // Đề DRAFT đã được chuyển sang bản v2 ngay khi sửa (snapshot làm mới) → v2 đang được dùng;
+      // thêm lại v2 bị từ chối vì trùng questionKey (chống trùng theo câu, không theo id)
+      const inDraft = await prisma.quizQuestion.findFirst({
+        where: { quizId, questionId: BigInt(questionId) },
+        select: { questionSnapshot: true },
+      });
+      expect(inDraft).not.toBeNull();
+      expect(inDraft?.questionSnapshot).toMatchObject({ version: 2 });
       const addRes = await request(app.getHttpServer())
         .post(
           `/courses/${courseId.toString()}/quizzes/${quizId.toString()}/questions`,
         )
         .set(auth(teacherOwner.token))
         .send({ questionId });
-      expect(addRes.status).toBe(201);
+      expect(addRes.status).toBe(409);
 
       const res = await request(app.getHttpServer())
         .patch(`/question-bank/${questionId}`)

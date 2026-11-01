@@ -68,13 +68,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
+    // Chỉ trả về pathname, không kèm query string (tránh phản chiếu token / tham số nhạy cảm trong phản hồi lỗi)
+    const path = (request.originalUrl || request.url || '').split('?')[0];
+
     response.status(status).json({
       success: false,
       statusCode: status,
       message,
       errors,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path,
     });
   }
 }

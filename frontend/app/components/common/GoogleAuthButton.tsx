@@ -14,17 +14,47 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
+/** Kiểu tối thiểu cho Google Identity Services (chỉ những phần dự án dùng) */
+interface GoogleIdConfig {
+  client_id: string;
+  callback?: (response: { credential?: string; select_by?: string }) => void;
+  [key: string]: unknown;
+}
+
+interface GoogleTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  scope?: string;
+  token_type?: string;
+  error?: string;
+  error_description?: string;
+  error_uri?: string;
+}
+
+interface GoogleTokenClientConfig {
+  client_id: string;
+  scope: string;
+  callback: (tokenResponse: GoogleTokenResponse) => void | Promise<void>;
+  error_callback?: (error: { type: string; message?: string }) => void;
+}
+
+interface GoogleOverridableTokenClientConfig {
+  prompt?: '' | 'none' | 'consent' | 'select_account';
+  hint?: string;
+  state?: string;
+}
+
 declare global {
   interface Window {
     google?: {
       accounts: {
         id?: {
-          initialize: (config: any) => void;
+          initialize: (config: GoogleIdConfig) => void;
           prompt: () => void;
         };
         oauth2?: {
-          initTokenClient: (config: any) => {
-            requestAccessToken: (overrideConfig?: any) => void;
+          initTokenClient: (config: GoogleTokenClientConfig) => {
+            requestAccessToken: (overrideConfig?: GoogleOverridableTokenClientConfig) => void;
           };
         };
       };
@@ -59,6 +89,7 @@ export function GoogleAuthButton({
   className = '',
 }: GoogleAuthButtonProps) {
   const router = useRouter();
+  // Chỉ true ở client sau lần render đầu (dùng để bật createPortal)
   const [mounted, setMounted] = useState(false);
   const [, setScriptLoaded] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
@@ -72,14 +103,26 @@ export function GoogleAuthButton({
 
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
 
-  // Đảm bảo client mount trước khi dùng createPortal
+  // Đảm bảo client mount trước khi dùng createPortal (đặt state qua microtask để không set-state đồng bộ trong effect)
   useEffect(() => {
-    setMounted(true);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setMounted(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Đồng bộ role khi prop từ cha thay đổi
+  // Đồng bộ role khi prop từ cha thay đổi (không set-state đồng bộ trong effect)
   useEffect(() => {
-    setSelectedRole(role);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setSelectedRole(role);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [role]);
 
   // 1. Tải Google Identity Services SDK
@@ -87,7 +130,7 @@ export function GoogleAuthButton({
     if (typeof window === 'undefined') return;
 
     if (window.google?.accounts) {
-      setScriptLoaded(true);
+      queueMicrotask(() => setScriptLoaded(true));
       return;
     }
 
@@ -176,7 +219,7 @@ export function GoogleAuthButton({
       }
 
       let targetPath = '/student';
-      let roleLabel = 'Học sinh';
+      let roleLabel = 'Sinh viên';
 
       if (user?.role === 'ADMIN') {
         targetPath = '/admin';
@@ -234,7 +277,7 @@ export function GoogleAuthButton({
       const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: googleClientId,
         scope: 'email profile openid',
-        callback: async (tokenResponse: any) => {
+        callback: async (tokenResponse: GoogleTokenResponse) => {
           if (tokenResponse.error) {
             if (tokenResponse.error !== 'popup_closed_by_user') {
               toast.error(
@@ -280,7 +323,7 @@ export function GoogleAuthButton({
       });
 
       tokenClient.requestAccessToken({ prompt: 'select_account' });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Google Auth Error:', err);
       toast.error('Không thể mở popup Google', 'Vui lòng kiểm tra lại cấu hình Client ID.');
     }
@@ -446,7 +489,7 @@ export function GoogleAuthButton({
                 </div>
               </button>
 
-              {/* Thẻ Học sinh */}
+              {/* Thẻ Sinh viên */}
               <button
                 type="button"
                 onClick={() => setSelectedRole('STUDENT')}
@@ -468,7 +511,7 @@ export function GoogleAuthButton({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">
-                      Học sinh / Sinh viên
+                      Sinh viên / Sinh viên
                     </span>
                     {selectedRole === 'STUDENT' && (
                       <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />

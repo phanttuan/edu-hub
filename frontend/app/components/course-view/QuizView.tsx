@@ -50,6 +50,17 @@ interface QuizViewProps {
   backHref: string;
 }
 
+/** "12 phút 30 giây", "1 giờ 5 phút" — thời gian còn lại để cảnh báo trước khi bắt đầu lượt */
+function describeRemaining(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return m ? `${h} giờ ${m} phút` : `${h} giờ`;
+  if (m > 0) return s ? `${m} phút ${s} giây` : `${m} phút`;
+  return `${s} giây`;
+}
+
 /** Đếm ngược tới hạn chót của lượt đang dở (hiển thị trên nút "Tiếp tục") */
 function Countdown({ deadlineAt, offsetMs }: { deadlineAt: string; offsetMs: number }) {
   const [now, setNow] = useState(() => Date.now() + offsetMs);
@@ -74,11 +85,12 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
   const [starting, setStarting] = useState(false);
   const [filter, setFilter] = useState<"all" | "attempted" | "inProgress" | "missing">("all");
   const [page, setPage] = useState(1);
-  // Giáo viên bấm vào điểm sổ → xem lịch sử điểm của học viên đó
+  // Giáo viên bấm vào điểm sổ → xem lịch sử điểm của sinh viên đó
   const [historyFor, setHistoryFor] = useState<{ id: string; fullName: string } | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  // Lệch đồng hồ giữa máy sinh viên và máy chủ (tính lúc nhận dữ liệu) → đếm ngược chính xác
+  // Lệch đồng hồ giữa máy người dùng và máy chủ (tính lúc nhận dữ liệu) → nhãn trạng thái / đếm ngược chính xác
   const [offsetMs, setOffsetMs] = useState(0);
+  // "Bây giờ" theo giờ máy chủ; cập nhật lại ngay khi biết offset
+  const [now, setNow] = useState(() => Date.now());
 
   const load = useCallback(
     () =>
@@ -88,11 +100,21 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
       ])
         .then(([q, extra]) => {
           setQuiz(q);
+          let serverTime: string | undefined;
           if (role === "STUDENT") {
             const my = extra as MyQuizAttemptsResponse;
             setMine(my);
-            setOffsetMs(new Date(my.serverTime).getTime() - Date.now());
-          } else setTeacherData(extra as TeacherAttemptListResponse);
+            serverTime = my.serverTime;
+          } else {
+            const teacher = extra as TeacherAttemptListResponse;
+            setTeacherData(teacher);
+            serverTime = teacher.serverTime;
+          }
+          if (serverTime) {
+            const offset = new Date(serverTime).getTime() - Date.now();
+            setOffsetMs(offset);
+            setNow(Date.now() + offset);
+          }
           setError("");
         })
         .catch((err) => setError(formatQuizApiError(err, "Không tải được đề kiểm tra"))),
@@ -104,9 +126,9 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
   }, [load]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    const id = window.setInterval(() => setNow(Date.now() + offsetMs), 60_000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [offsetMs]);
 
   const topic = course?.modules.find((m) => m.id === quiz?.moduleId);
   const isArchived = course?.status === "ARCHIVED";
@@ -118,6 +140,11 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
     if (!quiz || !mine) return;
     const resuming = Boolean(mine.window.inProgressAttemptId);
     if (!resuming) {
+      // Hạn thật của lượt = min(thời lượng, thời gian còn lại tới hạn đóng đề) — bắt đầu sát hạn chỉ còn vài phút
+      const untilDueMs = new Date(quiz.dueAt).getTime() - (Date.now() + offsetMs);
+      const durationMs = quiz.durationMinutes ? quiz.durationMinutes * 60_000 : null;
+      const effectiveMs = durationMs === null ? untilDueMs : Math.min(durationMs, untilDueMs);
+      const cutShort = durationMs !== null && untilDueMs < durationMs;
       const ok = await confirm({
         title: "Bắt đầu làm bài?",
         message: (
@@ -129,12 +156,26 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
             ) : (
               <>Không giới hạn thời gian, cần nộp trước hạn đóng đề.</>
             )}
+            {cutShort && (
+              <>
+                <br />
+                <span className="font-semibold text-amber-700">
+                  Lưu ý: đề đóng lúc {formatDateTime(quiz.dueAt)} nên bạn chỉ còn <b>{describeRemaining(effectiveMs)}</b> để làm bài.
+                </span>
+              </>
+            )}
+            {!quiz.durationMinutes && untilDueMs < 60 * 60_000 && (
+              <>
+                <br />
+                <span className="font-semibold text-amber-700">Lưu ý: chỉ còn {describeRemaining(untilDueMs)} tới hạn đóng đề.</span>
+              </>
+            )}
             <br />
             Đây là lượt <b>{mine.window.attemptsUsed + 1}/{quiz.maxAttempts}</b> của bạn.
           </>
         ),
         confirmText: "Bắt đầu",
-        tone: "primary",
+        tone: cutShort ? "warning" : "primary",
       });
       if (!ok) return;
     }

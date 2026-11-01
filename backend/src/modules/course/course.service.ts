@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
-import { CourseStatus, EnrollmentStatus } from '../../generated/prisma/enums.js';
+import { CourseStatus, EnrollmentStatus, UserRole } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { CreateCourseDto } from './dto/create-course.dto.js';
 import { UpdateCourseDto } from './dto/update-course.dto.js';
@@ -183,8 +183,9 @@ export class CourseService {
   /**
    * Lấy danh sách thành viên lớp học: giảng viên phụ trách + sinh viên đang tham gia.
    * Quyền truy cập do CourseMemberGuard đảm bảo (chủ lớp / sinh viên ACTIVE / admin).
+   * Email của sinh viên chỉ trả cho chủ lớp / admin (sinh viên khác chỉ thấy email của chính mình).
    */
-  async findMembers(courseId: bigint) {
+  async findMembers(courseId: bigint, requester: { id: bigint; role: UserRole }) {
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },
       select: {
@@ -219,13 +220,19 @@ export class CourseService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
+    const canSeeEmails = requester.role === UserRole.ADMIN || course.owner.id === requester.id;
+
     return {
       owner: course.owner,
-      students: course.enrollments.map((e) => ({
-        ...e.student,
-        status: e.status,
-        joinedAt: e.joinedAt,
-      })),
+      students: course.enrollments.map((e) => {
+        const { email, ...student } = e.student;
+        return {
+          ...student,
+          ...((canSeeEmails || student.id === requester.id) && { email }),
+          status: e.status,
+          joinedAt: e.joinedAt,
+        };
+      }),
     };
   }
 
@@ -521,7 +528,7 @@ export class CourseService {
   }
 
   /**
-   * Gỡ học sinh khỏi khóa học (CH-91)
+   * Gỡ sinh viên khỏi khóa học (CH-91)
    * Chỉ chủ sở hữu (owner) mới có quyền gỡ.
    * Giữ nguyên bài nộp và điểm số, chuyển status -> REMOVED và ghi nhận removedAt.
    */
@@ -541,7 +548,7 @@ export class CourseService {
 
     if (course.ownerId !== requesterId) {
       throw new ForbiddenException(
-        'Chỉ chủ sở hữu khóa học mới có quyền gỡ học sinh',
+        'Chỉ chủ sở hữu khóa học mới có quyền gỡ sinh viên',
       );
     }
 
@@ -576,7 +583,7 @@ export class CourseService {
     });
 
     return {
-      message: 'Đã gỡ học sinh khỏi khóa học',
+      message: 'Đã gỡ sinh viên khỏi khóa học',
       data: updated,
     };
   }

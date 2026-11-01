@@ -94,7 +94,7 @@ describe('Calendar deadlines (E2E)', () => {
     await app.close();
   });
 
-  it('1. Học viên trong khóa thấy hạn bài tập + hạn đề (đã công bố), không thấy bài nháp; sắp theo thời gian', async () => {
+  it('1. Sinh viên trong khóa thấy hạn bài tập + hạn đề (đã công bố), không thấy bài nháp; sắp theo thời gian', async () => {
     const res = await request(app.getHttpServer()).get('/calendar-events').set(auth(student));
     expect(res.status).toBe(200);
     const events: { id: string; sourceType: string; sourceId: string | null; canEdit: boolean; startAt: string; title: string; courseId: string | null }[] = res.body.data;
@@ -106,7 +106,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(asg).toMatchObject({ sourceType: 'ASSIGNMENT_DEADLINE', sourceId: assignmentId.toString(), canEdit: false, title: 'Hạn nộp: BT hạn ngày mai' });
     const quiz = mine.find((e) => e.id === `quiz-${quizId}`)!;
     expect(quiz).toMatchObject({ sourceType: 'QUIZ_DEADLINE', canEdit: false });
-    // Tổng quan hoạt động cho popup: thang điểm, tình trạng của chính học viên (không lộ số liệu lớp)
+    // Tổng quan hoạt động cho popup: thang điểm, tình trạng của chính sinh viên (không lộ số liệu lớp)
     expect((asg as unknown as { activity: unknown }).activity).toMatchObject({ title: 'BT hạn ngày mai', maxScore: '10.00', my: { state: 'NOT_SUBMITTED' }, stats: null });
     expect((quiz as unknown as { activity: unknown }).activity).toMatchObject({ maxAttempts: 1, my: { attemptsUsed: 0, inProgress: false }, stats: null });
 
@@ -146,23 +146,23 @@ describe('Calendar deadlines (E2E)', () => {
     expect(new Date(openedQuiz.activity.openAt).getTime()).toBeLessThan(new Date(openedQuiz.endAt).getTime());
   });
 
-  it('4. Học viên chỉ sửa / xóa được lịch do chính mình tạo; sự kiện khóa học của giáo viên là chỉ đọc', async () => {
+  it('4. Sinh viên chỉ sửa / xóa được lịch do chính mình tạo; sự kiện khóa học của giáo viên là chỉ đọc', async () => {
     const server = app.getHttpServer();
     const courseEvent = await prisma.calendarEvent.create({
       data: { courseId, createdBy: teacher.id, scope: 'COURSE', title: 'Buổi học GV tạo', startAt: new Date(Date.now() + DAY), endAt: new Date(Date.now() + DAY + 3_600_000) },
     });
 
-    // Học viên thấy sự kiện khóa học nhưng canEdit = false
+    // Sinh viên thấy sự kiện khóa học nhưng canEdit = false
     const list = await request(server).get('/calendar-events').set(auth(student));
     const seen = list.body.data.find((e: { id: string }) => e.id === courseEvent.id.toString());
     expect(seen).toMatchObject({ scope: 'COURSE', canEdit: false });
 
-    // Học viên không sửa / xóa / đánh dấu được sự kiện của giáo viên
+    // Sinh viên không sửa / xóa / đánh dấu được sự kiện của giáo viên
     expect((await request(server).patch(`/calendar-events/${courseEvent.id}`).set(auth(student)).send({ title: 'Sửa trộm' })).status).toBe(403);
     expect((await request(server).delete(`/calendar-events/${courseEvent.id}`).set(auth(student))).status).toBe(403);
     expect((await prisma.calendarEvent.findUniqueOrThrow({ where: { id: courseEvent.id } })).title).toBe('Buổi học GV tạo');
 
-    // Học viên tạo lịch cá nhân → canEdit = true, sửa / xóa được
+    // Sinh viên tạo lịch cá nhân → canEdit = true, sửa / xóa được
     const created = await request(server)
       .post('/calendar-events')
       .set(auth(student))
@@ -171,7 +171,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(created.body.data).toMatchObject({ scope: 'PERSONAL', canEdit: true });
     const personalId = created.body.data.id;
 
-    // Học viên khác không thấy và không đụng được lịch cá nhân này (404, không lộ sự tồn tại)
+    // Sinh viên khác không thấy và không đụng được lịch cá nhân này (404, không lộ sự tồn tại)
     expect((await request(server).patch(`/calendar-events/${personalId}`).set(auth(outsider)).send({ title: 'x' })).status).toBe(404);
     expect((await request(server).delete(`/calendar-events/${personalId}`).set(auth(outsider))).status).toBe(404);
 
@@ -192,7 +192,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(asEvent.body.data).toMatchObject({ itemType: 'EVENT', isCompleted: false });
     await request(server).delete(`/calendar-events/${taskId}`).set(auth(student));
 
-    // Học viên không tạo được sự kiện khóa học
+    // Sinh viên không tạo được sự kiện khóa học
     const asCourse = await request(server)
       .post('/calendar-events')
       .set(auth(student))
@@ -200,11 +200,11 @@ describe('Calendar deadlines (E2E)', () => {
     expect(asCourse.status).toBe(403);
   });
 
-  it('5. Sự kiện khóa học gắn hoạt động liên quan: chỉ hoạt động cùng khóa; học viên chỉ thấy liên kết đã công bố', async () => {
+  it('5. Sự kiện khóa học gắn hoạt động liên quan: chỉ hoạt động cùng khóa; sinh viên chỉ thấy liên kết đã công bố', async () => {
     const server = app.getHttpServer();
     const startAt = new Date(Date.now() + 2 * DAY).toISOString();
 
-    // Danh sách hoạt động để gắn: giáo viên chủ khóa thấy (kể cả nháp); học viên bị chặn
+    // Danh sách hoạt động để gắn: giáo viên chủ khóa thấy (kể cả nháp); sinh viên bị chặn
     const linkable = await request(server).get(`/calendar-events/linkable-activities?courseId=${courseId}`).set(auth(teacher));
     expect(linkable.status).toBe(200);
     const all = linkable.body.data.flatMap((m: { items: { type: string; id: string; title: string }[] }) => m.items);
@@ -212,7 +212,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(all.some((i: { title: string }) => i.title === 'BT nháp')).toBe(true);
     expect((await request(server).get(`/calendar-events/linkable-activities?courseId=${courseId}`).set(auth(student))).status).toBe(403);
 
-    // Gắn bài tập đã công bố → học viên thấy liên kết
+    // Gắn bài tập đã công bố → sinh viên thấy liên kết
     const linked = await request(server)
       .post('/calendar-events')
       .set(auth(teacher))
@@ -222,7 +222,7 @@ describe('Calendar deadlines (E2E)', () => {
     const studentView = (await request(server).get('/calendar-events').set(auth(student))).body.data.find((e: { id: string }) => e.id === linked.body.data.id);
     expect(studentView.linkedActivity).toMatchObject({ type: 'ASSIGNMENT', id: assignmentId.toString() });
 
-    // Gắn bài tập nháp → giáo viên thấy, học viên KHÔNG thấy liên kết
+    // Gắn bài tập nháp → giáo viên thấy, sinh viên KHÔNG thấy liên kết
     const draft = await prisma.assignment.findFirstOrThrow({ where: { courseId, title: 'BT nháp' } });
     const toDraft = await request(server)
       .patch(`/calendar-events/${linked.body.data.id}`)
@@ -262,7 +262,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(after.linkedQuizId).toBeNull();
   });
 
-  it('6. Giáo viên tạo bài tập qua API → hạn nộp tự xuất hiện trên lịch học viên khi công bố, cập nhật khi đổi hạn / đóng', async () => {
+  it('6. Giáo viên tạo bài tập qua API → hạn nộp tự xuất hiện trên lịch sinh viên khi công bố, cập nhật khi đổi hạn / đóng', async () => {
     const server = app.getHttpServer();
     const mod = await prisma.module.findFirstOrThrow({ where: { courseId } });
     const findDeadline = async (who: { token: string }, id: string) =>
@@ -270,7 +270,7 @@ describe('Calendar deadlines (E2E)', () => {
         (e) => e.id === `assignment-${id}`,
       );
 
-    // 1) Tạo bài tập (nháp) → chưa lên lịch học viên
+    // 1) Tạo bài tập (nháp) → chưa lên lịch sinh viên
     const due1 = new Date(Date.now() + 4 * DAY);
     const created = await request(server)
       .post(`/courses/${courseId}/assignments`)
@@ -281,7 +281,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(created.body.data.status).toBe('DRAFT');
     expect(await findDeadline(student, id)).toBeUndefined();
 
-    // 2) Công bố → học viên trong lớp thấy ngay, đúng hạn; người ngoài lớp không thấy
+    // 2) Công bố → sinh viên trong lớp thấy ngay, đúng hạn; người ngoài lớp không thấy
     expect((await request(server).post(`/courses/${courseId}/assignments/${id}/publish`).set(auth(teacher))).status).toBeLessThan(300);
     const seen = await findDeadline(student, id);
     expect(seen).toMatchObject({ title: 'Hạn nộp: BT tạo qua API', sourceStatus: 'PUBLISHED' });
@@ -315,7 +315,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect((await request(server).delete(`/calendar-events/quiz-${quizId}`).set(auth(teacher))).status).toBe(400);
   });
 
-  it('7. Khóa học đã lưu trữ: hạn nộp và sự kiện khóa học không còn trên lịch (giáo viên và học viên)', async () => {
+  it('7. Khóa học đã lưu trữ: hạn nộp và sự kiện khóa học không còn trên lịch (giáo viên và sinh viên)', async () => {
     const server = app.getHttpServer();
     const ids = async (who: { token: string }) =>
       ((await request(server).get('/calendar-events').set(auth(who))).body.data as { courseId: string | null }[]).filter((e) => e.courseId === courseId.toString()).length;
@@ -329,12 +329,12 @@ describe('Calendar deadlines (E2E)', () => {
     }
   });
 
-  it('8. Popup hạn nộp: điểm nhập thẳng trong sổ điểm → học viên "đã chấm"; thống kê lớp bỏ lượt đang làm và học viên đã rời lớp', async () => {
+  it('8. Popup hạn nộp: điểm nhập thẳng trong sổ điểm → sinh viên "đã chấm"; thống kê lớp bỏ lượt đang làm và sinh viên đã rời lớp', async () => {
     const server = app.getHttpServer();
     const find = async (who: { token: string }, id: string) =>
       (await request(server).get('/calendar-events').set(auth(who))).body.data.find((e: { id: string }) => e.id === id);
 
-    // Giáo viên nhập điểm thẳng trong sổ (học viên chưa nộp online) → lịch học viên hiện "đã chấm", không còn "chưa nộp"
+    // Giáo viên nhập điểm thẳng trong sổ (sinh viên chưa nộp online) → lịch sinh viên hiện "đã chấm", không còn "chưa nộp"
     const item = await prisma.gradeItem.create({
       data: { courseId, category: GradeCategory.ASSIGNMENT, assignmentId, maxScore: new Prisma.Decimal(10) },
     });
@@ -343,7 +343,7 @@ describe('Calendar deadlines (E2E)', () => {
     });
     expect((await find(student, `assignment-${assignmentId}`)).activity.my.state).toBe('GRADED');
 
-    // Lượt đang làm dở chưa tính "đã làm"; học viên đã rời lớp không được đếm
+    // Lượt đang làm dở chưa tính "đã làm"; sinh viên đã rời lớp không được đếm
     const mod = await prisma.module.findFirstOrThrow({ where: { courseId } });
     const quiz8 = await prisma.quiz.create({
       data: {

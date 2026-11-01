@@ -41,7 +41,9 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  // Giờ hiện tại theo máy chủ (đã bù lệch đồng hồ). null cho tới khi nhận được serverTime — không bao giờ
+  // dùng đồng hồ máy sinh viên để quyết định hết giờ (máy chạy nhanh hơn máy chủ sẽ tự nộp ngay khi mở).
+  const [now, setNow] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   // Cờ "xem lại sau" — tiện ích phía người dùng, giữ trên trình duyệt theo từng lượt (sống sót khi tải lại trang)
   const flagsKey = `quiz-flags:${attemptId}`;
@@ -71,6 +73,10 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   const dirtyRef = useRef<Set<string>>(new Set());
   const saveTimerRef = useRef<number | undefined>(undefined);
   const submittedRef = useRef(false);
+  // Thời điểm (giờ máy chủ) sinh viên đổi đáp án lần cuối → gửi kèm khi lưu để máy chủ từ chối đáp án chọn sau hạn
+  const lastChangedAtRef = useRef<number | null>(null);
+  // Tự nộp thất bại (mất mạng) → thử lại với backoff, chỉ báo toast một lần thay vì mỗi giây
+  const autoRetryRef = useRef<{ attempts: number; timer?: number; toastShown: boolean }>({ attempts: 0, toastShown: false });
 
   // Tải lượt; nếu đã nộp (hoặc vừa bị tự nộp vì hết giờ) → sang trang kết quả
   useEffect(() => {
@@ -83,6 +89,8 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
           return;
         }
         offsetRef.current = new Date(res.attempt.serverTime).getTime() - Date.now();
+        // Áp offset ngay từ đầu (không đợi tick 1 s đầu tiên của đồng hồ)
+        setNow(Date.now() + offsetRef.current);
         setAttempt(res.attempt);
         setAnswers(Object.fromEntries(res.attempt.questions.map((q) => [q.id, q.selectedChoiceIds])));
       })
@@ -93,12 +101,19 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   }, [courseId, quizId, attemptId, router, resultPath]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now() + offsetRef.current), 1000);
+    const id = window.setInterval(() => setNow((prev) => (prev === null ? prev : Date.now() + offsetRef.current)), 1000);
     return () => window.clearInterval(id);
   }, []);
 
+  // Dọn bộ hẹn giờ thử nộp lại khi rời trang
+  useEffect(() => {
+    const state = autoRetryRef.current;
+    return () => window.clearTimeout(state.timer);
+  }, []);
+
   const deadline = attempt ? new Date(attempt.deadlineAt).getTime() : 0;
-  const remainMs = attempt ? deadline - now : 0;
+  const clockReady = now !== null;
+  const remainMs = attempt && now !== null ? deadline - now : 0;
   const answeredCount = useMemo(() => Object.values(answers).filter((ids) => ids.length > 0).length, [answers]);
   const total = attempt?.questions.length ?? 0;
 
@@ -109,9 +124,10 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     if (!ids.length) return;
     dirtyRef.current.clear();
     const payload: AttemptAnswerInput[] = ids.map((id) => ({ attemptQuestionId: id, choiceIds: answers[id] ?? [] }));
+    const answeredAt = lastChangedAtRef.current !== null ? new Date(lastChangedAtRef.current).toISOString() : undefined;
     setSaveState("saving");
     try {
-      await saveQuizAnswers(courseId, quizId, attemptId, payload);
+      await saveQuizAnswers(courseId, quizId, attemptId, payload, answeredAt);
       setSaveState("saved");
       setSavedAt(new Date());
     } catch (err) {
@@ -194,6 +210,10 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   }, [attempt, router, quizPath]);
 
   const choose = (q: AttemptQuestionDto, choiceId: string) => {
+    // Hết giờ theo đồng hồ máy chủ → không nhận thêm lựa chọn (máy chủ cũng sẽ từ chối)
+    if (submittedRef.current || now === null || remainMs <= 0) return;
+    // Mốc giờ máy chủ của tick gần nhất (sớm hơn thực tế tối đa 1 s → không bao giờ "trễ" hơn lúc chọn)
+    lastChangedAtRef.current = now;
     setAnswers((prev) => {
       const current = prev[q.id] ?? [];
       let next: string[];
@@ -205,6 +225,8 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   };
 
   // ===================== Nộp bài =====================
+  // Bộ hẹn giờ thử nộp lại gọi qua ref để luôn dùng phiên bản mới nhất của doSubmit
+  const doSubmitRef = useRef<(auto: boolean) => Promise<void>>(async () => {});
   const doSubmit = useCallback(
     async (auto: boolean) => {
       if (!attempt || submittedRef.current) return;
@@ -229,16 +251,41 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       } catch (err) {
         submittedRef.current = false;
         setSubmitting(false);
-        toast.error("Không nộp được bài", formatQuizApiError(err, "Vui lòng thử lại."));
+        if (!auto) {
+          toast.error("Không nộp được bài", formatQuizApiError(err, "Vui lòng thử lại."));
+          return;
+        }
+        // Tự nộp thất bại: một toast duy nhất + thử lại với backoff 2s, 4s, 8s… tối đa 30s
+        const state = autoRetryRef.current;
+        state.attempts += 1;
+        if (!state.toastShown) {
+          state.toastShown = true;
+          toast.error(
+            "Chưa nộp được bài tự động",
+            "Hệ thống sẽ tự thử lại. Các đáp án đã lưu trong giờ vẫn được chấm dù bạn đóng trang.",
+          );
+        }
+        const delay = Math.min(30_000, 2_000 * 2 ** (state.attempts - 1));
+        window.clearTimeout(state.timer);
+        state.timer = window.setTimeout(() => {
+          state.timer = undefined;
+          void doSubmitRef.current(true);
+        }, delay);
       }
     },
     [attempt, flushSave, courseId, quizId, attemptId, router, resultPath],
   );
-
-  // Hết giờ → tự nộp (máy chủ chấm các đáp án đã lưu nháp trong giờ)
   useEffect(() => {
-    if (attempt && remainMs <= 0 && !submittedRef.current) void doSubmit(true);
-  }, [attempt, remainMs, doSubmit]);
+    doSubmitRef.current = doSubmit;
+  }, [doSubmit]);
+
+  // Hết giờ (theo đồng hồ máy chủ) → tự nộp một lần; các lần sau do bộ hẹn giờ thử lại đảm nhiệm
+  useEffect(() => {
+    const state = autoRetryRef.current;
+    if (attempt && clockReady && remainMs <= 0 && !submittedRef.current && state.attempts === 0 && !state.timer) {
+      void doSubmit(true);
+    }
+  }, [attempt, clockReady, remainMs, doSubmit]);
 
   const handleSubmitClick = async () => {
     if (!attempt) return;

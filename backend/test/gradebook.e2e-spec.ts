@@ -22,7 +22,7 @@ import { Prisma } from '../src/generated/prisma/client.js';
 
 /**
  * Sổ điểm: giáo viên sửa điểm thủ công (upsert Grade + GradeHistory), ghi đè điểm quiz không bị chấm lại,
- * xuất CSV / Excel; học viên chỉ xem điểm của mình (IDOR → 404).
+ * xuất CSV / Excel; sinh viên chỉ xem điểm của mình (IDOR → 404).
  */
 describe('Gradebook (E2E)', () => {
   let app: INestApplication;
@@ -153,7 +153,7 @@ describe('Gradebook (E2E)', () => {
     expect(histories.some((h) => h.oldScore?.toFixed(2) === '8.50' && h.newScore?.toFixed(2) === '9.00')).toBe(true);
   });
 
-  it('2. Validate & phân quyền: quá thang điểm 400; đầu điểm nháp 409; học viên ngoài khóa 404; giáo viên khác / học viên gọi → 404', async () => {
+  it('2. Validate & phân quyền: quá thang điểm 400; đầu điểm nháp 409; sinh viên ngoài khóa 404; giáo viên khác / sinh viên gọi → 404', async () => {
     const server = app.getHttpServer();
     expect((await request(server).patch(cell(assignmentItemId, student.id)).set(auth(teacher)).send({ score: 10.5 })).status).toBe(400);
     expect((await request(server).patch(cell(assignmentItemId, student.id)).set(auth(teacher)).send({ score: -1 })).status).toBe(400);
@@ -206,7 +206,7 @@ describe('Gradebook (E2E)', () => {
     expect(listRow).toMatchObject({ gradeScore: '3.50', gradeOverridden: true, bestScore: '4.00' });
   });
 
-  it('4. Xuất sổ điểm: CSV có BOM + tên học viên; Excel là tệp xlsx hợp lệ; định dạng lạ → 400', async () => {
+  it('4. Xuất sổ điểm: CSV có BOM + tên sinh viên; Excel là tệp xlsx hợp lệ; định dạng lạ → 400', async () => {
     const server = app.getHttpServer();
     const csv = await request(server).get(`${base()}/export?format=csv`).set(auth(teacher));
     expect(csv.status).toBe(200);
@@ -233,7 +233,7 @@ describe('Gradebook (E2E)', () => {
     expect((await request(server).get(`${base()}/export?format=pdf`).set(auth(teacher))).status).toBe(400);
   });
 
-  it('5. Học viên xem điểm của mình: có điểm, nhận xét, lịch sử, TB lớp; không thấy đầu điểm nháp; học viên khác / giáo viên → 404', async () => {
+  it('5. Sinh viên xem điểm của mình: có điểm, nhận xét, lịch sử, TB lớp; không thấy đầu điểm nháp; sinh viên khác / giáo viên → 404', async () => {
     const server = app.getHttpServer();
     const me = await request(server).get(`${base()}/me`).set(auth(student));
     expect(me.status).toBe(200);
@@ -243,7 +243,7 @@ describe('Gradebook (E2E)', () => {
     expect(asg.grade).toMatchObject({ score: '9.00', scoreOn10: '9.00' });
     expect(asg.grade.feedback).toContain('Làm tốt');
     expect(asg.history.length).toBeGreaterThanOrEqual(2);
-    // Lớp chỉ có 2 học viên (< 5) → không công bố trung bình lớp, tránh suy ra điểm bạn cùng lớp
+    // Lớp chỉ có 2 sinh viên (< 5) → không công bố trung bình lớp, tránh suy ra điểm bạn cùng lớp
     expect(asg.classAverage).toBeNull();
     expect(asg.classAverageHidden).toBe(true);
     expect(me.body.data.classAverages).toMatchObject({ assignmentAvg: null, quizAvg: null, finalScore: null, minGradedStudents: 5 });
@@ -274,7 +274,7 @@ describe('Gradebook (E2E)', () => {
     expect(sub.status).toBe(SubmissionStatus.SUBMITTED);
     // Xóa lần nữa → 404 (không còn điểm)
     expect((await request(server).delete(cell(assignmentItemId, student.id)).set(auth(teacher))).status).toBe(404);
-    // Học viên vẫn thấy lịch sử của đầu điểm đã bị xóa điểm
+    // Sinh viên vẫn thấy lịch sử của đầu điểm đã bị xóa điểm
     const me = await request(server).get(`${base()}/me`).set(auth(student));
     const asg = me.body.data.items.find((i: { id: string }) => i.id === assignmentItemId.toString());
     expect(asg.grade).toBeNull();
@@ -286,12 +286,12 @@ describe('Gradebook (E2E)', () => {
     expect(g.gradingMethod).toBe(GradingMethod.AUTO);
     expect(g.score.toFixed(2)).toBe('4.00');
 
-    // Phân quyền: học viên / giáo viên khác → 404
+    // Phân quyền: sinh viên / giáo viên khác → 404
     expect((await request(server).delete(cell(quizItemId, student.id)).set(auth(student))).status).toBe(404);
     expect((await request(server).delete(cell(quizItemId, student.id)).set(auth(otherTeacher))).status).toBe(404);
   });
 
-  it('7. Nhập điểm cho học viên chưa nộp bài: hiện ở trang bài tập của học viên + danh sách bài nộp; không hạ được thang điểm dưới điểm đã chấm', async () => {
+  it('7. Nhập điểm cho sinh viên chưa nộp bài: hiện ở trang bài tập của sinh viên + danh sách bài nộp; không hạ được thang điểm dưới điểm đã chấm', async () => {
     const server = app.getHttpServer();
     const item = await prisma.gradeItem.findUniqueOrThrow({ where: { id: assignmentItemId }, select: { assignmentId: true } });
     const asgId = item.assignmentId!.toString();

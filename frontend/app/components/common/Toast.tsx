@@ -258,8 +258,11 @@ function SingleToast({
 }) {
   const [progress, setProgress] = useState(100);
   const duration = item.duration || 4500;
+  // Giữ callback mới nhất trong ref; cập nhật trong effect (không ghi/đọc ref lúc render)
   const onDismissRef = useRef(onDismiss);
-  onDismissRef.current = onDismiss;
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
 
   // Thanh đo thời gian tự động đóng dựa trên mốc thời gian thực Date.now()
   // Hoạt động chính xác ngay cả khi người dùng chuyển sang tab khác trong trình duyệt!

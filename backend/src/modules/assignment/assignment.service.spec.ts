@@ -41,6 +41,7 @@ describe('AssignmentService', () => {
     submission: {
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
     };
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -95,6 +96,7 @@ describe('AssignmentService', () => {
       submission: {
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       $transaction: vi.fn(async (cb: (tx: typeof prisma) => Promise<unknown>) =>
         cb(prisma),
@@ -160,6 +162,24 @@ describe('AssignmentService', () => {
         maxScore: '10.00',
         status: ActivityStatus.DRAFT,
         gradeItemId: '500',
+      });
+    });
+
+    it('BT-1: làm sạch HTML mô tả (bỏ script / on*) trước khi lưu', async () => {
+      prisma.assignment.create.mockResolvedValue(baseAssignment);
+      prisma.gradeItem.create.mockResolvedValue({ id: gradeItemId });
+
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Bài tập 1',
+        description: '<p onclick="x()">Xin chào</p><script>alert(1)</script>',
+        maxScore: 10,
+        openAt: '2026-10-15T08:00:00.000Z',
+        dueAt: '2026-10-20T23:59:59.000Z',
+      });
+
+      expect(prisma.assignment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ description: '<p>Xin chào</p>' }),
       });
     });
 
@@ -262,10 +282,16 @@ describe('AssignmentService', () => {
         'DRAFT',
       );
 
+      // BT-5: chỉ đếm bài nộp của sinh viên đang tham gia khóa học (khớp bảng bài nộp)
       expect(prisma.assignment.findMany).toHaveBeenCalledWith({
         where: { courseId, status: ActivityStatus.DRAFT },
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
-        include: { submissions: { select: { isLate: true } } },
+        include: {
+          submissions: {
+            where: { student: { enrollments: { some: { courseId, status: 'ACTIVE' } } } },
+            select: { isLate: true },
+          },
+        },
       });
       expect(result).toHaveLength(1);
       expect(result[0]).not.toHaveProperty('mySubmission');
@@ -356,6 +382,56 @@ describe('AssignmentService', () => {
         }),
       });
       expect(result.allowLateSubmission).toBe(true);
+    });
+
+    it('BT-2: đổi hạn nộp → tính lại cờ nộp trễ của các bài đã nộp theo hạn mới (trong transaction)', async () => {
+      prisma.assignment.findUnique.mockResolvedValue({
+        ...baseAssignment,
+        status: ActivityStatus.PUBLISHED,
+      });
+      const newDueAt = new Date('2026-10-25T23:59:59.000Z');
+      prisma.assignment.update.mockResolvedValue({ ...baseAssignment, dueAt: newDueAt });
+
+      await service.update(teacherId, courseId, assignmentId, {
+        dueAt: newDueAt.toISOString(),
+      });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.submission.updateMany).toHaveBeenCalledWith({
+        where: { assignmentId, submittedAt: { gt: newDueAt }, isLate: false },
+        data: { isLate: true },
+      });
+      expect(prisma.submission.updateMany).toHaveBeenCalledWith({
+        where: { assignmentId, submittedAt: { lte: newDueAt }, isLate: true },
+        data: { isLate: false },
+      });
+      // Không đổi thang điểm → không động vào GradeItem
+      expect(prisma.gradeItem.update).not.toHaveBeenCalled();
+    });
+
+    it('BT-2: gửi lại dueAt không đổi → không tính lại cờ nộp trễ', async () => {
+      prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
+      prisma.assignment.update.mockResolvedValue(baseAssignment);
+
+      await service.update(teacherId, courseId, assignmentId, {
+        dueAt: baseAssignment.dueAt.toISOString(),
+      });
+
+      expect(prisma.submission.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('BT-1: làm sạch HTML mô tả khi cập nhật', async () => {
+      prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
+      prisma.assignment.update.mockResolvedValue(baseAssignment);
+
+      await service.update(teacherId, courseId, assignmentId, {
+        description: '<img src="x" onerror="alert(1)"><p>Nội dung</p>',
+      });
+
+      expect(prisma.assignment.update).toHaveBeenCalledWith({
+        where: { id: assignmentId },
+        data: { description: '<img src="x" /><p>Nội dung</p>' },
+      });
     });
 
     it('rejects lowering maxScore below an existing grade (409) and does not touch GradeItem', async () => {

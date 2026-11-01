@@ -24,6 +24,7 @@ import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { UserRole } from '../../generated/prisma/enums.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
 
 @UseGuards(JwtAuthGuard)
 @Controller()
@@ -55,7 +56,7 @@ export class LearningContentController {
     const course = await this.learningContentService.getCourseContent(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(courseIdStr),
+      parseBigIntParam(courseIdStr, 'Mã khóa học (courseId)'),
     );
     return {
       message: 'Lấy nội dung khóa học thành công',
@@ -79,7 +80,7 @@ export class LearningContentController {
     const module = await this.learningContentService.createModule(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(courseIdStr),
+      parseBigIntParam(courseIdStr, 'Mã khóa học (courseId)'),
       dto,
     );
     return {
@@ -99,7 +100,7 @@ export class LearningContentController {
     const module = await this.learningContentService.updateModule(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã topic (moduleId)'),
       dto,
     );
     return {
@@ -118,7 +119,7 @@ export class LearningContentController {
     const result = await this.learningContentService.deleteModule(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã topic (moduleId)'),
     );
     return result;
   }
@@ -134,7 +135,7 @@ export class LearningContentController {
     const result = await this.learningContentService.reorderModules(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(courseIdStr),
+      parseBigIntParam(courseIdStr, 'Mã khóa học (courseId)'),
       dto.itemIds,
     );
     return result;
@@ -156,7 +157,7 @@ export class LearningContentController {
     const lesson = await this.learningContentService.createLesson(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã topic (moduleId)'),
       dto,
     );
     return {
@@ -173,7 +174,7 @@ export class LearningContentController {
     const lesson = await this.learningContentService.getLessonDetail(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học (lessonId)'),
     );
     return {
       message: 'Lấy chi tiết bài học thành công',
@@ -192,7 +193,7 @@ export class LearningContentController {
     const lesson = await this.learningContentService.updateLesson(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học (lessonId)'),
       dto,
     );
     return {
@@ -211,7 +212,7 @@ export class LearningContentController {
     const result = await this.learningContentService.deleteLesson(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học (lessonId)'),
     );
     return result;
   }
@@ -227,7 +228,7 @@ export class LearningContentController {
     const result = await this.learningContentService.reorderLessons(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã topic (moduleId)'),
       dto.itemIds,
     );
     return result;
@@ -245,7 +246,7 @@ export class LearningContentController {
     return this.learningContentService.reorderModuleItems(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã topic (moduleId)'),
       dto.items,
     );
   }
@@ -262,7 +263,7 @@ export class LearningContentController {
   ) {
     const result = await this.learningContentService.toggleLessonProgress(
       BigInt(req.user!.id),
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học (lessonId)'),
       dto.isCompleted,
     );
     return {

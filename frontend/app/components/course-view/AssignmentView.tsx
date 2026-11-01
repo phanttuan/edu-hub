@@ -322,7 +322,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const [filter, setFilter] = useState<"all" | "ungraded" | "graded" | "late" | "missing">("all");
   // Phân trang bảng bài nộp (phía client — danh sách lớp thường vài chục sinh viên)
   const [page, setPage] = useState(1);
-  // Giáo viên bấm vào điểm → xem lịch sử điểm của học viên đó
+  // Giáo viên bấm vào điểm → xem lịch sử điểm của sinh viên đó
   const [historyFor, setHistoryFor] = useState<{ student: { id: string; fullName: string }; submissionId: string | null } | null>(null);
   const [zipping, setZipping] = useState(false);
 
@@ -593,12 +593,13 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
               "—"
             )}
           </StatusRow>
-          {assignment.allowTextSubmission && (
+          {/* Vẫn hiện phần đã nộp dù giáo viên đã tắt hình thức nộp sau đó */}
+          {(assignment.allowTextSubmission || submission?.content) && (
             <StatusRow label="Bài làm văn bản">
               {submission?.content ? <OnlineTextPreview html={submission.content} /> : <span className="text-slate-400">Chưa có</span>}
             </StatusRow>
           )}
-          {assignment.allowFileSubmission && (
+          {(assignment.allowFileSubmission || submission?.file) && (
             <StatusRow label="Tệp đính kèm">
               {submission?.file ? (
                 <SubmissionFileRow file={submission.file} onPreview={setPreviewFile} />

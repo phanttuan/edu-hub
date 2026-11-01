@@ -44,8 +44,8 @@ export default function JoinCourseModal({
       setError(null);
       onSuccess(result.course, result.message);
       onClose();
-    } catch (err: any) {
-      setError(err?.message || "Không thể tham gia khóa học. Vui lòng thử lại.");
+    } catch (err: unknown) {
+      setError((err as Error)?.message || "Không thể tham gia khóa học. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
@@ -65,7 +65,7 @@ export default function JoinCourseModal({
         <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-[13px] text-blue-900">
           <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
           <p className="leading-relaxed">
-            Nhập <strong>mã khóa học</strong> do giảng viên cung cấp (gồm 8 ký tự, ví dụ: <code className="rounded bg-blue-100/80 px-1 py-0.5 font-mono font-bold text-blue-700">TOAN12NC</code>) để tham gia khóa học.
+            Nhập <strong>mã khóa học</strong> do giảng viên cung cấp (gồm 8 ký tự, ví dụ: <code className="rounded bg-blue-100/80 px-1 py-0.5 font-mono font-bold text-blue-700">K7M3PQ2X</code>) để tham gia khóa học.
           </p>
         </div>
 
@@ -83,7 +83,7 @@ export default function JoinCourseModal({
                 setCourseCode(e.target.value.toUpperCase());
                 if (error) setError(null);
               }}
-              placeholder="VD: TOAN12NC"
+              placeholder="VD: K7M3PQ2X"
               disabled={loading}
               maxLength={12}
               autoFocus

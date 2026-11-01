@@ -1,5 +1,19 @@
-import { Controller, Get, Patch, Post, Body, Req, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
-import { UserService } from './user.service.js';
+/// <reference types="multer" />
+import {
+  Controller,
+  Get,
+  Patch,
+  Post,
+  Body,
+  Req,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { UserService, AVATAR_MAX_BYTES } from './user.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -20,6 +34,16 @@ export class UserController {
   async updateProfile(@Req() req: RequestWithUser, @Body() dto: UpdateProfileDto) {
     const userId = BigInt(req.user!.id);
     return this.userService.updateProfile(userId, dto);
+  }
+
+  /** Tải ảnh đại diện — multipart field `file` (PNG / JPEG / WEBP, tối đa 2MB) → Cloudinary */
+  @Post('me/avatar')
+  @HttpCode(HttpStatus.OK)
+  // Ảnh nhỏ → giữ trong RAM là đủ, multer tự chặn tệp lớn hơn
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: AVATAR_MAX_BYTES } }))
+  async updateAvatar(@Req() req: RequestWithUser, @UploadedFile() file: Express.Multer.File) {
+    const userId = BigInt(req.user!.id);
+    return this.userService.updateAvatar(userId, file);
   }
 
   @Post('me/change-password')

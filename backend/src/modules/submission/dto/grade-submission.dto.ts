@@ -1,4 +1,8 @@
 import { IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import {
+  FEEDBACK_MAX_LENGTH,
+  FEEDBACK_TOO_LONG_MESSAGE,
+} from '../../../common/constants/feedback.js';
 
 /** Body của PUT /courses/:courseId/assignments/:assignmentId/submissions/:submissionId/grade */
 export class GradeSubmissionDto {
@@ -10,6 +14,6 @@ export class GradeSubmissionDto {
   /** Nhận xét (HTML từ trình soạn thảo — được làm sạch trước khi lưu) */
   @IsOptional()
   @IsString({ message: 'Nhận xét phải là chuỗi' })
-  @MaxLength(50_000, { message: 'Nhận xét quá dài' })
+  @MaxLength(FEEDBACK_MAX_LENGTH, { message: FEEDBACK_TOO_LONG_MESSAGE })
   feedback?: string;
 }

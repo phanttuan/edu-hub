@@ -66,20 +66,20 @@ describe('GradebookService', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('throws 404 when STUDENT or ADMIN accesses teacher gradebook endpoints', async () => {
-      prisma.course.findUnique.mockResolvedValue({
+    it('throws 404 when STUDENT accesses teacher gradebook endpoints; ADMIN được coi như chủ khóa', async () => {
+      const course = {
         id: 1n,
         ownerId: 10n,
         name: 'Web',
         courseCode: 'WEB301',
         status: CourseStatus.ACTIVE,
-      });
+      };
+      prisma.course.findUnique.mockResolvedValue(course);
       await expect(service.getGradebook(1n, studentViewer)).rejects.toThrow(
         NotFoundException,
       );
-      await expect(service.getGradebook(1n, adminViewer)).rejects.toThrow(
-        NotFoundException,
-      );
+      // ADMIN toàn quyền như giáo viên chủ khóa (thống nhất với RolesGuard / CourseOwnerGuard)
+      await expect(service.assertTeacherOwnerOr404(1n, adminViewer)).resolves.toMatchObject({ id: 1n });
     });
   });
 

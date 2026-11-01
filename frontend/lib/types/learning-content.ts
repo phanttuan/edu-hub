@@ -21,13 +21,15 @@ export interface LessonPayload {
   externalUrl?: string;
   settings?: LessonSettings;
   status?: 'DRAFT' | 'PUBLISHED';
+  /** Chuyển bài học sang topic khác trong cùng khóa học (kéo thả trên trang khóa học) */
+  moduleId?: string;
 }
 
+/** Tệp đính kèm — không có storageKey; xem / tải luôn qua /resources/:id/preview|download */
 export interface ResourceDto {
   id: string;
   parentType: 'LESSON' | 'SUBMISSION';
   fileName: string;
-  storageKey: string;
   fileSizeBytes: string;
   mimeType: string;
   createdAt: string;

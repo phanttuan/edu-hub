@@ -49,18 +49,21 @@ export default function StudentShell({
   }, [loadedUser]);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("user");
-      if (raw) {
-        const u = JSON.parse(raw);
-        setLoadedUser({
-          id: u.id ? String(u.id) : "st-001",
-          fullName: u.fullName || studentProfile.fullName,
-          role: u.role === "STUDENT" ? "Học sinh" : u.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
-          avatarUrl: u.avatarUrl || studentProfile.avatarUrl,
-        });
-      }
-    } catch {}
+    // Đọc nhanh từ localStorage; đặt state qua microtask để không set-state đồng bộ trong effect
+    queueMicrotask(() => {
+      try {
+        const raw = localStorage.getItem("user");
+        if (raw) {
+          const u = JSON.parse(raw);
+          setLoadedUser({
+            id: u.id ? String(u.id) : "st-001",
+            fullName: u.fullName || studentProfile.fullName,
+            role: u.role === "STUDENT" ? "Sinh viên" : u.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
+            avatarUrl: u.avatarUrl || studentProfile.avatarUrl,
+          });
+        }
+      } catch {}
+    });
 
     fetchUserProfile()
       .then((data) => {
@@ -68,7 +71,7 @@ export default function StudentShell({
           setLoadedUser({
             id: data.id,
             fullName: data.fullName,
-            role: data.role === "STUDENT" ? "Học sinh" : data.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
+            role: data.role === "STUDENT" ? "Sinh viên" : data.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
             avatarUrl: data.avatarUrl || studentProfile.avatarUrl,
           });
         }
@@ -83,7 +86,7 @@ export default function StudentShell({
         setLoadedUser((prev) => ({
           id: detail.id || prev?.id || "st-001",
           fullName: detail.fullName || prev?.fullName || "",
-          role: detail.role === "STUDENT" ? "Học sinh" : detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : (detail.role || prev?.role || "Học sinh"),
+          role: detail.role === "STUDENT" ? "Sinh viên" : detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : (detail.role || prev?.role || "Sinh viên"),
           avatarUrl: detail.avatarUrl || prev?.avatarUrl || studentProfile.avatarUrl,
         }));
       }
@@ -97,7 +100,7 @@ export default function StudentShell({
       return {
         id: userProfile.id || loadedUser?.id || "st-001",
         fullName: userProfile.fullName,
-        role: userProfile.role === "STUDENT" ? "Học sinh" : userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : (userProfile.role || loadedUser?.role || "Học sinh"),
+        role: userProfile.role === "STUDENT" ? "Sinh viên" : userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : (userProfile.role || loadedUser?.role || "Sinh viên"),
         avatarUrl: userProfile.avatarUrl || loadedUser?.avatarUrl || studentProfile.avatarUrl,
       };
     }

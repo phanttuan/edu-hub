@@ -81,7 +81,7 @@ export default function CalendarEventModal({
   // Tabs (Google Calendar style: Event vs Task)
   const [itemType, setItemType] = useState<CalendarItemType>(init.itemType);
 
-  // Scope (Moodle style: Course vs Personal). Học viên / việc cần làm luôn là PERSONAL → suy ra trực tiếp.
+  // Scope (Moodle style: Course vs Personal). Sinh viên / việc cần làm luôn là PERSONAL → suy ra trực tiếp.
   const [scopeChoice, setScope] = useState<CalendarEventScope>(init.scope);
   const scope: CalendarEventScope = role === "STUDENT" || itemType === "TASK" ? "PERSONAL" : scopeChoice;
 
@@ -135,7 +135,7 @@ export default function CalendarEventModal({
   }, [isOpen, isSubmitting, onClose]);
 
 
-  // Không mở form sửa cho sự kiện không có quyền (vd. học viên với sự kiện giáo viên tạo) — máy chủ cũng chặn
+  // Không mở form sửa cho sự kiện không có quyền (vd. sinh viên với sự kiện giáo viên tạo) — máy chủ cũng chặn
   if (!isOpen || (initialEvent && !initialEvent.canEdit)) return null;
 
   // Hoạt động liên quan gửi lên máy chủ (chỉ sự kiện khóa học)
@@ -402,7 +402,7 @@ export default function CalendarEventModal({
             </div>
           )}
 
-          {/* Hoạt động liên quan: học viên bấm "Đi tới hoạt động" trong popup để vào thẳng bài */}
+          {/* Hoạt động liên quan: sinh viên bấm "Đi tới hoạt động" trong popup để vào thẳng bài */}
           {canLinkActivity && (
             <div>
               <label className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">
@@ -410,7 +410,7 @@ export default function CalendarEventModal({
                   <Link2 className="h-3.5 w-3.5 text-slate-400" />
                   Hoạt động liên quan (tùy chọn)
                 </span>
-                <span className="text-[11px] font-normal text-slate-400">Học viên đi thẳng tới hoạt động này</span>
+                <span className="text-[11px] font-normal text-slate-400">Sinh viên đi thẳng tới hoạt động này</span>
               </label>
               <select
                 value={linkKey}
@@ -424,7 +424,7 @@ export default function CalendarEventModal({
                     {g.items.map((it) => (
                       <option key={`${it.type}:${it.id}`} value={`${it.type}:${it.id}`}>
                         {LINK_TYPE_LABEL[it.type]} · {it.title}
-                        {it.status === "DRAFT" ? " (nháp — học viên chưa thấy)" : ""}
+                        {it.status === "DRAFT" ? " (nháp — sinh viên chưa thấy)" : ""}
                       </option>
                     ))}
                   </optgroup>

@@ -1,11 +1,9 @@
 import {
   Controller,
   Post,
-  Get,
   Body,
   Res,
   Req,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -20,8 +18,6 @@ import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { Public } from '../../common/decorators/public.decorator.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 
 @Controller('auth')
 export class AuthController {
@@ -156,40 +152,6 @@ export class AuthController {
     );
   }
 
-  /**
-   * Đăng xuất nhanh qua phương thức GET (Hỗ trợ Redirect / Browser Navigation)
-   */
-  @Public()
-  @Get('logout')
-  @HttpCode(HttpStatus.OK)
-  async logoutGet(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const accessToken =
-      req?.cookies?.['auth_token'] ||
-      req?.cookies?.['access_token'] ||
-      req.headers.authorization?.replace(/^Bearer\s+/i, '');
-    const refreshToken = req?.cookies?.['refresh_token'];
-    const userId = (req as any)?.user?.id;
-
-    return this.authService.logout(
-      {
-        userId,
-        accessTokenRaw: accessToken,
-        refreshTokenRaw: refreshToken,
-        allDevices: false,
-      },
-      res,
-    );
-  }
-
-  /**
-   * Lấy thông tin tài khoản người dùng hiện tại
-   */
-  @UseGuards(JwtAuthGuard)
-  @Get('me')
-  async getMe(@CurrentUser('id') userId: string) {
-    return this.authService.getMe(userId);
-  }
+  // Lưu ý: KHÔNG có GET /auth/logout (trang ngoài có thể ép đăng xuất qua thẻ <img>/<a> vì cookie SameSite=Lax vẫn gửi theo GET).
+  // Thông tin người dùng hiện tại: dùng GET /users/me (UserController) — bỏ GET /auth/me trùng chức năng.
 }

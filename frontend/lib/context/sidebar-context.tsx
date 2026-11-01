@@ -23,18 +23,26 @@ export function SidebarProvider({
 }) {
   const [collapsed, setCollapsedState] = useState(defaultCollapsed);
 
+  // Đồng bộ từ cookie / localStorage sau khi mount (qua microtask để không set-state đồng bộ trong effect)
   useEffect(() => {
-    try {
-      const match = document.cookie.match(/(^| )sidebar_collapsed=([^;]+)/);
-      if (match) {
-        setCollapsedState(match[2] === "true");
-      } else {
-        const local = localStorage.getItem("sidebar_collapsed");
-        if (local !== null) {
-          setCollapsedState(local === "true");
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const match = document.cookie.match(/(^| )sidebar_collapsed=([^;]+)/);
+        if (match) {
+          setCollapsedState(match[2] === "true");
+        } else {
+          const local = localStorage.getItem("sidebar_collapsed");
+          if (local !== null) {
+            setCollapsedState(local === "true");
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggleCollapse = () => {

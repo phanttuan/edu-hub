@@ -133,7 +133,10 @@ export class CourseController {
   @UseGuards(CourseMemberGuard)
   async getCourseMembers(@Req() req: RequestWithCourseContext) {
     const courseId = req.course!.id;
-    return this.courseService.findMembers(courseId);
+    return this.courseService.findMembers(courseId, {
+      id: BigInt(req.user!.id),
+      role: req.user!.role as UserRole,
+    });
   }
 
   /**
@@ -173,7 +176,7 @@ export class CourseController {
   }
 
   /**
-   * Gỡ học sinh khỏi khóa học
+   * Gỡ sinh viên khỏi khóa học
    * Chỉ Giáo viên sở hữu môn học mới có quyền thực hiện.
    */
   @Delete(':courseId/members/:userId')

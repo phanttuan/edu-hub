@@ -3,7 +3,7 @@
 import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   Mail,
   Lock,
@@ -13,7 +13,6 @@ import {
   X,
   KeyRound,
   CheckCircle2,
-  Sparkles,
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
 import { toast } from "../components/common/Toast";
@@ -24,7 +23,6 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 function LoginFormContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [email, setEmail] = useState(() => searchParams.get("email") || "");
@@ -46,10 +44,8 @@ function LoginFormContent() {
   const [forgotSubmitted, setForgotSubmitted] = useState(false);
   const [forgotLoading, setForgotLoading] = useState(false);
 
-  // Thông báo tính năng Google đang phát triển
-  const [showGoogleNotice, setShowGoogleNotice] = useState(false);
-
   // Khi người dùng mở trang đăng nhập, tự động xóa sạch dữ liệu phiên cũ chưa đăng xuất hết
+  // (token thật nằm trong HttpOnly cookie do backend quản lý; "auth_token" ở đây chỉ là rác từ phiên bản cũ)
   useEffect(() => {
     try {
       localStorage.removeItem("user");
@@ -94,8 +90,8 @@ function LoginFormContent() {
 
     if (!password) {
       errors.password = "Vui lòng nhập mật khẩu.";
-    } else if (password.length < 6) {
-      errors.password = "Mật khẩu phải có tối\u00A0thiểu 6\u00A0ký\u00A0tự.";
+    } else if (password.length < 8) {
+      errors.password = "Mật khẩu phải có tối\u00A0thiểu 8\u00A0ký\u00A0tự.";
     }
 
     if (Object.keys(errors).length > 0) {
@@ -146,7 +142,7 @@ function LoginFormContent() {
         roleLabel = "Quản trị viên";
       } else if (user?.role === "STUDENT") {
         targetPath = "/student";
-        roleLabel = "Học sinh";
+        roleLabel = "Sinh viên";
       } else if (user?.role === "TEACHER") {
         targetPath = "/teacher";
         roleLabel = "Giảng viên";
@@ -241,25 +237,6 @@ function LoginFormContent() {
             <div className="mb-3.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-start gap-2.5 animate-fadeIn">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
               <div className="leading-relaxed">{errorMessage}</div>
-            </div>
-          )}
-
-          {/* Thông báo tính năng Google đang phát triển */}
-          {showGoogleNotice && (
-            <div className="mb-3.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm flex items-center justify-between gap-2 animate-fadeIn">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>
-                  Tính năng <strong>Đăng nhập với Google</strong> đang được phát triển theo lộ trình của hệ thống.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGoogleNotice(false)}
-                className="text-amber-600 hover:text-amber-800 p-0.5 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
           )}
 

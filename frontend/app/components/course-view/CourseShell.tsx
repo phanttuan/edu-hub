@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, CheckSquare, ChevronDown, ClipboardList, Clock, EyeOff, ListTree, Plus, X, type LucideIcon } from "lucide-react";
 import type { CourseContentDto, LessonDto, ModuleDto } from "@/lib/types/learning-content";
@@ -132,8 +132,8 @@ export function useCurrentUser(role: CourseRole) {
     () =>
       cachedCourseUser ?? {
         id: role === "TEACHER" ? "gv-001" : "st-001",
-        fullName: role === "TEACHER" ? "Giảng viên" : "Học sinh",
-        role: role === "TEACHER" ? "Giáo viên" : "Học sinh",
+        fullName: role === "TEACHER" ? "Giảng viên" : "Sinh viên",
+        role: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
         avatarUrl: fallbackAvatar,
       }
   );
@@ -142,7 +142,7 @@ export function useCurrentUser(role: CourseRole) {
   }, [currentUser]);
 
   useEffect(() => {
-    const roleLabel = (r?: string) => (r === "TEACHER" ? "Giáo viên" : r === "ADMIN" ? "Quản trị viên" : "Học sinh");
+    const roleLabel = (r?: string) => (r === "TEACHER" ? "Giáo viên" : r === "ADMIN" ? "Quản trị viên" : "Sinh viên");
     fetchUserProfile()
       .then((data) => {
         if (data) {
@@ -228,6 +228,20 @@ export default function CourseShell({
 
   const coursePath = course ? coursePathOf(role, course.id) : "";
 
+  // Trang bài học / soạn thảo không có bộ lọc riêng: gõ vào ô tìm kiếm → về trang khóa học kèm ?q= để tìm ở đó
+  const searchNavTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(searchNavTimer.current), []);
+  const handleFallbackSearch = (value: string) => {
+    setLocalSearch(value);
+    window.clearTimeout(searchNavTimer.current);
+    const q = value.trim();
+    if (!q || !coursePath) return;
+    searchNavTimer.current = window.setTimeout(async () => {
+      if (beforeNavigate && !(await beforeNavigate())) return;
+      router.push(`${coursePath}?q=${encodeURIComponent(q)}`);
+    }, 600);
+  };
+
   const goToModule = async (moduleId: string) => {
     if (beforeNavigate && !(await beforeNavigate())) return;
     if (onModuleClick) onModuleClick(moduleId);
@@ -258,7 +272,7 @@ export default function CourseShell({
         profile={currentUser}
         notifications={teacherNotifications}
         searchQuery={searchQuery ?? localSearch}
-        onSearchChange={onSearchChange ?? setLocalSearch}
+        onSearchChange={onSearchChange ?? handleFallbackSearch}
         onOpenNotifications={() => setSelectedNoti(null)}
         placeholder={searchPlaceholder}
         showLogo={true}

@@ -1,17 +1,33 @@
 import { handleAuthError } from './handle-auth-error';
-import { AUTH_COOKIE_NAME } from '../auth/auth-constants';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 
-function getAuthToken(): string | null {
-  if (typeof document === 'undefined') return null;
-  const match = document.cookie.match(new RegExp('(^| )' + AUTH_COOKIE_NAME + '=([^;]+)'));
-  if (match) return match[2];
-  return localStorage.getItem(AUTH_COOKIE_NAME);
-}
-
 export interface ApiFetchOptions extends RequestInit {
   skipAuthRedirect?: boolean;
+}
+
+/**
+ * Promise refresh đang chạy (nếu có) — nhiều request 401 cùng lúc chỉ gọi /auth/refresh MỘT lần.
+ * Backend xoay vòng refresh token (token cũ bị thu hồi ngay), nên gọi song song sẽ làm các lần sau thất bại.
+ */
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Gọi /auth/refresh bằng HttpOnly cookie. Trả về true nếu backend đã cấp cặp cookie mới.
+ */
+export function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
 }
 
 /**
@@ -26,7 +42,10 @@ export async function apiFetch<T = unknown>(
 }
 
 /**
- * Gọi API và trả về Response thô (tải tệp nhị phân như .zip) — vẫn gắn token, tự refresh phiên và ném lỗi khi !ok.
+ * Gọi API và trả về Response thô (tải tệp nhị phân như .zip) — tự refresh phiên và ném lỗi khi !ok.
+ *
+ * Xác thực hoàn toàn bằng HttpOnly cookie (credentials: 'include'); client không giữ token
+ * nên không gắn header Authorization. Nhờ vậy sau khi refresh, lần gọi lại dùng ngay cookie mới.
  */
 export async function apiFetchRaw(
   input: RequestInfo | URL,
@@ -49,47 +68,31 @@ export async function apiFetchRaw(
     headers.set('Content-Type', 'application/json');
   }
 
-  // 3. Tự động gắn Authorization: Bearer <token> từ Cookie/LocalStorage
-  const token = getAuthToken();
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
-  // 4. Thực hiện gọi API với credentials: 'include' để tự động gửi nhận HttpOnly Cookies bảo mật
-  let response = await fetch(url, {
+  const requestInit: RequestInit = {
     ...init,
     credentials: init?.credentials || 'include',
     headers,
-  });
+  };
 
-  // 5. Tự động làm mới phiên (Silent Refresh) nếu Access Token hết hạn (401)
+  // 3. Thực hiện gọi API với credentials: 'include' để tự động gửi nhận HttpOnly Cookies bảo mật
+  let response = await fetch(url, requestInit);
+
+  // 4. Tự động làm mới phiên (Silent Refresh) nếu Access Token hết hạn (401)
   if (response.status === 401 && typeof window !== 'undefined') {
     const isRefreshOrAuthUrl =
       typeof input === 'string' &&
       (input.includes('/auth/refresh') || input.includes('/auth/login') || input.includes('/auth/register'));
 
     if (!isRefreshOrAuthUrl) {
-      try {
-        const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-
-        if (refreshRes.ok) {
-          // Làm mới token thành công -> Backend đã cấp Set-Cookie mới -> Gọi lại API ban đầu
-          response = await fetch(url, {
-            ...init,
-            credentials: init?.credentials || 'include',
-            headers,
-          });
-        }
-      } catch {
-        // Lỗi kết nối mạng khi refresh, tiếp tục xử lý bên dưới
+      const refreshed = await refreshSession();
+      if (refreshed) {
+        // Backend đã cấp Set-Cookie mới -> gọi lại API ban đầu (cookie mới tự gửi kèm)
+        response = await fetch(url, requestInit);
       }
     }
   }
 
-  // 6. Bắt lỗi 401/403 của auth-guard khi không thể khôi phục phiên (trừ khi yêu cầu bỏ qua chuyển hướng)
+  // 5. Bắt lỗi 401/403 của auth-guard khi không thể khôi phục phiên (trừ khi yêu cầu bỏ qua chuyển hướng)
   if ((response.status === 401 || response.status === 403) && !init?.skipAuthRedirect) {
     handleAuthError(response.status);
     throw new Error(`HTTP Error ${response.status}: ${response.statusText}`);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowRight, Eye, MoreVertical, Pencil, Plus, Archive, Lock, RotateCcw } from "lucide-react";
 import type { TeacherClass } from "@/lib/types/teacher";
 
@@ -37,9 +38,9 @@ export default function CourseList({
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-[17px] font-bold text-slate-900">Khóa học của tôi</h2>
         <div className="flex items-center gap-4">
-          <a href="/teacher/content/courses" className="text-[13px] font-medium text-blue-600 hover:text-blue-700">
+          <Link href="/teacher/content/courses" className="text-[13px] font-medium text-blue-600 hover:text-blue-700">
             Xem tất cả <ArrowRight className="inline h-3.5 w-3.5" />
-          </a>
+          </Link>
           <button
             onClick={onCreate}
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700"

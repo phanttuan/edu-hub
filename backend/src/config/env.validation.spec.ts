@@ -7,6 +7,7 @@ describe('Environment Validation', () => {
       NODE_ENV: 'development',
       PORT: '5000',
       JWT_SECRET: 'classroom_hub_test_jwt_secret_key_minimum_32_chars',
+      JWT_REFRESH_SECRET: 'classroom_hub_test_refresh_secret_key_minimum_32_chars',
       DB_HOST: 'localhost',
       DB_PORT: '5432',
       DB_USERNAME: 'postgres',
@@ -30,6 +31,32 @@ describe('Environment Validation', () => {
     expect(() => validateEnvironment(invalidConfig)).toThrow(
       /LỖI CẤU HÌNH BIẾN MÔI TRƯỜNG/,
     );
+  });
+
+  it('should throw an error if JWT_REFRESH_SECRET is missing (no hardcoded default)', () => {
+    expect(() =>
+      validateEnvironment({
+        JWT_SECRET: 'classroom_hub_test_jwt_secret_key_minimum_32_chars',
+      }),
+    ).toThrow(/JWT_REFRESH_SECRET/);
+  });
+
+  it('should throw an error if JWT_SECRET is shorter than 32 characters', () => {
+    expect(() =>
+      validateEnvironment({
+        JWT_SECRET: 'short',
+        JWT_REFRESH_SECRET: 'classroom_hub_test_refresh_secret_key_minimum_32_chars',
+      }),
+    ).toThrow(/JWT_SECRET/);
+  });
+
+  it('should throw an error if JWT_REFRESH_SECRET equals JWT_SECRET', () => {
+    expect(() =>
+      validateEnvironment({
+        JWT_SECRET: 'classroom_hub_test_jwt_secret_key_minimum_32_chars',
+        JWT_REFRESH_SECRET: 'classroom_hub_test_jwt_secret_key_minimum_32_chars',
+      }),
+    ).toThrow(/phải khác JWT_SECRET/);
   });
 
   it('should throw an error if PORT is out of valid range', () => {

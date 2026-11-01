@@ -8,11 +8,13 @@ import {
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   ActivityStatus,
+  EnrollmentStatus,
   GradeCategory,
   SubmissionStatus,
   UserRole,
 } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
 import { CreateAssignmentDto } from './dto/create-assignment.dto.js';
 import { UpdateAssignmentDto } from './dto/update-assignment.dto.js';
 
@@ -83,7 +85,8 @@ export class AssignmentService {
           moduleId,
           createdBy: teacherId,
           title: dto.title.trim(),
-          description: dto.description ?? null,
+          // Mô tả là HTML từ trình soạn thảo → làm sạch trước khi lưu (chống stored XSS), giống bài học / nhận xét
+          description: normalizeDescription(dto.description),
           maxScore: new Prisma.Decimal(dto.maxScore),
           openAt,
           dueAt,
@@ -177,7 +180,17 @@ export class AssignmentService {
     const assignments = await this.prisma.assignment.findMany({
       where,
       orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
-      include: { submissions: { select: { isLate: true } } },
+      include: {
+        submissions: {
+          // Chỉ đếm sinh viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
+          where: {
+            student: {
+              enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } },
+            },
+          },
+          select: { isLate: true },
+        },
+      },
     });
 
     // Giáo viên thấy nhanh số bài đã nộp / nộp trễ ngay trên trang khóa học
@@ -301,7 +314,7 @@ export class AssignmentService {
       dataToUpdate.title = dto.title.trim();
     }
     if (dto.description !== undefined) {
-      dataToUpdate.description = dto.description;
+      dataToUpdate.description = normalizeDescription(dto.description);
     }
     if (dto.openAt !== undefined) {
       dataToUpdate.openAt = new Date(dto.openAt);
@@ -328,8 +341,14 @@ export class AssignmentService {
       );
     }
 
+    // Gia hạn / rút hạn nộp → tính lại cờ "nộp trễ" của các bài đã nộp theo hạn mới
+    const newDueAt = dto.dueAt !== undefined ? new Date(dto.dueAt) : null;
+    const dueAtChanged =
+      newDueAt !== null && newDueAt.getTime() !== existing.dueAt.getTime();
+
+    let newMaxScore: Prisma.Decimal | null = null;
     if (dto.maxScore !== undefined) {
-      const newMaxScore = new Prisma.Decimal(dto.maxScore);
+      newMaxScore = new Prisma.Decimal(dto.maxScore);
       // Không cho hạ thang điểm thấp hơn điểm đã chấm → tránh điểm vượt thang (vd. 88/10) làm sai điểm tổng kết
       const highest = await this.prisma.grade.aggregate({
         where: { gradeItem: { assignmentId } },
@@ -341,16 +360,34 @@ export class AssignmentService {
             'Hãy sửa các điểm này trước khi hạ thang điểm.',
         );
       }
+    }
+
+    if (newMaxScore !== null || dueAtChanged) {
+      const maxScoreToSync = newMaxScore;
       const updated = await this.prisma.$transaction(async (tx) => {
         const updatedAssignment = await tx.assignment.update({
           where: { id: assignmentId },
           data: dataToUpdate,
         });
 
-        await tx.gradeItem.update({
-          where: { assignmentId },
-          data: { maxScore: newMaxScore },
-        });
+        if (maxScoreToSync !== null) {
+          await tx.gradeItem.update({
+            where: { assignmentId },
+            data: { maxScore: maxScoreToSync },
+          });
+        }
+
+        if (dueAtChanged && newDueAt) {
+          // isLate = submittedAt > dueAt mới (cả hai chiều: gia hạn → hết trễ, rút hạn → thành trễ)
+          await tx.submission.updateMany({
+            where: { assignmentId, submittedAt: { gt: newDueAt }, isLate: false },
+            data: { isLate: true },
+          });
+          await tx.submission.updateMany({
+            where: { assignmentId, submittedAt: { lte: newDueAt }, isLate: true },
+            data: { isLate: false },
+          });
+        }
 
         return updatedAssignment;
       });
@@ -515,6 +552,13 @@ function toMySubmission(
     isLate: submission.isLate,
     submittedAt: submission.submittedAt,
   };
+}
+
+/** Làm sạch HTML mô tả bài tập; mô tả rỗng (sau khi làm sạch) → null */
+function normalizeDescription(description: string | null | undefined): string | null {
+  if (description === null || description === undefined) return null;
+  const sanitized = sanitizeRichHtml(description).trim();
+  return sanitized.length > 0 ? sanitized : null;
 }
 
 /**

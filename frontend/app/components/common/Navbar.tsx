@@ -44,29 +44,40 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
 
   // Lấy thông tin user đăng nhập từ localStorage (chỉ khi không phải trang xác thực auth)
   useEffect(() => {
-    if (isAuthRoute) {
-      setCurrentUser(null);
-      return;
-    }
+    // Đặt state sau khi effect kết thúc (microtask) để tránh set-state đồng bộ trong effect
+    let cancelled = false;
+    const apply = (u: CurrentUser | null) => {
+      if (!cancelled) setCurrentUser(u);
+    };
 
-    try {
-      const hasToken =
-        document.cookie.includes("auth_token=") ||
-        document.cookie.includes("user_role=") ||
-        !!localStorage.getItem("auth_token");
-
-      const raw = localStorage.getItem("user");
-      if (raw && hasToken) {
-        setCurrentUser(JSON.parse(raw));
-      } else {
-        if (!hasToken) {
-          localStorage.removeItem("user");
-        }
-        setCurrentUser(null);
+    queueMicrotask(() => {
+      if (isAuthRoute) {
+        apply(null);
+        return;
       }
-    } catch {
-      setCurrentUser(null);
-    }
+
+      try {
+        const hasToken =
+          // Token nằm trong cookie HttpOnly (JS không đọc được) → chỉ dựa vào thông tin user đã lưu khi đăng nhập
+          !!localStorage.getItem("user");
+
+        const raw = localStorage.getItem("user");
+        if (raw && hasToken) {
+          apply(JSON.parse(raw));
+        } else {
+          if (!hasToken) {
+            localStorage.removeItem("user");
+          }
+          apply(null);
+        }
+      } catch {
+        apply(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthRoute]);
 
   // Đóng dropdown khi click ra ngoài
@@ -102,7 +113,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
   const solid = forceSolid || scrolled || mobileMenuOpen;
 
   // Xác định vai trò & đường dẫn dashboard tương ứng
-  let roleLabel = "Học sinh";
+  let roleLabel = "Sinh viên";
   let dashboardHref = "/student";
   let profileHref = "/student/profile";
 

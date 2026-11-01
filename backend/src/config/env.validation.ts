@@ -9,6 +9,7 @@ import {
   IsString,
   Max,
   Min,
+  MinLength,
   validateSync, IsNumberString } from 'class-validator';
 
 export enum Environment {
@@ -39,7 +40,27 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsNotEmpty({ message: 'JWT_SECRET là bắt buộc để xác thực người dùng' })
+  @MinLength(32, { message: 'JWT_SECRET phải có tối thiểu 32 ký tự' })
   JWT_SECRET: string;
+
+  // Bật khi chạy sau reverse proxy (Nginx, Render, Railway...) để rate-limit nhận đúng IP client.
+  // Mặc định tự bật ở NODE_ENV=production.
+  @IsBoolean()
+  @Transform(({ value }) => {
+    if (value === 'true' || value === true || value === '1' || value === 1)
+      return true;
+    if (value === 'false' || value === false || value === '0' || value === 0)
+      return false;
+    return value;
+  })
+  @IsOptional()
+  TRUST_PROXY?: boolean;
+
+  // Domain đặt cho cookie phiên đăng nhập (vd. ".eduhub.vn") khi frontend và backend ở subdomain khác nhau.
+  // Bỏ trống = cookie host-only (phù hợp localhost / cùng host).
+  @IsString()
+  @IsOptional()
+  COOKIE_DOMAIN?: string;
 
   // --- Cấu hình Database PostgreSQL ---
 
@@ -122,9 +143,11 @@ export class EnvironmentVariables {
   @IsOptional()
   JWT_EXPIRES_IN: string = '15m';
 
+  // Bắt buộc, không có giá trị mặc định: quên set ở production là có thể giả mạo refresh token
   @IsString()
-  @IsOptional()
-  JWT_REFRESH_SECRET: string = 'eduhub_super_secret_refresh_jwt_key_2026_dev_hcmute';
+  @IsNotEmpty({ message: 'JWT_REFRESH_SECRET là bắt buộc để ký Refresh Token' })
+  @MinLength(32, { message: 'JWT_REFRESH_SECRET phải có tối thiểu 32 ký tự' })
+  JWT_REFRESH_SECRET: string;
 
   @IsString()
   @IsOptional()
@@ -188,6 +211,19 @@ export function validateEnvironment(
   const errors = validateSync(validatedConfig, {
     skipMissingProperties: false,
   });
+
+  // Hai khóa ký phải khác nhau để access token không thể dùng thay refresh token và ngược lại
+  if (
+    errors.length === 0 &&
+    validatedConfig.JWT_SECRET === validatedConfig.JWT_REFRESH_SECRET
+  ) {
+    throw new Error(
+      `\n============================================================\n` +
+        `🚨 LỖI CẤU HÌNH BIẾN MÔI TRƯỜNG (.env):\n` +
+        `  ❌ [JWT_REFRESH_SECRET]: phải khác JWT_SECRET\n` +
+        `============================================================\n`,
+    );
+  }
 
   if (errors.length > 0) {
     const formattedErrors = errors

@@ -43,12 +43,13 @@ export async function fetchTeacherCourses(params?: {
 
 /**
  * Lấy toàn bộ khóa học của người dùng (đi qua mọi trang, 50 khóa / trang).
- * Dùng cho bộ lọc / form ở trang Lịch, nơi không được thiếu khóa nào vì phân trang mặc định 20.
+ * Dùng cho bộ lọc / form ở trang Lịch và trang danh sách môn học, nơi không được thiếu khóa nào
+ * vì phân trang mặc định 20. Truyền `status: "all"` để lấy cả khóa đã lưu trữ (backend mặc định ẩn).
  */
-export async function fetchAllMyCourses(): Promise<CourseDto[]> {
+export async function fetchAllMyCourses(params?: { status?: string }): Promise<CourseDto[]> {
   const all: CourseDto[] = [];
   for (let page = 1; page <= 50; page++) {
-    const res = await fetchTeacherCourses({ page, limit: 50 });
+    const res = await fetchTeacherCourses({ ...params, page, limit: 50 });
     all.push(...(res.items ?? []));
     if (!res.meta || page >= res.meta.totalPages) break;
   }
@@ -67,7 +68,7 @@ export async function fetchCourseMembers(courseId: string): Promise<CourseMember
   return unwrap(res);
 }
 
-/** Gỡ học sinh khỏi khóa học (CH-91) — chỉ dành cho chủ sở hữu khóa học */
+/** Gỡ sinh viên khỏi khóa học (CH-91) — chỉ dành cho chủ sở hữu khóa học */
 export async function removeCourseMember(
   courseId: string,
   userId: string,

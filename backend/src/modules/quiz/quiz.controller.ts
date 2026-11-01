@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -18,6 +19,7 @@ import { CreateQuizDto } from './dto/create-quiz.dto.js';
 import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { AddQuizQuestionDto } from './dto/add-quiz-question.dto.js';
 import { UpdateQuizQuestionDto } from './dto/update-quiz-question.dto.js';
+import { ReplaceQuizQuestionsDto } from './dto/replace-quiz-questions.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -76,7 +78,7 @@ export class QuizController {
     return { message: 'Lấy danh sách đề kiểm tra thành công', data };
   }
 
-  /** Chi tiết đề kiểm tra (học sinh không nhận mảng câu hỏi/đáp án) */
+  /** Chi tiết đề kiểm tra (sinh viên không nhận mảng câu hỏi/đáp án) */
   @Get(':quizId')
   @UseGuards(CourseMemberGuard)
   async getQuizDetail(
@@ -144,6 +146,22 @@ export class QuizController {
     return { message: 'Đóng đề kiểm tra thành công', data };
   }
 
+  /** Mở lại đề CLOSED → PUBLISHED (chỉ khi chưa có lượt nào bị chốt do đóng đề) */
+  @Post(':quizId/reopen')
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  @HttpCode(HttpStatus.OK)
+  async reopenQuiz(
+    @Req() req: RequestWithCourseContext,
+    @Param('quizId') quizIdParam: string,
+  ) {
+    const data = await this.quizService.reopen(
+      req.course!.id,
+      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+    );
+    return { message: 'Mở lại đề kiểm tra thành công', data };
+  }
+
   /** Xóa đề kiểm tra (chỉ DRAFT) */
   @Delete(':quizId')
   @UseGuards(RolesGuard, CourseOwnerGuard)
@@ -176,6 +194,24 @@ export class QuizController {
       dto,
     );
     return { message: 'Thêm câu hỏi vào đề kiểm tra thành công', data };
+  }
+
+  /** Thay toàn bộ danh sách câu hỏi của đề trong một transaction (chỉ DRAFT) */
+  @Put(':quizId/questions')
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  async replaceQuestions(
+    @Req() req: RequestWithCourseContext,
+    @Param('quizId') quizIdParam: string,
+    @Body() dto: ReplaceQuizQuestionsDto,
+  ) {
+    const data = await this.quizService.replaceQuestions(
+      BigInt(req.user!.id),
+      req.course!.id,
+      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      dto,
+    );
+    return { message: 'Cập nhật danh sách câu hỏi của đề kiểm tra thành công', data };
   }
 
   /** Sửa điểm của câu hỏi trong đề (chỉ DRAFT) */

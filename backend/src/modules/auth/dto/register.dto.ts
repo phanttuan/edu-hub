@@ -1,6 +1,6 @@
 import {
   IsEmail,
-  IsEnum,
+  IsIn,
   IsNotEmpty,
   IsString,
   MinLength,
@@ -9,6 +9,16 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { UserRole } from '../../../generated/prisma/enums.js';
+
+/** Các vai trò được phép tự đăng ký (ADMIN chỉ do hệ thống cấp, không tự đăng ký) */
+export const SELF_REGISTER_ROLES = [UserRole.TEACHER, UserRole.STUDENT] as const;
+
+/** Quy tắc mật khẩu dùng chung cho đăng ký và đổi mật khẩu */
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 64;
+export const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/;
+export const PASSWORD_PATTERN_MESSAGE =
+  'Mật khẩu cần gồm chữ hoa, chữ thường và chữ số.';
 
 export class RegisterDto {
   @IsNotEmpty({ message: 'Họ và tên không được để trống.' })
@@ -27,17 +37,17 @@ export class RegisterDto {
 
   @IsNotEmpty({ message: 'Mật khẩu không được để trống.' })
   @IsString({ message: 'Mật khẩu phải là chuỗi ký tự.' })
-  @MinLength(8, {
+  @MinLength(PASSWORD_MIN_LENGTH, {
     message: 'Mật khẩu phải có tối thiểu 8 ký tự.',
   })
-  @MaxLength(64, { message: 'Mật khẩu không được vượt quá 64 ký tự.' })
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
-    message: 'Mật khẩu cần gồm chữ hoa, chữ thường và chữ số.',
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: 'Mật khẩu không được vượt quá 64 ký tự.' })
+  @Matches(PASSWORD_PATTERN, {
+    message: PASSWORD_PATTERN_MESSAGE,
   })
   password: string;
 
   @IsNotEmpty({ message: 'Vai trò người dùng không được để trống.' })
-  @IsEnum(UserRole, {
+  @IsIn(SELF_REGISTER_ROLES, {
     message: 'Vai trò người dùng phải là TEACHER hoặc STUDENT.',
   })
   role: UserRole;
