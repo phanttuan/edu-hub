@@ -11,6 +11,7 @@ import {
   AnnouncementService,
   buildAnnouncementEventKey,
 } from './announcement.service.js';
+import type { AnnouncementNotificationService } from './announcement-notification.js';
 
 describe('AnnouncementService', () => {
   const owner = { id: 10n, role: UserRole.TEACHER };
@@ -28,7 +29,7 @@ describe('AnnouncementService', () => {
     content: '<p>Thứ hai</p>',
   };
   let prisma: ReturnType<typeof makePrisma>;
-  let notifications: { createMany: ReturnType<typeof vi.fn> };
+  let notifications: AnnouncementNotificationService;
   let service: AnnouncementService;
 
   function makePrisma() {
