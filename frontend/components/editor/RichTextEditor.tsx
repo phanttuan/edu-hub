@@ -195,7 +195,7 @@ function ColorGrid({
 function TableSizePicker({ onPick }: { onPick: (rows: number, cols: number) => void }) {
   const [hover, setHover] = useState({ r: 0, c: 0 });
   return (
-    <div>
+    <div className="w-[142px] shrink-0">
       <div className="grid grid-cols-8 gap-0.5" onMouseLeave={() => setHover({ r: 0, c: 0 })}>
         {Array.from({ length: 64 }, (_, i) => {
           const r = Math.floor(i / 8) + 1;
@@ -205,6 +205,7 @@ function TableSizePicker({ onPick }: { onPick: (rows: number, cols: number) => v
             <button
               key={i}
               type="button"
+              aria-label={`Chèn bảng ${r} hàng ${c} cột`}
               onMouseEnter={() => setHover({ r, c })}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(r, c)}

@@ -73,6 +73,7 @@ import CourseHero, { type HeroStatusTone } from "./CourseHero";
 import CourseSkeleton from "./CourseSkeleton";
 import CourseGradebookTab from "./CourseGradebookTab";
 import StudentGradesView from "./StudentGradesView";
+import CourseAnnouncementsSection from "./CourseAnnouncementsSection";
 
 /** Một mục trong topic: bài học, bài tập hoặc đề kiểm tra, sắp theo orderIndex chung */
 type ModuleItem =
@@ -1396,6 +1397,13 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         {activeTab === "course" ? (
           <div>
+            <CourseAnnouncementsSection
+              key={courseId}
+              courseId={courseId}
+              currentUserId={currentUser?.id == null ? undefined : String(currentUser.id)}
+              canManage={isCourseOwner && !isArchived}
+              searchQuery={searchQuery}
+            />
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {editMode && role === "TEACHER" && (

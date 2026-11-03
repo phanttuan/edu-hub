@@ -63,7 +63,12 @@ async function main() {
     const used = await prisma.lesson.count({
       where: { OR: [{ content: { contains: img.public_id } }, { description: { contains: img.public_id } }] },
     });
-    if (used === 0) orphans.push(img);
+    if (used === 0) {
+      const usedByAnnouncements = await prisma.announcement.count({
+        where: { content: { contains: img.public_id } },
+      });
+      if (usedByAnnouncements === 0) orphans.push(img);
+    }
   }
 
   const totalKb = Math.round(orphans.reduce((acc, i) => acc + i.bytes, 0) / 1024);

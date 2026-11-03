@@ -32,6 +32,7 @@ describe('LearningContentService', () => {
       delete: ReturnType<typeof vi.fn>;
     };
     assignment: { findFirst: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
+    announcement: { findMany: ReturnType<typeof vi.fn> };
     lessonProgress: {
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
@@ -68,6 +69,7 @@ describe('LearningContentService', () => {
         delete: vi.fn(),
       },
       assignment: { findFirst: vi.fn(), count: vi.fn() },
+      announcement: { findMany: vi.fn().mockResolvedValue([]) },
       lessonProgress: {
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
@@ -328,6 +330,24 @@ describe('LearningContentService', () => {
       expect(prisma.lesson.delete).toHaveBeenCalled();
       expect(prisma.lesson.findMany).toHaveBeenCalledTimes(1);
       expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/1/a']);
+    });
+
+    it('xóa bài: giữ ảnh còn được thông báo sử dụng', async () => {
+      prisma.lesson.findUnique.mockResolvedValue({
+        id: 1000n,
+        content: img('shared'),
+        description: null,
+        module: { courseId },
+      });
+      prisma.announcement.findMany.mockResolvedValue([{ content: img('shared') }]);
+
+      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+
+      expect(prisma.announcement.findMany).toHaveBeenCalledWith({
+        where: { OR: [{ content: { contains: 'classroom-hub/content-images/1/shared' } }] },
+        select: { content: true },
+      });
+      expect(cloudinary.destroyContentImages).toHaveBeenCalledWith([]);
     });
 
     it('sửa bài: chỉ dọn ảnh bị gỡ khỏi nội dung, giữ ảnh còn dùng', async () => {
