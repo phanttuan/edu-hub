@@ -16,6 +16,9 @@ import {
 } from "@/lib/api/announcement-api";
 import { formatDateTime } from "@/lib/assignment-utils";
 import type { AnnouncementDto } from "@/lib/types/announcement";
+import { uploadContentImage } from "@/lib/api/learning-content-api";
+
+const PAGE_SIZE = 3;
 
 export default function CourseAnnouncementsSection({
   courseId,
@@ -40,7 +43,21 @@ export default function CourseAnnouncementsSection({
   const [content, setContent] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [imageUploads, setImageUploads] = useState(0);
+  const [expanded, setExpanded] = useState({ query: "", count: PAGE_SIZE });
   const pending = useRef(false);
+  const uploading = useRef(0);
+
+  async function uploadImage(file: File) {
+    uploading.current += 1;
+    setImageUploads(uploading.current);
+    try {
+      return await uploadContentImage(courseId, file);
+    } finally {
+      uploading.current -= 1;
+      setImageUploads(uploading.current);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -74,7 +91,7 @@ export default function CourseAnnouncementsSection({
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage || pending.current) return;
+    if (!canManage || pending.current || uploading.current) return;
     if (!title.trim()) {
       setError("Vui lòng nhập tiêu đề.");
       return;
@@ -141,6 +158,7 @@ export default function CourseAnnouncementsSection({
         .toLocaleLowerCase("vi")
         .includes(query),
   );
+  const visibleCount = expanded.query === query ? expanded.count : PAGE_SIZE;
 
   return (
     <section
@@ -190,7 +208,7 @@ export default function CourseAnnouncementsSection({
         </p>
       ) : (
         <div className="divide-y divide-slate-100">
-          {visible.map((item) => (
+          {visible.slice(0, visibleCount).map((item) => (
             <article key={item.id} className="p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <h3 className="break-words font-semibold text-slate-900">
@@ -250,6 +268,17 @@ export default function CourseAnnouncementsSection({
               />
             </article>
           ))}
+          {visible.length > visibleCount && (
+            <div className="p-3 text-center">
+              <button
+                type="button"
+                onClick={() => setExpanded({ query, count: visibleCount + PAGE_SIZE })}
+                className="rounded-lg px-4 py-2 text-sm font-semibold text-[#0f6cbf] hover:bg-blue-50"
+              >
+                Xem thêm ({visible.length - visibleCount} thông báo)
+              </button>
+            </div>
+          )}
         </div>
       )}
       {error && !modal && (
@@ -262,7 +291,7 @@ export default function CourseAnnouncementsSection({
           <Modal
             open
             onClose={() => {
-              if (!pending.current) setModal(null);
+              if (!pending.current && !uploading.current) setModal(null);
             }}
             title={
               modal.announcement ? "Chỉnh sửa thông báo" : "Đăng thông báo"
@@ -271,13 +300,13 @@ export default function CourseAnnouncementsSection({
           >
             <form
               onSubmit={save}
-              className="max-h-[75vh] space-y-4 overflow-y-auto"
+              className="max-h-[75vh] space-y-4 overflow-y-auto text-slate-900"
             >
               <fieldset disabled={busy} className="space-y-4">
                 <div>
                   <label
                     htmlFor="announcement-title"
-                    className="mb-1.5 block text-sm font-semibold"
+                    className="mb-1.5 block text-sm font-semibold text-slate-800"
                   >
                     Tiêu đề *
                   </label>
@@ -294,11 +323,11 @@ export default function CourseAnnouncementsSection({
                 <div role="group" aria-labelledby="announcement-content-label">
                   <p
                     id="announcement-content-label"
-                    className="mb-1.5 text-sm font-semibold"
+                    className="mb-1.5 text-sm font-semibold text-slate-800"
                   >
                     Nội dung *
                   </p>
-                  <RichTextEditor value={content} onChange={setContent} />
+                  <RichTextEditor value={content} onChange={setContent} onUploadImage={uploadImage} />
                 </div>
               </fieldset>
               {error && (
@@ -309,7 +338,7 @@ export default function CourseAnnouncementsSection({
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || imageUploads > 0}
                   onClick={() => setModal(null)}
                   className="rounded-lg border border-slate-200 px-4 py-2 text-sm"
                 >
@@ -317,10 +346,12 @@ export default function CourseAnnouncementsSection({
                 </button>
                 <button
                   type="submit"
-                  disabled={busy || !canManage}
+                  disabled={busy || imageUploads > 0 || !canManage}
                   className="rounded-lg bg-[#0f6cbf] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
-                  {busy
+                  {imageUploads > 0
+                    ? "Đang tải ảnh..."
+                    : busy
                     ? "Đang lưu..."
                     : modal.announcement
                       ? "Lưu thay đổi"

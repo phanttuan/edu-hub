@@ -75,15 +75,20 @@ export class LearningContentService {
   private async cleanupContentImages(candidates: Iterable<string>) {
     const ids = [...candidates];
     if (!ids.length) return;
-    // Một truy vấn lấy mọi bài còn chứa ít nhất một ảnh ứng viên, rồi đối chiếu từng ảnh trong bộ nhớ
+    // Giữ ảnh còn được bài học hoặc thông báo sử dụng, kể cả khi nội dung dùng chung một URL.
     const lessons = await this.prisma.lesson.findMany({
       where: {
         OR: ids.flatMap((id) => [{ content: { contains: id } }, { description: { contains: id } }]),
       },
       select: { content: true, description: true },
     });
+    const announcements = await this.prisma.announcement.findMany({
+      where: { OR: ids.map((id) => ({ content: { contains: id } })) },
+      select: { content: true },
+    });
     const stillUsed = (id: string) =>
-      lessons.some((l) => (l.content?.includes(id) ?? false) || (l.description?.includes(id) ?? false));
+      lessons.some((l) => (l.content?.includes(id) ?? false) || (l.description?.includes(id) ?? false)) ||
+      announcements.some((announcement) => announcement.content.includes(id));
     await this.cloudinary.destroyContentImages(ids.filter((id) => !stillUsed(id)));
   }
 
