@@ -10,6 +10,7 @@ import { SubmissionService } from './submission.service.js';
 import type { PrismaService } from '../../database/prisma.service.js';
 import type { CloudinaryService } from '../resource/cloudinary.service.js';
 import type { ResourceUploadService } from '../resource/resource-upload.service.js';
+import type { NotificationService } from '../notification/notification.service.js';
 import {
   ActivityStatus,
   CourseStatus,
@@ -27,6 +28,7 @@ const student = { id: studentId, fullName: 'Trần Thị Mai', email: 's1@x.vn',
 const openAssignment = {
   id: assignmentId,
   courseId,
+  title: 'Bài tập 1',
   maxScore: new Prisma.Decimal(10),
   status: ActivityStatus.PUBLISHED,
   openAt: new Date('2026-10-10T00:00:00.000Z'),
@@ -127,7 +129,7 @@ describe('SubmissionService', () => {
         delete: vi.fn().mockResolvedValue({ id: 77n }),
         count: vi.fn().mockResolvedValue(0),
       },
-      gradeHistory: { create: vi.fn() },
+      gradeHistory: { create: vi.fn().mockResolvedValue({ id: 501n }) },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     };
     cloudinary = {
@@ -377,6 +379,47 @@ describe('SubmissionService', () => {
       });
     });
 
+    it('chấm xong → báo GRADE_POSTED riêng cho sinh viên, khóa sự kiện theo bản ghi lịch sử', async () => {
+      const notifications = { createMany: vi.fn().mockResolvedValue(1) };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      await withNotifications.grade(courseId, assignmentId, 900n, 10n, gradeInput);
+
+      expect(notifications.createMany).toHaveBeenCalledTimes(1);
+      const arg = notifications.createMany.mock.calls[0][0];
+      expect(arg).toMatchObject({
+        recipientIds: [studentId],
+        courseId,
+        type: 'GRADE_POSTED',
+        title: 'Đã có điểm: Bài tập 1',
+        targetType: 'ASSIGNMENT',
+        targetId: assignmentId,
+      });
+      expect(arg.message).toContain('Điểm của bạn: 8.5/10');
+      expect(arg.message).toContain('Nhận xét: Tốt lắm');
+    });
+
+    it('lưu lại y nguyên điểm + nhận xét → không báo lại cho sinh viên (BR-EDU-211)', async () => {
+      const notifications = { createMany: vi.fn().mockResolvedValue(1) };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      prisma.grade.findUnique.mockResolvedValue({ id: 77n, score: new Prisma.Decimal(8.5), feedback: '<p>Tốt <b>lắm</b></p>' });
+      await withNotifications.grade(courseId, assignmentId, 900n, 10n, gradeInput);
+      expect(notifications.createMany).not.toHaveBeenCalled();
+
+      // Đổi điểm → có báo "Điểm đã được cập nhật"
+      await withNotifications.grade(courseId, assignmentId, 900n, 10n, { score: 9 });
+      expect(notifications.createMany).toHaveBeenCalledWith(expect.objectContaining({ title: 'Điểm đã được cập nhật: Bài tập 1' }));
+    });
+
     it('chấm lại: lịch sử lưu điểm cũ, lý do "Chấm lại"', async () => {
       prisma.grade.findUnique.mockResolvedValue({ id: 77n, score: { toFixed: () => '6.00' }, feedback: 'cũ' });
       await service.grade(courseId, assignmentId, 900n, 10n, { score: 9 });
@@ -422,6 +465,28 @@ describe('SubmissionService', () => {
 
       prisma.submission.findUnique.mockResolvedValue(submissionRow());
       await expect(service.ungrade(courseId, assignmentId, 900n)).rejects.toThrow(ConflictException);
+    });
+
+    it('bỏ chấm → thu hồi thông báo "Đã có điểm" của đúng sinh viên cho bài tập này', async () => {
+      const notifications = { retract: vi.fn().mockResolvedValue(1) };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      prisma.submission.findUnique.mockResolvedValue(submissionRow({ status: SubmissionStatus.GRADED }));
+      prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
+      prisma.grade.findUnique.mockResolvedValue({ id: 77n, score: new Prisma.Decimal(8), feedback: null });
+
+      await withNotifications.ungrade(courseId, assignmentId, 900n, 10n);
+
+      expect(notifications.retract).toHaveBeenCalledWith({
+        recipientId: studentId,
+        type: 'GRADE_POSTED',
+        targetType: 'ASSIGNMENT',
+        targetId: assignmentId,
+      });
     });
   });
 

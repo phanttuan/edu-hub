@@ -133,6 +133,14 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   const { course, setCourse, loading, error: loadError, reload: reloadData } = useCourseContent(courseId);
   const coursePath = coursePathOf(role, courseId);
   const [activeTab, setActiveTab] = useState<CourseTab>(initialTab);
+  // Đang ở trang khóa học mà URL có ?tab mới (vd. bấm thông báo điểm) → mở tab đó.
+  // Trang cha xóa ?tab khỏi URL sau khi áp dụng (initialTab về "course"); lúc đó giữ nguyên tab đang xem,
+  // để lần bấm thông báo kế tiếp (?tab=grades lại) vẫn được nhận là thay đổi.
+  const [prevInitialTab, setPrevInitialTab] = useState<CourseTab>(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
+    if (initialTab !== "course") setActiveTab(initialTab);
+  }
   const [searchQuery, setSearchQuery] = useState("");
   const [activeNavId, setActiveNavId] = useState<string>("");
   // Mốc thời gian lúc mở trang để so với hạn nộp bài tập (không gọi Date.now() trong lúc render)

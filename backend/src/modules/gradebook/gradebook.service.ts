@@ -6,6 +6,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
 import {
   ActivityStatus,
   ActorType,
@@ -13,6 +15,7 @@ import {
   EnrollmentStatus,
   GradeCategory,
   GradingMethod,
+  NotificationType,
   SubmissionStatus,
   UserRole,
 } from '../../generated/prisma/enums.js';
@@ -78,6 +81,7 @@ export class GradebookService {
     private readonly prisma: PrismaService,
     // Tùy chọn để unit test cũ (new GradebookService(prisma)) vẫn chạy; dùng khi xóa điểm ghi đè đề kiểm tra
     @Optional() private readonly quizGradeSync?: QuizGradeSyncService,
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   /**
@@ -460,7 +464,7 @@ export class GradebookService {
     const reason = dto.reason?.trim() || DEFAULT_OVERRIDE_REASON;
 
     // Hai người cùng nhập điểm lần đầu cho một ô → người sau gặp trùng khóa: báo 409 rõ ràng thay vì lỗi 500
-    const saved = await this.prisma
+    const { grade: saved, historyId, isUpdate } = await this.prisma
       .$transaction(async (tx) => {
         const existing = await tx.grade.findUnique({
           where: { uk_grades_grade_item_student: { gradeItemId, studentId } },
@@ -496,8 +500,9 @@ export class GradebookService {
         });
   
         // Lịch sử: chỉ ghi khi điểm / nhận xét thật sự thay đổi (idempotent khi bấm lưu lại)
+        let historyId: bigint | null = null;
         if (!unchanged) {
-          await tx.gradeHistory.create({
+          ({ id: historyId } = await tx.gradeHistory.create({
             data: {
               gradeId: grade.id,
               gradeItemId,
@@ -510,7 +515,8 @@ export class GradebookService {
               actorId: viewer.id,
               reason,
             },
-          });
+            select: { id: true },
+          }));
         }
   
         if (item.assignment) {
@@ -519,7 +525,7 @@ export class GradebookService {
             data: { status: SubmissionStatus.GRADED },
           });
         }
-        return grade;
+        return { grade, historyId, isUpdate: existing !== null };
       })
       .catch((err: unknown) => {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -527,6 +533,27 @@ export class GradebookService {
         }
         throw err;
       });
+
+    // Điểm thay đổi thật sự → báo cho sinh viên (lưu lại y nguyên thì không báo)
+    const activity = item.assignment
+      ? { kind: 'ASSIGNMENT' as const, id: item.assignment.id, title: item.assignment.title }
+      : item.quiz
+        ? { kind: 'QUIZ' as const, id: item.quiz.id, title: item.quiz.title }
+        : null;
+    if (historyId !== null && activity) {
+      await this.notifications?.createMany({
+        recipientIds: [studentId],
+        courseId,
+        ...NotificationMessages.gradePosted({
+          gradeHistoryId: historyId,
+          activity,
+          score: saved.score,
+          maxScore: item.maxScore,
+          isUpdate,
+          feedback: saved.feedback,
+        }),
+      });
+    }
 
     return {
       gradeItemId: gradeItemId.toString(),
@@ -647,6 +674,16 @@ export class GradebookService {
         await this.quizGradeSync.syncStudentGrade(item.quiz.id, studentId, tx);
       }
     });
+
+    // Điểm đã bị xóa → thu hồi thông báo điểm cũ (đề kiểm tra quay về điểm tự chấm, sinh viên xem tại trang đề)
+    const activity = item.assignment
+      ? { targetType: 'ASSIGNMENT' as const, targetId: item.assignment.id }
+      : item.quiz
+        ? { targetType: 'QUIZ' as const, targetId: item.quiz.id }
+        : null;
+    if (activity) {
+      await this.notifications?.retract({ recipientId: studentId, type: NotificationType.GRADE_POSTED, ...activity });
+    }
 
     return this.getGradeHistory(courseId, viewer, gradeItemId, studentId);
   }

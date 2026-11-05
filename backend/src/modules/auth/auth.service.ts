@@ -6,8 +6,10 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { NotificationService } from '../notification/notification.service.js';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import bcrypt from 'bcrypt';
@@ -79,6 +81,8 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly mailService: MailService,
+    // Ngắt kết nối thông báo realtime khi đăng xuất (tùy chọn để không phụ thuộc cứng vào module thông báo)
+    @Optional() private readonly notifications?: NotificationService,
   ) {
     this.isProduction =
       this.configService.get<string>('NODE_ENV') === 'production';
@@ -895,6 +899,10 @@ export class AuthService {
             `[AuthService] Logout của user ${resolvedUserId} không kèm refresh token, chỉ xóa cookie.`,
           );
         }
+
+        // Ngắt socket thông báo của người dùng: tab dùng chung cookie vừa xóa không nối lại được,
+        // thiết bị khác còn phiên hợp lệ tự làm mới token rồi nối lại (BR-EDU-209)
+        this.notifications?.disconnectUser(resolvedUserId);
 
         // Tự động dọn dẹp các token rác đã hết hạn hoặc đã thu hồi lâu ngày (Housekeeping ngầm)
         this.prisma.refreshToken

@@ -118,6 +118,8 @@ enum NotificationType {
   GRADE_POSTED
   ANNOUNCEMENT_NEW
   SYSTEM_ALERT
+  LESSON_NEW
+  EVENT_NEW
 }
 
 enum EventSource {
@@ -204,6 +206,7 @@ model Course {
   announcements        Announcement[]
   calendarEvents       CalendarEvent[] @relation("CourseCalendarEvents")
   taggedPersonalEvents CalendarEvent[] @relation("PersonalTaggedCalendarEvents")
+  notifications        Notification[]
 
   @@map("courses")
 }
@@ -630,6 +633,8 @@ model Announcement {
 model Notification {
   id          BigInt           @id @default(autoincrement())
   recipientId BigInt           @map("recipient_id")
+  // Khóa học nguồn — để lọc / nhóm thông báo theo khóa học; NULL với thông báo hệ thống
+  courseId    BigInt?          @map("course_id")
   eventKey    String           @map("event_key") @db.Uuid
   type        NotificationType
   title       String           @db.VarChar(255)
@@ -639,9 +644,16 @@ model Notification {
   readAt      DateTime?        @map("read_at") @db.Timestamptz(6)
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  recipient User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  recipient User    @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  course    Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@unique([recipientId, eventKey], name: "uk_notifications_recipient_event")
+  @@index([recipientId, id(sort: Desc)], map: "idx_notifications_recipient_latest")
+  @@index([recipientId, readAt], map: "idx_notifications_recipient_unread")
+  // Sửa / thu hồi thông báo theo sự kiện nguồn và xóa dây chuyền khi xóa khóa học
+  @@index([eventKey], map: "idx_notifications_event_key")
+  @@index([targetType, targetId], map: "idx_notifications_target")
+  @@index([courseId], map: "idx_notifications_course")
   @@map("notifications")
 }
 

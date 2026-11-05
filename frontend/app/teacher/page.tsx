@@ -8,14 +8,13 @@ import StatCards from "./components/StatCards";
 import CourseList from "./components/CourseList";
 import { PendingAssignments, RecentResults } from "./components/AssignmentPanels";
 import SchedulePanel from "./components/SchedulePanel";
-import NotificationsPanel from "./components/NotificationsPanel";
+import RecentNotificationsCard from "../components/notifications/RecentNotificationsCard";
 import {
   CourseDetailModal,
   ConfirmStatusChangeModal,
   CreateCourseModal,
   EventDetailModal,
   GradeModal,
-  NotificationModal,
 } from "./components/TeacherModals";
 import {
   dashboardStats,
@@ -23,14 +22,12 @@ import {
   pendingAssignments,
   recentResults,
   scheduleEvents,
-  teacherNotifications,
   teacherProfile,
 } from "@/lib/mock/teacher-dashboard";
 import type {
   PendingAssignment,
   ScheduleEvent,
   TeacherClass,
-  TeacherNotification,
   TeacherProfile,
 } from "@/lib/types/teacher";
 import { fetchUserProfile } from "@/lib/api/user-api";
@@ -63,9 +60,6 @@ export default function TeacherDashboardPage() {
   } | null>(null);
   const [grading, setGrading] = useState<PendingAssignment | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<ScheduleEvent | null>(null);
-  const [selectedNoti, setSelectedNoti] = useState<TeacherNotification | null | undefined>(
-    undefined,
-  );
   const [toast, setToast] = useState("");
 
   const showToast = (msg: string) => {
@@ -230,11 +224,10 @@ export default function TeacherDashboardPage() {
       <div className={`flex min-h-screen flex-col transition-all duration-300 ease-in-out ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
         <TeacherTopbar
           profile={profile}
-          notifications={teacherNotifications}
+          audience="teacher"
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onMenu={() => setSidebarOpen(true)}
-          onOpenNotifications={() => setSelectedNoti(null)}
         />
 
         <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
@@ -279,11 +272,7 @@ export default function TeacherDashboardPage() {
                 onSelectEvent={setSelectedEvent}
                 onViewAll={() => setSelectedEvent(scheduleEvents[0])}
               />
-              <NotificationsPanel
-                items={teacherNotifications}
-                onViewAll={() => setSelectedNoti(null)}
-                onOpen={setSelectedNoti}
-              />
+              <RecentNotificationsCard audience="teacher" />
             </div>
           </div>
         </main>
@@ -315,13 +304,6 @@ export default function TeacherDashboardPage() {
         }}
       />
       <EventDetailModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />
-      {selectedNoti !== undefined && (
-        <NotificationModal
-          notification={selectedNoti}
-          all={teacherNotifications}
-          onClose={() => setSelectedNoti(undefined)}
-        />
-      )}
 
       {/* Toast */}
       {toast && (

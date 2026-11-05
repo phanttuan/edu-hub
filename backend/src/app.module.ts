@@ -22,6 +22,7 @@ import { QuizAttemptModule } from './modules/quiz-attempt/quiz-attempt.module.js
 import { CalendarModule } from './modules/calendar/calendar.module.js';
 import { GradebookModule } from './modules/gradebook/gradebook.module.js';
 import { AnnouncementModule } from './modules/announcement/announcement.module.js';
+import { NotificationModule } from './modules/notification/notification.module.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 
@@ -41,6 +42,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
     ]),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    NotificationModule,
     UserModule,
     MailModule,
     AuthModule,

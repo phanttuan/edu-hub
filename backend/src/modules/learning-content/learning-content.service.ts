@@ -4,7 +4,10 @@ import {
   NotFoundException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { UserRole, LessonStatus, LessonType, EnrollmentStatus, CourseStatus } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -45,7 +48,36 @@ export class LearningContentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
+    // Tùy chọn để unit test (new LearningContentService(prisma, cloudinary)) không phải truyền thêm
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
+
+  /**
+   * Báo cho sinh viên khi học liệu được xuất bản lần đầu (ẩn rồi xuất bản lại không báo lần nữa).
+   * Bỏ qua "Văn bản và phương tiện" (LABEL): chỉ là khối chữ / hình nằm ngay trên trang khóa học,
+   * không có trang riêng để mở nên báo chỉ gây nhiễu.
+   */
+  private async notifyLessonPublished(
+    courseId: bigint,
+    lesson: { id: bigint; type: LessonType; title: string; description: string | null; moduleId: bigint },
+  ) {
+    if (!this.notifications || lesson.type === LessonType.LABEL) return;
+    await this.notifications.notifyCourseStudents(courseId, await this.lessonNotification(lesson));
+  }
+
+  private async lessonNotification(lesson: {
+    id: bigint;
+    type: LessonType;
+    title: string;
+    description: string | null;
+    moduleId: bigint;
+  }) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: lesson.moduleId },
+      select: { title: true },
+    });
+    return NotificationMessages.lessonPublished({ ...lesson, moduleTitle: module?.title });
+  }
 
   // =========================================================================
   // HELPER PERMISSION CHECKS
@@ -434,7 +466,7 @@ export class LearningContentService {
     const initialStatus = dto.status ?? LessonStatus.DRAFT;
     const fields = buildLessonFields(dto.type, dto);
 
-    return this.prisma.lesson.create({
+    const created = await this.prisma.lesson.create({
       data: {
         moduleId,
         createdBy: userId,
@@ -447,6 +479,10 @@ export class LearningContentService {
       },
       include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
+    if (created.status === LessonStatus.PUBLISHED) {
+      await this.notifyLessonPublished(module.courseId, created);
+    }
+    return created;
   }
 
   async getLessonDetail(userId: bigint, role: UserRole, lessonId: bigint) {
@@ -555,6 +591,13 @@ export class LearningContentService {
         extractContentImageIds(updated.content, updated.description),
       ),
     );
+    if (lesson.status !== LessonStatus.PUBLISHED && updated.status === LessonStatus.PUBLISHED) {
+      await this.notifyLessonPublished(lesson.module.courseId, updated);
+    } else if (this.notifications && updated.status === LessonStatus.PUBLISHED && updated.type !== LessonType.LABEL) {
+      // Đã đăng mà đổi tên / mô tả / chủ đề → thông báo đã gửi hiển thị thông tin mới (không gửi thêm)
+      const m = await this.lessonNotification(updated);
+      await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
+    }
     return updated;
   }
 

@@ -4,10 +4,10 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   AnnouncementStatus,
@@ -26,6 +26,7 @@ import {
   ANNOUNCEMENT_NOTIFICATION_SERVICE,
   type AnnouncementNotificationService,
 } from './announcement-notification.js';
+import { buildNotificationEventKey } from '../notification/notification.constants.js';
 
 export interface AnnouncementViewer {
   id: bigint;
@@ -36,16 +37,19 @@ const includeAuthor = {
   author: { select: { id: true, fullName: true, avatarUrl: true } },
 };
 
+/** Tiêu đề / nội dung thông báo — cùng kiểu với các loại khác ("Bài tập mới: …", "Đề kiểm tra mới: …") */
+function announcementNotificationContent(a: { title: string; content: string }) {
+  return { title: `Thông báo lớp: ${a.title}`, message: htmlToPlainText(a.content) };
+}
+
 export function buildAnnouncementEventKey(id: bigint): string {
-  const bytes = createHash('sha256').update(`announcement:new:${id}`).digest();
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.subarray(0, 16).toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return buildNotificationEventKey(`announcement:new:${id}`);
 }
 
 @Injectable()
 export class AnnouncementService {
+  private readonly logger = new Logger(AnnouncementService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional()
@@ -140,19 +144,24 @@ export class AnnouncementService {
       include: includeAuthor,
     });
     if (this.notifications) {
-      const enrollments = await this.prisma.enrollment.findMany({
-        where: { courseId, status: EnrollmentStatus.ACTIVE },
-        select: { studentId: true },
-      });
-      await this.notifications.createMany({
-        recipientIds: enrollments.map(({ studentId }) => studentId),
-        eventKey: buildAnnouncementEventKey(announcement.id),
-        type: NotificationType.ANNOUNCEMENT_NEW,
-        title: announcement.title,
-        message: htmlToPlainText(announcement.content),
-        targetType: 'COURSE',
-        targetId: courseId,
-      });
+      // Thông báo lớp đã lưu thành công → lỗi khi gửi thông báo không được làm request lỗi theo
+      // (nếu không, giáo viên bấm đăng lại sẽ tạo thông báo lớp trùng)
+      try {
+        const enrollments = await this.prisma.enrollment.findMany({
+          where: { courseId, status: EnrollmentStatus.ACTIVE },
+          select: { studentId: true },
+        });
+        await this.notifications.createMany({
+          recipientIds: enrollments.map(({ studentId }) => studentId),
+          eventKey: buildAnnouncementEventKey(announcement.id),
+          type: NotificationType.ANNOUNCEMENT_NEW,
+          ...announcementNotificationContent(announcement),
+          targetType: 'COURSE',
+          targetId: courseId,
+        });
+      } catch (err) {
+        this.logger.error(`Không gửi được thông báo cho thông báo lớp #${announcement.id}: ${(err as Error).message}`);
+      }
     }
     return announcement;
   }
@@ -190,20 +199,31 @@ export class AnnouncementService {
     id: bigint,
     dto: UpdateAnnouncementDto,
   ) {
-    await this.requireEditable(viewer, courseId, id);
-    return this.prisma.announcement.update({
+    const before = await this.requireEditable(viewer, courseId, id);
+    const updated = await this.prisma.announcement.update({
       where: { id },
       data: this.cleanFields(dto),
       include: includeAuthor,
     });
+    // Sửa tiêu đề / nội dung → thông báo đã gửi hiển thị bản mới (không gửi thêm thông báo)
+    if (updated.title !== before.title || updated.content !== before.content) {
+      await this.notifications?.updateContent?.(
+        buildAnnouncementEventKey(id),
+        announcementNotificationContent(updated),
+      );
+    }
+    return updated;
   }
 
   async cancel(viewer: AnnouncementViewer, courseId: bigint, id: bigint) {
     await this.requireEditable(viewer, courseId, id);
-    return this.prisma.announcement.update({
+    const cancelled = await this.prisma.announcement.update({
       where: { id },
       data: { status: AnnouncementStatus.CANCELLED },
       include: includeAuthor,
     });
+    // Thông báo lớp đã hủy → thu hồi thông báo đã gửi để sinh viên không còn đọc nội dung cũ
+    await this.notifications?.retractEvent?.(buildAnnouncementEventKey(id));
+    return cancelled;
   }
 }

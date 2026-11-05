@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { AssignmentService } from './assignment.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import type { NotificationService } from '../notification/notification.service.js';
 import {
   ActivityStatus,
   GradeCategory,
@@ -507,6 +508,46 @@ describe('AssignmentService', () => {
         },
       });
       expect(result.status).toBe(ActivityStatus.PUBLISHED);
+    });
+
+    it('FR-EDU-102: xuất bản xong → báo ASSIGNMENT_NEW cho sinh viên của khóa học', async () => {
+      const notifications = { notifyCourseStudents: vi.fn().mockResolvedValue(3) };
+      const withNotifications = new AssignmentService(
+        prisma as unknown as PrismaService,
+        notifications as unknown as NotificationService,
+      );
+      prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
+      prisma.assignment.update.mockResolvedValue({ ...baseAssignment, status: ActivityStatus.PUBLISHED });
+
+      await withNotifications.publish(courseId, assignmentId);
+
+      expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(
+        courseId,
+        expect.objectContaining({
+          type: 'ASSIGNMENT_NEW',
+          title: `Bài tập mới: ${baseAssignment.title}`,
+          targetType: 'ASSIGNMENT',
+          targetId: assignmentId,
+        }),
+      );
+    });
+
+    it('gia hạn bài đã đăng → cập nhật nội dung thông báo đã gửi (không gửi thêm); bài nháp thì không', async () => {
+      const notifications = { updateContent: vi.fn().mockResolvedValue(3), notifyCourseStudents: vi.fn() };
+      const withNotifications = new AssignmentService(
+        prisma as unknown as PrismaService,
+        notifications as unknown as NotificationService,
+      );
+      const newDue = new Date('2026-12-15T16:59:00.000Z');
+      prisma.assignment.findUnique.mockResolvedValue({ ...baseAssignment, status: ActivityStatus.PUBLISHED });
+      prisma.assignment.update.mockResolvedValue({ ...baseAssignment, status: ActivityStatus.PUBLISHED, dueAt: newDue });
+      await withNotifications.update(teacherId, courseId, assignmentId, { dueAt: newDue.toISOString() });
+
+      expect(notifications.updateContent).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ message: expect.stringContaining('Hạn nộp 23:59 15/12/2026') }),
+      );
+      expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
     });
 
     it('should throw BadRequestException (400) when publishing assignment with dueAt <= openAt', async () => {

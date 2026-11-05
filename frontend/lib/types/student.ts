@@ -60,15 +60,6 @@ export interface StudentRecentScore {
   date: string;
 }
 
-export interface StudentNotif {
-  id: string;
-  title: string;
-  desc: string;
-  timeAgo: string;
-  unread: boolean;
-  tone: "red" | "purple" | "blue" | "orange" | "green";
-}
-
 export interface StudentDoc {
   id: string;
   title: string;
@@ -125,17 +116,6 @@ export interface AssignmentComment {
   author: string;
   time: string;
   text: string;
-}
-
-export interface StudentInboxItem {
-  id: string;
-  title: string;
-  desc: string;
-  timeAgo: string;
-  unread: boolean;
-  important: boolean;
-  category: "class" | "assignment" | "schedule" | "grade" | "system";
-  tone: "red" | "blue" | "green" | "purple" | "orange" | "yellow";
 }
 
 export type WeekEventType = "class" | "assignment" | "quiz" | "event";

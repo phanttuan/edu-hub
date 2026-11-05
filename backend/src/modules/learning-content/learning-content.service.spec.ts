@@ -7,6 +7,7 @@ import {
 import { LearningContentService } from './learning-content.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CloudinaryService } from '../resource/cloudinary.service.js';
+import type { NotificationService } from '../notification/notification.service.js';
 import { UserRole, LessonStatus, LessonType, EnrollmentStatus, CourseStatus } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 
@@ -417,6 +418,74 @@ describe('LearningContentService', () => {
         service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { moduleId: '200' }),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.lesson.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('thông báo bài học mới (LESSON_NEW)', () => {
+    const draftLesson = {
+      id: 1000n,
+      moduleId: 100n,
+      type: LessonType.PAGE,
+      title: 'Bài 1',
+      status: LessonStatus.DRAFT,
+      content: '<p>x</p>',
+      description: null,
+      externalUrl: null,
+      settings: null,
+      module: { courseId },
+    };
+    let notifications: { notifyCourseStudents: ReturnType<typeof vi.fn> };
+
+    beforeEach(() => {
+      notifications = { notifyCourseStudents: vi.fn().mockResolvedValue(1) };
+      service = new LearningContentService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        notifications as unknown as NotificationService,
+      );
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.module.findUnique.mockResolvedValue({ title: 'Tuần 1' });
+      prisma.lesson.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+        ...draftLesson,
+        ...data,
+      }));
+    });
+
+    it('nháp → xuất bản: báo cho sinh viên của khóa học', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(draftLesson);
+      await service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { status: LessonStatus.PUBLISHED });
+
+      expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(
+        courseId,
+        expect.objectContaining({
+          type: 'LESSON_NEW',
+          title: 'Bài học mới: Bài 1',
+          message: 'Giáo viên vừa đăng bài học mới trong chủ đề “Tuần 1”',
+          targetType: 'LESSON',
+          targetId: 1000n,
+        }),
+      );
+    });
+
+    it('"Văn bản và phương tiện" (LABEL) xuất bản → không báo (không có trang riêng để mở)', async () => {
+      prisma.lesson.findUnique.mockResolvedValue({ ...draftLesson, type: LessonType.LABEL });
+      prisma.lesson.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+        ...draftLesson,
+        type: LessonType.LABEL,
+        ...data,
+      }));
+      await service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { status: LessonStatus.PUBLISHED });
+      expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+    });
+
+    it('sửa bài đã xuất bản hoặc vẫn để nháp → không báo', async () => {
+      prisma.lesson.findUnique.mockResolvedValue({ ...draftLesson, status: LessonStatus.PUBLISHED });
+      await service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { title: 'Bài 1 (sửa)' });
+
+      prisma.lesson.findUnique.mockResolvedValue(draftLesson);
+      await service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { title: 'Bài 1 (nháp)' });
+
+      expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
     });
   });
 

@@ -1,0 +1,487 @@
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { PrismaService } from '../../database/prisma.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
+import {
+  ActivityStatus,
+  CalendarEventScope,
+  EnrollmentStatus,
+  LessonStatus,
+  NotificationType,
+  UserRole,
+} from '../../generated/prisma/enums.js';
+import { NotificationGateway } from './notification.gateway.js';
+import {
+  MESSAGE_MAX_LENGTH,
+  NotificationSocketEvent,
+  NotificationTarget,
+  type NotificationTargetType,
+  TITLE_MAX_LENGTH,
+  truncateText,
+} from './notification.constants.js';
+import type { QueryNotificationsDto } from './dto/query-notifications.dto.js';
+
+export interface NotificationViewer {
+  id: bigint;
+  role: UserRole;
+}
+
+export interface CreateNotificationsInput {
+  recipientIds: bigint[];
+  eventKey: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  targetType?: NotificationTargetType | null;
+  targetId?: bigint | null;
+  /** Khóa học nguồn; bỏ trống khi đích là COURSE thì lấy theo targetId */
+  courseId?: bigint | null;
+}
+
+/** Dữ liệu một thông báo trả cho client (REST và Socket.IO) — id dạng chuỗi để JSON không lỗi BigInt */
+export interface NotificationView {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  course: { id: string; name: string; courseCode: string } | null;
+  targetType: string | null;
+  targetId: string | null;
+  /** false khi đối tượng đích đã bị xóa / ẩn hoặc người nhận không còn trong khóa học (BR-EDU-142) */
+  targetAvailable: boolean;
+  isRead: boolean;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+const DEFAULT_PAGE_SIZE = 20;
+const VISIBLE_ACTIVITY = [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED];
+const COURSE_SELECT = { id: true, name: true, courseCode: true } as const;
+
+type NotificationRow = Prisma.NotificationGetPayload<{ include: { course: { select: typeof COURSE_SELECT } } }>;
+
+@Injectable()
+export class NotificationService {
+  private readonly logger = new Logger(NotificationService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly gateway?: NotificationGateway,
+  ) {}
+
+  // ───────────────────────── Tạo thông báo (gọi từ các module nghiệp vụ) ─────────────────────────
+
+  /**
+   * Lưu thông báo cho nhiều người nhận rồi đẩy realtime tới người đang kết nối.
+   * - Lưu DB trước, realtime sau: mất kết nối không làm mất thông báo (BR-EDU-145, BR-EDU-210).
+   * - skipDuplicates trên unique [recipientId, eventKey]: gửi lại cùng sự kiện không tạo bản trùng (BR-EDU-211).
+   * - Không ném lỗi: thao tác nghiệp vụ (xuất bản, chấm điểm…) đã thành công thì không bị hỏng vì lỗi thông báo.
+   * @returns số thông báo mới được tạo
+   */
+  async createMany(input: CreateNotificationsInput): Promise<number> {
+    const recipientIds = [...new Set(input.recipientIds.map((id) => id.toString()))].map((id) => BigInt(id));
+    if (recipientIds.length === 0) return 0;
+
+    const courseId =
+      input.courseId ?? (input.targetType === NotificationTarget.COURSE ? (input.targetId ?? null) : null);
+
+    try {
+      const created = await this.prisma.notification.createManyAndReturn({
+        data: recipientIds.map((recipientId) => ({
+          recipientId,
+          courseId,
+          eventKey: input.eventKey,
+          type: input.type,
+          title: truncateText(input.title, TITLE_MAX_LENGTH),
+          message: truncateText(input.message, MESSAGE_MAX_LENGTH),
+          targetType: input.targetType ?? null,
+          targetId: input.targetId ?? null,
+        })),
+        skipDuplicates: true,
+        include: { course: { select: COURSE_SELECT } },
+      });
+
+      for (const row of created) {
+        this.gateway?.emitToUser(row.recipientId, NotificationSocketEvent.NEW, this.toView(row, true));
+      }
+      return created.length;
+    } catch (err) {
+      this.logger.error(
+        `Không tạo được thông báo ${input.type} (eventKey=${input.eventKey}): ${(err as Error).message}`,
+        (err as Error).stack,
+      );
+      return 0;
+    }
+  }
+
+  /** Gửi thông báo cho mọi sinh viên đang học (enrollment ACTIVE) của khóa học */
+  async notifyCourseStudents(
+    courseId: bigint,
+    input: Omit<CreateNotificationsInput, 'recipientIds' | 'courseId'>,
+  ): Promise<number> {
+    try {
+      const enrollments = await this.prisma.enrollment.findMany({
+        where: { courseId, status: EnrollmentStatus.ACTIVE },
+        select: { studentId: true },
+      });
+      return await this.createMany({
+        ...input,
+        courseId,
+        recipientIds: enrollments.map((e) => e.studentId),
+      });
+    } catch (err) {
+      this.logger.error(`Không lấy được danh sách sinh viên khóa học ${courseId}: ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
+  /**
+   * Nội dung nguồn bị sửa (vd. giáo viên sửa thông báo lớp) → cập nhật tiêu đề / nội dung các thông báo
+   * của sự kiện đó, giữ nguyên trạng thái đã đọc; không tạo thông báo mới.
+   */
+  async updateContent(eventKey: string, content: { title: string; message: string }): Promise<number> {
+    const title = truncateText(content.title, TITLE_MAX_LENGTH);
+    const message = truncateText(content.message, MESSAGE_MAX_LENGTH);
+    // Chỉ đụng tới thông báo có nội dung khác → gọi ở mọi lần sửa nguồn mà không ghi / phát đồng bộ thừa
+    const where: Prisma.NotificationWhereInput = {
+      eventKey,
+      OR: [{ title: { not: title } }, { message: { not: message } }],
+    };
+    try {
+      const recipients = await this.recipientsOf(where);
+      if (recipients.length === 0) return 0;
+      const { count } = await this.prisma.notification.updateMany({ where, data: { title, message } });
+      await this.syncChanged(recipients);
+      return count;
+    } catch (err) {
+      this.logger.error(`Không cập nhật được thông báo eventKey=${eventKey}: ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
+  /**
+   * Thu hồi thông báo khi nội dung nguồn không còn đúng (hủy thông báo lớp, bỏ chấm / xóa điểm):
+   * xóa các thông báo khớp điều kiện và báo các client đang mở tải lại danh sách.
+   */
+  async retract(where: {
+    eventKey?: string;
+    recipientId?: bigint;
+    courseId?: bigint;
+    type?: NotificationType;
+    targetType?: NotificationTargetType;
+    targetId?: bigint;
+  }): Promise<number> {
+    if (!where.eventKey && where.targetId === undefined) return 0; // không bao giờ xóa diện rộng
+    try {
+      const filter: Prisma.NotificationWhereInput = {
+        ...(where.eventKey && { eventKey: where.eventKey }),
+        ...(where.recipientId !== undefined && { recipientId: where.recipientId }),
+        ...(where.courseId !== undefined && { courseId: where.courseId }),
+        ...(where.type && { type: where.type }),
+        ...(where.targetType && { targetType: where.targetType }),
+        ...(where.targetId !== undefined && { targetId: where.targetId }),
+      };
+      const recipients = await this.recipientsOf(filter);
+      if (recipients.length === 0) return 0;
+      const { count } = await this.prisma.notification.deleteMany({ where: filter });
+      await this.syncChanged(recipients);
+      return count;
+    } catch (err) {
+      this.logger.error(`Không thu hồi được thông báo: ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
+  /**
+   * Ngắt mọi kết nối realtime của một người dùng (vd. đăng xuất): tab / thiết bị dùng phiên đã thu hồi
+   * không nối lại được; thiết bị còn phiên hợp lệ tự làm mới token rồi nối lại.
+   */
+  disconnectUser(userId: bigint): void {
+    this.gateway?.disconnectUser(userId);
+  }
+
+  /** Thu hồi mọi thông báo của một sự kiện nghiệp vụ (vd. giáo viên hủy thông báo lớp) */
+  retractEvent(eventKey: string): Promise<number> {
+    return this.retract({ eventKey });
+  }
+
+  // ───────────────────────── API cho người nhận ─────────────────────────
+
+  async list(viewer: NotificationViewer, query: QueryNotificationsDto) {
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+    const where: Prisma.NotificationWhereInput = {
+      recipientId: viewer.id,
+      ...(query.status === 'unread' && { readAt: null }),
+      ...(query.type && { type: query.type }),
+      ...(query.courseId && { courseId: BigInt(query.courseId) }),
+      ...(query.before && { id: { lt: BigInt(query.before) } }),
+    };
+
+    const [rows, unreadCount] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        take: limit + 1,
+        include: { course: { select: COURSE_SELECT } },
+      }),
+      this.countUnread(viewer.id),
+    ]);
+
+    const page = rows.slice(0, limit);
+    const available = await this.resolveAvailability(viewer, page);
+    return {
+      items: page.map((row) => this.toView(row, available.has(row.id))),
+      nextCursor: rows.length > limit ? page[page.length - 1].id.toString() : null,
+      unreadCount,
+    };
+  }
+
+  /** Tổng quan: tổng số, số chưa đọc, số theo loại và theo khóa học (thanh bên của trang thông báo) */
+  async summary(viewer: NotificationViewer) {
+    const mine = { recipientId: viewer.id };
+    const [total, unreadCount, byTypeAll, byTypeUnread, byCourseAll, byCourseUnread] = await Promise.all([
+      this.prisma.notification.count({ where: mine }),
+      this.countUnread(viewer.id),
+      this.prisma.notification.groupBy({ by: ['type'], where: mine, _count: { _all: true } }),
+      this.prisma.notification.groupBy({ by: ['type'], where: { ...mine, readAt: null }, _count: { _all: true } }),
+      this.prisma.notification.groupBy({
+        by: ['courseId'],
+        where: { ...mine, courseId: { not: null } },
+        _count: { _all: true },
+        _max: { createdAt: true },
+      }),
+      this.prisma.notification.groupBy({
+        by: ['courseId'],
+        where: { ...mine, courseId: { not: null }, readAt: null },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const courseIds = byCourseAll.map((g) => g.courseId).filter((id): id is bigint => id !== null);
+    const courses = courseIds.length
+      ? await this.prisma.course.findMany({ where: { id: { in: courseIds } }, select: COURSE_SELECT })
+      : [];
+    const courseById = new Map(courses.map((c) => [c.id.toString(), c]));
+    const unreadByCourse = new Map(byCourseUnread.map((g) => [String(g.courseId), g._count._all]));
+    const unreadByType = new Map(byTypeUnread.map((g) => [g.type, g._count._all]));
+
+    return {
+      total,
+      unreadCount,
+      byType: byTypeAll.map((g) => ({
+        type: g.type,
+        count: g._count._all,
+        unreadCount: unreadByType.get(g.type) ?? 0,
+      })),
+      byCourse: byCourseAll
+        .flatMap((g) => {
+          const course = courseById.get(String(g.courseId));
+          if (!course) return [];
+          return [
+            {
+              course: { id: course.id.toString(), name: course.name, courseCode: course.courseCode },
+              count: g._count._all,
+              unreadCount: unreadByCourse.get(String(g.courseId)) ?? 0,
+              latestAt: g._max.createdAt,
+            },
+          ];
+        })
+        .sort((a, b) => (b.latestAt?.getTime() ?? 0) - (a.latestAt?.getTime() ?? 0)),
+    };
+  }
+
+  async unreadCount(viewer: NotificationViewer) {
+    return { unreadCount: await this.countUnread(viewer.id) };
+  }
+
+  /** Đánh dấu đã đọc / chưa đọc một thông báo của chính mình */
+  async setRead(viewer: NotificationViewer, id: bigint, read: boolean) {
+    const existing = await this.prisma.notification.findFirst({
+      where: { id, recipientId: viewer.id },
+      select: { id: true, readAt: true },
+    });
+    // Thông báo của người khác trả 404 như không tồn tại (BR-EDU-140)
+    if (!existing) throw new NotFoundException('Thông báo không tồn tại');
+
+    const unchanged = read ? existing.readAt !== null : existing.readAt === null;
+    const include = { course: { select: COURSE_SELECT } };
+    const row = unchanged
+      ? await this.prisma.notification.findUniqueOrThrow({ where: { id }, include })
+      : await this.prisma.notification.update({
+          where: { id },
+          data: { readAt: read ? new Date() : null },
+          include,
+        });
+
+    if (!unchanged) await this.syncUnreadCount(viewer.id);
+    const available = await this.resolveAvailability(viewer, [row]);
+    return this.toView(row, available.has(row.id));
+  }
+
+  /** Đánh dấu tất cả đã đọc — chỉ đổi readAt, không đổi nội dung (BR-EDU-144) */
+  async markAllRead(viewer: NotificationViewer) {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { recipientId: viewer.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+    if (count > 0) await this.syncUnreadCount(viewer.id);
+    return { updated: count, unreadCount: 0 };
+  }
+
+  /** Gỡ một thông báo khỏi danh sách của chính mình */
+  async remove(viewer: NotificationViewer, id: bigint) {
+    const { count } = await this.prisma.notification.deleteMany({ where: { id, recipientId: viewer.id } });
+    if (count === 0) throw new NotFoundException('Thông báo không tồn tại');
+    await this.syncUnreadCount(viewer.id);
+    return { id: id.toString() };
+  }
+
+  // ───────────────────────── Nội bộ ─────────────────────────
+
+  private countUnread(recipientId: bigint) {
+    return this.prisma.notification.count({ where: { recipientId, readAt: null } });
+  }
+
+  private async recipientsOf(where: Prisma.NotificationWhereInput): Promise<bigint[]> {
+    const rows = await this.prisma.notification.findMany({
+      where,
+      select: { recipientId: true },
+      distinct: ['recipientId'],
+    });
+    return rows.map((r) => r.recipientId);
+  }
+
+  /** Thông báo bị sửa / thu hồi từ phía nguồn → client của từng người nhận tải lại danh sách */
+  private async syncChanged(recipientIds: bigint[]) {
+    if (!this.gateway || recipientIds.length === 0) return;
+    // Một truy vấn cho cả lớp thay vì đếm lần lượt từng sinh viên
+    const unread = await this.prisma.notification.groupBy({
+      by: ['recipientId'],
+      where: { recipientId: { in: recipientIds }, readAt: null },
+      _count: { _all: true },
+    });
+    const unreadOf = new Map(unread.map((g) => [g.recipientId.toString(), g._count._all]));
+    for (const userId of recipientIds) {
+      this.gateway.emitToUser(userId, NotificationSocketEvent.SYNC, {
+        unreadCount: unreadOf.get(userId.toString()) ?? 0,
+        changed: true,
+      });
+    }
+  }
+
+  /** Báo số chưa đọc mới cho các tab / thiết bị khác của cùng người dùng */
+  private async syncUnreadCount(userId: bigint) {
+    if (!this.gateway) return;
+    try {
+      const unreadCount = await this.countUnread(userId);
+      this.gateway.emitToUser(userId, NotificationSocketEvent.SYNC, { unreadCount });
+    } catch (err) {
+      this.logger.warn(`Không đồng bộ được số chưa đọc của user ${userId}: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Xác định thông báo nào còn mở được đối tượng đích (BR-EDU-142):
+   * đích còn tồn tại, còn hiển thị với sinh viên, và sinh viên vẫn đang học khóa học đó.
+   * Gom truy vấn theo loại đích nên mỗi trang danh sách chỉ tốn vài truy vấn.
+   */
+  private async resolveAvailability(viewer: NotificationViewer, rows: NotificationRow[]): Promise<Set<bigint>> {
+    const idsOf = (type: string) => [
+      ...new Set(rows.filter((r) => r.targetType === type && r.targetId !== null).map((r) => r.targetId!)),
+    ];
+    const assignmentIds = idsOf(NotificationTarget.ASSIGNMENT);
+    const quizIds = idsOf(NotificationTarget.QUIZ);
+    const lessonIds = idsOf(NotificationTarget.LESSON);
+    const eventIds = idsOf(NotificationTarget.CALENDAR_EVENT);
+    const courseIds = [...new Set(rows.map((r) => r.courseId).filter((id): id is bigint => id !== null))];
+    const isStudent = viewer.role === UserRole.STUDENT;
+    const pickIds = (list: { id: bigint }[]) => list.map((x) => x.id.toString());
+
+    const [assignments, quizzes, lessons, events, reachableCourses] = await Promise.all([
+      assignmentIds.length
+        ? this.prisma.assignment
+            .findMany({
+              where: { id: { in: assignmentIds }, ...(isStudent && { status: { in: VISIBLE_ACTIVITY } }) },
+              select: { id: true },
+            })
+            .then(pickIds)
+        : [],
+      quizIds.length
+        ? this.prisma.quiz
+            .findMany({
+              where: { id: { in: quizIds }, ...(isStudent && { status: { in: VISIBLE_ACTIVITY } }) },
+              select: { id: true },
+            })
+            .then(pickIds)
+        : [],
+      lessonIds.length
+        ? this.prisma.lesson
+            .findMany({
+              where: { id: { in: lessonIds }, ...(isStudent && { status: LessonStatus.PUBLISHED }) },
+              select: { id: true },
+            })
+            .then(pickIds)
+        : [],
+      eventIds.length
+        ? this.prisma.calendarEvent
+            .findMany({
+              // Sự kiện phải vẫn là sự kiện khóa học; khóa học được kiểm tra khớp từng thông báo bên dưới
+              where: { id: { in: eventIds }, scope: CalendarEventScope.COURSE },
+              select: { id: true, courseId: true },
+            })
+            .then((list) => list.map((e) => `${e.id}@${e.courseId}`))
+        : [],
+      courseIds.length === 0
+        ? []
+        : isStudent
+          ? this.prisma.enrollment
+              .findMany({
+                where: { studentId: viewer.id, courseId: { in: courseIds }, status: EnrollmentStatus.ACTIVE },
+                select: { courseId: true },
+              })
+              .then((list) => list.map((e) => e.courseId.toString()))
+          : this.prisma.course.findMany({ where: { id: { in: courseIds } }, select: { id: true } }).then(pickIds),
+    ]);
+
+    // Id của các bảng khác nhau có thể trùng số → tra theo cặp (loại, id)
+    const reachableTargets = new Set<string>([
+      ...assignments.map((id) => `${NotificationTarget.ASSIGNMENT}:${id}`),
+      ...quizzes.map((id) => `${NotificationTarget.QUIZ}:${id}`),
+      ...lessons.map((id) => `${NotificationTarget.LESSON}:${id}`),
+      // Sự kiện chuyển sang khóa khác / thành lịch cá nhân → thông báo cũ của khóa trước không còn mở được
+      ...events.map((key) => `${NotificationTarget.CALENDAR_EVENT}:${key}`),
+      ...reachableCourses.map((id) => `${NotificationTarget.COURSE}:${id}`),
+    ]);
+    const courseOk = new Set(reachableCourses);
+
+    const result = new Set<bigint>();
+    for (const row of rows) {
+      if (row.courseId !== null && !courseOk.has(row.courseId.toString())) continue;
+      const key =
+        row.targetType === NotificationTarget.CALENDAR_EVENT
+          ? `${row.targetType}:${row.targetId}@${row.courseId}`
+          : `${row.targetType}:${row.targetId}`;
+      if (!row.targetType || row.targetId === null || reachableTargets.has(key)) {
+        result.add(row.id);
+      }
+    }
+    return result;
+  }
+
+  private toView(row: NotificationRow, targetAvailable: boolean): NotificationView {
+    return {
+      id: row.id.toString(),
+      type: row.type,
+      title: row.title,
+      message: row.message,
+      course: row.course
+        ? { id: row.course.id.toString(), name: row.course.name, courseCode: row.course.courseCode }
+        : null,
+      targetType: row.targetType,
+      targetId: row.targetId?.toString() ?? null,
+      targetAvailable,
+      isRead: row.readAt !== null,
+      readAt: row.readAt,
+      createdAt: row.createdAt,
+    };
+  }
+}

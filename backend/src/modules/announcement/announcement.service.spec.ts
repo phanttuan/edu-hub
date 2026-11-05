@@ -54,7 +54,11 @@ describe('AnnouncementService', () => {
 
   beforeEach(() => {
     prisma = makePrisma();
-    notifications = { createMany: vi.fn().mockResolvedValue(undefined) };
+    notifications = {
+      createMany: vi.fn().mockResolvedValue(undefined),
+      updateContent: vi.fn().mockResolvedValue(1),
+      retractEvent: vi.fn().mockResolvedValue(1),
+    };
     service = new AnnouncementService(
       prisma as unknown as PrismaService,
       notifications,
@@ -82,7 +86,7 @@ describe('AnnouncementService', () => {
       recipientIds: [20n],
       eventKey: buildAnnouncementEventKey(100n),
       type: 'ANNOUNCEMENT_NEW',
-      title: 'Lịch học',
+      title: 'Thông báo lớp: Lịch học',
       message: 'Thứ hai',
       targetType: 'COURSE',
       targetId: 1n,
@@ -154,6 +158,25 @@ describe('AnnouncementService', () => {
       expect.objectContaining({ data: { status: 'CANCELLED' } }),
     );
     expect(notifications.createMany).not.toHaveBeenCalled();
+  });
+
+  it('sửa nội dung → cập nhật thông báo đã gửi (không gửi mới); sửa y nguyên → không đụng thông báo', async () => {
+    prisma.announcement.update.mockResolvedValueOnce({ ...record, content: '<p>Chuyển sang thứ ba</p>' });
+    await service.update(owner, 1n, 100n, { content: '<p>Chuyển sang thứ ba</p>' });
+    expect(notifications.updateContent).toHaveBeenCalledWith(buildAnnouncementEventKey(100n), {
+      title: 'Thông báo lớp: Lịch học',
+      message: 'Chuyển sang thứ ba',
+    });
+
+    vi.mocked(notifications.updateContent!).mockClear();
+    await service.update(owner, 1n, 100n, { title: 'Lịch học' });
+    expect(notifications.updateContent).not.toHaveBeenCalled();
+    expect(notifications.createMany).not.toHaveBeenCalled();
+  });
+
+  it('hủy thông báo lớp → thu hồi thông báo đã gửi cho sinh viên', async () => {
+    await service.cancel(owner, 1n, 100n);
+    expect(notifications.retractEvent).toHaveBeenCalledWith(buildAnnouncementEventKey(100n));
   });
 
   it('rejects edits by a course owner who did not author the announcement', async () => {

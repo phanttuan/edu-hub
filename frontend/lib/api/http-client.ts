@@ -17,15 +17,22 @@ let refreshInFlight: Promise<boolean> | null = null;
  */
 export function refreshSession(): Promise<boolean> {
   if (!refreshInFlight) {
-    refreshInFlight = fetch(`${API_BASE_URL}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    })
-      .then((res) => res.ok)
-      .catch(() => false)
-      .finally(() => {
-        refreshInFlight = null;
-      });
+    const doRefresh = () =>
+      fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+        .then((res) => res.ok)
+        .catch(() => false);
+    // Tuần tự GIỮA CÁC TAB (Web Locks): nhiều tab cùng gửi một refresh token → request tới sau dùng token
+    // vừa bị xoay vòng, backend coi là token cũ và xóa cookie → đăng xuất mọi tab. Có khóa thì tab tới sau
+    // chờ tab trước xong rồi làm mới bằng cookie mới. Trình duyệt không hỗ trợ Web Locks → làm mới như cũ.
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    const run = async (): Promise<boolean> =>
+      locks ? await locks.request('classroom-hub:auth-refresh', doRefresh) : doRefresh();
+    refreshInFlight = run().finally(() => {
+      refreshInFlight = null;
+    });
   }
   return refreshInFlight;
 }

@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { seedNotifications } from './seed-notifications.js';
 
 const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:123456@localhost:5432/classroom_hub?schema=public';
 const adapter = new PrismaPg({ connectionString });
@@ -38,7 +39,14 @@ const prisma = new PrismaClient({ adapter });
 // node_modules/.cache (mỗi máy tự quản lý). Sửa seed.ts → máy khác pull về sẽ tự seed lại.
 // ==============================================================================
 const SEED_FILE = fileURLToPath(import.meta.url);
-const SEED_HASH = createHash('sha256').update(readFileSync(SEED_FILE, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
+// Băm cả file seed thông báo đi kèm → sửa dữ liệu mẫu ở bất kỳ file nào cũng tự nạp lại khi khởi động
+const SEED_HASH = createHash('sha256')
+  .update(
+    [SEED_FILE, join(dirname(SEED_FILE), 'seed-notifications.ts')]
+      .map((f) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n'))
+      .join('\n'),
+  )
+  .digest('hex');
 const SEED_STATE_PATH = join(dirname(SEED_FILE), '..', 'node_modules', '.cache', 'classroom-hub-seed.json');
 const DB_KEY = createHash('sha256').update(connectionString).digest('hex').slice(0, 16);
 
@@ -1284,6 +1292,10 @@ async function main() {
   const personalEventCount = await seedPersonalEvents(userIds);
   console.log(`✅ Lịch cá nhân: ${personalEventCount} sự kiện / việc cần làm`);
 
+  // Thông báo lớp + thông báo của sinh viên (CH-146), sinh từ dữ liệu các môn vừa tạo
+  const notif = await seedNotifications(prisma, COURSES.map((c) => c.code));
+  console.log(`✅ Thông báo: ${notif.announcements} thông báo lớp, ${notif.notifications} thông báo của sinh viên`);
+
   writeSeedState();
 
   console.log(`
@@ -1298,6 +1310,11 @@ async function main() {
   student3@classroomhub.edu.vn      STUDENT   Bị xóa khỏi WEBNC26A (test tham gia lại bằng mã)
   student4@classroomhub.edu.vn      STUDENT   Chưa ghi danh môn nào (test tham gia bằng mã)
   student5@classroomhub.edu.vn      STUDENT   Tài khoản bị KHÓA
+
+  Thông báo (chuông trên header): đăng nhập student1 / student2 — vài thông báo mới nhất còn "chưa đọc",
+  có đủ loại (bài tập, đề kiểm tra, học liệu, sự kiện, thông báo lớp, điểm), một sự kiện "Buổi học bù (đã hủy)"
+  để xem trạng thái "Nội dung không còn khả dụng"; student3 thấy thông báo WEBNC26A cũ không còn mở được
+  (đã bị xóa khỏi lớp). Test realtime: mở tab sinh viên, dùng tài khoản teacher đăng bài / chấm điểm ở tab khác.
 `);
 }
 

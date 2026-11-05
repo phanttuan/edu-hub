@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import TeacherTopbar from "../../teacher/components/TeacherTopbar";
-import { NotificationModal } from "../../teacher/components/TeacherModals";
 import StudentSidebar from "./StudentSidebar";
-import { studentInbox, studentProfile } from "@/lib/mock/student";
-import type { TeacherNotification, TeacherProfile } from "@/lib/types/teacher";
+import { studentProfile } from "@/lib/mock/student";
+import type { TeacherProfile } from "@/lib/types/teacher";
 import { fetchUserProfile } from "@/lib/api/user-api";
 import { useSidebar } from "@/lib/context/sidebar-context";
 
@@ -39,9 +38,6 @@ export default function StudentShell({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [selectedNoti, setSelectedNoti] = useState<TeacherNotification | null | undefined>(
-    undefined,
-  );
   // Khởi tạo từ hồ sơ đã tải ở trang trước → tên / avatar không nháy về mặc định khi chuyển trang
   const [loadedUser, setLoadedUser] = useState<TeacherProfile | null>(() => cachedStudentProfile);
   useEffect(() => {
@@ -115,19 +111,6 @@ export default function StudentShell({
     };
   }, [userProfile, loadedUser]);
 
-  const bellNotifs: TeacherNotification[] = useMemo(
-    () =>
-      studentInbox.slice(0, 5).map((n) => ({
-        id: n.id,
-        kind: "announcement" as const,
-        title: n.title,
-        description: n.desc,
-        timeAgo: n.timeAgo,
-        unread: n.unread,
-      })),
-    [],
-  );
-
   const { collapsed, toggleCollapse } = useSidebar();
 
   return (
@@ -144,11 +127,10 @@ export default function StudentShell({
       <div className={`flex min-h-screen flex-col transition-all duration-300 ease-in-out ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
         <TeacherTopbar
           profile={currentProfile}
-          notifications={bellNotifs}
+          audience="student"
           searchQuery={searchValue}
           onSearchChange={onSearchChange}
           onMenu={() => setSidebarOpen(true)}
-          onOpenNotifications={() => setSelectedNoti(null)}
           placeholder={searchPlaceholder}
           menuItems={[
             { label: "Cài đặt", href: "/student/settings" },
@@ -159,14 +141,6 @@ export default function StudentShell({
           {children}
         </main>
       </div>
-
-      {selectedNoti !== undefined && (
-        <NotificationModal
-          notification={selectedNoti}
-          all={bellNotifs}
-          onClose={() => setSelectedNoti(undefined)}
-        />
-      )}
     </div>
   );
 }

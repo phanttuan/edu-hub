@@ -49,6 +49,14 @@ export async function fetchCalendarEvents(params?: {
   return unwrap(res);
 }
 
+/** Chi tiết một sự kiện (mở từ thông báo "Sự kiện mới") */
+export async function fetchCalendarEvent(eventId: string): Promise<CalendarEventDto> {
+  const res = await apiFetch<ApiEnvelope<CalendarEventDto>>(`/calendar-events/${eventId}`, {
+    skipAuthRedirect: true,
+  });
+  return unwrap(res);
+}
+
 /** Giáo viên chủ khóa học: hoạt động có thể gắn vào sự kiện khóa học (nhóm theo topic) */
 export async function fetchLinkableActivities(courseId: string): Promise<LinkableActivityGroup[]> {
   const res = await apiFetch<ApiEnvelope<LinkableActivityGroup[]>>(
