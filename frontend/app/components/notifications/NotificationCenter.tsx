@@ -5,7 +5,7 @@ import { BellOff, CheckCheck, GraduationCap, Inbox, Loader2, Mail, MailOpen, Ref
 import { toast } from "@/app/components/common/Toast";
 import { fetchNotifications, fetchNotificationSummary } from "@/lib/api/notification-api";
 import {
-  dayGroupOf,
+  groupByDay,
   formatRelativeTime,
   NOTIFICATION_COPY,
   NOTIFICATION_TYPE_META,
@@ -186,14 +186,7 @@ export default function NotificationCenter({
     [items, q],
   );
 
-  const groups = useMemo(() => {
-    const map = new Map<string, NotificationItem[]>();
-    for (const n of visible) {
-      const key = dayGroupOf(n.createdAt, now);
-      map.set(key, [...(map.get(key) ?? []), n]);
-    }
-    return [...map.entries()];
-  }, [visible, now]);
+  const groups = useMemo(() => groupByDay(visible, now), [visible, now]);
 
   const typeCounts = useMemo(() => new Map(summary?.byType.map((t) => [t.type, t]) ?? []), [summary]);
   const typeFilters = NOTIFICATION_TYPE_ORDER.filter((t) => (typeCounts.get(t)?.count ?? 0) > 0 || filters.type === t);

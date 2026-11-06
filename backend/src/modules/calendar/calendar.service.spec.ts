@@ -108,7 +108,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         expect.objectContaining({
           type: 'EVENT_NEW',
           title: 'Sự kiện mới: Họp lớp đầu kỳ',
-          message: '16:00 28/10/2026 · Địa điểm: Phòng A101',
+          message: 'Thứ Tư 28/10/2026 · 16:00 · Địa điểm: Phòng A101',
           targetType: 'CALENDAR_EVENT',
           targetId: 100n,
         }),
@@ -228,7 +228,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         expect(notifications.retract).not.toHaveBeenCalled();
         expect(notifications.updateContent).toHaveBeenCalledWith(expect.any(String), {
           title: 'Sự kiện mới: Seminar',
-          message: '09:00 21/11/2026 – 10:00 21/11/2026',
+          message: 'Thứ Bảy 21/11/2026 · 09:00 – 10:00',
         });
       });
 

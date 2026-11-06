@@ -6,7 +6,7 @@ import { ArrowRight, BellOff } from "lucide-react";
 import { formatRelativeTime, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
 import { startNotifications, useNotificationState } from "@/lib/notifications/notification-store";
 import type { NotificationAudience } from "@/lib/types/notification";
-import { NotificationIcon, useOpenNotification } from "./NotificationRow";
+import { NotificationIcon, useOpenNotification, usePrefetchNotification } from "./NotificationRow";
 
 /** Ô "Thông báo mới" trên dashboard (FR-EDU-125) — vài thông báo gần nhất, cập nhật realtime */
 export default function RecentNotificationsCard({
@@ -21,6 +21,7 @@ export default function RecentNotificationsCard({
   const { recent, loaded, unreadCount } = useNotificationState();
   const now = useNow();
   const openNotification = useOpenNotification(audience);
+  const prefetchNotification = usePrefetchNotification(audience);
   const items = recent.slice(0, limit);
 
   useEffect(() => {
@@ -70,6 +71,8 @@ export default function RecentNotificationsCard({
               <button
                 type="button"
                 onClick={() => openNotification(item)}
+                onPointerEnter={() => prefetchNotification(item)}
+                onFocus={() => prefetchNotification(item)}
                 className="flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-slate-50"
               >
                 <NotificationIcon item={item} size="sm" />

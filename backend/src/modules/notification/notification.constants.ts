@@ -48,19 +48,54 @@ export const NotificationEventSeed = {
   gradePosted: (gradeHistoryId: bigint) => `grade:posted:${gradeHistoryId}`,
 };
 
-const VN_DATE_TIME = new Intl.DateTimeFormat('vi-VN', {
+const VN_PARTS = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
+  weekday: 'long',
   hour: '2-digit',
   minute: '2-digit',
+  hourCycle: 'h23',
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
 });
 
-/** "23:59 12/11/2026" — giờ Việt Nam, dùng trong nội dung thông báo */
+/** Các thành phần ngày giờ theo giờ Việt Nam (máy chủ chạy ở múi giờ nào cũng ra đúng) */
+function vnParts(date: Date) {
+  const p = Object.fromEntries(VN_PARTS.formatToParts(date).map((x) => [x.type, x.value]));
+  // "thứ tư" / "chủ nhật" → "Thứ Tư" / "Chủ nhật"
+  const weekday = String(p.weekday).replace(/^thứ/i, 'Thứ').replace(/^chủ nhật/i, 'Chủ nhật');
+  const capitalized = weekday.replace(/^Thứ (S)/, (_, c: string) => `Thứ ${c.toUpperCase()}`);
+  return { weekday: capitalized, day: p.day, month: p.month, year: p.year, time: `${p.hour}:${p.minute}` };
+}
+
+/** "Thứ Sáu 20/11/2026" */
+export function formatVnDate(date: Date): string {
+  const p = vnParts(date);
+  return `${p.weekday} ${p.day}/${p.month}/${p.year}`;
+}
+
+/** "08:00" */
+export function formatVnTime(date: Date): string {
+  return vnParts(date).time;
+}
+
+/** "23:59, Thứ Sáu 20/11/2026" — giờ trước, ngày sau, ngăn bằng dấu phẩy cho dễ đọc */
 export function formatVnDateTime(date: Date): string {
-  const parts = Object.fromEntries(VN_DATE_TIME.formatToParts(date).map((p) => [p.type, p.value]));
-  return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}/${parts.year}`;
+  return `${formatVnTime(date)}, ${formatVnDate(date)}`;
+}
+
+/**
+ * Khoảng thời gian dễ đọc:
+ * - cùng ngày: "Thứ Tư 18/11/2026 · 08:00 – 11:00" (không lặp lại ngày)
+ * - không có thời lượng: "Thứ Tư 18/11/2026 · 08:00"
+ * - khác ngày: "Từ 08:00, Thứ Tư 18/11/2026 đến 11:00, Thứ Năm 19/11/2026"
+ */
+export function formatVnRange(start: Date, end: Date): string {
+  if (end.getTime() <= start.getTime()) return `${formatVnDate(start)} · ${formatVnTime(start)}`;
+  if (formatVnDate(start) === formatVnDate(end)) {
+    return `${formatVnDate(start)} · ${formatVnTime(start)} – ${formatVnTime(end)}`;
+  }
+  return `Từ ${formatVnDateTime(start)} đến ${formatVnDateTime(end)}`;
 }
 
 /** Điểm hiển thị gọn: bỏ số 0 thừa (8.50 → 8.5, 10.00 → 10) */

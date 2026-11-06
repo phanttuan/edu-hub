@@ -133,6 +133,16 @@ export function dayGroupOf(iso: string, now: number): string {
   return `${WEEKDAYS[date.getDay()]}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}${sameYear ? "" : `/${date.getFullYear()}`}`;
 }
 
+/** Chia danh sách (đã sắp mới nhất trước) thành các nhóm theo ngày, giữ đúng thứ tự */
+export function groupByDay<T extends { createdAt: string }>(items: T[], now: number): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = dayGroupOf(item.createdAt, now);
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return [...groups.entries()];
+}
+
 /** Thời điểm hiện tại, tự cập nhật mỗi phút để "x phút trước" luôn đúng */
 export function useNow(intervalMs = MINUTE): number {
   const [now, setNow] = useState(() => Date.now());

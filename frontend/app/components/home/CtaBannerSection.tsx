@@ -10,7 +10,7 @@ export default function CtaBannerSection() {
   return (
     <section
       id="cta"
-      className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 w-full relative overflow-hidden bg-sky-100 min-h-[360px] sm:min-h-[380px] lg:min-h-[400px] mb-16 sm:mb-20 lg:mb-24 flex items-center justify-center"
+      className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 w-full relative overflow-hidden bg-sky-100 min-h-[360px] sm:min-h-[380px] lg:min-h-[400px] flex items-center justify-center"
     >
       {/* 1. Panoramic Background Image - Trải ngang hẳn ra 2 bên (Edge-to-Edge), vuông góc 100% */}
       <div className="absolute inset-0 w-full h-full z-0 select-none pointer-events-none">

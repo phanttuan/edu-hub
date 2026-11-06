@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Ellipsis, Mail, MailOpen, Trash2 } from "lucide-react";
 import { toast } from "@/app/components/common/Toast";
+import { startNavigationProgress } from "@/app/components/common/NavigationProgress";
 import {
   formatFullTime,
   formatRelativeTime,
@@ -23,8 +24,33 @@ export function useOpenNotification(audience: NotificationAudience) {
     (item: NotificationItem) => {
       if (!item.isRead) void markNotificationRead(item, true).catch(() => undefined);
       const href = notificationHref(item, audience);
-      if (href) router.push(href);
-      else toast.info("Nội dung không còn khả dụng", "Nội dung này đã bị gỡ hoặc bạn không còn trong khóa học.");
+      if (!href) {
+        toast.info("Nội dung không còn khả dụng", "Nội dung này đã bị gỡ hoặc bạn không còn trong khóa học.");
+        return;
+      }
+      // Sang trang khác → hiện ngay thanh tiến trình (cùng trang, vd. chỉ đổi ?tab, thì trang đổi tức thì)
+      if (new URL(href, window.location.origin).pathname !== window.location.pathname) startNavigationProgress();
+      router.push(href);
+    },
+    [audience, router],
+  );
+}
+
+/** Đường dẫn đã tải trước trong phiên — không tải lại nhiều lần */
+const prefetched = new Set<string>();
+
+/**
+ * Tải trước trang đích của thông báo (mã trang + dữ liệu máy chủ) để lúc bấm chuyển trang gần như tức thì.
+ * Next.js chỉ tải trước ở bản production (next build + next start); khi chạy dev thì không có tác dụng.
+ */
+export function usePrefetchNotification(audience: NotificationAudience) {
+  const router = useRouter();
+  return useCallback(
+    (item: NotificationItem) => {
+      const href = notificationHref(item, audience);
+      if (!href || prefetched.has(href)) return;
+      prefetched.add(href);
+      router.prefetch(href);
     },
     [audience, router],
   );
@@ -77,6 +103,7 @@ export default function NotificationRow({
   showTypeChip?: boolean;
 }) {
   const meta = NOTIFICATION_TYPE_META[item.type] ?? NOTIFICATION_TYPE_META.SYSTEM_ALERT;
+  const prefetch = usePrefetchNotification(audience);
   const [menuOpen, setMenuOpen] = useState(false);
   /** Mở menu lên trên khi dòng nằm sát đáy màn hình / đáy khung cuộn (tránh menu bị che khuất) */
   const [openUp, setOpenUp] = useState(false);
@@ -116,6 +143,8 @@ export default function NotificationRow({
       <button
         type="button"
         onClick={() => onOpen(item)}
+        onPointerEnter={() => prefetch(item)}
+        onFocus={() => prefetch(item)}
         className={`flex w-full items-start gap-3 rounded-xl px-3 py-2.5 pr-12 text-left transition hover:bg-slate-100/80 focus-visible:bg-slate-100 focus-visible:outline-none ${
           item.isRead ? "" : "bg-blue-50/40"
         }`}
@@ -139,24 +168,26 @@ export default function NotificationRow({
               {item.message}
             </span>
           )}
-          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px]">
-            {showTypeChip && (
-              <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${meta.chip}`}>{meta.label}</span>
-            )}
-            {item.course && (
-              <span className="max-w-[180px] truncate font-semibold text-slate-500" title={item.course.name}>
-                {item.course.courseCode}
-              </span>
-            )}
-            {item.course && <span className="text-slate-300">·</span>}
+          {/* Bên trái: loại · mã khóa học · trạng thái; bên phải: thời gian (căn mép phải cho dễ nhìn) */}
+          <span className="mt-1 flex items-start justify-between gap-3 text-[11.5px]">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+              {showTypeChip && (
+                <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${meta.chip}`}>{meta.label}</span>
+              )}
+              {item.course && (
+                <span className="max-w-[180px] truncate font-semibold text-slate-500" title={item.course.name}>
+                  {item.course.courseCode}
+                </span>
+              )}
+              {unavailable && <span className="italic text-slate-400">Nội dung không còn khả dụng</span>}
+            </span>
             <time
               dateTime={item.createdAt}
               title={formatFullTime(item.createdAt)}
-              className={item.isRead ? "text-slate-400" : "font-semibold text-blue-600"}
+              className={`shrink-0 whitespace-nowrap ${item.isRead ? "text-slate-400" : "font-semibold text-blue-600"}`}
             >
               {formatRelativeTime(item.createdAt, now)}
             </time>
-            {unavailable && <span className="italic text-slate-400">· Nội dung không còn khả dụng</span>}
           </span>
         </span>
         {!item.isRead && (

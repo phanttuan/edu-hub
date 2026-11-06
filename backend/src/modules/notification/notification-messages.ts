@@ -4,6 +4,7 @@ import {
   buildNotificationEventKey,
   formatScore,
   formatVnDateTime,
+  formatVnRange,
   NotificationEventSeed,
   NotificationTarget,
 } from './notification.constants.js';
@@ -27,7 +28,7 @@ export const NotificationMessages = {
       eventKey: buildNotificationEventKey(NotificationEventSeed.assignmentPublished(a.id)),
       type: NotificationType.ASSIGNMENT_NEW,
       title: `Bài tập mới: ${a.title}`,
-      message: joinParts(`Hạn nộp ${formatVnDateTime(a.dueAt)}`, plain(a.description)),
+      message: joinParts(`Hạn nộp: ${formatVnDateTime(a.dueAt)}`, plain(a.description)),
       targetType: NotificationTarget.ASSIGNMENT,
       targetId: a.id,
     };
@@ -46,9 +47,9 @@ export const NotificationMessages = {
       type: NotificationType.QUIZ_NEW,
       title: `Đề kiểm tra mới: ${q.title}`,
       message: joinParts(
-        opensLater ? `Mở lúc ${formatVnDateTime(q.openAt)}` : 'Đã mở làm bài',
-        `Đóng lúc ${formatVnDateTime(q.dueAt)}`,
-        q.durationMinutes ? `Thời gian làm bài ${q.durationMinutes} phút` : null,
+        opensLater ? `Mở: ${formatVnDateTime(q.openAt)}` : 'Đang mở',
+        `Đóng: ${formatVnDateTime(q.dueAt)}`,
+        q.durationMinutes ? `Làm bài: ${q.durationMinutes} phút` : null,
       ),
       targetType: NotificationTarget.QUIZ,
       targetId: q.id,
@@ -95,12 +96,7 @@ export const NotificationMessages = {
       eventKey: buildNotificationEventKey(NotificationEventSeed.courseEventCreated(e.id)),
       type: NotificationType.EVENT_NEW,
       title: `Sự kiện mới: ${e.title}`,
-      message: joinParts(
-        e.endAt.getTime() > e.startAt.getTime()
-          ? `${formatVnDateTime(e.startAt)} – ${formatVnDateTime(e.endAt)}`
-          : formatVnDateTime(e.startAt),
-        e.location ? `Địa điểm: ${e.location}` : null,
-      ),
+      message: joinParts(formatVnRange(e.startAt, e.endAt), e.location ? `Địa điểm: ${e.location}` : null),
       targetType: NotificationTarget.CALENDAR_EVENT,
       targetId: e.id,
     };

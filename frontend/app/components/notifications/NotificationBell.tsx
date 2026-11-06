@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Bell, BellOff, CheckCheck, RefreshCw, X } from "lucide-react";
 import { toast } from "@/app/components/common/Toast";
 import { fetchNotifications } from "@/lib/api/notification-api";
-import { NOTIFICATION_COPY, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
+import { groupByDay, NOTIFICATION_COPY, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
 import {
   markAllNotificationsAsRead,
   onNotificationEvent,
@@ -16,7 +16,12 @@ import {
   useNotificationState,
 } from "@/lib/notifications/notification-store";
 import type { NotificationAudience, NotificationItem } from "@/lib/types/notification";
-import NotificationRow, { NotificationIcon, NotificationRowSkeleton, useOpenNotification } from "./NotificationRow";
+import NotificationRow, {
+  NotificationIcon,
+  NotificationRowSkeleton,
+  useOpenNotification,
+  usePrefetchNotification,
+} from "./NotificationRow";
 
 type Tab = "all" | "unread";
 const LIVE_POPUP_MS = 6000;
@@ -44,6 +49,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
   const panelId = useId();
   const now = useNow();
   const openNotification = useOpenNotification(audience);
+  const prefetchNotification = usePrefetchNotification(audience);
 
   useEffect(() => {
     startNotifications();
@@ -78,6 +84,8 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     if (next && tab === "unread") void loadUnread();
     // Mở dropdown → đưa focus vào tab đang chọn để dùng bàn phím ngay
     if (next) window.requestAnimationFrame(() => tabRefs.current[tab]?.focus());
+    // Tải trước trang đích của vài thông báo đầu (người dùng thường bấm ngay các mục này)
+    if (next) recent.slice(0, 6).forEach(prefetchNotification);
   };
 
   /** Mũi tên trái / phải (Home / End) chuyển giữa 2 tab theo chuẩn WAI-ARIA tabs */
@@ -270,11 +278,19 @@ export default function NotificationBell({ audience }: { audience: NotificationA
                 </p>
               </div>
             ) : (
-              <ul className="space-y-0.5">
-                {items.map((item) => (
-                  <NotificationRow key={item.id} item={item} audience={audience} now={now} onOpen={handleOpenItem} />
-                ))}
-              </ul>
+              // Chia theo ngày như trang Thông báo; tiêu đề nhóm dính ở đầu khi cuộn
+              groupByDay(items, now).map(([label, list]) => (
+                <section key={label} aria-label={label}>
+                  <h3 className="sticky top-0 z-[1] bg-white/95 px-3 pb-1 pt-2.5 text-[12.5px] font-bold text-slate-500 backdrop-blur-sm">
+                    {label}
+                  </h3>
+                  <ul className="space-y-0.5">
+                    {list.map((item) => (
+                      <NotificationRow key={item.id} item={item} audience={audience} now={now} onOpen={handleOpenItem} />
+                    ))}
+                  </ul>
+                </section>
+              ))
             )}
           </div>
 

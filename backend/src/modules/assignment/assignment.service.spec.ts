@@ -545,7 +545,7 @@ describe('AssignmentService', () => {
 
       expect(notifications.updateContent).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ message: expect.stringContaining('Hạn nộp 23:59 15/12/2026') }),
+        expect.objectContaining({ message: expect.stringContaining('Hạn nộp: 23:59, Thứ Ba 15/12/2026') }),
       );
       expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
     });
