@@ -17,6 +17,8 @@ import {
   UserRole,
 } from '../../generated/prisma/enums.js';
 import { QuizGradeSyncService } from '../quiz-attempt/quiz-grade-sync.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { aggregateAttemptScores } from '../quiz-attempt/quiz-grading.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -60,6 +62,7 @@ export class QuizService {
     // Tùy chọn để unit test cũ (new QuizService(prisma)) không phải truyền thêm
     @Optional() private readonly gradeSync?: QuizGradeSyncService,
     @Optional() private readonly attempts?: QuizAttemptService,
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   // =========================================================================
@@ -358,6 +361,18 @@ export class QuizService {
     if (gradingChanged && existing.status !== ActivityStatus.DRAFT) {
       await this.gradeSync?.resyncQuizGrades(quizId);
     }
+
+    // Đề đã đăng mà đổi tên / giờ mở / hạn đóng / thời lượng → cập nhật thông báo đã gửi (không gửi thêm)
+    if (this.notifications && existing.status !== ActivityStatus.DRAFT) {
+      const quiz = await this.prisma.quiz.findUnique({
+        where: { id: quizId },
+        select: { id: true, title: true, openAt: true, dueAt: true, durationMinutes: true },
+      });
+      if (quiz) {
+        const m = NotificationMessages.quizPublished(quiz);
+        await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
+      }
+    }
     return result;
   }
 
@@ -396,7 +411,7 @@ export class QuizService {
     }
     const totalMaxScore = sumScores(questions);
 
-    return this.prisma.$transaction(async (tx) => {
+    const published = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.quiz.update({
         where: { id: quizId },
         data: {
@@ -426,6 +441,10 @@ export class QuizService {
         gradeItem: gradeItemId !== undefined ? { id: gradeItemId } : null,
       });
     });
+
+    // FR-EDU-102: báo cho sinh viên sau khi transaction đã commit (chỉ lần xuất bản đầu tiên)
+    await this.notifications?.notifyCourseStudents(courseId, NotificationMessages.quizPublished(existing));
+    return published;
   }
 
   /** Đóng đề PUBLISHED → CLOSED. */

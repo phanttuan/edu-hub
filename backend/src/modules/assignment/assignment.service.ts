@@ -4,7 +4,10 @@ import {
   ConflictException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   ActivityStatus,
@@ -40,7 +43,11 @@ function formatScore(
 
 @Injectable()
 export class AssignmentService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Tùy chọn để unit test (new AssignmentService(prisma)) không phải truyền thêm
+    @Optional() private readonly notifications?: NotificationService,
+  ) {}
 
   /**
    * Tạo bài tập mới ở trạng thái DRAFT kèm GradeItem (category: ASSIGNMENT) trong cùng transaction
@@ -392,6 +399,7 @@ export class AssignmentService {
         return updatedAssignment;
       });
 
+      await this.refreshPublishedNotification(updated);
       return this.formatAssignment(updated);
     }
 
@@ -400,7 +408,21 @@ export class AssignmentService {
       data: dataToUpdate,
     });
 
+    await this.refreshPublishedNotification(updated);
     return this.formatAssignment(updated);
+  }
+
+  /** Bài đã đăng mà đổi tên / hạn nộp / mô tả → thông báo đã gửi hiển thị thông tin mới (không gửi thêm) */
+  private async refreshPublishedNotification(a: {
+    id: bigint;
+    title: string;
+    dueAt: Date;
+    description: string | null;
+    status: ActivityStatus;
+  }) {
+    if (!this.notifications || a.status === ActivityStatus.DRAFT) return;
+    const m = NotificationMessages.assignmentPublished(a);
+    await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
   }
 
   /**
@@ -435,7 +457,11 @@ export class AssignmentService {
       },
     });
 
-    // TODO (FR-EDU-102): Gửi thông báo cho sinh viên trong khóa học khi NotificationService được triển khai
+    // FR-EDU-102: báo cho sinh viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
+    await this.notifications?.notifyCourseStudents(
+      courseId,
+      NotificationMessages.assignmentPublished(updated),
+    );
 
     return this.formatAssignment(updated);
   }

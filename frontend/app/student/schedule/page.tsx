@@ -1,13 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import StudentShell from "../components/StudentShell";
 import GoogleCalendarView from "../../components/calendar/GoogleCalendarView";
 import { useCalendarCourses } from "../../components/calendar/useCalendarCourses";
+import { useFocusEventParam } from "../../components/calendar/useFocusEventParam";
+
+function ScheduleCalendar({ searchValue }: { searchValue: string }) {
+  const { courses, isLoading } = useCalendarCourses();
+  // ?event=<id>: mở thẳng sự kiện khi bấm từ thông báo
+  const [focusEventId, clearFocus] = useFocusEventParam();
+
+  return (
+    <GoogleCalendarView
+      role="STUDENT"
+      courses={courses}
+      isLoadingCourses={isLoading}
+      externalSearchQuery={searchValue}
+      focusEventId={focusEventId}
+      onFocusHandled={clearFocus}
+    />
+  );
+}
 
 export default function StudentSchedulePage() {
   const [searchValue, setSearchValue] = useState("");
-  const { courses, isLoading } = useCalendarCourses();
 
   return (
     <StudentShell
@@ -16,7 +33,9 @@ export default function StudentSchedulePage() {
       onSearchChange={setSearchValue}
       searchPlaceholder="Tìm kiếm sự kiện, môn học..."
     >
-      <GoogleCalendarView role="STUDENT" courses={courses} isLoadingCourses={isLoading} externalSearchQuery={searchValue} />
+      <Suspense fallback={null}>
+        <ScheduleCalendar searchValue={searchValue} />
+      </Suspense>
     </StudentShell>
   );
 }

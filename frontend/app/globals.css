@@ -392,6 +392,13 @@ input::-webkit-credentials-auto-fill-button {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Thanh tiến trình chuyển trang (components/common/NavigationProgress.tsx): chạy nhanh rồi chậm dần, dừng ở 90% */
+@keyframes navProgress {
+  0% { width: 0; }
+  20% { width: 45%; }
+  100% { width: 90%; }
+}
+
 /* ==========================================================================
    CON TRỎ CHUỘT
    Tailwind v4 đặt cursor: default cho <button> → mọi phần tử bấm được hiện bàn tay.

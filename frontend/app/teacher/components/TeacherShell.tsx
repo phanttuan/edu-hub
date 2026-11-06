@@ -3,15 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import TeacherSidebar from "./TeacherSidebar";
 import TeacherTopbar from "./TeacherTopbar";
-import { NotificationModal } from "./TeacherModals";
-import { teacherNotifications, teacherProfile } from "@/lib/mock/teacher-dashboard";
-import type { TeacherNotification, TeacherProfile } from "@/lib/types/teacher";
+import { teacherProfile } from "@/lib/mock/teacher-dashboard";
+import type { TeacherProfile } from "@/lib/types/teacher";
 import { fetchUserProfile } from "@/lib/api/user-api";
 import { useSidebar } from "@/lib/context/sidebar-context";
 
 /**
  * Shell dùng chung cho mọi trang /teacher/*.
- * Giữ sidebar + topbar + popup thông báo đồng nhất,
+ * Giữ sidebar + topbar (kèm chuông thông báo) đồng nhất,
  * trang con chỉ cần truyền nội dung + placeholder search.
  */
 /** Hồ sơ người dùng đã tải, giữ giữa các lần chuyển trang (chỉ tồn tại phía client) */
@@ -40,9 +39,6 @@ export default function TeacherShell({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [selectedNoti, setSelectedNoti] = useState<TeacherNotification | null | undefined>(
-    undefined,
-  );
   // Khởi tạo từ hồ sơ đã tải ở trang trước → tên / avatar không nháy về mặc định khi chuyển trang
   const [loadedUser, setLoadedUser] = useState<TeacherProfile>(() => cachedTeacherProfile ?? teacherProfile);
   useEffect(() => {
@@ -124,11 +120,10 @@ export default function TeacherShell({
       <div className={`flex min-h-screen flex-col transition-all duration-300 ease-in-out ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
         <TeacherTopbar
           profile={currentProfile}
-          notifications={teacherNotifications}
+          audience="teacher"
           searchQuery={searchValue}
           onSearchChange={onSearchChange}
           onMenu={() => setSidebarOpen(true)}
-          onOpenNotifications={() => setSelectedNoti(null)}
           placeholder={searchPlaceholder}
         />
         <main className={`page-enter mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
@@ -136,13 +131,6 @@ export default function TeacherShell({
         </main>
       </div>
 
-      {selectedNoti !== undefined && (
-        <NotificationModal
-          notification={selectedNoti}
-          all={teacherNotifications}
-          onClose={() => setSelectedNoti(undefined)}
-        />
-      )}
       {/* hidden input để giữ placeholder linh hoạt theo từng trang */}
       <span className="hidden" data-search-placeholder={searchPlaceholder} />
     </div>

@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import Image from "next/image";
+import FooterLogo from "./FooterLogo";
 
 export default function Footer() {
   return (
@@ -10,22 +10,9 @@ export default function Footer() {
         {/* Main 4-column Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-slate-800">
           
-          {/* Col 1: Brand & Slogan (2 cols) - Logo lấy đúng chuẩn như trên Header */}
+          {/* Col 1: Brand & Slogan (2 cols) — logo phiên bản nền tối, bấm để lên đầu trang */}
           <div className="lg:col-span-2 space-y-4">
-            <Link
-              href="/"
-              className="inline-flex items-center px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 transition-all shadow-sm w-fit"
-              aria-label="EduHub trang chủ"
-            >
-              <Image
-                src="/images/logo.webp"
-                alt="EduHub"
-                width={140}
-                height={36}
-                priority
-                className="h-7.5 w-auto object-contain"
-              />
-            </Link>
+            <FooterLogo />
 
             <p className="text-sm text-slate-300 max-w-sm leading-relaxed">
               Nền tảng hỗ trợ giáo viên xây dựng, cung cấp bài giảng và tổ chức đào tạo trực tuyến toàn diện, gắn kết người dạy và người học.

@@ -16,7 +16,6 @@ import type {
   ScheduleEvent,
   SidebarItem,
   TeacherClass,
-  TeacherNotification,
   TeacherProfile,
 } from "@/lib/types/teacher";
 
@@ -158,31 +157,6 @@ export const scheduleEvents: ScheduleEvent[] = [
     title: "Buổi học trực tuyến",
     className: "Cấu trúc dữ liệu và giải thuật",
     type: "live",
-  },
-];
-
-export const teacherNotifications: TeacherNotification[] = [
-  {
-    id: "noti-submission",
-    kind: "submission",
-    title: "Sinh viên đã nộp bài tập",
-    description: 'Có 5 sinh viên đã nộp bài tập "JavaScript cơ bản".',
-    timeAgo: "2 giờ trước",
-    unread: true,
-  },
-  {
-    id: "noti-web301",
-    kind: "announcement",
-    title: "Thông báo từ khóa học WEB301",
-    description: "Lịch học tuần này đã được cập nhật.",
-    timeAgo: "5 giờ trước",
-  },
-  {
-    id: "noti-reminder",
-    kind: "reminder",
-    title: "Nhắc nhở",
-    description: 'Hạn nộp bài tập "Python OOP" sắp đến hạn.',
-    timeAgo: "1 ngày trước",
   },
 ];
 

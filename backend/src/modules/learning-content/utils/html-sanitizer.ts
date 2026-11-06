@@ -53,8 +53,27 @@ export function sanitizeRichHtml(html: string | null | undefined): string {
   return sanitizeHtml(html, OPTIONS).trim();
 }
 
-/** Trích văn bản thuần (dùng làm tiêu đề tự động cho LABEL) */
+/** Thẻ khối / xuống dòng: thêm khoảng trắng phía sau để chữ của 2 đoạn liền kề không bị dính vào nhau */
+const BLOCK_BOUNDARY = /<\/(p|div|li|h[1-6]|blockquote|pre|tr|td|th)>|<br\s*\/?>/gi;
+
+/** sanitize-html mã hóa ký tự đặc biệt trong văn bản đầu ra (& → &amp;) → giải mã lại cho văn bản thuần */
+const ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&nbsp;': ' ',
+};
+
+/**
+ * Trích văn bản thuần (tiêu đề tự động cho LABEL, nội dung thông báo, kiểm tra nội dung rỗng…):
+ * bỏ thẻ, giữ ranh giới giữa các đoạn bằng khoảng trắng, giải mã ký tự đặc biệt, gộp khoảng trắng.
+ */
 export function htmlToPlainText(html: string | null | undefined): string {
   if (!html) return '';
-  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} }).replace(/\s+/g, ' ').trim();
+  return sanitizeHtml(html.replace(BLOCK_BOUNDARY, '$& '), { allowedTags: [], allowedAttributes: {} })
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENTITIES[m] ?? m)
+    .replace(/\s+/g, ' ')
+    .trim();
 }

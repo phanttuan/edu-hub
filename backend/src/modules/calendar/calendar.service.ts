@@ -4,8 +4,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
 import {
   ActivityStatus,
   AttemptStatus,
@@ -41,7 +44,11 @@ type EventWithRelations = Prisma.CalendarEventGetPayload<{ include: typeof EVENT
 
 @Injectable()
 export class CalendarService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Tùy chọn để unit test (new CalendarService(prisma)) không phải truyền thêm
+    @Optional() private readonly notifications?: NotificationService,
+  ) {}
 
   /**
    * Tính toán cặp (startAt, endAt) theo quy tắc:
@@ -435,7 +442,46 @@ export class CalendarService {
       include: EVENT_INCLUDE,
     });
 
+    // Sự kiện của khóa học → báo cho sinh viên; sự kiện cá nhân thì không
+    if (created.scope === CalendarEventScope.COURSE && created.courseId !== null) {
+      await this.notifications?.notifyCourseStudents(
+        created.courseId,
+        NotificationMessages.courseEventCreated(created),
+      );
+    }
+
     return this.formatEventResponse(created, viewer);
+  }
+
+  /**
+   * Xem một sự kiện (mở từ thông báo "Sự kiện mới"): người tạo với lịch cá nhân;
+   * giáo viên phụ trách / quản trị viên hoặc sinh viên đang học với sự kiện khóa học.
+   * Không có quyền → 404 để không lộ sự tồn tại.
+   */
+  async getEvent(viewer: CalendarViewer, eventId: bigint) {
+    const ev = await this.prisma.calendarEvent.findUnique({
+      where: { id: eventId },
+      include: EVENT_INCLUDE,
+    });
+    if (!ev) throw new NotFoundException('Sự kiện không tồn tại');
+
+    let canView = false;
+    if (ev.scope === CalendarEventScope.PERSONAL) {
+      canView = ev.createdBy === viewer.id;
+    } else if (ev.courseId !== null) {
+      if (viewer.role === UserRole.ADMIN) canView = true;
+      else if (viewer.role === UserRole.TEACHER) canView = ev.course?.ownerId === viewer.id;
+      else if (ev.course?.status !== CourseStatus.ARCHIVED) {
+        // Khớp với lịch của sinh viên: khóa đã lưu trữ không hiện sự kiện
+        const enrollment = await this.prisma.enrollment.findUnique({
+          where: { uk_enrollments_course_student: { courseId: ev.courseId, studentId: viewer.id } },
+          select: { status: true },
+        });
+        canView = enrollment?.status === EnrollmentStatus.ACTIVE;
+      }
+    }
+    if (!canView) throw new NotFoundException('Sự kiện không tồn tại');
+    return this.formatEventResponse(ev, viewer);
   }
 
   /**
@@ -858,7 +904,36 @@ export class CalendarService {
       include: EVENT_INCLUDE,
     });
 
+    await this.syncEventNotifications(existing, updated);
     return this.formatEventResponse(updated, viewer);
+  }
+
+  /**
+   * Sự kiện đổi phạm vi / khóa học sau khi tạo:
+   * - rời khóa học cũ (sang khóa khác hoặc thành lịch cá nhân) → thu hồi thông báo đã gửi cho khóa cũ;
+   * - trở thành sự kiện của một khóa học (từ lịch cá nhân hoặc từ khóa khác) → báo cho sinh viên khóa đó.
+   * Chỉ sửa giờ / nội dung trong cùng khóa thì không gửi thêm.
+   */
+  private async syncEventNotifications(
+    before: { scope: CalendarEventScope; courseId: bigint | null },
+    after: { id: bigint; scope: CalendarEventScope; courseId: bigint | null; title: string; startAt: Date; endAt: Date; location: string | null },
+  ) {
+    if (!this.notifications) return;
+    const wasCourse = before.scope === CalendarEventScope.COURSE && before.courseId !== null;
+    const isCourse = after.scope === CalendarEventScope.COURSE && after.courseId !== null;
+    const sameCourse = wasCourse && isCourse && before.courseId === after.courseId;
+    if (sameCourse) {
+      // Cùng khóa nhưng đổi tên / giờ / địa điểm → thông báo đã gửi hiển thị thông tin mới (không gửi thêm)
+      const m = NotificationMessages.courseEventCreated(after);
+      await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
+      return;
+    }
+    if (wasCourse) {
+      await this.notifications.retract({ targetType: 'CALENDAR_EVENT', targetId: after.id, courseId: before.courseId! });
+    }
+    if (isCourse) {
+      await this.notifications.notifyCourseStudents(after.courseId!, NotificationMessages.courseEventCreated(after));
+    }
   }
 
   /**

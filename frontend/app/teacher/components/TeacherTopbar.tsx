@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Bell, ChevronDown, Menu, Search } from "lucide-react";
+import { ChevronDown, Menu, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { logoutUser } from "@/lib/auth";
-import type { TeacherNotification, TeacherProfile } from "@/lib/types/teacher";
+import type { TeacherProfile } from "@/lib/types/teacher";
+import type { NotificationAudience } from "@/lib/types/notification";
+import NotificationBell from "@/app/components/notifications/NotificationBell";
 
 const DEFAULT_MENU = [
   { label: "Cài đặt", href: "/teacher/settings" },
@@ -14,11 +16,10 @@ const DEFAULT_MENU = [
 
 export default function TeacherTopbar({
   profile,
-  notifications,
+  audience = "teacher",
   searchQuery,
   onSearchChange,
   onMenu,
-  onOpenNotifications,
   placeholder = "Tìm kiếm khóa học, bài học, sinh viên...",
   menuItems = DEFAULT_MENU,
   showLogo = false,
@@ -26,11 +27,11 @@ export default function TeacherTopbar({
   actionRight,
 }: {
   profile: TeacherProfile;
-  notifications: TeacherNotification[];
+  /** Vai trò người xem — quyết định đường dẫn khi bấm thông báo (topbar dùng chung giáo viên / sinh viên) */
+  audience?: NotificationAudience;
   searchQuery: string;
   onSearchChange: (v: string) => void;
   onMenu?: () => void;
-  onOpenNotifications: () => void;
   placeholder?: string;
   /** Menu dropdown avatar — cho phép tùy biến theo role (student dùng chung topbar này) */
   menuItems?: { label: string; href: string }[];
@@ -40,7 +41,6 @@ export default function TeacherTopbar({
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
-  const unread = notifications.filter((n) => n.unread).length || notifications.length;
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -103,17 +103,8 @@ export default function TeacherTopbar({
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4">
           {actionRight}
 
-          {/* Bell */}
-          <button
-            onClick={onOpenNotifications}
-            aria-label="Thông báo"
-            className="relative grid h-10 w-10 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-          >
-            <Bell className="h-5 w-5" />
-            {unread > 0 && (
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
-            )}
-          </button>
+          {/* Chuông thông báo realtime */}
+          <NotificationBell audience={audience} />
 
           {/* Profile */}
           <div ref={profileRef} className="relative">

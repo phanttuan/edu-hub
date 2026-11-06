@@ -13,6 +13,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { logoutUser } from "@/lib/auth";
+import { handleLogoClick } from "@/lib/smooth-scroll";
 
 const NAV_LINKS = [
   { label: "Tổng quan", href: "/#overview" },
@@ -140,7 +141,12 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
       <div className="relative max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="relative flex items-center justify-between h-16">
           {/* Logo — chỉ dùng logo.webp */}
-          <Link href="/" className="flex items-center shrink-0 z-10" aria-label="EduHub trang chủ">
+          <Link
+            href="/"
+            onClick={(e) => handleLogoClick(e, pathname)}
+            className="flex items-center shrink-0 z-10"
+            aria-label="EduHub trang chủ"
+          >
             <Image
               src="/images/logo.webp"
               alt="EduHub"

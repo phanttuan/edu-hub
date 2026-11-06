@@ -19,7 +19,8 @@ import {
   User,
 } from "lucide-react";
 import type { CalendarCourseRef, CalendarEventDto } from "@/lib/types/calendar";
-import { fetchCalendarEvents, updateCalendarEvent } from "@/lib/api/calendar-api";
+import { fetchCalendarEvent, fetchCalendarEvents, updateCalendarEvent } from "@/lib/api/calendar-api";
+import { toast } from "@/app/components/common/Toast";
 import CalendarEventModal, { type CalendarDraftPayload } from "./CalendarEventModal";
 import CalendarEventDetailModal from "./CalendarEventDetailModal";
 import { deadlineActionLabel, eventSpan, pad, toKey } from "./calendar-helpers";
@@ -29,6 +30,10 @@ interface GoogleCalendarViewProps {
   courses: CalendarCourseRef[];
   isLoadingCourses?: boolean;
   externalSearchQuery?: string;
+  /** Mở sẵn một sự kiện (vd. bấm thông báo "Sự kiện mới"): chuyển tới ngày của nó và hiện chi tiết */
+  focusEventId?: string | null;
+  /** Gọi sau khi đã xử lý focusEventId (để trang xóa tham số khỏi URL) */
+  onFocusHandled?: () => void;
 }
 
 // =============================================================================
@@ -148,6 +153,8 @@ export default function GoogleCalendarView({
   courses,
   isLoadingCourses = false,
   externalSearchQuery = "",
+  focusEventId = null,
+  onFocusHandled,
 }: GoogleCalendarViewProps) {
   // ---------------- Bộ lọc chung ----------------
   const [courseFilter, setCourseFilter] = useState<string>("ALL");
@@ -333,6 +340,29 @@ export default function GoogleCalendarView({
   const [draft, setDraft] = useState<CalendarDraftPayload | null>(null);
 
   const openDetail = (evt: CalendarEventDto) => setDetailEvent(evt);
+
+  // Mở từ thông báo: tải sự kiện theo id → nhảy tới tháng / ngày của nó và mở chi tiết
+  useEffect(() => {
+    if (!focusEventId) return;
+    let active = true;
+    fetchCalendarEvent(focusEventId)
+      .then((evt) => {
+        if (!active) return;
+        const d = new Date(evt.startAt);
+        setViewMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+        setSelectedKey(toKey(d));
+        setDetailEvent(evt);
+      })
+      .catch(() => {
+        if (active) toast.info("Sự kiện không còn khả dụng", "Sự kiện có thể đã bị xóa hoặc bạn không còn quyền xem.");
+      })
+      .finally(() => {
+        if (active) onFocusHandled?.();
+      });
+    return () => {
+      active = false;
+    };
+  }, [focusEventId, onFocusHandled]);
 
   const openCreate = (date?: Date) => {
     const d = date ?? selectedDate;

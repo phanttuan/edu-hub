@@ -80,6 +80,8 @@ export function clearClientSession() {
   }
   clearLegacyTokenStorage();
   document.cookie = `${ROLE_COOKIE_NAME}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  // Báo cho các kho dữ liệu theo phiên (vd. thông báo realtime) ngắt kết nối và xóa dữ liệu của tài khoản cũ
+  window.dispatchEvent(new Event("auth:session-cleared"));
 }
 
 /**

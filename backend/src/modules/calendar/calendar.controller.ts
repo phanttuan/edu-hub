@@ -89,6 +89,16 @@ export class CalendarController {
     };
   }
 
+  /** Chi tiết một sự kiện — dùng khi mở từ thông báo */
+  @Get(':eventId')
+  async getEvent(@Req() req: RequestWithUser, @Param('eventId') eventIdParam: string) {
+    const data = await this.calendarService.getEvent(
+      { id: BigInt(req.user!.id), role: req.user!.role },
+      parseEventId(eventIdParam),
+    );
+    return { message: 'Lấy sự kiện lịch thành công', data };
+  }
+
   @Patch(':eventId')
   async updateEvent(
     @Req() req: RequestWithUser,

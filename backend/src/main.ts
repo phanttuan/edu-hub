@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
+import { CorsIoAdapter } from './common/adapters/cors-io.adapter.js';
 
 /** Giới hạn kích thước body JSON / form (không ảnh hưởng upload multipart do Multer xử lý riêng) */
 const BODY_SIZE_LIMIT = '1mb';
@@ -81,6 +82,9 @@ async function bootstrap() {
     // Cho frontend đọc tên tệp / số tệp khi tải gói .zip bài nộp
     exposedHeaders: ['Content-Disposition', 'X-Submission-Files'],
   });
+
+  // 6b. WebSocket (Socket.IO) cho thông báo realtime: cùng origin CORS, cho gửi cookie để xác thực
+  app.useWebSocketAdapter(new CorsIoAdapter(app, corsOrigins));
 
   // 7. Thiết lập tiền tố API toàn cục
   app.setGlobalPrefix(apiPrefix, {

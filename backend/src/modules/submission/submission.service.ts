@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { rm } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -11,6 +12,8 @@ import { Readable } from 'node:stream';
 import archiver from 'archiver';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CloudinaryService } from '../resource/cloudinary.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
 import {
   BLOCKED_EXTENSIONS,
   ResourceUploadService,
@@ -27,6 +30,7 @@ import {
   EnrollmentStatus,
   GradeCategory,
   GradingMethod,
+  NotificationType,
   ResourceParent,
   SubmissionStatus,
 } from '../../generated/prisma/enums.js';
@@ -88,6 +92,8 @@ export class SubmissionService {
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
     private readonly uploads: ResourceUploadService,
+    // Tùy chọn để unit test không phải truyền thêm
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   /** Quy tắc tệp nộp — trả về cho frontend hiển thị và kiểm tra sớm trước khi tải lên */
@@ -509,7 +515,7 @@ export class SubmissionService {
     const feedbackIsEmpty = htmlToPlainText(sanitized).length === 0 && !/<img\b/i.test(sanitized);
     const nextFeedback = feedbackIsEmpty ? null : sanitized;
 
-    await this.prisma.$transaction(async (tx) => {
+    const posted = await this.prisma.$transaction(async (tx) => {
       // GradeItem được tạo cùng bài tập; tạo bù nếu dữ liệu cũ thiếu
       const gradeItem =
         (await tx.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } })) ??
@@ -524,6 +530,11 @@ export class SubmissionService {
       });
 
       const cleanFeedback = feedbackProvided ? nextFeedback : (existing?.feedback ?? null);
+      // Lưu lại y nguyên (bấm Lưu 2 lần, mở ra lưu lại) → không báo lại cho sinh viên
+      const unchanged =
+        existing !== null &&
+        Number(existing.score.toFixed(2)) === Number(score.toFixed(2)) &&
+        (existing.feedback ?? null) === cleanFeedback;
       const saved = await tx.grade.upsert({
         where: { uk_grades_grade_item_student: { gradeItemId: gradeItem.id, studentId: submission.studentId } },
         create: {
@@ -546,7 +557,7 @@ export class SubmissionService {
       });
 
       // Lịch sử điểm: ghi mọi lần chấm / chấm lại để tra cứu
-      await tx.gradeHistory.create({
+      const history = await tx.gradeHistory.create({
         data: {
           gradeId: saved.id,
           gradeItemId: gradeItem.id,
@@ -565,6 +576,21 @@ export class SubmissionService {
         where: { id: submission.id },
         data: { status: SubmissionStatus.GRADED },
       });
+      return { historyId: history.id, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
+    });
+
+    // Điểm hiện cho sinh viên ngay khi lưu → báo cho sinh viên đó (GRADE_POSTED), trừ khi không có gì thay đổi
+    if (!posted.unchanged) await this.notifications?.createMany({
+      recipientIds: [submission.studentId],
+      courseId,
+      ...NotificationMessages.gradePosted({
+        gradeHistoryId: posted.historyId,
+        activity: { kind: 'ASSIGNMENT', id: assignmentId, title: assignment.title },
+        score,
+        maxScore: assignment.maxScore,
+        isUpdate: posted.isUpdate,
+        feedback: posted.feedback,
+      }),
     });
 
     return this.getOneForTeacher(courseId, assignmentId, submissionId);
@@ -619,6 +645,14 @@ export class SubmissionService {
         }
       }
       await tx.submission.update({ where: { id: submission.id }, data: { status: SubmissionStatus.SUBMITTED } });
+    });
+
+    // Điểm đã bị gỡ → thu hồi các thông báo "Đã có điểm" cũ để sinh viên không đọc điểm không còn hiệu lực
+    await this.notifications?.retract({
+      recipientId: submission.studentId,
+      type: NotificationType.GRADE_POSTED,
+      targetType: 'ASSIGNMENT',
+      targetId: assignmentId,
     });
 
     return this.getOneForTeacher(courseId, assignmentId, submissionId);

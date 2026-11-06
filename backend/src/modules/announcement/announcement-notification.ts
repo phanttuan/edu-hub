@@ -1,6 +1,6 @@
 import type { NotificationType } from '../../generated/prisma/enums.js';
 
-// shortcut: CH-147 chưa có trên nhánh này; khi tích hợp, bind token này với NotificationService qua NotificationModule.
+// Token được NotificationModule (global) bind tới NotificationService — module Announcement chỉ phụ thuộc interface hẹp này.
 export const ANNOUNCEMENT_NOTIFICATION_SERVICE = 'NotificationService';
 
 export interface AnnouncementNotificationService {
@@ -13,4 +13,8 @@ export interface AnnouncementNotificationService {
     targetType: 'COURSE';
     targetId: bigint;
   }): Promise<unknown>;
+  /** Giáo viên sửa thông báo lớp → cập nhật nội dung thông báo đã gửi (giữ trạng thái đã đọc) */
+  updateContent?(eventKey: string, content: { title: string; message: string }): Promise<unknown>;
+  /** Giáo viên hủy thông báo lớp → thu hồi thông báo đã gửi */
+  retractEvent?(eventKey: string): Promise<unknown>;
 }

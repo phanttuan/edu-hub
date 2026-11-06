@@ -17,7 +17,8 @@ import {
 import StudentShell, { Toast } from "../components/StudentShell";
 import JoinCourseModal from "../components/JoinCourseModal";
 import { TONE_BOX } from "../components/student-shared";
-import { daySchedule24, studentNotifs } from "@/lib/mock/student";
+import { daySchedule24 } from "@/lib/mock/student";
+import RecentNotificationsCard from "../../components/notifications/RecentNotificationsCard";
 import type { StudentClass } from "@/lib/types/student";
 import { fetchAllMyCourses } from "@/lib/api/course-api";
 import {
@@ -396,20 +397,7 @@ export default function StudentCoursesPage() {
             </ul>
           </section>
 
-          <section className="rounded-xl border border-slate-200/70 bg-white p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-[15px] font-extrabold">🔔 Thông báo</h2>
-              <button onClick={() => router.push("/student/notifications")} className="text-[12.5px] font-medium text-blue-600">Xem tất cả →</button>
-            </div>
-            <ul className="space-y-3">
-              {studentNotifs.slice(0, 3).map((n) => (
-                <li key={n.id} className="text-[12.5px] text-slate-600">
-                  <p className="font-semibold text-slate-800">{n.title}</p>
-                  <p className="text-[11.5px] text-slate-400">{n.timeAgo}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <RecentNotificationsCard audience="student" limit={3} title="Thông báo" />
         </div>
       </div>
 

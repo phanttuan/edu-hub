@@ -8,7 +8,6 @@ import {
   CalendarDays,
   CheckSquare,
   FileText,
-  Megaphone,
   MoreVertical,
   Loader2,
   Plus,
@@ -21,13 +20,13 @@ import {
   greetingDateLabel,
   studentDeadlines,
   studentDocs,
-  studentNotifs,
   studentProfile,
   studentRecentScores,
 } from "@/lib/mock/student";
 import { fetchStudentCourses } from "@/lib/api/course-api";
 import { mapCourseDtoToStudentClass, type CourseDto } from "@/lib/types/course";
 import JoinCourseModal from "./components/JoinCourseModal";
+import RecentNotificationsCard from "../components/notifications/RecentNotificationsCard";
 import type { StudentClass } from "@/lib/types/student";
 
 const WD = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -228,27 +227,7 @@ export default function StudentDashboardPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-            <SectionHead title="📢 Thông báo mới" onAction={() => router.push("/student/notifications")} />
-            <ul className="space-y-3.5">
-              {studentNotifs.map((n) => (
-                <li key={n.id}>
-                  <button onClick={() => router.push("/student/notifications")} className="flex w-full gap-3 text-left">
-                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${TONE_BOX[n.tone]}`}>
-                      {n.tone === "blue" ? <Megaphone className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-start justify-between gap-2">
-                        <b className="text-[13px]">{n.title}</b>
-                        <span className="shrink-0 text-[11px] text-slate-400">{n.timeAgo}</span>
-                      </span>
-                      <span className="mt-0.5 line-clamp-1 block text-[12.5px] text-slate-500">{n.desc}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <RecentNotificationsCard audience="student" />
         </div>
 
         {/* Cột phải */}

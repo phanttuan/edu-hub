@@ -11,9 +11,7 @@ import { fetchCourseAssignments } from "@/lib/api/assignment-api";
 import { fetchCourseQuizzes } from "@/lib/api/quiz-api";
 import { LESSON_TYPE_META } from "@/lib/lesson-types";
 import TeacherTopbar from "@/app/teacher/components/TeacherTopbar";
-import { NotificationModal } from "@/app/teacher/components/TeacherModals";
-import { teacherNotifications } from "@/lib/mock/teacher-dashboard";
-import type { TeacherNotification, TeacherProfile } from "@/lib/types/teacher";
+import type { TeacherProfile } from "@/lib/types/teacher";
 import { fetchUserProfile } from "@/lib/api/user-api";
 
 export type CourseRole = "TEACHER" | "STUDENT";
@@ -202,7 +200,6 @@ export default function CourseShell({
   const router = useRouter();
   const currentUser = useCurrentUser(role);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedNoti, setSelectedNoti] = useState<TeacherNotification | null | undefined>(undefined);
   const [localSearch, setLocalSearch] = useState("");
   // Topic đã thu gọn trong mục lục (mặc định mở hết)
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
@@ -270,23 +267,14 @@ export default function CourseShell({
     <div className="min-h-screen bg-[#f0f2f5] text-slate-800 antialiased font-sans">
       <TeacherTopbar
         profile={currentUser}
-        notifications={teacherNotifications}
+        audience={role === "TEACHER" ? "teacher" : "student"}
         searchQuery={searchQuery ?? localSearch}
         onSearchChange={onSearchChange ?? handleFallbackSearch}
-        onOpenNotifications={() => setSelectedNoti(null)}
         placeholder={searchPlaceholder}
         showLogo={true}
         logoHref={backHref}
         actionRight={actionRight}
       />
-
-      {selectedNoti !== undefined && (
-        <NotificationModal
-          notification={selectedNoti}
-          all={teacherNotifications}
-          onClose={() => setSelectedNoti(undefined)}
-        />
-      )}
 
       {/* Nút tròn mở mục lục */}
       <button
