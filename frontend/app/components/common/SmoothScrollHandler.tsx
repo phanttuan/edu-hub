@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { smoothScrollTo } from "@/lib/smooth-scroll";
 
 export default function SmoothScrollHandler() {
   useEffect(() => {
@@ -35,36 +36,10 @@ export default function SmoothScrollHandler() {
       const navbarOffset = 76;
       const targetY =
         targetElement.getBoundingClientRect().top + window.pageYOffset - navbarOffset;
-      const startY = window.pageYOffset;
-      const distance = targetY - startY;
+      if (Math.abs(targetY - window.pageYOffset) < 4) return;
 
-      if (Math.abs(distance) < 4) return;
-
-      // Calculate smooth duration based on distance (650ms to 950ms)
-      const duration = Math.min(Math.max(Math.abs(distance) * 0.45, 650), 950);
-      const startTime = performance.now();
-
-      function step(currentTime: number) {
-        const elapsed = currentTime - startTime;
-        const progress = Math.min(elapsed / duration, 1);
-
-        // easeInOutCubic: gentle acceleration, smooth glide, gentle deceleration
-        const ease =
-          progress < 0.5
-            ? 4 * progress * progress * progress
-            : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-
-        window.scrollTo(0, startY + distance * ease);
-
-        if (progress < 1) {
-          requestAnimationFrame(step);
-        } else {
-          // Update URL hash cleanly without jumping
-          window.history.pushState(null, "", hash);
-        }
-      }
-
-      requestAnimationFrame(step);
+      // Cuộn mượt (dùng chung với logo footer), xong thì cập nhật #hash trên URL mà không nhảy trang
+      smoothScrollTo(targetY, () => window.history.pushState(null, "", hash));
     }
 
     // Capture click in capture phase to override default link behaviors
