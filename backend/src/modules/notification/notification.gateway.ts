@@ -9,7 +9,9 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { Namespace, Socket } from 'socket.io';
+import { Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { TokenRevocationService } from '../../common/redis/token-revocation.service.js';
 import { UserStatus } from '../../generated/prisma/enums.js';
 import { userRoom } from './notification.constants.js';
 
@@ -56,6 +58,7 @@ export class NotificationGateway implements OnGatewayInit, OnGatewayConnection, 
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly revocation?: TokenRevocationService,
   ) {}
 
   afterInit(namespace: Namespace) {
@@ -98,8 +101,10 @@ export class NotificationGateway implements OnGatewayInit, OnGatewayConnection, 
 
     const secret =
       this.configService.get<string>('JWT_SECRET') || this.configService.getOrThrow<string>('JWT_ACCESS_SECRET');
-    const payload = await this.jwtService.verifyAsync<{ sub?: string; exp?: number }>(token, { secret });
+    const payload = await this.jwtService.verifyAsync<{ sub?: string; exp?: number; iat?: number }>(token, { secret });
     if (!payload?.sub || !/^[1-9]\d*$/.test(payload.sub)) throw new Error('invalid subject');
+    // Token đã bị thu hồi khi đăng xuất → không cho nối lại bằng token cũ
+    if (this.revocation && (await this.revocation.isRevoked(token, payload))) throw new Error('token revoked');
 
     const user = await this.prisma.user.findUnique({
       where: { id: BigInt(payload.sub) },

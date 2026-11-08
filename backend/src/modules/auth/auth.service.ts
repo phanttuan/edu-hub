@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { NotificationService } from '../notification/notification.service.js';
+import { TokenRevocationService } from '../../common/redis/token-revocation.service.js';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import bcrypt from 'bcrypt';
@@ -83,6 +84,8 @@ export class AuthService {
     private readonly mailService: MailService,
     // Ngắt kết nối thông báo realtime khi đăng xuất (tùy chọn để không phụ thuộc cứng vào module thông báo)
     @Optional() private readonly notifications?: NotificationService,
+    // Thu hồi access token ngay khi đăng xuất (JWT vốn còn hạn tới 15 phút); tùy chọn để unit test cũ không phải truyền
+    @Optional() private readonly revocation?: TokenRevocationService,
   ) {
     this.isProduction =
       this.configService.get<string>('NODE_ENV') === 'production';
@@ -851,6 +854,23 @@ export class AuthService {
         }
       } catch {
         // Bỏ qua nếu refresh token không đúng định dạng
+      }
+    }
+
+    // 2b. Thu hồi access token ngay (denylist tới khi token tự hết hạn): sau đăng xuất, token còn hạn
+    //     bị copy ra ngoài cũng không gọi API / nối socket được nữa. Đăng xuất mọi thiết bị → vô hiệu
+    //     mọi access token phát hành trước thời điểm này của người dùng.
+    if (this.revocation) {
+      try {
+        if (accessTokenRaw) {
+          const decoded = this.jwtService.decode<{ exp?: number } | null>(accessTokenRaw);
+          await this.revocation.revokeAccessToken(accessTokenRaw, decoded?.exp);
+        }
+        if (allDevices && resolvedUserId) {
+          await this.revocation.revokeAllBefore(resolvedUserId, this.getRefreshExpiry().ms);
+        }
+      } catch (err) {
+        this.logger.warn(`[AuthService] Không ghi được thu hồi access token: ${(err as Error).message}`);
       }
     }
 

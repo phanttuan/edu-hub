@@ -12,6 +12,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { UserRole, LessonStatus, LessonType, EnrollmentStatus, CourseStatus } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { CloudinaryService } from '../resource/cloudinary.service.js';
+import { CacheService } from '../../common/redis/cache.service.js';
 import { buildLessonFields } from './utils/lesson-fields.js';
 import { difference, extractContentImageIds } from './utils/content-images.js';
 import { CreateModuleDto } from './dto/create-module.dto.js';
@@ -19,6 +20,9 @@ import { UpdateModuleDto } from './dto/update-module.dto.js';
 import { CreateLessonDto } from './dto/create-lesson.dto.js';
 import { UpdateLessonDto } from './dto/update-lesson.dto.js';
 import { DEFAULT_MODULE_TITLE } from './learning-content.constants.js';
+
+/** Cây nội dung khóa học được đệm bấy nhiêu ms; mọi thao tác ghi liên quan đều xóa đệm nên có thể để dài */
+const COURSE_CONTENT_CACHE_TTL_MS = 5 * 60_000;
 
 /**
  * Trường tệp đính kèm trả cho client — không kèm `storageKey` (đường dẫn Cloudinary nội bộ).
@@ -50,6 +54,8 @@ export class LearningContentService {
     private readonly cloudinary: CloudinaryService,
     // Tùy chọn để unit test (new LearningContentService(prisma, cloudinary)) không phải truyền thêm
     @Optional() private readonly notifications?: NotificationService,
+    // Đệm cây nội dung khóa học (truy vấn lồng nặng nhất, mọi trang trong khóa học đều gọi); tùy chọn cho unit test cũ
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   /**
@@ -252,9 +258,27 @@ export class LearningContentService {
   // 1. COURSE CONTENT API (Môn học kèm Module / Lesson / tiến độ)
   // =========================================================================
 
+  /** Khóa cache cây nội dung — theo người xem vì sinh viên có tiến độ riêng và chỉ thấy bài đã xuất bản */
+  static courseContentCacheKey(courseId: bigint, role: UserRole, userId: bigint) {
+    return `course:${courseId}:content:${role}:${userId}`;
+  }
+
+  /** Nội dung khóa học đổi (topic / bài học / tài liệu / trạng thái) → bỏ cache của mọi người xem khóa đó */
+  invalidateCourseCache(courseId: bigint) {
+    return this.cache?.delByPrefix(`course:${courseId}:`) ?? Promise.resolve();
+  }
+
   async getCourseContent(userId: bigint, role: UserRole, courseId: bigint) {
+    // Luôn kiểm tra quyền trước (truy vấn nhẹ, có chỉ mục) — chỉ đệm phần cây nội dung nặng phía sau
     await this.verifyCourseMemberOrTeacherAccess(courseId, userId, role);
 
+    const key = LearningContentService.courseContentCacheKey(courseId, role, userId);
+    return this.cache
+      ? this.cache.wrap(key, COURSE_CONTENT_CACHE_TTL_MS, () => this.loadCourseContent(userId, role, courseId))
+      : this.loadCourseContent(userId, role, courseId);
+  }
+
+  private async loadCourseContent(userId: bigint, role: UserRole, courseId: bigint) {
     const isStudent = role === UserRole.STUDENT;
 
     const course = await this.prisma.course.findUnique({
@@ -358,7 +382,7 @@ export class LearningContentService {
 
     const nextOrder = (maxOrder?.orderIndex ?? 0) + 1;
 
-    return this.prisma.module.create({
+    const created = await this.prisma.module.create({
       data: {
         courseId,
         title: dto.title.trim(),
@@ -368,6 +392,8 @@ export class LearningContentService {
         lessons: true,
       },
     });
+    await this.invalidateCourseCache(courseId);
+    return created;
   }
 
   async updateModule(userId: bigint, role: UserRole, moduleId: bigint, dto: UpdateModuleDto) {
@@ -383,12 +409,14 @@ export class LearningContentService {
       throw new BadRequestException(`Không thể đổi tên topic mặc định "${DEFAULT_MODULE_TITLE}"`);
     }
 
-    return this.prisma.module.update({
+    const updated = await this.prisma.module.update({
       where: { id: moduleId },
       data: {
         title: dto.title.trim(),
       },
     });
+    await this.invalidateCourseCache(module.courseId);
+    return updated;
   }
 
   async deleteModule(userId: bigint, role: UserRole, moduleId: bigint) {
@@ -413,6 +441,7 @@ export class LearningContentService {
     await this.prisma.module.delete({
       where: { id: moduleId },
     });
+    await this.invalidateCourseCache(module.courseId);
     await this.cloudinary.destroyMany(storageKeys);
     await this.cleanupContentImages(imageIds);
 
@@ -439,6 +468,7 @@ export class LearningContentService {
     }
 
     await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'modules', parsedIds));
+    await this.invalidateCourseCache(courseId);
 
     return { message: 'Đã cập nhật thứ tự topic thành công' };
   }
@@ -479,6 +509,7 @@ export class LearningContentService {
       },
       include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
+    await this.invalidateCourseCache(module.courseId);
     if (created.status === LessonStatus.PUBLISHED) {
       await this.notifyLessonPublished(module.courseId, created);
     }
@@ -583,6 +614,7 @@ export class LearningContentService {
       data: updateData,
       include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
+    await this.invalidateCourseCache(lesson.module.courseId);
 
     // Ảnh bị gỡ khỏi nội dung / mô tả → dọn trên Cloudinary nếu không bài nào khác còn dùng
     await this.cleanupContentImages(
@@ -615,6 +647,7 @@ export class LearningContentService {
     await this.prisma.lesson.delete({
       where: { id: lessonId },
     });
+    await this.invalidateCourseCache(lesson.module.courseId);
     await this.cloudinary.destroyMany(storageKeys);
     await this.cleanupContentImages(imageIds);
 
@@ -639,6 +672,7 @@ export class LearningContentService {
     }
 
     await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'lessons', parsedIds));
+    await this.invalidateCourseCache(module.courseId);
 
     return { message: 'Đã cập nhật thứ tự bài học thành công' };
   }
@@ -686,6 +720,7 @@ export class LearningContentService {
       await this.bulkSetOrderIndex(tx, 'lessons', lessonIds, positionsOf('LESSON'));
       await this.bulkSetOrderIndex(tx, 'assignments', assignmentIds, positionsOf('ASSIGNMENT'));
     });
+    await this.invalidateCourseCache(module.courseId);
 
     return { message: 'Đã cập nhật thứ tự nội dung topic' };
   }
@@ -743,6 +778,10 @@ export class LearningContentService {
         completedAt: targetState ? new Date() : null,
       },
     });
+    // Tiến độ chỉ ảnh hưởng cây nội dung của chính sinh viên này
+    await this.cache?.del(
+      LearningContentService.courseContentCacheKey(lesson.module.courseId, UserRole.STUDENT, studentId),
+    );
 
     return {
       lessonId: lessonId.toString(),

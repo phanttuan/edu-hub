@@ -17,6 +17,11 @@ import { UpdateCourseStatusDto } from './dto/update-course-status.dto.js';
 import { generateCourseCode } from './utils/course-code.util.js';
 import { DEFAULT_MODULE_TITLE } from '../learning-content/learning-content.constants.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+
+/** Khóa cache cây nội dung của một sinh viên trong khóa học — cùng định dạng với LearningContentService */
+const studentContentCacheKey = (courseId: bigint, studentId: bigint) =>
+  `course:${courseId}:content:${UserRole.STUDENT}:${studentId}`;
 
 export interface CourseListFilter {
   status?: string;
@@ -33,6 +38,8 @@ export class CourseService {
     private readonly prisma: PrismaService,
     // Tùy chọn để unit test cũ (new CourseService(prisma)) không phải truyền thêm
     @Optional() private readonly quizAttempts?: QuizAttemptService,
+    // Xóa cache cây nội dung khóa học khi đổi tên / trạng thái / thành viên
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   /**
@@ -110,10 +117,13 @@ export class CourseService {
       dataToUpdate.description = dto.description;
     }
 
-    return this.prisma.course.update({
+    const updated = await this.prisma.course.update({
       where: { id: courseId },
       data: dataToUpdate,
     });
+    // Tên / mô tả nằm trong cây nội dung đã đệm của mọi người xem
+    await this.cache?.delByPrefix(`course:${courseId}:`);
+    return updated;
   }
 
   /**
@@ -139,10 +149,12 @@ export class CourseService {
       );
     }
 
-    return this.prisma.course.update({
+    const updated = await this.prisma.course.update({
       where: { id: courseId },
       data: { status: dto.status },
     });
+    await this.cache?.delByPrefix(`course:${courseId}:`);
+    return updated;
   }
 
   /**
@@ -493,6 +505,7 @@ export class CourseService {
           joinedAt: new Date(),
         },
       });
+      await this.cache?.del(studentContentCacheKey(course.id, studentId));
 
       return {
         course,
@@ -572,6 +585,8 @@ export class CourseService {
         removedAt: new Date(),
       },
     });
+    // Sinh viên bị gỡ không được đọc tiếp cây nội dung còn trong cache
+    await this.cache?.del(studentContentCacheKey(courseId, studentId));
 
     // Lượt làm bài trắc nghiệm đang dở của sinh viên bị gỡ → chốt ngay, không để treo vô thời hạn
     await this.quizAttempts?.finalizeStudentAttempts(courseId, studentId);

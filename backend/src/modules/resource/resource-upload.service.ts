@@ -3,9 +3,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CacheService } from '../../common/redis/cache.service.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -122,6 +124,8 @@ export class ResourceUploadService {
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
     configService: ConfigService,
+    // Tài liệu nằm trong cây nội dung khóa học đã đệm → xóa đệm khi thêm / xóa tệp
+    @Optional() private readonly cache?: CacheService,
   ) {
     this.maxFileBytes = resolveMaxFileBytes(configService.get<string>('UPLOAD_MAX_FILE_MB'));
   }
@@ -329,6 +333,7 @@ export class ResourceUploadService {
       });
 
     await this.cloudinary.destroyMany(previous.map((r) => r.storageKey));
+    await this.cache?.delByPrefix(`course:${course.id}:`);
     return created;
   }
 
@@ -342,7 +347,7 @@ export class ResourceUploadService {
         lesson: {
           select: {
             module: {
-              select: { course: { select: { ownerId: true, status: true } } },
+              select: { course: { select: { id: true, ownerId: true, status: true } } },
             },
           },
         },
@@ -359,6 +364,7 @@ export class ResourceUploadService {
     this.assertCanManageCourse(user, resource.lesson.module.course);
 
     await this.prisma.resource.delete({ where: { id: resourceId } });
+    await this.cache?.delByPrefix(`course:${resource.lesson.module.course.id}:`);
     await this.cloudinary.destroy(resource.storageKey);
     return { message: 'Đã xóa tài liệu' };
   }
