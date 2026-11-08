@@ -552,7 +552,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
   };
 
   return (
-    <CourseShell course={course} role={role} backHref={backHref} activeModuleId={lesson?.moduleId} activeLessonId={lessonId}>
+    <CourseShell course={course} courseId={courseId} role={role} backHref={backHref} activeModuleId={lesson?.moduleId} activeLessonId={lessonId}>
       {error ? (
         <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>

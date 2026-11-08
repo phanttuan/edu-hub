@@ -543,7 +543,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
   };
 
   return (
-    <CourseShell course={course} role={role} backHref={backHref} activeModuleId={quiz?.moduleId}>
+    <CourseShell course={course} courseId={courseId} role={role} backHref={backHref} activeModuleId={quiz?.moduleId}>
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{

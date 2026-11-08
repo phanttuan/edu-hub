@@ -4,6 +4,36 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/a
 
 export interface ApiFetchOptions extends RequestInit {
   skipAuthRedirect?: boolean;
+  /**
+   * Nhớ kết quả GET này trong bộ đệm bấy nhiêu ms (chỉ dùng cho dữ liệu đọc nhiều, ít đổi: nội dung khóa học,
+   * chi tiết bài tập / đề kiểm tra / bài học, hồ sơ người dùng…). Trong hạn → trả ngay không gọi mạng, nên
+   * chuyển trang trong khóa học hoặc bấm thông báo đã rê chuột qua gần như tức thì. Mọi request ghi
+   * (POST / PATCH / PUT / DELETE) xóa sạch bộ đệm để không hiện dữ liệu cũ sau khi người dùng vừa sửa.
+   */
+  cacheTtl?: number;
+}
+
+/** Hạn bộ đệm mặc định cho dữ liệu đọc (ms) */
+export const API_CACHE_TTL = 30_000;
+
+/** Request GET đang chạy theo URL — nhiều nơi cùng xin một dữ liệu (StrictMode, nhiều component) chỉ gọi mạng 1 lần */
+const inflight = new Map<string, Promise<unknown>>();
+/** Kết quả GET đã nhận, kèm thời điểm nhận (chỉ các request có cacheTtl) */
+const cache = new Map<string, { data: unknown; at: number }>();
+
+/** Xóa bộ đệm GET (toàn bộ, hoặc các URL bắt đầu bằng prefix) — tự gọi sau mỗi request ghi */
+export function invalidateApiCache(prefix?: string) {
+  if (!prefix) {
+    cache.clear();
+    return;
+  }
+  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+}
+
+function resolveUrl(input: RequestInfo | URL): string {
+  if (typeof input !== 'string') return input instanceof URL ? input.toString() : input.url;
+  if (input.startsWith('http://') || input.startsWith('https://')) return input;
+  return `${API_BASE_URL}${input.startsWith('/') ? input : `/${input}`}`;
 }
 
 /**
@@ -44,8 +74,30 @@ export async function apiFetch<T = unknown>(
   input: RequestInfo | URL,
   init?: ApiFetchOptions
 ): Promise<T> {
-  const response = await apiFetchRaw(input, init);
-  return (await response.json()) as T;
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    const response = await apiFetchRaw(input, init);
+    return (await response.json()) as T;
+  }
+
+  const key = resolveUrl(input);
+  const ttl = init?.cacheTtl ?? 0;
+  if (ttl > 0) {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.data as T;
+  }
+  const running = inflight.get(key);
+  if (running) return running as Promise<T>;
+
+  const request = apiFetchRaw(input, init)
+    .then((response) => response.json() as Promise<T>)
+    .then((data) => {
+      if (ttl > 0) cache.set(key, { data, at: Date.now() });
+      return data;
+    })
+    .finally(() => inflight.delete(key));
+  inflight.set(key, request);
+  return request;
 }
 
 /**
@@ -83,6 +135,9 @@ export async function apiFetchRaw(
 
   // 3. Thực hiện gọi API với credentials: 'include' để tự động gửi nhận HttpOnly Cookies bảo mật
   let response = await fetch(url, requestInit);
+
+  // Vừa ghi dữ liệu → mọi kết quả GET đã đệm có thể đã cũ, xóa hết để lần đọc tiếp theo lấy từ máy chủ
+  if ((init?.method ?? 'GET').toUpperCase() !== 'GET') invalidateApiCache();
 
   // 4. Tự động làm mới phiên (Silent Refresh) nếu Access Token hết hạn (401)
   if (response.status === 401 && typeof window !== 'undefined') {

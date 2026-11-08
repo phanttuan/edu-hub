@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchRaw } from './http-client';
+import { apiFetch, apiFetchRaw, API_CACHE_TTL } from './http-client';
 import type {
   GradeSubmissionPayload,
   MySubmissionResponse,
@@ -26,6 +26,7 @@ const base = (courseId: string, assignmentId: string) => `/courses/${courseId}/a
 export async function fetchMySubmission(courseId: string, assignmentId: string): Promise<MySubmissionResponse> {
   const res = await apiFetch<ApiEnvelope<MySubmissionResponse>>(`${base(courseId, assignmentId)}/submission`, {
     skipAuthRedirect: true,
+    cacheTtl: API_CACHE_TTL,
   });
   return unwrap(res);
 }

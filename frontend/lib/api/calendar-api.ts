@@ -1,4 +1,4 @@
-import { apiFetch } from './http-client';
+import { apiFetch, API_CACHE_TTL } from './http-client';
 import type {
   CalendarEventDto,
   CalendarEventScope,
@@ -44,7 +44,7 @@ export async function fetchCalendarEvents(params?: {
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   const res = await apiFetch<ApiEnvelope<CalendarEventDto[]>>(
     `/calendar-events${suffix}`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL },
   );
   return unwrap(res);
 }
@@ -53,6 +53,7 @@ export async function fetchCalendarEvents(params?: {
 export async function fetchCalendarEvent(eventId: string): Promise<CalendarEventDto> {
   const res = await apiFetch<ApiEnvelope<CalendarEventDto>>(`/calendar-events/${eventId}`, {
     skipAuthRedirect: true,
+    cacheTtl: API_CACHE_TTL,
   });
   return unwrap(res);
 }

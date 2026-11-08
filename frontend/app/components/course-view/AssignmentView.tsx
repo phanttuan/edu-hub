@@ -809,7 +809,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   };
 
   return (
-    <CourseShell course={course} role={role} backHref={backHref} activeModuleId={assignment?.moduleId}>
+    <CourseShell course={course} courseId={courseId} role={role} backHref={backHref} activeModuleId={assignment?.moduleId}>
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{

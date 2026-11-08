@@ -1,4 +1,4 @@
-import { apiFetch } from './http-client';
+import { apiFetch, API_CACHE_TTL } from './http-client';
 import type {
   CourseContentDto,
   CourseProgressSummaryDto,
@@ -35,7 +35,9 @@ export async function fetchMyCourseProgress(): Promise<CourseProgressSummaryDto[
 }
 
 export async function fetchCourseContent(courseId: string): Promise<CourseContentDto> {
-  const res = await apiFetch<ApiEnvelope<CourseContentDto> | CourseContentDto>(`/courses/${courseId}/content`);
+  const res = await apiFetch<ApiEnvelope<CourseContentDto> | CourseContentDto>(`/courses/${courseId}/content`, {
+    cacheTtl: API_CACHE_TTL,
+  });
   return unwrap(res);
 }
 
@@ -90,7 +92,7 @@ export async function createLesson(
 }
 
 export async function fetchLessonDetail(lessonId: string): Promise<LessonDto> {
-  const res = await apiFetch<ApiEnvelope<LessonDto> | LessonDto>(`/lessons/${lessonId}`);
+  const res = await apiFetch<ApiEnvelope<LessonDto> | LessonDto>(`/lessons/${lessonId}`, { cacheTtl: API_CACHE_TTL });
   return unwrap(res);
 }
 
