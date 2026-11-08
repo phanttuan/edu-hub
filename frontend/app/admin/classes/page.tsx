@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   BarChart3,
@@ -15,7 +15,9 @@ import {
   Database,
   Filter,
   GraduationCap,
-  MoreVertical,
+  Ban,
+  PauseCircle,
+  PlayCircle,
   Palette,
   Search,
   Terminal,
@@ -23,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import AdminShell, { Toast } from "../components/AdminShell";
+import KebabMenu from "@/components/ui/KebabMenu";
 import AdminStatCards, { ClassStatusBadge, avatarUrl } from "../components/admin-shared";
 import {
   adminClassSortOptions,
@@ -88,23 +91,13 @@ export default function AdminClassesPage() {
   const [showAllMembers, setShowAllMembers] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
     window.clearTimeout((showToast as unknown as { t?: number }).t);
     (showToast as unknown as { t?: number }).t = window.setTimeout(() => setToast(""), 2600);
   };
-
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpenMenuId(null);
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, []);
 
   const filtered = useMemo(() => {
     const q = (query || topSearch).trim().toLowerCase();
@@ -164,7 +157,6 @@ export default function AdminClassesPage() {
     const c = classes.find((x) => x.id === id);
     const label = s === "active" ? "kích hoạt" : s === "paused" ? "tạm ngưng" : "vô hiệu hóa";
     showToast(`Đã ${label} khóa học ${c?.code ?? ""}`);
-    setOpenMenuId(null);
   };
 
   return (
@@ -206,7 +198,7 @@ export default function AdminClassesPage() {
               <label className="block">
                 <span className="mb-1 block text-[12px] font-medium text-slate-500">Trạng thái</span>
                 <span className="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700">
-                  <select value={status} onChange={(e) => { setStatus(e.target.value); resetPage(); }} className="max-w-[150px] bg-transparent outline-none">
+                  <select value={status} onChange={(e) => { setStatus(e.target.value); resetPage(); }} className="max-w-[150px] appearance-none bg-transparent outline-none">
                     {Object.keys(STATUS_LABEL).map((o) => (
                       <option key={o}>{o}</option>
                     ))}
@@ -217,7 +209,7 @@ export default function AdminClassesPage() {
               <label className="block">
                 <span className="mb-1 block text-[12px] font-medium text-slate-500">Giảng viên</span>
                 <span className="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700">
-                  <select value={teacher} onChange={(e) => { setTeacher(e.target.value); resetPage(); }} className="max-w-[150px] bg-transparent outline-none">
+                  <select value={teacher} onChange={(e) => { setTeacher(e.target.value); resetPage(); }} className="max-w-[150px] appearance-none bg-transparent outline-none">
                     {adminTeacherOptions().map((o) => (
                       <option key={o}>{o}</option>
                     ))}
@@ -228,7 +220,7 @@ export default function AdminClassesPage() {
               <label className="block">
                 <span className="mb-1 block text-[12px] font-medium text-slate-500">Sắp xếp</span>
                 <span className="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700">
-                  <select value={sort} onChange={(e) => { setSort(e.target.value); resetPage(); }} className="max-w-[170px] bg-transparent outline-none">
+                  <select value={sort} onChange={(e) => { setSort(e.target.value); resetPage(); }} className="max-w-[170px] appearance-none bg-transparent outline-none">
                     {adminClassSortOptions.map((o) => (
                       <option key={o}>{o}</option>
                     ))}
@@ -324,49 +316,45 @@ export default function AdminClassesPage() {
                         <ClassStatusBadge status={c.status} />
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-slate-500">{c.createdAt}</td>
+                      {/* Menu ⋮ qua portal (vị trí cố định theo nút, tự mở lên khi sát đáy): menu absolute cũ nằm
+                          trong khung bảng overflow-x-auto nên hàng cuối bị cắt, lại lệch ~200px sang phải đè lên drawer */}
                       <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={() => setOpenMenuId(openMenuId === c.id ? null : c.id)}
-                          aria-label={`Thao tác ${c.name}`}
-                          className="inline-grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-                        >
-                          <MoreVertical className="h-4 w-4" />
-                        </button>
-                        {openMenuId === c.id && (
-                          <span
-                            ref={menuRef}
-                            className="absolute z-20 mt-1 w-48 -translate-x-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-left shadow-xl"
-                          >
-                            <button
-                              onClick={() => {
-                                setSelectedId(c.id);
-                                setDetailTab("students");
-                                setOpenMenuId(null);
-                              }}
-                              className="block w-full px-3.5 py-2 text-[13px] text-slate-600 hover:bg-slate-50"
-                            >
-                              Xem sinh viên
-                            </button>
-                            <button
-                              onClick={() => setClassStatus(c.id, "active")}
-                              className="block w-full px-3.5 py-2 text-left text-[13px] text-green-700 hover:bg-green-50"
-                            >
-                              Kích hoạt khóa học
-                            </button>
-                            <button
-                              onClick={() => setClassStatus(c.id, "paused")}
-                              className="block w-full px-3.5 py-2 text-left text-[13px] text-orange-600 hover:bg-orange-50"
-                            >
-                              Tạm ngưng khóa học
-                            </button>
-                            <button
-                              onClick={() => setClassStatus(c.id, "inactive")}
-                              className="block w-full px-3.5 py-2 text-left text-[13px] text-red-600 hover:bg-red-50"
-                            >
-                              Vô hiệu hóa
-                            </button>
-                          </span>
-                        )}
+                        <span className="inline-flex justify-end">
+                          <KebabMenu
+                            label={`Thao tác ${c.name}`}
+                            items={[
+                              {
+                                label: "Xem sinh viên",
+                                icon: Users,
+                                onClick: () => {
+                                  setSelectedId(c.id);
+                                  setDetailTab("students");
+                                },
+                              },
+                              {
+                                label: "Kích hoạt khóa học",
+                                icon: PlayCircle,
+                                tone: "success",
+                                hidden: c.status === "active",
+                                onClick: () => setClassStatus(c.id, "active"),
+                              },
+                              {
+                                label: "Tạm ngưng khóa học",
+                                icon: PauseCircle,
+                                tone: "warning",
+                                hidden: c.status === "paused",
+                                onClick: () => setClassStatus(c.id, "paused"),
+                              },
+                              {
+                                label: "Vô hiệu hóa",
+                                icon: Ban,
+                                tone: "danger",
+                                hidden: c.status === "inactive",
+                                onClick: () => setClassStatus(c.id, "inactive"),
+                              },
+                            ]}
+                          />
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -423,7 +411,7 @@ export default function AdminClassesPage() {
                         setPageSize(Number(e.target.value));
                         resetPage();
                       }}
-                      className="bg-transparent text-slate-600 outline-none"
+                      className="appearance-none bg-transparent text-slate-600 outline-none"
                     >
                       {[5, 10, 20].map((n) => (
                         <option key={n} value={n}>

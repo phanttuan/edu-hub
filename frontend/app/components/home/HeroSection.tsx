@@ -43,7 +43,9 @@ export default function HeroSection() {
           <div className="lg:col-span-6 max-w-[600px] lg:-mt-8">
             {/* Main Title */}
             <ScrollReveal variant="fade-up" delay={120} duration={1000}>
-              <h1 className="mt-2 text-[34px] sm:text-[44px] xl:text-[52px] font-extrabold tracking-tight leading-[1.18] drop-shadow-[0_2px_16px_rgba(0,0,0,0.45)]">
+              {/* leading 1.3: tiếng Việt có dấu chồng (ộ, ả, ạ) cao hơn chữ Latin nên 1.18 làm dấu dòng dưới chạm
+                  đuôi chữ dòng trên; 1.3 vừa đủ thoáng mà 3 dòng vẫn liền khối */}
+              <h1 className="mt-2 text-[34px] sm:text-[44px] xl:text-[52px] font-extrabold tracking-tight leading-[1.3] drop-shadow-[0_2px_16px_rgba(0,0,0,0.45)]">
                 Một nền tảng.
                 <br />
                 Toàn bộ quá trình
@@ -134,9 +136,11 @@ export default function HeroSection() {
                   </svg>
                 </div>
 
-                {/* Ghi chú phải — đặt chếch bên trên góc phải laptop, mũi tên từ tâm dưới chữ uốn cong chỉa đúng góc máy */}
+                {/* Ghi chú phải — đặt chếch bên trên góc phải laptop, mũi tên từ tâm dưới chữ uốn cong chỉa đúng góc máy.
+                    Độ nhô ra ngoài mép laptop tăng dần theo bề rộng màn hình: ở 1024–1535px (laptop 1366 / 1093 khi
+                    scale 125%) khung laptop đã sát mép khung trang nên nhô -right-16 sẽ bị mép màn hình cắt mất chữ */}
                 <div
-                  className="hidden sm:flex select-none absolute -right-8 sm:-right-12 lg:-right-16 -top-20 sm:-top-24 lg:-top-28 z-20 flex-col items-center pointer-events-none"
+                  className="hidden sm:flex select-none absolute -right-8 sm:-right-12 lg:-right-3 xl:-right-6 2xl:-right-16 -top-20 sm:-top-24 lg:-top-28 z-20 flex-col items-center pointer-events-none"
                   aria-hidden="true"
                 >
                   <p className="font-handwriting rotate-[4deg] text-center text-[20px] sm:text-[23px] lg:text-[25px] font-bold leading-[1.18] text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">

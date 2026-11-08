@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
-/** Modal nền dùng chung: click backdrop / nút X / phím ESC để đóng */
+/**
+ * Modal nền dùng chung: click backdrop / nút X / phím ESC để đóng.
+ * Render qua portal vào <body>: phần tử position: fixed nằm trong vùng đang có transform / animation
+ * (vd. <main class="page-enter"> lúc chuyển trang) sẽ lấy vùng đó làm gốc tọa độ → modal lệch, bị cắt góc.
+ */
 export default function Modal({
   open,
   onClose,
@@ -30,9 +35,9 @@ export default function Modal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
       <button
         aria-label="Đóng popup"
@@ -56,6 +61,7 @@ export default function Modal({
         </div>
         <div className="px-5 py-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

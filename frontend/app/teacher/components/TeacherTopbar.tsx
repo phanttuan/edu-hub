@@ -59,8 +59,10 @@ export default function TeacherTopbar({
     };
   }, []);
 
+  // Nền trắng đặc nên không cần backdrop-blur; bỏ đi vì backdrop-filter biến header thành gốc tọa độ của mọi
+  // phần tử position: fixed bên trong (dropdown chuông trên mobile) → popup bám theo header thay vì màn hình
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white">
       <div className="flex h-[68px] items-center gap-3 px-4 sm:px-6">
         {showLogo && (
           <Link
@@ -132,7 +134,7 @@ export default function TeacherTopbar({
                 )}
               </span>
               <span className="hidden text-left sm:block">
-                <span className="block text-[14px] font-bold leading-tight text-slate-900">
+                <span className="block max-w-[180px] truncate text-[14px] font-bold leading-tight text-slate-900">
                   {profile.fullName}
                 </span>
                 <span className="block text-[12px] leading-tight text-slate-500">

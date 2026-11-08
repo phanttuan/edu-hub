@@ -209,9 +209,10 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                   />
                 </button>
 
-                {/* Dropdown Menu — Căn chính giữa trọng tâm nút phía trên */}
+                {/* Dropdown Menu — căn mép phải theo nút: nút nằm sát mép phải khung, căn giữa sẽ tràn ra ngoài
+                    màn hình khi tên ngắn (menu 256px rộng hơn nút) → bị cắt một góc bên phải */}
                 {profileMenuOpen && (
-                  <div className="absolute left-1/2 -translate-x-1/2 top-[calc(100%+8px)] w-64 bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 py-2 z-50 animate-in fade-in zoom-in-95 text-left">
+                  <div className="absolute right-0 top-[calc(100%+8px)] w-64 origin-top-right bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 py-2 z-50 animate-[confirmPop_180ms_cubic-bezier(0.16,1,0.3,1)] text-left">
                     {/* Header thông tin người dùng */}
                     <div className="px-4 py-2.5 border-b border-slate-100 flex items-center gap-3">
                       {currentUser?.avatarUrl ? (

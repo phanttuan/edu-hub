@@ -192,14 +192,15 @@ export default function AdminDashboardPage() {
             </Link>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-left text-[13px]">
+            <table className="w-full min-w-[520px] text-left text-[13px] 2xl:min-w-[620px]">
               <thead>
                 <tr className="text-[12px] font-medium text-slate-500">
                   <th className="rounded-l-lg bg-slate-50 px-3 py-2.5 font-medium">#</th>
                   <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 font-medium">Tên khóa học</th>
                   <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 font-medium">Giảng viên</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 text-center font-medium">Số thành viên</th>
-                  <th className="whitespace-nowrap rounded-r-lg bg-slate-50 px-3 py-2.5 font-medium">Ngày tạo</th>
+                  <th className="whitespace-nowrap rounded-r-lg bg-slate-50 px-3 py-2.5 text-center font-medium 2xl:rounded-r-none">Số thành viên</th>
+                  {/* Cột ngày chỉ hiện từ 2xl: ở 1366px có sidebar, thẻ bên phải chỉ rộng ~610px → bảng phải cuộn ngang, cột bị cắt */}
+                  <th className="hidden whitespace-nowrap rounded-r-lg bg-slate-50 px-3 py-2.5 font-medium 2xl:table-cell">Ngày tạo</th>
                 </tr>
               </thead>
               <tbody>
@@ -237,7 +238,7 @@ export default function AdminDashboardPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3 text-center text-slate-700">{c.memberCount}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-slate-500">{c.createdAt}</td>
+                    <td className="hidden whitespace-nowrap px-3 py-3 text-slate-500 2xl:table-cell">{c.createdAt}</td>
                   </tr>
                 ))}
               </tbody>
