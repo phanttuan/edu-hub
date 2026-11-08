@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 import type { SidebarItem } from "@/lib/types/teacher";
 import { teacherSidebarNav } from "@/lib/mock/teacher-dashboard";
 
@@ -88,6 +89,7 @@ export default function TeacherSidebar({
   /** Hàm bật/tắt đóng mở sidebar */
   onToggleCollapse?: () => void;
 }) {
+  useSidebarWidthVar(collapsed);
   // "Nội dung học tập" mở sẵn khi đang ở các tab con
   const defaultExpanded =
     activeId === "content" || activeHref?.startsWith("/teacher/content")

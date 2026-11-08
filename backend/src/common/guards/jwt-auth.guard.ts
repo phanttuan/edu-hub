@@ -12,6 +12,8 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import type { RequestWithUser, AuthenticatedUser } from '../interfaces/request-with-user.interface.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+import { CacheService } from '../redis/cache.service.js';
+import { TokenRevocationService } from '../redis/token-revocation.service.js';
 
 function isValidUserId(id: unknown): boolean {
   if (typeof id === 'number') {
@@ -36,14 +38,17 @@ interface CachedUserState {
 }
 
 /**
- * Cache trạng thái tài khoản dùng chung cho mọi instance guard (mỗi module dùng @UseGuards tạo instance riêng).
- * Key: userId dạng chuỗi.
+ * Cache trạng thái tài khoản trong bộ nhớ tiến trình (dùng khi không có CacheService, vd. unit test).
+ * Có CacheService thì trạng thái nằm trên Redis dùng chung: admin khóa tài khoản ở instance này,
+ * instance khác cũng chặn ngay thay vì chờ hết 30s cache riêng.
  */
 const userStateCache = new Map<string, CachedUserState>();
+const userStateKey = (userId: string) => `user-state:${userId}`;
 
 /** Xóa cache của một user (gọi khi khóa/mở khóa hoặc đổi vai trò để có hiệu lực ngay) */
 export function invalidateUserStateCache(userId: string | number | bigint): void {
   userStateCache.delete(userId.toString());
+  void CacheService.current?.del(userStateKey(userId.toString()));
 }
 
 @Injectable()
@@ -53,6 +58,8 @@ export class JwtAuthGuard implements CanActivate {
     private readonly configService: ConfigService,
     @Optional() private readonly reflector?: Reflector,
     @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly revocation?: TokenRevocationService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -111,6 +118,11 @@ export class JwtAuthGuard implements CanActivate {
 
       const normalizedId = typeof userId === 'string' ? userId.trim() : (userId as number | bigint);
 
+      // Token đã bị thu hồi khi đăng xuất (JWT còn hạn nhưng không còn được chấp nhận)
+      if (this.revocation && (await this.revocation.isRevoked(token, payload))) {
+        throw new UnauthorizedException('Phiên đăng nhập đã kết thúc, vui lòng đăng nhập lại');
+      }
+
       // Tra trạng thái tài khoản trong DB (có cache ngắn) để chặn tài khoản bị khóa / đã xóa dù token còn hạn
       const state = await this.resolveUserState(normalizedId.toString(), role as UserRole);
 
@@ -142,12 +154,16 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const now = Date.now();
-    const cached = userStateCache.get(userId);
-    let state: { role: UserRole; status: UserStatus };
+    let state: { role: UserRole; status: UserStatus } | undefined;
 
-    if (cached && cached.expiresAt > now) {
-      state = { role: cached.role, status: cached.status };
+    if (this.cache) {
+      state = await this.cache.get<{ role: UserRole; status: UserStatus }>(userStateKey(userId));
     } else {
+      const cached = userStateCache.get(userId);
+      if (cached && cached.expiresAt > now) state = { role: cached.role, status: cached.status };
+    }
+
+    if (!state) {
       const dbUser = await this.prisma.user.findUnique({
         where: { id: BigInt(userId) },
         select: { role: true, status: true },
@@ -155,11 +171,13 @@ export class JwtAuthGuard implements CanActivate {
 
       if (!dbUser) {
         userStateCache.delete(userId);
+        await this.cache?.del(userStateKey(userId));
         throw new UnauthorizedException('Tài khoản không tồn tại hoặc phiên đăng nhập không còn hiệu lực');
       }
 
       state = { role: dbUser.role, status: dbUser.status };
-      userStateCache.set(userId, { ...state, expiresAt: now + USER_STATUS_CACHE_TTL_MS });
+      if (this.cache) await this.cache.set(userStateKey(userId), state, USER_STATUS_CACHE_TTL_MS);
+      else userStateCache.set(userId, { ...state, expiresAt: now + USER_STATUS_CACHE_TTL_MS });
     }
 
     if (state.status === UserStatus.LOCKED) {

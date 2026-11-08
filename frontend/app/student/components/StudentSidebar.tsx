@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 
 type NavIcon = "home" | "classes" | "content" | "assignment" | "gradebook" | "bell" | "calendar" | "profile";
 
@@ -94,6 +95,7 @@ export default function StudentSidebar({
   collapsed?: boolean;
   onToggleCollapse?: () => void;
 }) {
+  useSidebarWidthVar(collapsed);
   const defaultExpanded =
     activeId === "content" || activeHref?.startsWith("/student/content")
       ? ["content"]

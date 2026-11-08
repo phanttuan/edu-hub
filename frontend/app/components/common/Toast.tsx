@@ -383,7 +383,10 @@ function SingleToast({
 
   return (
     <div
-      className={`pointer-events-auto w-full bg-white/95 backdrop-blur-xl border rounded-2xl p-4 transition-all duration-300 transform translate-y-0 opacity-100 flex items-start gap-3.5 relative overflow-hidden group hover:scale-[1.01] ${theme.wrapperBorder}`}
+      // Nền trắng đặc, không backdrop-blur: lớp blur kèm bo góc + overflow-hidden bị Chromium vẽ lỗi trên một số
+      // card đồ họa / khi tắt tăng tốc phần cứng (một góc toast hiện vuông hoặc bị cắt), nền 95% trắng thì blur
+      // cũng gần như không nhìn thấy
+      className={`pointer-events-auto w-full bg-white border rounded-2xl p-4 transition-all duration-300 transform translate-y-0 opacity-100 flex items-start gap-3.5 relative overflow-hidden group hover:scale-[1.01] ${theme.wrapperBorder}`}
       style={{
         animation: "toastSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards",
       }}

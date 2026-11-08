@@ -12,6 +12,12 @@ import {
   notificationHref,
 } from "@/lib/notifications/notification-meta";
 import { markNotificationRead, removeNotification } from "@/lib/notifications/notification-store";
+import { API_CACHE_TTL } from "@/lib/api/http-client";
+import { fetchAssignmentDetail, fetchCourseAssignments } from "@/lib/api/assignment-api";
+import { fetchCalendarEvent } from "@/lib/api/calendar-api";
+import { fetchCourseContent, fetchLessonDetail } from "@/lib/api/learning-content-api";
+import { fetchCourseQuizzes, fetchMyQuizAttempts, fetchQuizDetail } from "@/lib/api/quiz-api";
+import { fetchMySubmission } from "@/lib/api/submission-api";
 import type { NotificationAudience, NotificationItem } from "@/lib/types/notification";
 
 /**
@@ -36,21 +42,68 @@ export function useOpenNotification(audience: NotificationAudience) {
   );
 }
 
-/** Đường dẫn đã tải trước trong phiên — không tải lại nhiều lần */
-const prefetched = new Set<string>();
+/** Đường dẫn đã tải trước mã trang trong phiên — không tải lại nhiều lần */
+const prefetchedRoutes = new Set<string>();
+/** Thời điểm đã làm nóng dữ liệu API của từng đường dẫn — chỉ làm lại khi đệm sắp hết hạn */
+const warmedAt = new Map<string, number>();
+const WARM_AGAIN_AFTER = API_CACHE_TTL - 5_000;
 
 /**
- * Tải trước trang đích của thông báo (mã trang + dữ liệu máy chủ) để lúc bấm chuyển trang gần như tức thì.
- * Next.js chỉ tải trước ở bản production (next build + next start); khi chạy dev thì không có tác dụng.
+ * Làm nóng dữ liệu API mà trang đích sẽ gọi (đi qua bộ đệm của apiFetch) — rê chuột xong bấm vào thì trang đích
+ * đọc thẳng từ bộ đệm, không chờ mạng. Chỉ các request GET nhẹ; lỗi bỏ qua (trang đích sẽ tự gọi lại).
+ */
+function warmNotificationData(item: NotificationItem, audience: NotificationAudience) {
+  const courseId = item.course?.id ?? (item.targetType === "COURSE" ? item.targetId : null);
+  const id = item.targetId;
+  const jobs: Promise<unknown>[] = [];
+  if (courseId) {
+    // Mọi trang trong khóa học đều cần nội dung khóa học + bài tập / đề kiểm tra cho mục lục
+    jobs.push(fetchCourseContent(courseId), fetchCourseAssignments(courseId), fetchCourseQuizzes(courseId));
+  }
+  switch (item.targetType) {
+    case "ASSIGNMENT":
+      if (courseId && id) {
+        jobs.push(fetchAssignmentDetail(courseId, id));
+        if (audience === "student") jobs.push(fetchMySubmission(courseId, id));
+      }
+      break;
+    case "QUIZ":
+      if (courseId && id && item.type !== "GRADE_POSTED") {
+        jobs.push(fetchQuizDetail(courseId, id));
+        if (audience === "student") jobs.push(fetchMyQuizAttempts(courseId, id));
+      }
+      break;
+    case "LESSON":
+      if (id) jobs.push(fetchLessonDetail(id));
+      break;
+    case "CALENDAR_EVENT":
+      if (id) jobs.push(fetchCalendarEvent(id));
+      break;
+  }
+  for (const job of jobs) job.catch(() => undefined);
+}
+
+/**
+ * Tải trước trang đích của thông báo để lúc bấm chuyển trang gần như tức thì:
+ * - mã trang qua router.prefetch (Next.js chỉ tải trước ở bản production; khi chạy dev thì bỏ qua);
+ * - dữ liệu API của trang đích (`data: true`, mặc định) — dùng khi rê chuột / focus vào một thông báo.
+ *   Lúc mở dropdown chỉ nên tải mã trang cho vài mục đầu (`data: false`) để không bắn hàng chục request một lúc.
  */
 export function usePrefetchNotification(audience: NotificationAudience) {
   const router = useRouter();
   return useCallback(
-    (item: NotificationItem) => {
+    (item: NotificationItem, { data = true }: { data?: boolean } = {}) => {
       const href = notificationHref(item, audience);
-      if (!href || prefetched.has(href)) return;
-      prefetched.add(href);
-      router.prefetch(href);
+      if (!href) return;
+      if (!prefetchedRoutes.has(href)) {
+        prefetchedRoutes.add(href);
+        router.prefetch(href);
+      }
+      if (!data) return;
+      const last = warmedAt.get(href) ?? 0;
+      if (Date.now() - last < WARM_AGAIN_AFTER) return;
+      warmedAt.set(href, Date.now());
+      warmNotificationData(item, audience);
     },
     [audience, router],
   );

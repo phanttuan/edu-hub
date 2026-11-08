@@ -1,4 +1,4 @@
-import { apiFetch } from './http-client';
+import { apiFetch, API_CACHE_TTL } from './http-client';
 import type {
   AssignmentDto,
   BackendAssignmentStatus,
@@ -63,7 +63,7 @@ export async function fetchCourseAssignments(
   const url = `/courses/${courseId}/assignments${qs ? `?${qs}` : ''}`;
   const res = await apiFetch<ApiEnvelope<AssignmentDto[]> | AssignmentDto[]>(
     url,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL },
   );
   return unwrap(res);
 }
@@ -74,7 +74,7 @@ export async function fetchAssignmentDetail(
 ): Promise<AssignmentDto> {
   const res = await apiFetch<ApiEnvelope<AssignmentDto> | AssignmentDto>(
     `/courses/${courseId}/assignments/${assignmentId}`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL },
   );
   return unwrap(res);
 }

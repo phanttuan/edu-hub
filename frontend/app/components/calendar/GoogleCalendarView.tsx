@@ -200,6 +200,9 @@ export default function GoogleCalendarView({
         startOfToday.setHours(0, 0, 0, 0);
         const from = range === "OVERDUE" ? new Date(now - 30 * DAY_MS) : startOfToday;
         const to = range === "OVERDUE" ? new Date(now) : new Date(now + Number(range) * DAY_MS);
+        // Làm tròn tới phút: hai lần gọi cách nhau vài ms (StrictMode / đổi bộ lọc) cùng URL → dùng chung bộ đệm
+        from.setSeconds(0, 0);
+        to.setSeconds(0, 0);
         return fetchCalendarEvents({ from: from.toISOString(), to: to.toISOString() });
       })
       .then((data) => {

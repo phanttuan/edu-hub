@@ -47,7 +47,7 @@ export default function AdminTopbar({
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white">
       <div className="flex h-[68px] items-center gap-3 px-4 sm:px-6">
         <button
           onClick={onMenu}
@@ -95,7 +95,7 @@ export default function AdminTopbar({
                 />
               </span>
               <span className="hidden text-left sm:block">
-                <span className="block text-[14px] font-bold leading-tight text-slate-900">
+                <span className="block max-w-[180px] truncate text-[14px] font-bold leading-tight text-slate-900">
                   {adminProfile.fullName}
                 </span>
                 <span className="block text-[12px] leading-tight text-slate-500">

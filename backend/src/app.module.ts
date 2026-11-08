@@ -1,8 +1,12 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
+import type { Redis } from 'ioredis';
+import { RedisModule } from './common/redis/redis.module.js';
+import { DEFAULT_REDIS_KEY_PREFIX, REDIS_CLIENT } from './common/redis/redis.constants.js';
+import { RedisThrottlerStorage } from './common/redis/redis-throttler.storage.js';
 import { appConfig } from './config/app.config.js';
 import { validateEnvironment } from './config/env.validation.js';
 import { AppController } from './app.controller.js';
@@ -34,12 +38,19 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
       load: [appConfig],
       validate: validateEnvironment,
     }),
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60000,
-        limit: 60,
-      },
-    ]),
+    RedisModule,
+    // Bộ đếm rate-limit đặt trên Redis khi có REDIS_URL (dùng chung mọi instance, không mất khi restart);
+    // chưa có thì dùng bộ nhớ tiến trình như mặc định của @nestjs/throttler
+    ThrottlerModule.forRootAsync({
+      imports: [RedisModule],
+      inject: [REDIS_CLIENT, ConfigService],
+      useFactory: (redis: Redis | null, config: ConfigService) => ({
+        throttlers: [{ ttl: 60000, limit: 60 }],
+        storage: redis
+          ? new RedisThrottlerStorage(redis, config.get<string>('REDIS_KEY_PREFIX') || DEFAULT_REDIS_KEY_PREFIX)
+          : undefined,
+      }),
+    }),
     ScheduleModule.forRoot(),
     DatabaseModule,
     NotificationModule,

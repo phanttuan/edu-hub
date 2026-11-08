@@ -11,6 +11,8 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { CorsIoAdapter } from './common/adapters/cors-io.adapter.js';
+import { REDIS_CLIENT } from './common/redis/redis.constants.js';
+import type { Redis } from 'ioredis';
 
 /** Giới hạn kích thước body JSON / form (không ảnh hưởng upload multipart do Multer xử lý riêng) */
 const BODY_SIZE_LIMIT = '1mb';
@@ -83,8 +85,10 @@ async function bootstrap() {
     exposedHeaders: ['Content-Disposition', 'X-Submission-Files'],
   });
 
-  // 6b. WebSocket (Socket.IO) cho thông báo realtime: cùng origin CORS, cho gửi cookie để xác thực
-  app.useWebSocketAdapter(new CorsIoAdapter(app, corsOrigins));
+  // 6b. WebSocket (Socket.IO) cho thông báo realtime: cùng origin CORS, cho gửi cookie để xác thực;
+  //     có REDIS_URL thì dùng Redis adapter để nhiều instance cùng phát được thông báo
+  const redis = app.get<Redis | null>(REDIS_CLIENT, { strict: false });
+  app.useWebSocketAdapter(new CorsIoAdapter(app, corsOrigins, redis));
 
   // 7. Thiết lập tiền tố API toàn cục
   app.setGlobalPrefix(apiPrefix, {

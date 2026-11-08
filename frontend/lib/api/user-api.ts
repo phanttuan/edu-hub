@@ -9,7 +9,8 @@ interface ApiEnvelope<T> {
 }
 
 export async function fetchUserProfile(): Promise<UserProfile> {
-  const res = await apiFetch<ApiEnvelope<UserProfile> | UserProfile>('/users/me');
+  // Hồ sơ được nhiều khung (topbar, shell khóa học, trang hồ sơ) cùng xin → đệm 60s, cập nhật hồ sơ là request ghi nên tự xóa đệm
+  const res = await apiFetch<ApiEnvelope<UserProfile> | UserProfile>('/users/me', { cacheTtl: 60_000 });
   if (res && typeof res === 'object' && 'data' in res && (res as ApiEnvelope<UserProfile>).data) {
     return (res as ApiEnvelope<UserProfile>).data;
   }

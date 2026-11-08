@@ -1,4 +1,4 @@
-import { apiFetch } from './http-client';
+import { apiFetch, API_CACHE_TTL } from './http-client';
 import type {
   AddQuizQuestionPayload,
   AttemptAnswerInput,
@@ -79,7 +79,7 @@ export async function fetchCourseQuizzes(
 
   const res = await apiFetch<ApiEnvelope<QuizDto[]> | QuizDto[]>(
     `/courses/${courseId}/quizzes${qs ? `?${qs}` : ''}`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL },
   );
   return unwrap(res);
 }
@@ -90,7 +90,7 @@ export async function fetchQuizDetail(
 ): Promise<QuizDto> {
   const res = await apiFetch<ApiEnvelope<QuizDto> | QuizDto>(
     `/courses/${courseId}/quizzes/${quizId}`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL },
   );
   return unwrap(res);
 }
@@ -360,6 +360,7 @@ const attemptsBase = (courseId: string, quizId: string) => `/courses/${courseId}
 export async function fetchMyQuizAttempts(courseId: string, quizId: string): Promise<MyQuizAttemptsResponse> {
   const res = await apiFetch<ApiEnvelope<MyQuizAttemptsResponse>>(`${attemptsBase(courseId, quizId)}/me`, {
     skipAuthRedirect: true,
+    cacheTtl: API_CACHE_TTL,
   });
   return unwrap(res);
 }

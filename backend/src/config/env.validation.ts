@@ -201,6 +201,16 @@ export class EnvironmentVariables {
   @IsNumberString({}, { message: 'UPLOAD_MAX_FILE_MB phải là số' })
   @IsOptional()
   UPLOAD_MAX_FILE_MB?: string;
+
+  // --- Redis (Upstash) — tùy chọn: cache dùng chung, rate-limit, thu hồi token, Socket.IO nhiều instance ---
+  // Bỏ trống → mọi thứ chạy trong bộ nhớ tiến trình (phù hợp dev / một instance).
+  @IsString()
+  @IsOptional()
+  REDIS_URL?: string;
+
+  @IsString()
+  @IsOptional()
+  REDIS_KEY_PREFIX?: string;
 }
 
 export function validateEnvironment(

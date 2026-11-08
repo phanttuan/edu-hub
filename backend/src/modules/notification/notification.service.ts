@@ -10,6 +10,11 @@ import {
   UserRole,
 } from '../../generated/prisma/enums.js';
 import { NotificationGateway } from './notification.gateway.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+
+/** Tổng quan thông báo được đệm bấy nhiêu ms; mọi thay đổi thông báo của người dùng đều xóa đệm */
+const SUMMARY_CACHE_TTL_MS = 60_000;
+const summaryCacheKey = (userId: bigint | string) => `notif:summary:${userId}`;
 import {
   MESSAGE_MAX_LENGTH,
   NotificationSocketEvent,
@@ -66,6 +71,8 @@ export class NotificationService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly gateway?: NotificationGateway,
+    // Đệm số liệu tổng quan (6 lượt count / groupBy mỗi lần mở trang Thông báo); tùy chọn cho unit test cũ
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   // ───────────────────────── Tạo thông báo (gọi từ các module nghiệp vụ) ─────────────────────────
@@ -100,6 +107,7 @@ export class NotificationService {
         include: { course: { select: COURSE_SELECT } },
       });
 
+      await this.invalidateSummaries(created.map((row) => row.recipientId));
       for (const row of created) {
         this.gateway?.emitToUser(row.recipientId, NotificationSocketEvent.NEW, this.toView(row, true));
       }
@@ -237,6 +245,12 @@ export class NotificationService {
 
   /** Tổng quan: tổng số, số chưa đọc, số theo loại và theo khóa học (thanh bên của trang thông báo) */
   async summary(viewer: NotificationViewer) {
+    return this.cache
+      ? this.cache.wrap(summaryCacheKey(viewer.id), SUMMARY_CACHE_TTL_MS, () => this.loadSummary(viewer))
+      : this.loadSummary(viewer);
+  }
+
+  private async loadSummary(viewer: NotificationViewer) {
     const mine = { recipientId: viewer.id };
     const [total, unreadCount, byTypeAll, byTypeUnread, byCourseAll, byCourseUnread] = await Promise.all([
       this.prisma.notification.count({ where: mine }),
@@ -350,8 +364,15 @@ export class NotificationService {
     return rows.map((r) => r.recipientId);
   }
 
+  /** Số liệu tổng quan của những người này không còn đúng (thông báo mới / đã đọc / bị gỡ / thu hồi) */
+  private invalidateSummaries(userIds: (bigint | string)[]) {
+    if (!this.cache || userIds.length === 0) return Promise.resolve();
+    return this.cache.del(...[...new Set(userIds.map(String))].map(summaryCacheKey));
+  }
+
   /** Thông báo bị sửa / thu hồi từ phía nguồn → client của từng người nhận tải lại danh sách */
   private async syncChanged(recipientIds: bigint[]) {
+    await this.invalidateSummaries(recipientIds);
     if (!this.gateway || recipientIds.length === 0) return;
     // Một truy vấn cho cả lớp thay vì đếm lần lượt từng sinh viên
     const unread = await this.prisma.notification.groupBy({
@@ -370,6 +391,7 @@ export class NotificationService {
 
   /** Báo số chưa đọc mới cho các tab / thiết bị khác của cùng người dùng */
   private async syncUnreadCount(userId: bigint) {
+    await this.invalidateSummaries([userId]);
     if (!this.gateway) return;
     try {
       const unreadCount = await this.countUnread(userId);

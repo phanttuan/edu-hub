@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookOpen,
   Cake,
@@ -14,7 +14,8 @@ import {
   Filter,
   GraduationCap,
   Mail,
-  MoreVertical,
+  Copy,
+  Eye,
   Phone,
   Search,
   User,
@@ -26,6 +27,7 @@ import {
   LockOpen,
 } from "lucide-react";
 import AdminShell, { Toast } from "../components/AdminShell";
+import KebabMenu from "@/components/ui/KebabMenu";
 import AdminStatCards, {
   RoleBadge,
   StatusBadge,
@@ -76,23 +78,13 @@ export default function AdminUsersPage() {
   const [checked, setChecked] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
     window.clearTimeout((showToast as unknown as { t?: number }).t);
     (showToast as unknown as { t?: number }).t = window.setTimeout(() => setToast(""), 2600);
   };
-
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpenMenuId(null);
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, []);
 
   const filtered = useMemo(() => {
     const q = (query || topSearch).trim().toLowerCase();
@@ -149,7 +141,6 @@ export default function AdminUsersPage() {
     );
     const u = users.find((x) => x.id === id);
     showToast(lock ? `Đã khóa tài khoản ${u?.fullName ?? ""}` : `Đã mở khóa tài khoản ${u?.fullName ?? ""}`);
-    setOpenMenuId(null);
   };
 
   const exportCsv = () => {
@@ -241,7 +232,7 @@ export default function AdminUsersPage() {
                     <select
                       value={f.value}
                       onChange={(e) => f.set(e.target.value)}
-                      className="max-w-[170px] bg-transparent outline-none"
+                      className="max-w-[170px] appearance-none bg-transparent outline-none"
                     >
                       {f.opts.map((o) => (
                         <option key={o}>{o}</option>
@@ -329,58 +320,47 @@ export default function AdminUsersPage() {
                         <StatusBadge status={u.status} />
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-slate-500">{u.createdAt}</td>
+                      {/* Menu ⋮ qua portal (vị trí cố định theo nút, tự mở lên khi sát đáy): menu absolute cũ nằm
+                          trong khung bảng overflow-x-auto nên hàng cuối bị cắt, lại lệch ~200px sang phải đè lên drawer */}
                       <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={() => setOpenMenuId(openMenuId === u.id ? null : u.id)}
-                          aria-label={`Thao tác ${u.fullName}`}
-                          className="inline-grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-                        >
-                          <MoreVertical className="h-4 w-4" />
-                        </button>
-                        {openMenuId === u.id && (
-                          <span
-                            ref={menuRef}
-                            className="absolute z-20 mt-1 w-48 -translate-x-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-left shadow-xl"
-                          >
-                            <button
-                              onClick={() => {
-                                setSelectedId(u.id);
-                                setDetailTab("info");
-                                setOpenMenuId(null);
-                              }}
-                              className="block w-full px-3.5 py-2 text-[13px] text-slate-600 hover:bg-slate-50"
-                            >
-                              Xem chi tiết
-                            </button>
-                            <button
-                              onClick={() => {
-                                try {
-                                  navigator.clipboard.writeText(u.email);
-                                } catch { /* ignore */ }
-                                showToast(`Đã sao chép email ${u.email}`);
-                                setOpenMenuId(null);
-                              }}
-                              className="block w-full px-3.5 py-2 text-[13px] text-slate-600 hover:bg-slate-50"
-                            >
-                              Sao chép email
-                            </button>
-                            {u.status === "active" ? (
-                              <button
-                                onClick={() => setLock(u.id, true)}
-                                className="block w-full px-3.5 py-2 text-left text-[13px] text-red-600 hover:bg-red-50"
-                              >
-                                Khóa tài khoản
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => setLock(u.id, false)}
-                                className="block w-full px-3.5 py-2 text-left text-[13px] text-blue-600 hover:bg-blue-50"
-                              >
-                                Mở khóa tài khoản
-                              </button>
-                            )}
-                          </span>
-                        )}
+                        <span className="inline-flex justify-end">
+                          <KebabMenu
+                            label={`Thao tác ${u.fullName}`}
+                            items={[
+                              {
+                                label: "Xem chi tiết",
+                                icon: Eye,
+                                onClick: () => {
+                                  setSelectedId(u.id);
+                                  setDetailTab("info");
+                                },
+                              },
+                              {
+                                label: "Sao chép email",
+                                icon: Copy,
+                                onClick: () => {
+                                  try {
+                                    navigator.clipboard.writeText(u.email);
+                                  } catch { /* ignore */ }
+                                  showToast(`Đã sao chép email ${u.email}`);
+                                },
+                              },
+                              {
+                                label: "Khóa tài khoản",
+                                icon: Lock,
+                                tone: "danger",
+                                hidden: u.status !== "active",
+                                onClick: () => setLock(u.id, true),
+                              },
+                              {
+                                label: "Mở khóa tài khoản",
+                                icon: LockOpen,
+                                hidden: u.status === "active",
+                                onClick: () => setLock(u.id, false),
+                              },
+                            ]}
+                          />
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -443,7 +423,7 @@ export default function AdminUsersPage() {
                         setPageSize(Number(e.target.value));
                         resetPage();
                       }}
-                      className="bg-transparent text-slate-600 outline-none"
+                      className="appearance-none bg-transparent text-slate-600 outline-none"
                     >
                       {[5, 10, 20].map((n) => (
                         <option key={n} value={n}>

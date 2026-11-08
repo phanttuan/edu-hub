@@ -74,3 +74,21 @@ export function SidebarProvider({
 export function useSidebar() {
   return useContext(SidebarContext);
 }
+
+/** Bề rộng sidebar desktop (px) theo trạng thái thu gọn — khớp class lg:w-[248px] / lg:w-[72px] của các Sidebar */
+export const SIDEBAR_WIDTH = { expanded: 248, collapsed: 72 } as const;
+
+/**
+ * Công bố bề rộng sidebar qua biến CSS --sidebar-w trên <html> trong lúc sidebar đang hiển thị,
+ * để các lớp nổi gắn vào body (popup thông báo mới…) né sidebar cố định ở mép trái trên màn hình lớn.
+ * Gỡ biến khi sidebar unmount (trang không có sidebar, vd. trang khóa học) → các lớp nổi về sát mép.
+ */
+export function useSidebarWidthVar(collapsed: boolean) {
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--sidebar-w", `${collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded}px`);
+    return () => {
+      root.style.removeProperty("--sidebar-w");
+    };
+  }, [collapsed]);
+}

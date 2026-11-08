@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, GraduationCap, Home, Users } from "lucide-react";
 import { adminSidebarNav } from "@/lib/mock/admin";
+import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 
 const ICONS = {
   home: Home,
@@ -58,6 +59,7 @@ export default function AdminSidebar({
   collapsed?: boolean;
   onToggleCollapse?: () => void;
 }) {
+  useSidebarWidthVar(collapsed);
   return (
     <>
       {mobileOpen && (

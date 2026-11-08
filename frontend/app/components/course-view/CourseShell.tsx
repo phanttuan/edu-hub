@@ -160,6 +160,8 @@ export function useCurrentUser(role: CourseRole) {
 
 interface CourseShellProps {
   course: CourseContentDto | null;
+  /** Id khóa học từ URL — có sẵn ngay nên mục lục tải bài tập / đề kiểm tra song song với nội dung khóa học */
+  courseId?: string;
   role: CourseRole;
   /** Link logo trên header */
   backHref: string;
@@ -184,6 +186,7 @@ interface CourseShellProps {
  */
 export default function CourseShell({
   course,
+  courseId,
   role,
   backHref,
   searchQuery,
@@ -208,7 +211,8 @@ export default function CourseShell({
   // Bài tập + đề kiểm tra để mục lục liệt kê đủ hoạt động của topic (như trang khóa học)
   const [assignments, setAssignments] = useState<AssignmentDto[]>([]);
   const [quizzes, setQuizzes] = useState<QuizDto[]>([]);
-  const courseIdForIndex = course?.id;
+  // Ưu tiên id từ URL: không phải chờ /content về rồi mới tải /assignments + /quizzes (bỏ một bước nối tiếp)
+  const courseIdForIndex = courseId ?? course?.id;
   useEffect(() => {
     if (!courseIdForIndex) return;
     let active = true;

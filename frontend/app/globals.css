@@ -3,6 +3,10 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  /* Hệ thống chỉ có giao diện sáng: khóa color-scheme để máy đang bật Dark Mode (Windows / macOS) không tự đổi
+     nền body, thanh cuộn, ô nhập liệu… sang tối. Trước đây khối prefers-color-scheme: dark đổi --background
+     thành đen và ghi đè cả class bg-white của body (CSS không nằm trong layer luôn thắng utility của Tailwind). */
+  color-scheme: light;
 }
 
 @theme inline {
@@ -12,18 +16,13 @@
   --font-handwriting: var(--font-handwriting);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Đặt trong @layer base để các class tiện ích (bg-*, text-*, font-*) vẫn ghi đè được như bình thường */
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, -apple-system,
-    "Segoe UI", Roboto, sans-serif;
 }
 
 /* Hành vi cuộn mượt (smooth scroll) cho anchor links đã được quản lý mượt mà qua SmoothScrollHandler */
@@ -39,27 +38,14 @@ section[id] {
   }
 }
 
-/* Custom scrollbar — tone xanh EduHub (tham khảo DUDI, đổi sang blue-600) */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: #e4edfb;
-}
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%);
-  border-radius: 8px;
-  border: 2px solid #e4edfb;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-}
-
-/* Firefox */
-html {
+/* Thanh cuộn — tone xanh EduHub, một kiểu duy nhất trên mọi trình duyệt hiện đại.
+   Chỉ dùng thuộc tính chuẩn (scrollbar-width / scrollbar-color) cho mọi phần tử, bỏ ::-webkit-scrollbar:
+   Chromium ≥ 121 bỏ qua ::-webkit-scrollbar khi phần tử đã có thuộc tính chuẩn → trước đây máy Chrome mới
+   hiện thanh cuộn mảnh còn máy Edge / Chrome cũ hiện thanh 10px gradient, và danh sách cuộn bên trong
+   (dropdown, bảng) lại khác thanh cuộn trang trên cùng một máy. */
+* {
   scrollbar-width: thin;
-  scrollbar-color: #2563eb #e4edfb;
+  scrollbar-color: #60a5fa #e4edfb;
 }
 
 .font-handwriting {
@@ -114,9 +100,10 @@ html {
    Slow, deliberate & elegant easing — thấy rõ chuyển động
    Lướt lên + lướt xuống đều trigger (once=false mặc định)
    ======================================================== */
+/* Không dùng will-change: giữ hàng chục lớp compositor thường trực làm máy GPU yếu dựng chữ mờ / giật;
+   transition transform + opacity vốn đã được tăng tốc trong lúc chạy */
 .reveal-init {
   opacity: 0 !important;
-  will-change: transform, opacity;
   transition-property: transform, opacity !important;
   transition-timing-function: cubic-bezier(0.25, 1, 0.4, 1) !important;
   transition-duration: 350ms !important;

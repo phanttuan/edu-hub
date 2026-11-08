@@ -84,8 +84,9 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     if (next && tab === "unread") void loadUnread();
     // Mở dropdown → đưa focus vào tab đang chọn để dùng bàn phím ngay
     if (next) window.requestAnimationFrame(() => tabRefs.current[tab]?.focus());
-    // Tải trước trang đích của vài thông báo đầu (người dùng thường bấm ngay các mục này)
-    if (next) recent.slice(0, 6).forEach(prefetchNotification);
+    // Tải trước mã trang đích của vài thông báo đầu (người dùng thường bấm ngay các mục này);
+    // dữ liệu API chỉ làm nóng khi rê chuột vào từng mục (NotificationRow) để không bắn hàng chục request một lúc
+    if (next) recent.slice(0, 6).forEach((item) => prefetchNotification(item, { data: false }));
   };
 
   /** Mũi tên trái / phải (Home / End) chuyển giữa 2 tab theo chuẩn WAI-ARIA tabs */
@@ -197,7 +198,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
           ref={dialogRef}
           role="dialog"
           aria-label="Thông báo"
-          className="fixed inset-x-2 top-[72px] z-50 flex max-h-[calc(100vh-88px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+10px)] sm:w-[400px] sm:max-h-[min(640px,calc(100vh-96px))]"
+          className="fixed inset-x-2 top-[72px] z-50 flex max-h-[calc(100dvh-88px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+10px)] sm:w-[400px] sm:max-h-[min(640px,calc(100dvh-96px))]"
         >
           <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3.5">
             <h2 className="text-[20px] font-extrabold tracking-tight text-slate-900">Thông báo</h2>
@@ -281,7 +282,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
               // Chia theo ngày như trang Thông báo; tiêu đề nhóm dính ở đầu khi cuộn
               groupByDay(items, now).map(([label, list]) => (
                 <section key={label} aria-label={label}>
-                  <h3 className="sticky top-0 z-[1] bg-white/95 px-3 pb-1 pt-2.5 text-[12.5px] font-bold text-slate-500 backdrop-blur-sm">
+                  <h3 className="sticky top-0 z-[1] bg-white px-3 pb-1 pt-2.5 text-[12.5px] font-bold text-slate-500">
                     {label}
                   </h3>
                   <ul className="space-y-0.5">
@@ -311,12 +312,13 @@ export default function NotificationBell({ audience }: { audience: NotificationA
         {announcement}
       </div>
 
-      {/* Popup thông báo mới (realtime) — portal ra body: header có backdrop-blur nên "fixed" bên trong
-          sẽ bám theo header thay vì góc màn hình */}
+      {/* Popup thông báo mới (realtime) — portal ra body để không bị phần tử cha (header sticky, vùng có
+          transform / filter) đổi gốc tọa độ. Góc dưới trái, nhưng né sidebar cố định của dashboard: sidebar
+          đặt --sidebar-w (248px / 72px khi thu gọn) lúc hiển thị, màn hình < lg không có sidebar thì về left-4 */}
       {shownLive.length > 0 &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="pointer-events-none fixed bottom-4 left-4 z-[90] flex w-[min(360px,calc(100vw-32px))] flex-col-reverse gap-2">
+          <div className="pointer-events-none fixed bottom-4 left-4 z-[90] flex w-[min(360px,calc(100vw-32px))] flex-col-reverse gap-2 transition-[left] duration-300 ease-in-out lg:left-[calc(var(--sidebar-w,0px)+16px)]">
             {shownLive.map((item) => (
               <div
                 key={item.id}
