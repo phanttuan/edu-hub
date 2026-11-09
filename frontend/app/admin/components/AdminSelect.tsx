@@ -1,0 +1,127 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
+
+export default function AdminSelect({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const selected =
+      list.current?.querySelector<HTMLButtonElement>(
+        '[aria-selected="true"]',
+      ) ?? list.current?.querySelector<HTMLButtonElement>('[role="option"]');
+    selected?.focus();
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return (
+    <div ref={root} className="relative min-w-[140px] flex-1 sm:flex-none">
+      <span
+        id={`${id}-label`}
+        className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+      >
+        {label}
+      </span>
+      <button
+        ref={trigger}
+        type="button"
+        disabled={disabled}
+        aria-labelledby={`${id}-label ${id}-value`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+        className={`flex min-h-11 w-full items-center justify-between gap-5 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm font-medium shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50 ${open ? "border-indigo-400 ring-4 ring-indigo-50" : "border-slate-200 hover:border-indigo-300"}`}
+      >
+        <span id={`${id}-value`}>
+          {options.find((option) => option.value === value)?.label ?? value}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-400 transition ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <div
+          ref={list}
+          id={id}
+          role="listbox"
+          aria-labelledby={`${id}-label`}
+          className="absolute left-0 right-0 top-full z-[160] mt-2 max-h-60 min-w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
+          onKeyDown={(event) => {
+            const buttons = Array.from(
+              list.current?.querySelectorAll<HTMLButtonElement>(
+                '[role="option"]',
+              ) ?? [],
+            );
+            const index = buttons.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+              event.preventDefault();
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? buttons.length - 1
+                    : (index +
+                        (event.key === "ArrowDown" ? 1 : -1) +
+                        buttons.length) %
+                      buttons.length;
+              buttons[next]?.focus();
+            } else if (event.key === "Escape" || event.key === "Tab") {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(false);
+              trigger.current?.focus();
+            }
+          }}
+        >
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="option"
+              tabIndex={-1}
+              aria-selected={option.value === value}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+                trigger.current?.focus();
+              }}
+              className={`flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-sm outline-none transition focus:bg-indigo-50 ${option.value === value ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}
+            >
+              {option.label}
+              {option.value === value && <Check className="h-4 w-4 shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

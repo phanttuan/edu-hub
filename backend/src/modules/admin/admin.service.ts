@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -9,7 +10,11 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import { invalidateUserStateCache } from '../../common/guards/jwt-auth.guard.js';
 import { NotificationService } from '../notification/notification.service.js';
-import { AdminUsersQueryDto, AdminUserStatusDto } from './dto/admin.dto.js';
+import {
+  AdminAuditLogsQueryDto,
+  AdminUsersQueryDto,
+  AdminUserStatusDto,
+} from './dto/admin.dto.js';
 
 export const ADMIN_USER_SELECT = {
   id: true,
@@ -28,6 +33,59 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
   ) {}
+
+  async findAuditLogs(query: AdminAuditLogsQueryDto) {
+    const {
+      action,
+      entityType,
+      actorId,
+      from,
+      to,
+      page = 1,
+      limit = 20,
+    } = query;
+    const start = from ? new Date(from) : undefined;
+    const end = to ? new Date(to) : undefined;
+    if (start && end && start > end)
+      throw new BadRequestException(
+        'Thời gian bắt đầu phải trước thời gian kết thúc',
+      );
+    if (actorId && BigInt(actorId) > 9223372036854775807n)
+      throw new BadRequestException('ID người thực hiện không hợp lệ');
+    const where: Prisma.AuditLogWhereInput = {
+      ...(action && { action }),
+      ...(entityType && { entityType }),
+      ...(actorId && { actorId: BigInt(actorId) }),
+      ...((start || end) && {
+        occurredAt: { ...(start && { gte: start }), ...(end && { lte: end }) },
+      }),
+    };
+    const [total, items] = await Promise.all([
+      this.prisma.auditLog.count({ where }),
+      this.prisma.auditLog.findMany({
+        where,
+        orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          occurredAt: true,
+          actorType: true,
+          action: true,
+          entityType: true,
+          entityId: true,
+          beforeData: true,
+          afterData: true,
+          requestId: true,
+          actor: { select: { id: true, fullName: true, email: true } },
+        },
+      }),
+    ]);
+    return {
+      items,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
 
   async findUsers(query: AdminUsersQueryDto) {
     const { search, role, status, page = 1, limit = 20 } = query;

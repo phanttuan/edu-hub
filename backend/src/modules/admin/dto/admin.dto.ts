@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsDateString,
+  Matches,
   IsEnum,
   IsInt,
   IsOptional,
@@ -74,4 +76,33 @@ export class AdminCourseStatusDto extends UpdateCourseStatusDto {
   @MinLength(1)
   @MaxLength(1000)
   reason: string;
+}
+
+export class AdminAuditLogsQueryDto extends AdminListQueryDto {
+  @IsOptional()
+  @IsString()
+  @Transform(trim)
+  @MaxLength(100)
+  action?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(trim)
+  @MaxLength(100)
+  entityType?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(trim)
+  @Matches(/^\d+$/)
+  @MaxLength(19)
+  actorId?: string;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  from?: string;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  to?: string;
 }

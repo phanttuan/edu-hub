@@ -60,6 +60,7 @@ describe('Admin HTTP access (real guards, mocked database)', () => {
     updatedAt: new Date(),
   };
   const admin = {
+    findAuditLogs: vi.fn(),
     findUsers: vi.fn(),
     findUser: vi.fn(),
     changeUserStatus: vi.fn(),
@@ -120,6 +121,7 @@ describe('Admin HTTP access (real guards, mocked database)', () => {
     return jwt.sign({ sub: '1', email: 'admin@test.local', role });
   }
   const endpoints = [
+    ['get', '/admin/audit-logs'],
     ['get', '/admin/users'],
     ['get', '/admin/users/9007199254740993'],
     ['patch', '/admin/users/2/status'],
@@ -265,4 +267,43 @@ describe('Admin HTTP access (real guards, mocked database)', () => {
       expect(admin.findUsers).not.toHaveBeenCalled();
     },
   );
+  it.each(['actorId=abc', 'from=bad-date', 'to=2026-02-30', 'limit=51'])(
+    'validates audit filter %s',
+    async (query) => {
+      await request(app.getHttpServer())
+        .get(`/admin/audit-logs?${query}`)
+        .set('Authorization', `Bearer ${token('ADMIN')}`)
+        .expect(400);
+      expect(admin.findAuditLogs).not.toHaveBeenCalled();
+    },
+  );
+  it('serializes audit actor and entity IDs without losing precision', async () => {
+    admin.findAuditLogs.mockResolvedValue({
+      items: [
+        {
+          id: 9007199254740993n,
+          entityId: 9007199254740994n,
+          actor: {
+            id: 9007199254740995n,
+            fullName: 'Admin',
+            email: 'admin@test.local',
+          },
+        },
+      ],
+      meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+    });
+    const response = await request(app.getHttpServer())
+      .get('/admin/audit-logs')
+      .set('Authorization', `Bearer ${token('ADMIN')}`)
+      .expect(200);
+    expect(response.body.data.items[0]).toEqual({
+      id: '9007199254740993',
+      entityId: '9007199254740994',
+      actor: {
+        id: '9007199254740995',
+        fullName: 'Admin',
+        email: 'admin@test.local',
+      },
+    });
+  });
 });

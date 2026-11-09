@@ -182,7 +182,7 @@ export class JwtAuthGuard implements CanActivate {
 
     if (state.status === UserStatus.LOCKED) {
       throw new UnauthorizedException(
-        'Tài khoản của bạn hiện đang bị khóa bởi Quản trị viên (BR-EDU-206). Vui lòng liên hệ hỗ trợ.',
+        'Tài khoản của bạn hiện đang bị khóa bởi Quản trị viên. Vui lòng liên hệ hỗ trợ.',
       );
     }
 

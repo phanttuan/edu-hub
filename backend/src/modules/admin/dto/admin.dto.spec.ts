@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
+  AdminAuditLogsQueryDto,
   AdminUsersQueryDto,
   AdminCoursesQueryDto,
   AdminUserStatusDto,
@@ -61,4 +62,40 @@ describe('Admin DTO validation', () => {
       },
     );
   }
+});
+
+describe('Admin audit query validation', () => {
+  it('accepts future action types, numeric actor ID and ISO date filters', () => {
+    const dto = plainToInstance(AdminAuditLogsQueryDto, {
+      action: ' NEW_ACTION ',
+      entityType: 'Course',
+      actorId: '9007199254740993',
+      from: '2026-11-01T00:00:00Z',
+      to: '2026-11-09T23:59:59Z',
+    });
+    expect(validateSync(dto)).toEqual([]);
+    expect(dto).toMatchObject({ action: 'NEW_ACTION', page: 1, limit: 20 });
+  });
+  it.each([
+    { actorId: 'abc' },
+    { actorId: '-1' },
+    { actorId: '1.5' },
+    { actorId: '1e3' },
+    { actorId: '1'.repeat(20) },
+    { actorId: 123 },
+    { from: 'bad-date' },
+    { to: '2026-02-30' },
+    { limit: 51 },
+    { page: 0 },
+    { action: 'a'.repeat(101) },
+    { entityType: 'a'.repeat(101) },
+  ])('rejects invalid audit query %j', (input) => {
+    expect(
+      validateSync(
+        plainToInstance(AdminAuditLogsQueryDto, input, {
+          enableImplicitConversion: true,
+        }),
+      ).length,
+    ).toBeGreaterThan(0);
+  });
 });

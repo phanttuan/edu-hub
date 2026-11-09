@@ -18,8 +18,8 @@ export default function AdminShell({
 }: {
   activeId: string;
   searchPlaceholder?: string;
-  searchValue: string;
-  onSearchChange: (v: string) => void;
+  searchValue?: string;
+  onSearchChange?: (v: string) => void;
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -65,7 +65,7 @@ export default function AdminShell({
       </div>
     );
   return (
-    <div className="min-h-screen bg-[#F6F8FB] text-slate-900">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_right,_#eef2ff_0%,_#f8fafc_45%,_#f8fafc_100%)] text-slate-900">
       <AdminSidebar
         mobileOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -83,7 +83,7 @@ export default function AdminShell({
           onMenu={() => setSidebarOpen(true)}
           placeholder={searchPlaceholder}
         />
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 sm:px-6">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-8 sm:py-8">
           {children}
         </main>
       </div>
@@ -94,7 +94,7 @@ export function Toast({ message }: { message: string }) {
   return message ? (
     <div
       role="status"
-      className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm text-white"
+      className="fixed bottom-6 left-1/2 z-[180] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm text-white"
     >
       {message}
     </div>

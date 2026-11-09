@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchRaw } from "./http-client";
-import type { AdminPage, AdminUser } from "../types/admin";
+import type { AdminAuditLog, AdminPage, AdminUser } from "../types/admin";
 import type { BackendCourseStatus, CourseDto } from "../types/course";
 
 export interface AdminQuery {
@@ -9,7 +9,16 @@ export interface AdminQuery {
   page: number;
   limit: number;
 }
-function queryString(query: AdminQuery) {
+export interface AdminAuditQuery {
+  action?: string;
+  entityType?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+  page: number;
+  limit: number;
+}
+function queryString(query: AdminQuery | AdminAuditQuery) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
     if (value !== "" && value !== undefined) params.set(key, String(value));
@@ -52,3 +61,6 @@ export async function changeAdminCourseStatus(
     })
   ).data;
 }
+
+export const fetchAuditLogs = (query: AdminAuditQuery) =>
+  read<AdminPage<AdminAuditLog>>(`/admin/audit-logs?${queryString(query)}`);

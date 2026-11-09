@@ -527,7 +527,7 @@ export class AuthService {
     // 3. Kiểm tra trạng thái tài khoản (BR-EDU-206)
     if (user.status === UserStatus.LOCKED) {
       throw new ForbiddenException(
-        'Tài khoản của bạn hiện đang bị KHÓA bởi Quản trị viên (BR-EDU-206). Vui lòng liên hệ hỗ trợ.',
+        'Tài khoản của bạn hiện đang bị khóa bởi Quản trị viên. Vui lòng liên hệ hỗ trợ.',
       );
     }
 
@@ -712,7 +712,7 @@ export class AuthService {
     // 3. Kiểm tra tài khoản bị khóa
     if (user.status === UserStatus.LOCKED) {
       throw new ForbiddenException(
-        'Tài khoản của bạn hiện đang bị KHÓA bởi Quản trị viên (BR-EDU-206). Vui lòng liên hệ hỗ trợ.',
+        'Tài khoản của bạn hiện đang bị khóa bởi Quản trị viên. Vui lòng liên hệ hỗ trợ.',
       );
     }
 

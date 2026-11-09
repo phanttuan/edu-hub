@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -201,13 +202,11 @@ describe('Admin course status audit', () => {
     const events: string[] = [];
     const db: any = {
       course: {
-        findUnique: vi
-          .fn()
-          .mockResolvedValue({
-            id: 1n,
-            status: 'ACTIVE',
-            updatedAt: new Date(),
-          }),
+        findUnique: vi.fn().mockResolvedValue({
+          id: 1n,
+          status: 'ACTIVE',
+          updatedAt: new Date(),
+        }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ status: 'ARCHIVED' }),
       },
@@ -250,5 +249,112 @@ describe('Admin course status audit', () => {
       ),
     ).rejects.toThrow(ConflictException);
     expect(events).toEqual([]);
+  });
+});
+
+describe('Admin audit log reads', () => {
+  const entry = {
+    id: 9007199254740993n,
+    entityId: 9007199254740994n,
+    actor: null,
+    actorType: 'SYSTEM',
+    action: 'USER_STATUS_CHANGED',
+    entityType: 'User',
+    occurredAt: new Date(),
+    beforeData: { status: 'ACTIVE' },
+    afterData: { status: 'LOCKED', reason: 'Support' },
+    requestId: null,
+  };
+  let db: any;
+  let service: AdminService;
+  beforeEach(() => {
+    db = {
+      auditLog: {
+        count: vi.fn().mockResolvedValue(21),
+        findMany: vi.fn().mockResolvedValue([entry]),
+        create: vi.fn(),
+      },
+      user: { updateMany: vi.fn() },
+      $transaction: vi.fn(),
+    };
+    service = new AdminService(db, {} as any);
+  });
+  it('returns stable pagination and safe actor selection without mutations', async () => {
+    const result = await service.findAuditLogs({ page: 2, limit: 20 });
+    expect(db.auditLog.findMany).toHaveBeenCalledWith({
+      where: {},
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      skip: 20,
+      take: 20,
+      select: {
+        id: true,
+        occurredAt: true,
+        actorType: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        beforeData: true,
+        afterData: true,
+        requestId: true,
+        actor: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+    expect(result.meta).toEqual({
+      total: 21,
+      page: 2,
+      limit: 20,
+      totalPages: 2,
+    });
+    expect(result.items[0]).toEqual(entry);
+    expect(db.auditLog.create).not.toHaveBeenCalled();
+    expect(db.user.updateMany).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it('filters exact action/entity, bigint actor and inclusive timestamps', async () => {
+    const from = '2026-11-01T00:00:00Z';
+    const to = '2026-11-09T23:59:59Z';
+    await service.findAuditLogs({
+      action: 'FUTURE_ACTION',
+      entityType: 'Course',
+      actorId: '9007199254740993',
+      from,
+      to,
+      page: 1,
+      limit: 10,
+    });
+    const where = {
+      action: 'FUTURE_ACTION',
+      entityType: 'Course',
+      actorId: 9007199254740993n,
+      occurredAt: { gte: new Date(from), lte: new Date(to) },
+    };
+    expect(db.auditLog.count).toHaveBeenCalledWith({ where });
+    expect(db.auditLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where }),
+    );
+  });
+  it('accepts a single date bound', async () => {
+    await service.findAuditLogs({ from: '2026-11-01', page: 1, limit: 20 });
+    expect(db.auditLog.count).toHaveBeenCalledWith({
+      where: { occurredAt: { gte: new Date('2026-11-01') } },
+    });
+  });
+  it('returns empty out-of-range pages with accurate total', async () => {
+    db.auditLog.findMany.mockResolvedValue([]);
+    const result = await service.findAuditLogs({ page: 5, limit: 20 });
+    expect(result).toEqual({
+      items: [],
+      meta: { total: 21, page: 5, limit: 20, totalPages: 2 },
+    });
+  });
+  it.each([
+    { from: '2026-11-09', to: '2026-11-01' },
+    { actorId: '9223372036854775808' },
+  ])('rejects unsafe bounds before database access', async (query) => {
+    await expect(
+      service.findAuditLogs({ ...query, page: 1, limit: 20 }),
+    ).rejects.toThrow(BadRequestException);
+    expect(db.auditLog.count).not.toHaveBeenCalled();
+    expect(db.auditLog.findMany).not.toHaveBeenCalled();
   });
 });
