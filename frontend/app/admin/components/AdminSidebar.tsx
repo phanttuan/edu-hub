@@ -2,14 +2,30 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, GraduationCap, Home, Users } from "lucide-react";
-import { adminSidebarNav } from "@/lib/mock/admin";
+import {
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
+  ScrollText,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+const adminSidebarNav = [
+  { id: "users", label: "Người dùng", href: "/admin/users", icon: "users" },
+  { id: "classes", label: "Khóa học", href: "/admin/classes", icon: "classes" },
+  {
+    id: "audit-logs",
+    label: "Nhật ký",
+    href: "/admin/audit-logs",
+    icon: "audit-logs",
+  },
+] as const;
 import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 
 const ICONS = {
-  home: Home,
   users: Users,
   classes: GraduationCap,
+  "audit-logs": ScrollText,
 } as const;
 
 function Logo({ collapsed }: { collapsed?: boolean }) {
@@ -81,7 +97,7 @@ export default function AdminSidebar({
             onClick={onToggleCollapse}
             aria-label={collapsed ? "Mở rộng menu (>)" : "Thu gọn menu (<)"}
             title={collapsed ? "Mở rộng menu (>)" : "Thu gọn menu (<)"}
-            className="hidden lg:flex absolute -right-3.5 top-1/2 -translate-y-1/2 z-50 h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-md hover:border-blue-400 hover:text-blue-600 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+            className="hidden lg:flex absolute -right-3.5 top-1/2 -translate-y-1/2 z-50 h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-md hover:border-blue-400 hover:text-indigo-600 hover:scale-110 active:scale-95 transition-all cursor-pointer"
           >
             {collapsed ? (
               <ChevronRight className="h-4 w-4" />
@@ -100,8 +116,21 @@ export default function AdminSidebar({
           <Logo collapsed={collapsed} />
         </div>
 
+        {!collapsed && (
+          <div className="mx-4 mt-5 rounded-xl border border-indigo-100 bg-indigo-50/70 p-3">
+            <p className="flex items-center gap-2 text-xs font-bold text-indigo-800">
+              <ShieldCheck className="h-4 w-4" /> Admin workspace
+            </p>
+            <p className="mt-1 pl-6 text-[10px] text-indigo-500">
+              Quản trị Classroom Hub
+            </p>
+          </div>
+        )}
+
         {/* Nav */}
-        <nav className={`flex-1 overflow-y-auto pb-4 pt-3 ${collapsed ? "px-2" : "px-3"}`}>
+        <nav
+          className={`flex-1 overflow-y-auto pb-4 pt-3 ${collapsed ? "px-2" : "px-3"}`}
+        >
           <ul className="space-y-1.5">
             {adminSidebarNav.map((item) => {
               const Icon = ICONS[item.icon];
@@ -115,7 +144,7 @@ export default function AdminSidebar({
                       onClick={onClose}
                       className={`flex h-11 w-11 mx-auto items-center justify-center rounded-xl transition ${
                         active
-                          ? "bg-blue-50 text-blue-600 font-semibold"
+                          ? "bg-indigo-50 text-indigo-600 font-semibold"
                           : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                       }`}
                     >
@@ -135,12 +164,12 @@ export default function AdminSidebar({
                     onClick={onClose}
                     className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] font-medium transition ${
                       active
-                        ? "border-l-[3px] border-blue-600 bg-blue-50 text-blue-600"
+                        ? "border-l-[3px] border-blue-600 bg-indigo-50 text-indigo-600"
                         : "border-l-[3px] border-transparent text-slate-600 hover:bg-slate-100"
                     }`}
                   >
                     <Icon
-                      className={`h-5 w-5 ${active ? "text-blue-600" : "text-slate-500"}`}
+                      className={`h-5 w-5 ${active ? "text-indigo-600" : "text-slate-500"}`}
                     />
                     {item.label}
                   </Link>
@@ -149,6 +178,16 @@ export default function AdminSidebar({
             })}
           </ul>
         </nav>
+        {!collapsed && (
+          <div className="mx-4 mb-5 rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Classroom Hub
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Mỗi lớp học, một kết nối.
+            </p>
+          </div>
+        )}
       </aside>
     </>
   );

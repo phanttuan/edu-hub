@@ -1,0 +1,32 @@
+.admin-table th {
+  padding: 15px 20px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.admin-table td {
+  padding: 18px 20px;
+}
+.admin-table tbody tr:last-child {
+  border-bottom: 0;
+}
+.admin-drawer {
+  animation: adminDrawerIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes adminDrawerIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-drawer {
+    animation: none;
+  }
+}

@@ -62,7 +62,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     if (user.status === UserStatus.LOCKED) {
       throw new UnauthorizedException(
-        'Tài khoản này hiện đang bị khóa bởi Quản trị viên (BR-EDU-206).',
+        'Tài khoản này hiện đang bị khóa bởi Quản trị viên.',
       );
     }
 

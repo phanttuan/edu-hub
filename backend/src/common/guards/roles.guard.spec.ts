@@ -51,10 +51,10 @@ describe('RolesGuard', () => {
     expect(guard.canActivate(context)).toBe(true);
   });
 
-  it('should allow access when user is ADMIN even if route specifies only TEACHER', () => {
+  it('should reject ADMIN when route specifies only TEACHER', () => {
     reflector.getAllAndOverride.mockReturnValue([UserRole.TEACHER]);
     const context = createMockContext({ user: { id: '99', role: UserRole.ADMIN } });
-    expect(guard.canActivate(context)).toBe(true);
+    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
   });
 
   it('should throw ForbiddenException when user role is not in allowed roles', () => {

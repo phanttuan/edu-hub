@@ -1,3 +1,4 @@
+import "./admin.css";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { SidebarProvider } from "@/lib/context/sidebar-context";

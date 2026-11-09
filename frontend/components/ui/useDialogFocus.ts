@@ -53,6 +53,8 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(active = 
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
+      const activeDialog = document.activeElement?.closest('[role="dialog"], [role="alertdialog"]');
+      if (activeDialog && activeDialog !== dialog && !dialog.contains(activeDialog)) return;
       const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
       if (items.length === 0) return;
       const first = items[0];
