@@ -1,3 +1,4 @@
+import { AdminModule } from './modules/admin/admin.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
@@ -58,6 +59,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
     MailModule,
     AuthModule,
     CourseModule,
+    AdminModule,
     ResourceModule,
     LearningContentModule,
     AssignmentModule,

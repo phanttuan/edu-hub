@@ -2,12 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, GraduationCap, Home, Users } from "lucide-react";
-import { adminSidebarNav } from "@/lib/mock/admin";
+import { ChevronLeft, ChevronRight, GraduationCap, Users } from "lucide-react";
+const adminSidebarNav = [
+  { id: "users", label: "Người dùng", href: "/admin/users", icon: "users" },
+  { id: "classes", label: "Khóa học", href: "/admin/classes", icon: "classes" },
+] as const;
 import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 
 const ICONS = {
-  home: Home,
   users: Users,
   classes: GraduationCap,
 } as const;

@@ -1,593 +1,443 @@
 "use client";
-
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import { useMemo, useState } from "react";
-import {
-  BookOpen,
-  Cake,
-  CalendarDays,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Download,
-  Filter,
-  GraduationCap,
-  Mail,
-  Copy,
-  Eye,
-  Phone,
-  Search,
-  User,
-  Users,
-  VenusAndMars,
-  X,
-  IdCard,
-  Lock,
-  LockOpen,
-} from "lucide-react";
 import AdminShell, { Toast } from "../components/AdminShell";
-import KebabMenu from "@/components/ui/KebabMenu";
-import AdminStatCards, {
+import {
   RoleBadge,
   StatusBadge,
-  avatarUrl,
+  roleLabels,
+  userStatusLabels,
+  adminInputClass,
+  adminButtonClass,
 } from "../components/admin-shared";
 import {
-  adminUserSortOptions,
-  adminUserStats,
-  adminUsers,
-} from "@/lib/mock/admin";
-import type { AdminUser } from "@/lib/types/admin";
+  fetchAdminUsers,
+  fetchAdminUser,
+  changeAdminUserStatus,
+} from "@/lib/api/admin-api";
+import type { AdminPage, AdminUser } from "@/lib/types/admin";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 
-function parseDate(s: string) {
-  const [d, m, y] = s.split("/").map(Number);
-  return new Date(y, m - 1, d).getTime();
-}
-
-function DetailRow({
-  icon: Icon,
-  label,
-  value,
-  valueClass = "text-slate-800",
-}: {
-  icon: React.ElementType;
-  label: string;
-  value: React.ReactNode;
-  valueClass?: string;
-}) {
-  return (
-    <div className="flex items-start gap-3 py-2">
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-      <span className="w-[104px] shrink-0 text-[13px] text-slate-500">{label}</span>
-      <span className={`min-w-0 flex-1 break-words text-[13px] font-medium ${valueClass}`}>{value}</span>
-    </div>
-  );
-}
-
-export default function AdminUsersPage() {
-  const [topSearch, setTopSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [role, setRole] = useState("Tất cả");
-  const [status, setStatus] = useState("Tất cả");
-  const [sort, setSort] = useState(adminUserSortOptions[0]);
-
-  const [users, setUsers] = useState<AdminUser[]>(adminUsers);
-  const [selectedId, setSelectedId] = useState<string | null>("u-thao-chi");
-  const [detailTab, setDetailTab] = useState<"info" | "activity">("info");
-  const [checked, setChecked] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [toast, setToast] = useState("");
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    window.clearTimeout((showToast as unknown as { t?: number }).t);
-    (showToast as unknown as { t?: number }).t = window.setTimeout(() => setToast(""), 2600);
-  };
-
-  const filtered = useMemo(() => {
-    const q = (query || topSearch).trim().toLowerCase();
-    let list = [...users];
-    if (role === "Sinh viên") list = list.filter((u) => u.role === "student");
-    if (role === "Giảng viên") list = list.filter((u) => u.role === "teacher");
-    if (status === "Hoạt động") list = list.filter((u) => u.status === "active");
-    if (status === "Bị khóa") list = list.filter((u) => u.status === "locked");
-    if (q)
-      list = list.filter(
-        (u) =>
-          u.fullName.toLowerCase().includes(q) ||
-          u.email.toLowerCase().includes(q) ||
-          u.code.toLowerCase().includes(q),
-      );
-    if (sort === "Ngày tạo (mới nhất)") list.sort((a, b) => parseDate(b.createdAt) - parseDate(a.createdAt));
-    if (sort === "Ngày tạo (cũ nhất)") list.sort((a, b) => parseDate(a.createdAt) - parseDate(b.createdAt));
-    if (sort === "Tên A-Z") list.sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
-    if (sort === "Tên Z-A") list.sort((a, b) => b.fullName.localeCompare(a.fullName, "vi"));
-    return list;
-  }, [users, query, topSearch, role, status, sort]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
-  const start = filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const end = Math.min(safePage * pageSize, filtered.length);
-
-  /** Reset về trang 1 mỗi khi filter thay đổi (gọi trực tiếp trong handler, tránh set-state-in-effect) */
-  const resetPage = () => {
-    setPage(1);
-    setChecked([]);
-  };
-
-  const handleTopSearch = (v: string) => {
-    setTopSearch(v);
-    resetPage();
-  };
-
-  const selected = users.find((u) => u.id === selectedId) ?? null;
-
-  const toggleCheck = (id: string) =>
-    setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-
-  const toggleAll = () => {
-    const ids = pageRows.map((r) => r.id);
-    const allChecked = ids.every((id) => checked.includes(id));
-    setChecked((p) => (allChecked ? p.filter((x) => !ids.includes(x)) : [...new Set([...p, ...ids])]));
-  };
-
-  const setLock = (id: string, lock: boolean) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, status: lock ? ("locked" as const) : ("active" as const) } : u)),
-    );
-    const u = users.find((x) => x.id === id);
-    showToast(lock ? `Đã khóa tài khoản ${u?.fullName ?? ""}` : `Đã mở khóa tài khoản ${u?.fullName ?? ""}`);
-  };
-
-  const exportCsv = () => {
-    const rows = [
-      ["Ho va ten", "MSSV/Ma GV", "Email", "Vai tro", "Trang thai", "Ngay tao"],
-      ...filtered.map((u) => [
-        u.fullName,
-        u.code,
-        u.email,
-        u.role === "student" ? "Sinh vien" : "Giang vien",
-        u.status === "active" ? "Hoat dong" : "Bi khoa",
-        u.createdAt,
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((c) => `"${c}"`).join(",")).join("\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "danh-sach-nguoi-dung.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(`Đã xuất ${filtered.length} người dùng ra CSV`);
-  };
-
-  const pageNumbers = useMemo(() => {
-    // Hiển thị gọn: 1 2 3 ... N (demo với mock nhỏ)
-    const arr: (number | "...")[] = [];
-    for (let i = 1; i <= totalPages; i++) {
-      if (i <= 4 || i === totalPages) arr.push(i);
-      else if (arr[arr.length - 1] !== "...") arr.push("...");
-    }
-    return arr;
-  }, [totalPages]);
-
+type Filters = { search: string; status: string; limit: number; role: string };
+export default function Page() {
+  const [filters, setFilters] = useState<Filters>({
+    search: "",
+    status: "",
+    limit: 20,
+    role: "",
+  });
   return (
     <AdminShell
       activeId="users"
-      searchPlaceholder="Tìm kiếm người dùng, khóa học..."
-      searchValue={topSearch}
-      onSearchChange={handleTopSearch}
+      searchPlaceholder="Tìm tên hoặc email…"
+      searchValue={filters.search}
+      onSearchChange={(search) => setFilters({ ...filters, search })}
     >
-      <div className={`grid grid-cols-1 gap-5 ${selected ? "xl:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
-        {/* ===== Cột trái ===== */}
-        <div className="min-w-0">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[26px] font-extrabold tracking-tight sm:text-[30px]">
-                Quản lý người dùng
-              </h1>
-              <p className="mt-1 text-[14px] text-slate-500">
-                Xem, tìm kiếm và quản lý tài khoản sinh viên, giảng viên trong hệ thống.
-              </p>
-            </div>
-            <button
-              onClick={exportCsv}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700"
-            >
-              <Download className="h-4 w-4" /> Xuất danh sách
-              <Download className="h-4 w-4" />
-            </button>
-          </div>
-
-          <AdminStatCards stats={adminUserStats} compact={selected !== null} />
-
-          {/* Filter */}
-          <div className="mt-4 rounded-xl border border-slate-200/70 bg-white p-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="relative min-w-[220px] flex-1">
-                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    resetPage();
-                  }}
-                  placeholder="Tìm kiếm theo tên, email, MSSV, vai trò..."
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50/60 pl-10 pr-3 text-[13px] outline-none placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100"
-                />
-              </div>
-              {[
-                { label: "Vai trò", value: role, set: (v: string) => { setRole(v); resetPage(); }, opts: ["Tất cả", "Sinh viên", "Giảng viên"] },
-                { label: "Trạng thái", value: status, set: (v: string) => { setStatus(v); resetPage(); }, opts: ["Tất cả", "Hoạt động", "Bị khóa"] },
-                { label: "Sắp xếp", value: sort, set: (v: string) => { setSort(v); resetPage(); }, opts: adminUserSortOptions },
-              ].map((f) => (
-                <label key={f.label} className="block">
-                  <span className="mb-1 block text-[12px] font-medium text-slate-500">{f.label}</span>
-                  <span className="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700">
-                    <select
-                      value={f.value}
-                      onChange={(e) => f.set(e.target.value)}
-                      className="max-w-[170px] appearance-none bg-transparent outline-none"
-                    >
-                      {f.opts.map((o) => (
-                        <option key={o}>{o}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                  </span>
-                </label>
-              ))}
-              <button
-                onClick={() => showToast(`Đã lọc: ${filtered.length} kết quả`)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-blue-50 px-4 text-[13px] font-semibold text-blue-600 transition hover:bg-blue-100"
-              >
-                <Filter className="h-4 w-4" /> Lọc
+      <Content
+        key={JSON.stringify(filters)}
+        filters={filters}
+        onFilterChange={(patch) => setFilters({ ...filters, ...patch })}
+      />
+    </AdminShell>
+  );
+}
+function Content({
+  filters,
+  onFilterChange,
+}: {
+  filters: Filters;
+  onFilterChange: (patch: Partial<Filters>) => void;
+}) {
+  const { search, status, limit, role } = filters;
+  const [page, setPage] = useState(1);
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState<AdminPage<AdminUser> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<AdminUser | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [toast, setToast] = useState("");
+  const [mutationError, setMutationError] = useState("");
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError("");
+      setResult(null);
+      fetchAdminUsers({ search, status, role, page, limit })
+        .then((data) => {
+          if (!active) return;
+          if (!data.items.length && page > 1) {
+            setPage(Math.max(1, data.meta.totalPages));
+            return;
+          }
+          setResult(data);
+        })
+        .catch((e) => {
+          if (active) {
+            setError(
+              e instanceof Error ? e.message : "Không thể tải danh sách",
+            );
+            setDetail(null);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search, status, role, page, limit, version]);
+  useEffect(() => {
+    let active = true;
+    if (selectedId)
+      fetchAdminUser(selectedId)
+        .then((data) => {
+          if (active) setDetail(data);
+        })
+        .catch((e) => {
+          if (active)
+            setDetailError(
+              e instanceof Error ? e.message : "Không thể tải chi tiết",
+            );
+        });
+    return () => {
+      active = false;
+    };
+  }, [selectedId, version]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  function reload() {
+    setDetail(null);
+    setDetailError("");
+    setLoading(true);
+    setVersion((v) => v + 1);
+  }
+  return (
+    <>
+      <h1 className="mb-5 text-2xl font-bold">Quản lý người dùng</h1>
+      <div className="mb-5 flex flex-wrap gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          Vai trò
+          <select
+            className={adminInputClass}
+            value={role}
+            onChange={(e) => {
+              onFilterChange({ role: e.target.value });
+            }}
+          >
+            <option value="">Tất cả</option>
+            {Object.entries(roleLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          Trạng thái
+          <select
+            className={adminInputClass}
+            value={status}
+            onChange={(e) => {
+              onFilterChange({ status: e.target.value });
+            }}
+          >
+            <option value="">Tất cả</option>
+            {Object.entries(userStatusLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          Số dòng
+          <select
+            className={adminInputClass}
+            value={limit}
+            onChange={(e) => {
+              onFilterChange({ limit: Number(e.target.value) });
+            }}
+          >
+            {[10, 20, 50].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div role="alert" className="mb-3 text-red-700">
+        {mutationError}
+      </div>
+      <div
+        className={`grid gap-5 ${selectedId ? "xl:grid-cols-[minmax(0,1fr)_360px]" : ""}`}
+      >
+        <section
+          className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
+          aria-label="Danh sách"
+        >
+          {loading ? (
+            <p role="status">Đang tải…</p>
+          ) : error ? (
+            <div role="alert">
+              {error}
+              <button className={adminButtonClass} onClick={reload}>
+                Thử lại
               </button>
             </div>
-
-            {/* Table */}
-            <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
-              <table className="w-full min-w-[860px] text-left text-[13px]">
-                <thead>
-                  <tr className="bg-slate-50/80 text-[12px] font-medium text-slate-500">
-                    <th className="px-3 py-3">
-                      <input
-                        type="checkbox"
-                        checked={pageRows.length > 0 && pageRows.every((r) => checked.includes(r.id))}
-                        onChange={toggleAll}
-                        aria-label="Chọn tất cả"
-                        className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                      />
-                    </th>
-                    <th className="px-2 py-3 font-medium">#</th>
-                    <th className="whitespace-nowrap px-3 py-3 font-medium">Họ và tên</th>
-                    <th className="whitespace-nowrap px-3 py-3 font-medium">MSSV/Mã GV</th>
-                    <th className="whitespace-nowrap px-3 py-3 font-medium">Email</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-center font-medium">Vai trò</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-center font-medium">Trạng thái</th>
-                    <th className="whitespace-nowrap px-3 py-3 font-medium">Ngày tạo</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-right font-medium">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageRows.map((u, i) => (
-                    <tr
-                      key={u.id}
-                      onClick={() => {
-                        setSelectedId(u.id);
-                        setDetailTab("info");
-                      }}
-                      className={`cursor-pointer border-t border-slate-100 transition hover:bg-blue-50/50 ${
-                        selectedId === u.id ? "bg-blue-50/70" : ""
-                      }`}
-                    >
-                      <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={checked.includes(u.id)}
-                          onChange={() => toggleCheck(u.id)}
-                          aria-label={`Chọn ${u.fullName}`}
-                          className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                        />
-                      </td>
-                      <td className="px-2 py-3 text-slate-500">{(safePage - 1) * pageSize + i + 1}</td>
-                      <td className="px-3 py-3">
-                        <span className="flex items-center gap-2.5">
-                          <span className="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-slate-200">
-                            <Image
-                              src={avatarUrl(u.avatarImg)}
-                              alt={u.fullName}
-                              width={64}
-                              height={64}
-                              className="h-full w-full object-cover"
-                              unoptimized
-                            />
-                          </span>
-                          <span className="whitespace-nowrap font-medium text-slate-800">{u.fullName}</span>
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-700">{u.code}</td>
-                      <td className="max-w-[220px] truncate whitespace-nowrap px-3 py-3 text-slate-500">{u.email}</td>
-                      <td className="px-3 py-3 text-center">
-                        <RoleBadge role={u.role} />
-                      </td>
-                      <td className="px-3 py-3 text-center">
-                        <StatusBadge status={u.status} />
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-slate-500">{u.createdAt}</td>
-                      {/* Menu ⋮ qua portal (vị trí cố định theo nút, tự mở lên khi sát đáy): menu absolute cũ nằm
-                          trong khung bảng overflow-x-auto nên hàng cuối bị cắt, lại lệch ~200px sang phải đè lên drawer */}
-                      <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <span className="inline-flex justify-end">
-                          <KebabMenu
-                            label={`Thao tác ${u.fullName}`}
-                            items={[
-                              {
-                                label: "Xem chi tiết",
-                                icon: Eye,
-                                onClick: () => {
-                                  setSelectedId(u.id);
-                                  setDetailTab("info");
-                                },
-                              },
-                              {
-                                label: "Sao chép email",
-                                icon: Copy,
-                                onClick: () => {
-                                  try {
-                                    navigator.clipboard.writeText(u.email);
-                                  } catch { /* ignore */ }
-                                  showToast(`Đã sao chép email ${u.email}`);
-                                },
-                              },
-                              {
-                                label: "Khóa tài khoản",
-                                icon: Lock,
-                                tone: "danger",
-                                hidden: u.status !== "active",
-                                onClick: () => setLock(u.id, true),
-                              },
-                              {
-                                label: "Mở khóa tài khoản",
-                                icon: LockOpen,
-                                hidden: u.status === "active",
-                                onClick: () => setLock(u.id, false),
-                              },
-                            ]}
-                          />
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {pageRows.length === 0 && (
-                <p className="px-4 py-10 text-center text-sm text-slate-500">
-                  Không tìm thấy người dùng nào. Thử đổi từ khóa hoặc bộ lọc.
-                </p>
-              )}
-            </div>
-
-            {/* Pagination */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-slate-500">
-              <span>
-                Hiển thị {start} - {end} của {filtered.length} người dùng
-                <span className="hidden sm:inline"> (tổng 1,304)</span>
-                {checked.length > 0 && <span className="ml-2 font-semibold text-blue-600">• Đã chọn {checked.length}</span>}
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={safePage <= 1}
-                  aria-label="Trang trước"
-                  className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 transition enabled:hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                {pageNumbers.map((n, idx) =>
-                  n === "..." ? (
-                    <span key={`e-${idx}`} className="px-1 text-slate-400">
-                      ...
-                    </span>
-                  ) : (
-                    <button
-                      key={n}
-                      onClick={() => setPage(n)}
-                      className={`grid h-8 w-8 place-items-center rounded-lg text-[13px] font-semibold transition ${
-                        n === safePage ? "bg-blue-600 text-white" : "text-slate-500 hover:bg-slate-100"
-                      }`}
-                    >
-                      {n}
-                    </button>
-                  ),
+          ) : (
+            result && (
+              <>
+                {!result.items.length ? (
+                  <p>Không tìm thấy kết quả.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b text-slate-500">
+                          <th className="p-3">Người dùng</th>
+                          <th className="p-3">Vai trò</th>
+                          <th className="p-3">Trạng thái</th>
+                          <th className="p-3">Chi tiết</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {result.items.map((item) => (
+                          <tr
+                            key={item.id}
+                            className="border-b border-slate-100"
+                          >
+                            <td className="p-3">
+                              <div className="flex items-center gap-3">
+                                <Image
+                                  src={item.avatarUrl || "/images/teacher.webp"}
+                                  alt=""
+                                  width={36}
+                                  height={36}
+                                  className="rounded-full"
+                                />
+                                <div>
+                                  <span className="font-semibold">
+                                    {item.fullName}
+                                  </span>
+                                  <p className="text-slate-500">{item.email}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <RoleBadge role={item.role} />
+                            </td>
+                            <td className="p-3">
+                              <StatusBadge status={item.status} />
+                            </td>
+                            <td className="p-3">
+                              <button
+                                className={adminButtonClass}
+                                aria-label={`Xem chi tiết ${item.fullName}`}
+                                onClick={() => {
+                                  setMutationError("");
+                                  if (selectedId === item.id) reload();
+                                  else {
+                                    setDetail(null);
+                                    setDetailError("");
+                                    setSelectedId(item.id);
+                                  }
+                                }}
+                              >
+                                Xem
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
-                <button
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={safePage >= totalPages}
-                  aria-label="Trang sau"
-                  className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 transition enabled:hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-                <span className="ml-2 hidden items-center gap-2 sm:inline-flex">
-                  Số dòng mỗi trang
-                  <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2">
-                    <select
-                      value={pageSize}
-                      onChange={(e) => {
-                        setPageSize(Number(e.target.value));
-                        resetPage();
-                      }}
-                      className="appearance-none bg-transparent text-slate-600 outline-none"
-                    >
-                      {[5, 10, 20].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <span>
+                    {result.meta.total} kết quả · Trang {page}/
+                    {Math.max(1, result.meta.totalPages)}
                   </span>
-                </span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ===== Drawer chi tiết ===== */}
-        {selected && (
-          <aside className="min-w-0 rounded-xl border border-slate-200/70 bg-white p-5 lg:sticky lg:top-[88px] lg:self-start">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="h-14 w-14 shrink-0 overflow-hidden rounded-full bg-slate-200">
-                  <Image
-                    src={avatarUrl(selected.avatarImg)}
-                    alt={selected.fullName}
-                    width={112}
-                    height={112}
-                    className="h-full w-full object-cover"
-                    unoptimized
-                  />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[16px] font-extrabold leading-snug text-slate-900">
-                    {selected.fullName}
-                  </span>
-                  <span className="mt-0.5 block text-[13px] text-slate-500">
-                    {selected.role === "student" ? "Sinh viên" : "Giảng viên"}
-                  </span>
-                </span>
-              </div>
-              <span className="flex shrink-0 items-center gap-2">
-                <StatusBadge status={selected.status} />
-                <button
-                  onClick={() => setSelectedId(null)}
-                  aria-label="Đóng chi tiết"
-                  className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </span>
-            </div>
-
-            <div className="mt-4 flex gap-5 border-b border-slate-100 text-[13.5px]">
-              {(
-                [
-                  { id: "info", label: "Thông tin" },
-                  { id: "activity", label: "Lịch sử hoạt động" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setDetailTab(t.id)}
-                  className={`relative pb-2.5 font-medium transition ${
-                    detailTab === t.id ? "text-blue-600" : "text-slate-500 hover:text-slate-700"
-                  }`}
-                >
-                  {t.label}
-                  {detailTab === t.id && (
-                    <span className="absolute inset-x-0 -bottom-px h-[2.5px] rounded-full bg-blue-600" />
-                  )}
-                </button>
-              ))}
-            </div>
-
-            {detailTab === "info" ? (
-              <div className="mt-2 divide-y divide-slate-50">
-                <DetailRow icon={IdCard} label="MSSV" value={selected.code} />
-                <DetailRow icon={User} label="Họ và tên" value={selected.fullName} />
-                <DetailRow icon={Cake} label="Ngày sinh" value={selected.birthDate ?? "—"} />
-                <DetailRow icon={VenusAndMars} label="Giới tính" value={selected.gender ?? "—"} />
-                <DetailRow icon={Mail} label="Email" value={selected.email} />
-                <DetailRow icon={Phone} label="Số điện thoại" value={selected.phone ?? "—"} />
-                <DetailRow
-                  icon={CalendarDays}
-                  label="Ngày tạo"
-                  value={`${selected.createdAt}${selected.createdTime ? ` ${selected.createdTime}` : ""}`}
-                />
-                <div className="flex items-start gap-3 py-2">
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                  <span className="w-[104px] shrink-0 text-[13px] text-slate-500">Trạng thái</span>
-                  <StatusBadge status={selected.status} />
-                </div>
-
-                <div className="pt-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-slate-900">
-                      <BookOpen className="h-4 w-4" />
-                      Khóa học đang tham gia ({selected.enrolled?.length ?? 0})
-                    </p>
+                  <div className="flex gap-2">
                     <button
-                      onClick={() => showToast("Xem tất cả khóa học đang tham gia (demo)")}
-                      className="text-[12.5px] font-medium text-blue-600 hover:text-blue-700"
+                      className={adminButtonClass}
+                      disabled={page <= 1}
+                      onClick={() => {
+                        setLoading(true);
+                        setPage(page - 1);
+                      }}
                     >
-                      Xem tất cả
+                      Trước
+                    </button>
+                    <button
+                      className={adminButtonClass}
+                      disabled={page >= result.meta.totalPages}
+                      onClick={() => {
+                        setLoading(true);
+                        setPage(page + 1);
+                      }}
+                    >
+                      Sau
                     </button>
                   </div>
-                  <div className="space-y-2">
-                    {(selected.enrolled ?? []).map((c) => (
-                      <div key={c.code} className="flex items-center gap-3 rounded-xl bg-slate-50/80 px-3 py-2.5">
-                        <span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-blue-600">
-                          <GraduationCap className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-semibold text-slate-800">
-                            {c.code} - {c.name}
-                          </span>
-                          <span className="block truncate text-[12px] text-slate-500">
-                            Giảng viên: {c.teacherName}
-                          </span>
-                        </span>
-                      </div>
-                    ))}
-                    {(selected.enrolled ?? []).length === 0 && (
-                      <p className="rounded-xl bg-slate-50 px-3 py-3 text-[12.5px] text-slate-400">
-                        Chưa tham gia khóa học nào.
-                      </p>
-                    )}
-                  </div>
                 </div>
+              </>
+            )
+          )}
+        </section>
+        {selectedId && (
+          <aside
+            className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-5"
+            aria-label="Chi tiết"
+          >
+            <button
+              className={adminButtonClass}
+              onClick={() => setSelectedId(null)}
+            >
+              Đóng chi tiết
+            </button>
+            {detailError ? (
+              <div role="alert">
+                {detailError}
+                <button className={adminButtonClass} onClick={reload}>
+                  Thử lại
+                </button>
               </div>
+            ) : detail?.id === selectedId ? (
+              <>
+                <h2 className="break-words text-xl font-bold">
+                  {detail.fullName}
+                </h2>
+                <p className="break-words">{detail.email}</p>
+                <p>
+                  <RoleBadge role={detail.role} />
+                </p>
+                <StatusBadge status={detail.status} />
+                <p className="text-sm text-slate-500">
+                  Tạo: {new Date(detail.createdAt).toLocaleString("vi-VN")}
+                </p>
+                <p className="text-sm text-slate-500">
+                  Cập nhật: {new Date(detail.updatedAt).toLocaleString("vi-VN")}
+                </p>
+                {detail.role === "ADMIN" ? (
+                  <p>Tài khoản quản trị viên chỉ đọc.</p>
+                ) : (
+                  <StatusForm
+                    key={`${detail.id}:${detail.status}`}
+                    detail={detail}
+                    onReload={reload}
+                    onSuccess={(message) => {
+                      setMutationError("");
+                      setToast(message);
+                    }}
+                    onError={setMutationError}
+                  />
+                )}
+              </>
             ) : (
-              <ul className="mt-3 space-y-2.5">
-                {(selected.activity ?? [{ text: "Tạo tài khoản mới", time: selected.createdAt }]).map((a, i) => (
-                  <li key={i} className="flex gap-3 rounded-xl bg-slate-50/80 px-3 py-2.5">
-                    <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
-                      <Users className="h-4 w-4" />
-                    </span>
-                    <span>
-                      <span className="block text-[13px] font-medium text-slate-800">{a.text}</span>
-                      <span className="block text-[12px] text-slate-400">{a.time}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <p role="status">Đang tải chi tiết…</p>
             )}
-
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                onClick={() => setLock(selected.id, true)}
-                className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-red-50 px-3 py-2.5 text-[13px] font-semibold text-red-600 transition hover:bg-red-100"
-              >
-                <Lock className="h-4 w-4 shrink-0" /> Khóa tài khoản
-              </button>
-              <button
-                onClick={() => setLock(selected.id, false)}
-                className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-50 px-3 py-2.5 text-[13px] font-semibold text-blue-600 transition hover:bg-blue-100"
-              >
-                <LockOpen className="h-4 w-4 shrink-0" /> Mở khóa tài khoản
-              </button>
-            </div>
           </aside>
         )}
       </div>
-
       <Toast message={toast} />
-    </AdminShell>
+    </>
+  );
+}
+function StatusForm({
+  detail,
+  onReload,
+  onSuccess,
+  onError,
+}: {
+  detail: AdminUser;
+  onReload: () => void;
+  onSuccess: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const confirm = useConfirm();
+  const [status, setStatus] = useState<AdminUser["status"]>(
+    detail.status === "ACTIVE" ? "LOCKED" : "ACTIVE",
+  );
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      className="space-y-3 border-t border-slate-200 pt-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!reason.trim()) {
+          setError("Vui lòng nhập lý do.");
+          return;
+        }
+        setPending(true);
+        setError("");
+        try {
+          if (
+            !(await confirm({
+              title: "Xác nhận thay đổi trạng thái",
+              message: (
+                <>
+                  <strong>{detail.fullName}</strong> ({detail.email}) →{" "}
+                  {userStatusLabels[status]}.<br />
+                  Lý do: {reason.trim()}
+                </>
+              ),
+              confirmText: "Xác nhận",
+              tone: "warning",
+            }))
+          )
+            return;
+          await changeAdminUserStatus(detail.id, status, reason.trim());
+          onSuccess("Đã cập nhật trạng thái.");
+          onReload();
+        } catch (e) {
+          onError(e instanceof Error ? e.message : "Không thể cập nhật");
+          onReload();
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      <label className="block text-sm">
+        Trạng thái mới
+        <select
+          className={`${adminInputClass} mt-1 w-full`}
+          value={status}
+          disabled={pending}
+          onChange={(e) => setStatus(e.target.value as AdminUser["status"])}
+        >
+          {<option value={status}>{userStatusLabels[status]}</option>}
+        </select>
+      </label>
+      <label className="block text-sm" htmlFor="admin-reason">
+        Lý do (bắt buộc)
+      </label>
+      <textarea
+        id="admin-reason"
+        className={`${adminInputClass} w-full`}
+        value={reason}
+        maxLength={1000}
+        required
+        disabled={pending}
+        aria-describedby={error ? "status-error" : undefined}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {error && (
+        <p id="status-error" role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <button className={adminButtonClass} disabled={pending} type="submit">
+        {pending ? "Đang xử lý…" : "Đổi trạng thái"}
+      </button>
+    </form>
   );
 }

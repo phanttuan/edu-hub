@@ -129,7 +129,9 @@ export class CourseService {
   /**
    * Thay đổi trạng thái môn học (Đóng, Lưu trữ, Mở lại)
    */
-  async changeStatus(courseId: bigint, dto: UpdateCourseStatusDto) {
+  async changeStatus(courseId: bigint, dto: UpdateCourseStatusDto, audit?: {
+    actorId: bigint; reason: string; requestId?: string;
+  }) {
     const existing = await this.prisma.course.findUnique({
       where: { id: courseId },
     });
@@ -149,10 +151,21 @@ export class CourseService {
       );
     }
 
-    const updated = await this.prisma.course.update({
-      where: { id: courseId },
-      data: { status: dto.status },
-    });
+    const updated = audit
+      ? await this.prisma.$transaction(async (tx) => {
+          const result = await tx.course.updateMany({
+            where: { id: courseId, status: existing.status, updatedAt: existing.updatedAt },
+            data: { status: dto.status },
+          });
+          if (result.count !== 1) throw new ConflictException('Khóa học vừa thay đổi. Vui lòng tải lại');
+          await tx.auditLog.create({ data: {
+            actorId: audit.actorId, action: 'COURSE_STATUS_CHANGED', entityType: 'Course', entityId: courseId,
+            requestId: audit.requestId, beforeData: { status: existing.status },
+            afterData: { status: dto.status, reason: audit.reason },
+          } });
+          return tx.course.findUniqueOrThrow({ where: { id: courseId } });
+        })
+      : await this.prisma.course.update({ where: { id: courseId }, data: { status: dto.status } });
     await this.cache?.delByPrefix(`course:${courseId}:`);
     return updated;
   }
@@ -422,7 +435,7 @@ export class CourseService {
         where,
         skip,
         take: limit,
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         include: {
           owner: {
             select: {

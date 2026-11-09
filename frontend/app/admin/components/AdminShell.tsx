@@ -1,21 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import AdminSidebar from "./AdminSidebar";
 import AdminTopbar from "./AdminTopbar";
-import { NotificationModal } from "../../teacher/components/TeacherModals";
-import { adminNotifications } from "@/lib/mock/admin";
-import type { TeacherNotification } from "@/lib/types/teacher";
+import { fetchUserProfile } from "@/lib/api/user-api";
+import { invalidateApiCache } from "@/lib/api/http-client";
+import type { UserProfile } from "@/lib/types/user";
 import { useSidebar } from "@/lib/context/sidebar-context";
 
-/** Map thông báo admin sang type dùng chung để tái dùng NotificationModal */
-const KIND_MAP: Record<string, TeacherNotification["kind"]> = {
-  "n-1": "submission",
-  "n-2": "reminder",
-  "n-3": "announcement",
-};
-
-/** Shell dùng chung cho mọi trang /admin/* */
 export default function AdminShell({
   activeId,
   searchPlaceholder,
@@ -30,25 +23,47 @@ export default function AdminShell({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [selectedNoti, setSelectedNoti] = useState<TeacherNotification | null | undefined>(
-    undefined,
-  );
-
-  const bellNotifs: TeacherNotification[] = useMemo(
-    () =>
-      adminNotifications.map((n) => ({
-        id: n.id,
-        kind: KIND_MAP[n.id] ?? "announcement",
-        title: n.title,
-        description: n.description,
-        timeAgo: n.timeAgo,
-        unread: n.unread,
-      })),
-    [],
-  );
-
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const { collapsed, toggleCollapse } = useSidebar();
-
+  const router = useRouter();
+  useEffect(() => {
+    let active = true;
+    invalidateApiCache("/users/me");
+    fetchUserProfile()
+      .then((user) => {
+        if (!active) return;
+        if (user.role !== "ADMIN") {
+          router.replace("/forbidden");
+          return;
+        }
+        setProfile(user);
+      })
+      .catch(() => {
+        if (active) setError("Không thể xác thực phiên quản trị.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt, router]);
+  if (!profile)
+    return (
+      <div className="p-8" role="status">
+        {error || "Đang xác thực…"}
+        {error && (
+          <button
+            className="ml-3 text-blue-700"
+            onClick={() => {
+              setError("");
+              setAttempt(attempt + 1);
+            }}
+          >
+            Thử lại
+          </button>
+        )}
+      </div>
+    );
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-slate-900">
       <AdminSidebar
@@ -58,37 +73,30 @@ export default function AdminShell({
         collapsed={collapsed}
         onToggleCollapse={toggleCollapse}
       />
-      <div className={`flex min-h-screen flex-col transition-all duration-300 ease-in-out ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
+      <div
+        className={`flex min-h-screen flex-col transition-all duration-300 ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}
+      >
         <AdminTopbar
+          profile={profile}
           searchQuery={searchValue}
           onSearchChange={onSearchChange}
           onMenu={() => setSidebarOpen(true)}
-          onOpenNotifications={() => setSelectedNoti(null)}
-          notifications={bellNotifs}
           placeholder={searchPlaceholder}
         />
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 sm:px-6">
           {children}
         </main>
       </div>
-
-      {selectedNoti !== undefined && (
-        <NotificationModal
-          notification={selectedNoti}
-          all={bellNotifs}
-          onClose={() => setSelectedNoti(undefined)}
-        />
-      )}
     </div>
   );
 }
-
-/** Toast mini dùng chung */
 export function Toast({ message }: { message: string }) {
-  if (!message) return null;
-  return (
-    <div className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-medium text-white shadow-xl">
+  return message ? (
+    <div
+      role="status"
+      className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm text-white"
+    >
       {message}
     </div>
-  );
+  ) : null;
 }

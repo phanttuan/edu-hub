@@ -85,11 +85,11 @@ export class GradebookService {
   ) {}
 
   /**
-   * Xác thực quyền truy cập: TEACHER sở hữu khóa học hoặc ADMIN (toàn quyền như chủ khóa).
+   * Xác thực quyền truy cập: TEACHER sở hữu khóa học.
    * Tất cả trường hợp khác (TEACHER khác IDOR, STUDENT, hoặc khóa học không tồn tại) đều trả về 404 Not Found.
    */
   async assertTeacherOwnerOr404(courseId: bigint, viewer: GradebookViewer) {
-    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
+    if (viewer.role !== UserRole.TEACHER) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -104,8 +104,7 @@ export class GradebookService {
       },
     });
 
-    // ADMIN có quyền như giáo viên chủ khóa (thống nhất với RolesGuard / CourseOwnerGuard)
-    if (!course || (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN)) {
+    if (!course || course.ownerId !== viewer.id) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 

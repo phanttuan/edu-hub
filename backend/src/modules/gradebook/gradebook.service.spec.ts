@@ -66,7 +66,7 @@ describe('GradebookService', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('throws 404 when STUDENT accesses teacher gradebook endpoints; ADMIN được coi như chủ khóa', async () => {
+    it('throws 404 when STUDENT or ADMIN accesses teacher gradebook endpoints', async () => {
       const course = {
         id: 1n,
         ownerId: 10n,
@@ -78,8 +78,7 @@ describe('GradebookService', () => {
       await expect(service.getGradebook(1n, studentViewer)).rejects.toThrow(
         NotFoundException,
       );
-      // ADMIN toàn quyền như giáo viên chủ khóa (thống nhất với RolesGuard / CourseOwnerGuard)
-      await expect(service.assertTeacherOwnerOr404(1n, adminViewer)).resolves.toMatchObject({ id: 1n });
+      await expect(service.assertTeacherOwnerOr404(1n, adminViewer)).rejects.toThrow(NotFoundException);
     });
   });
 

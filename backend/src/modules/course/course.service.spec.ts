@@ -438,6 +438,9 @@ describe('CourseService', () => {
       prisma.course.findMany.mockResolvedValue(mockCourses);
 
       const result = await service.findAllCourses({});
+      expect(prisma.course.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: {}, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: 0, take: 20,
+      }));
       expect(result.items).toEqual(mockCourses);
       expect(result.meta.total).toBe(1);
     });
