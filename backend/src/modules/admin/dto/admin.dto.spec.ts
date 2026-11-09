@@ -52,7 +52,7 @@ describe('Admin DTO validation', () => {
       (reason) => {
         expect(
           validateSync(
-            plainToInstance(
+            plainToInstance<AdminUserStatusDto | AdminCourseStatusDto, unknown>(
               Dto,
               { status: 'ACTIVE', reason },
               { enableImplicitConversion: true },
