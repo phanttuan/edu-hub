@@ -134,20 +134,21 @@ export function ForgotPasswordModal({
     "w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+    // overflow-y-auto + my-auto: màn hình thấp (điện thoại xoay ngang) vẫn cuộn tới được nút gửi
+    <div className="fixed inset-0 z-50 flex justify-center overflow-y-auto p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
       <button
         type="button"
         aria-label="Đóng"
         tabIndex={-1}
         onClick={() => !loading && onClose()}
-        className="absolute inset-0 cursor-default"
+        className="fixed inset-0 cursor-default"
       />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="forgot-password-title"
-        className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 relative"
+        className="my-auto w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 relative"
       >
         <button
           type="button"
