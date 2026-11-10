@@ -306,42 +306,62 @@ export class AuthService {
       );
     }
 
-    // 3. Đối chiếu mã OTP an toàn bằng bcrypt compare
+    // 3. Giữ chỗ một lượt thử NGUYÊN TỬ trước khi so mã: nếu đọc `attempts` rồi mới tăng sau bcrypt
+    //    (chậm), N request song song cùng đọc giá trị cũ → đoán được nhiều hơn MAX_ATTEMPTS lần.
+    const MAX_ATTEMPTS = otpRecord.maxAttempts || 5;
+    // Hết thời gian khóa → cấp lại MAX_ATTEMPTS lượt (chỉ 1 request khớp điều kiện blockedUntil <= now)
+    await this.prisma.otp.updateMany({
+      where: { id: otpRecord.id, blockedUntil: { lte: now } },
+      data: { attempts: 0, blockedUntil: null },
+    });
+    const reserved = await this.prisma.otp.updateMany({
+      where: {
+        id: otpRecord.id,
+        consumedAt: null,
+        blockedUntil: null,
+        attempts: { lt: MAX_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (reserved.count !== 1) {
+      throw new ForbiddenException(
+        `Bạn đã nhập sai mã OTP quá ${MAX_ATTEMPTS} lần. Vui lòng đợi 15 phút trước khi thử lại.`,
+      );
+    }
+
+    // 4. Đối chiếu mã OTP an toàn bằng bcrypt compare
     const isOtpValid = await bcrypt.compare(dto.otp, otpRecord.otpHash);
     if (!isOtpValid) {
-      const nextAttempts = otpRecord.attempts + 1;
-      const MAX_ATTEMPTS = otpRecord.maxAttempts || 5;
+      const current = await this.prisma.otp.findUnique({
+        where: { id: otpRecord.id },
+        select: { attempts: true },
+      });
+      const usedAttempts = current?.attempts ?? MAX_ATTEMPTS;
 
-      if (nextAttempts >= MAX_ATTEMPTS) {
-        const blockedUntil = new Date(now.getTime() + 15 * 60 * 1000); // Khóa 15 phút
-        await this.prisma.otp.update({
-          where: { id: otpRecord.id },
-          data: { attempts: nextAttempts, blockedUntil },
+      if (usedAttempts >= MAX_ATTEMPTS) {
+        await this.prisma.otp.updateMany({
+          where: { id: otpRecord.id, blockedUntil: null },
+          data: { blockedUntil: new Date(now.getTime() + 15 * 60 * 1000) }, // Khóa 15 phút
         });
         throw new ForbiddenException(
-          'Bạn đã nhập sai OTP 5 lần liên tiếp. Tài khoản đăng ký bị tạm khóa trong 15 phút.',
+          `Bạn đã nhập sai OTP ${MAX_ATTEMPTS} lần liên tiếp. Tài khoản đăng ký bị tạm khóa trong 15 phút.`,
         );
       }
 
-      await this.prisma.otp.update({
-        where: { id: otpRecord.id },
-        data: { attempts: nextAttempts },
-      });
-
-      const remainingAttempts = MAX_ATTEMPTS - nextAttempts;
+      const remainingAttempts = MAX_ATTEMPTS - usedAttempts;
       throw new UnauthorizedException(
         `Mã xác thực OTP không chính xác. Bạn còn ${remainingAttempts} lần thử.`,
       );
     }
 
-    // 4. Giải mã payload và tạo tài khoản chính thức
+    // 5. Giải mã payload và tạo tài khoản chính thức
     const payload = JSON.parse(otpRecord.payload);
 
     // Chỉ chấp nhận vai trò tự đăng ký (phòng payload OTP cũ chứa ADMIN)
     const role: UserRole =
       payload.role === UserRole.TEACHER ? UserRole.TEACHER : UserRole.STUDENT;
 
-    // 5. Tạo tài khoản trong một transaction: dùng updateMany(consumedAt: null) làm khóa
+    // 6. Tạo tài khoản trong một transaction: dùng updateMany(consumedAt: null) làm khóa
     //    để hai request verify đồng thời không cùng tạo user (tránh vỡ unique email -> 500)
     const newUser = await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.otp.updateMany({
@@ -379,7 +399,7 @@ export class AuthService {
       }
     });
 
-    // 6. Cấp phát JWT token & lưu vào HttpOnly Cookie
+    // 7. Cấp phát JWT token & lưu vào HttpOnly Cookie
     const tokens = await this.generateAndSetTokens(newUser, res);
 
     return {

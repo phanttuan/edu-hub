@@ -20,6 +20,8 @@ import type { Response } from 'express';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { CourseOwnerGuard } from '../../common/guards/course-owner.guard.js';
+import { LessonOwnerGuard } from './lesson-owner.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { UserRole } from '../../generated/prisma/enums.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
@@ -44,6 +46,8 @@ export class ResourceUploadController {
   /** Tải tệp lên bài học FILE / FOLDER — multipart field `files` */
   @Post('lessons/:lessonId/resources')
   @HttpCode(HttpStatus.CREATED)
+  // Kiểm tra quyền TRƯỚC multer → người ngoài không ghi được tệp tạm xuống đĩa
+  @UseGuards(LessonOwnerGuard)
   // Ghi tạm ra đĩa rồi stream lên Cloudinary — không giữ tệp lớn trong RAM.
   // Giới hạn dung lượng (limits.fileSize) lấy từ MulterModule của ResourceModule (UPLOAD_MAX_FILE_MB)
   @UseInterceptors(FilesInterceptor('files', 20, { storage: LESSON_FILES_STORAGE }))
@@ -76,6 +80,7 @@ export class ResourceUploadController {
   /** Ảnh chèn trong trình soạn thảo — multipart field `file` */
   @Post('courses/:courseId/content-images')
   @HttpCode(HttpStatus.CREATED)
+  @UseGuards(CourseOwnerGuard)
   // Ảnh nội dung tối đa 5MB → giữ trong RAM là đủ, multer tự chặn ảnh lớn hơn
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: CONTENT_IMAGE_MAX_BYTES } }),
@@ -97,6 +102,8 @@ export class ResourceUploadController {
   /** Tải tệp đính kèm chèn trong trình soạn thảo (PDF, Word, Excel, ZIP...) — multipart field `file` */
   @Post('courses/:courseId/content-attachments')
   @HttpCode(HttpStatus.CREATED)
+  // Kiểm tra quyền TRƯỚC multer → người ngoài không ghi được tệp tạm xuống đĩa
+  @UseGuards(CourseOwnerGuard)
   // Giới hạn dung lượng theo UPLOAD_MAX_FILE_MB (MulterModule của ResourceModule)
   @UseInterceptors(FileInterceptor('file', { storage: LESSON_FILES_STORAGE }))
   async uploadContentAttachment(
