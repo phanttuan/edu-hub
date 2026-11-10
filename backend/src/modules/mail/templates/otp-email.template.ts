@@ -11,15 +11,32 @@ export interface OtpEmailParams {
   logoUrl?: string;
 }
 
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** Escape văn bản do người dùng nhập trước khi chèn vào HTML email */
+export function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
+}
+
 export function generateOtpEmailHtml({
-  fullName,
+  fullName: rawFullName,
   otp,
-  roleName,
+  roleName: rawRoleName,
   expiresInMinutes = 5,
   type = OtpType.REGISTER_VERIFY,
   previewText,
   logoUrl = 'https://files.catbox.moe/27b245.png',
 }: OtpEmailParams): string {
+  // fullName do người đăng ký tự nhập (form /auth/register, chưa xác thực email) → bắt buộc escape,
+  // nếu không ai cũng có thể chèn HTML / link tùy ý vào email mang thương hiệu EduHub gửi tới địa chỉ bất kỳ.
+  const fullName = escapeHtml(rawFullName);
+  const roleName = rawRoleName ? escapeHtml(rawRoleName) : rawRoleName;
   // Xác định tiêu đề và lời nhắn dẫn dắt phù hợp với từng mục đích
   let headingTitle = 'Xác thực tài khoản EduHub';
   let leadMessage = `Cảm ơn bạn đã đăng ký tham gia nền tảng <strong style="color: #2563eb; font-weight: 700;">EduHub</strong>${roleName ? ` với vai trò <span style="white-space: nowrap;"><strong style="color: #2563eb; font-weight: 700;">${roleName}</strong></span>` : ''

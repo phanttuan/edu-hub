@@ -252,6 +252,33 @@ describe('QuizService', () => {
       expect(prisma.gradeItem.create).not.toHaveBeenCalled();
       expect(result.gradeItemId).toBeNull();
     });
+
+    it('should sanitize instructions HTML (stored XSS) and store empty result as null', async () => {
+      prisma.quiz.create.mockResolvedValue(baseQuiz);
+      prisma.gradeItem.create.mockResolvedValue({ id: gradeItemId, maxScore: new Prisma.Decimal(0) });
+
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Kiểm tra XSS',
+        instructions: '<p>Đọc kỹ đề</p><script>alert(1)</script><img src=x onerror="alert(2)">',
+        openAt: '2026-11-01T08:00:00.000Z',
+        dueAt: '2026-11-05T23:59:59.000Z',
+      });
+
+      const stored = prisma.quiz.create.mock.calls[0][0].data.instructions as string;
+      expect(stored).toContain('<p>Đọc kỹ đề</p>');
+      expect(stored).not.toMatch(/<script|onerror/i);
+
+      prisma.quiz.create.mockClear();
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Chỉ có script',
+        instructions: '<script>alert(1)</script>',
+        openAt: '2026-11-01T08:00:00.000Z',
+        dueAt: '2026-11-05T23:59:59.000Z',
+      });
+      expect(prisma.quiz.create.mock.calls[0][0].data.instructions).toBeNull();
+    });
   });
 
   describe('findOne', () => {
