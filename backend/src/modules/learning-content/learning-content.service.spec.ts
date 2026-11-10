@@ -40,6 +40,8 @@ describe('LearningContentService', () => {
       upsert: ReturnType<typeof vi.fn>;
     };
     resource: { findMany: ReturnType<typeof vi.fn> };
+    submission: { count: ReturnType<typeof vi.fn> };
+    quizAttempt: { count: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
 
@@ -77,6 +79,8 @@ describe('LearningContentService', () => {
         upsert: vi.fn(),
       },
       resource: { findMany: vi.fn().mockResolvedValue([]) },
+      submission: { count: vi.fn().mockResolvedValue(0) },
+      quizAttempt: { count: vi.fn().mockResolvedValue(0) },
       $transaction: vi.fn(),
     };
     cloudinary = { destroyMany: vi.fn(), destroyContentImages: vi.fn() };
@@ -283,6 +287,19 @@ describe('LearningContentService', () => {
       expect(prisma.module.delete).toHaveBeenCalledWith({ where: { id: 101n } });
       // Dọn tệp đính kèm trên Cloudinary sau khi xóa
       expect(cloudinary.destroyMany).toHaveBeenCalledWith(['raw:classroom-hub/lessons/1/2/a.pdf']);
+    });
+
+    it('không cho xóa topic còn bài nộp / lượt làm bài (tránh mất điểm sinh viên do xóa dây chuyền)', async () => {
+      prisma.module.findUnique.mockResolvedValue({ courseId, isDefault: false });
+      prisma.submission.count.mockResolvedValue(3);
+
+      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
+      expect(prisma.module.delete).not.toHaveBeenCalled();
+
+      prisma.submission.count.mockResolvedValue(0);
+      prisma.quizAttempt.count.mockResolvedValue(1);
+      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
+      expect(prisma.module.delete).not.toHaveBeenCalled();
     });
 
     it('reorder luôn giữ topic mặc định ở vị trí đầu', async () => {

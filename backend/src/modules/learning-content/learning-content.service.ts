@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  ConflictException,
   Logger,
   Optional,
 } from '@nestjs/common';
@@ -430,6 +431,20 @@ export class LearningContentService {
 
     if (module.isDefault) {
       throw new BadRequestException(`Không thể xóa topic mặc định "${DEFAULT_MODULE_TITLE}"`);
+    }
+
+    // Xóa topic xóa dây chuyền (FK cascade) mọi bài tập / đề trong đó — kèm bài nộp, lượt làm và ĐIỂM
+    // của sinh viên. Không có thao tác xóa bài tập nào khác giữ được lịch sử điểm (BR-EDU-021),
+    // nên chặn khi đã có dữ liệu học tập: giáo viên chuyển các hoạt động sang topic khác trước.
+    const [submissionCount, attemptCount] = await Promise.all([
+      this.prisma.submission.count({ where: { assignment: { moduleId } } }),
+      this.prisma.quizAttempt.count({ where: { quiz: { moduleId } } }),
+    ]);
+    if (submissionCount > 0 || attemptCount > 0) {
+      throw new ConflictException(
+        'Topic có bài tập đã có bài nộp hoặc đề kiểm tra đã có lượt làm. ' +
+          'Hãy chuyển các hoạt động đó sang topic khác trước khi xóa để không mất bài làm và điểm của sinh viên.',
+      );
     }
 
     const storageKeys = await this.collectStorageKeys({ lesson: { moduleId } });

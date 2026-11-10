@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { NotificationMessages } from '../notification/notification-messages.js';
 import {
@@ -188,7 +189,8 @@ export class CalendarService {
    * Ai được sửa / xóa / đánh dấu hoàn thành một sự kiện:
    *  - Sự kiện hệ thống (hạn bài tập / đề kiểm tra): không ai.
    *  - PERSONAL: chỉ người tạo.
-   *  - COURSE: chỉ giáo viên phụ trách khóa học, đồng thời là người tạo, khi khóa học chưa lưu trữ.
+   *  - COURSE: giáo viên phụ trách khóa học hoặc admin (không phụ thuộc ai tạo — admin tạo được
+   *    thì giáo viên chủ khóa phải sửa / xóa được và ngược lại), khi khóa học chưa lưu trữ.
    *    Sinh viên luôn chỉ được xem sự kiện của khóa học.
    */
   private canManage(
@@ -204,11 +206,10 @@ export class CalendarService {
     const isCreator = ev.createdBy !== null && ev.createdBy === viewer.id;
     if (ev.scope === CalendarEventScope.PERSONAL) return isCreator;
     return (
-      viewer.role === UserRole.TEACHER &&
-      isCreator &&
       !!ev.course &&
-      ev.course.ownerId === viewer.id &&
-      ev.course.status !== CourseStatus.ARCHIVED
+      ev.course.status !== CourseStatus.ARCHIVED &&
+      (viewer.role === UserRole.ADMIN ||
+        (viewer.role === UserRole.TEACHER && ev.course.ownerId === viewer.id))
     );
   }
 
@@ -233,12 +234,12 @@ export class CalendarService {
       );
     }
     if (ev.scope === CalendarEventScope.COURSE) {
-      if (viewer.role !== UserRole.TEACHER) {
+      if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
         throw new ForbiddenException(
           `Sinh viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
         );
       }
-      if (!ev.course || ev.course.ownerId !== viewer.id || ev.createdBy !== viewer.id) {
+      if (!ev.course || (viewer.role !== UserRole.ADMIN && ev.course.ownerId !== viewer.id)) {
         throw new ForbiddenException(`Bạn không có quyền ${action} sự kiện khóa học này`);
       }
       if (ev.course.status === CourseStatus.ARCHIVED) {
@@ -755,7 +756,8 @@ export class CalendarService {
         ...base('quiz', q),
         activity: {
           title: q.title,
-          descriptionHtml: q.instructions,
+          // Hướng dẫn đề tạo trước bản sửa XSS có thể còn HTML thô → làm sạch trước khi trả về
+          descriptionHtml: q.instructions ? sanitizeRichHtml(q.instructions) : q.instructions,
           openAt: q.openAt,
           dueAt: q.dueAt,
           maxScore: q.gradeItem ? q.gradeItem.maxScore.toFixed(2) : null,
@@ -956,6 +958,14 @@ export class CalendarService {
     this.assertCanManage(existing, viewer, 'xóa');
 
     await this.prisma.calendarEvent.delete({ where: { id: eventId } });
+    // Sự kiện khóa học đã báo cho sinh viên → thu hồi thông báo, không để thông báo trỏ tới sự kiện đã xóa
+    if (this.notifications && existing.scope === CalendarEventScope.COURSE && existing.courseId !== null) {
+      await this.notifications.retract({
+        targetType: 'CALENDAR_EVENT',
+        targetId: existing.id,
+        courseId: existing.courseId,
+      });
+    }
     return { id: eventId.toString(), deleted: true };
   }
 }

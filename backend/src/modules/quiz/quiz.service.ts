@@ -868,7 +868,8 @@ export class QuizService {
       moduleId: quiz.moduleId.toString(),
       createdBy: quiz.createdBy.toString(),
       title: quiz.title,
-      instructions: quiz.instructions,
+      // Làm sạch cả khi đọc: dữ liệu tạo trước bản sửa XSS vẫn còn HTML thô trong DB
+      instructions: normalizeInstructions(quiz.instructions),
       openAt: quiz.openAt,
       dueAt: quiz.dueAt,
       durationMinutes: quiz.durationMinutes,

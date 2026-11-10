@@ -241,7 +241,7 @@ export function validateEnvironment(
         const constraints = error.constraints
           ? Object.values(error.constraints).join(', ')
           : 'Giá trị không hợp lệ';
-        return `  ❌ [${error.property}]: ${constraints} (Giá trị hiện tại: "${error.value}")`;
+        return `  ❌ [${error.property}]: ${constraints} (Giá trị hiện tại: ${describeEnvValue(error.property, error.value)})`;
       })
       .join('\n');
 
@@ -255,4 +255,14 @@ export function validateEnvironment(
   }
 
   return validatedConfig;
+}
+
+/** Biến chứa bí mật / thông tin đăng nhập: không bao giờ in giá trị ra log */
+const SENSITIVE_ENV = /SECRET|PASSWORD|KEY|TOKEN|DATABASE_URL|REDIS_URL|CLOUDINARY_URL/i;
+
+/** Mô tả giá trị biến môi trường trong thông báo lỗi mà không làm lộ bí mật (log CI / máy chủ) */
+export function describeEnvValue(property: string, value: unknown): string {
+  if (value === undefined || value === null || value === '') return '(trống)';
+  if (SENSITIVE_ENV.test(property)) return `(ẩn, dài ${String(value).length} ký tự)`;
+  return `"${String(value)}"`;
 }

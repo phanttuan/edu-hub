@@ -31,6 +31,8 @@ export interface TokenPayload {
   email: string;
   fullName: string;
   role: UserRole;
+  /** Thời điểm phát hành (mili-giây) — `iat` chỉ tới giây, không đủ để so với mốc "đăng xuất mọi thiết bị" */
+  iatMs?: number;
 }
 
 const DEFAULT_ACCESS_EXPIRES_IN = '15m';
@@ -1056,6 +1058,7 @@ export class AuthService {
       email: user.email,
       fullName: user.fullName,
       role: user.role,
+      iatMs: Date.now(),
     };
 
     // Thời hạn JWT, cookie và bản ghi DB đều tính từ cùng một giá trị env (XT-6)

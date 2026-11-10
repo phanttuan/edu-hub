@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateEnvironment } from './env.validation.js';
+import { describeEnvValue, validateEnvironment } from './env.validation.js';
 
 describe('Environment Validation', () => {
   it('should pass with default/valid configuration', () => {
@@ -77,5 +77,32 @@ describe('Environment Validation', () => {
     expect(() => validateEnvironment(invalidConfig)).toThrow(
       /LỖI CẤU HÌNH BIẾN MÔI TRƯỜNG/,
     );
+  });
+});
+
+describe('describeEnvValue — không lộ bí mật trong log lỗi cấu hình', () => {
+  it('ẩn giá trị của biến chứa bí mật', () => {
+    expect(describeEnvValue('JWT_SECRET', 'short')).toBe('(ẩn, dài 5 ký tự)');
+    expect(describeEnvValue('DATABASE_URL', 'postgres://u:p@h/db')).not.toContain('p@h');
+    expect(describeEnvValue('RESEND_API_KEY', 're_123')).not.toContain('re_123');
+  });
+
+  it('vẫn in giá trị của biến thường để dễ sửa', () => {
+    expect(describeEnvValue('PORT', 'abc')).toBe('"abc"');
+    expect(describeEnvValue('NODE_ENV', '')).toBe('(trống)');
+  });
+
+  it('thông báo lỗi khi JWT_SECRET quá ngắn không chứa giá trị bí mật', () => {
+    let message = '';
+    try {
+      validateEnvironment({
+        JWT_SECRET: 'leaked-secret',
+        JWT_REFRESH_SECRET: 'x'.repeat(40),
+      });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/JWT_SECRET/);
+    expect(message).not.toContain('leaked-secret');
   });
 });

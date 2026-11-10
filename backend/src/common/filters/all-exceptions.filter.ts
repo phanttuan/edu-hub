@@ -59,6 +59,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
           errors = resObj.errors;
         }
       }
+      // HttpException 5xx (vd. InternalServerErrorException do code tự ném) là lỗi máy chủ thật → phải có log
+      if (status >= 500) {
+        this.logger.error(
+          `${request.method} ${(request.originalUrl || request.url || '').split('?')[0]} -> ${status}: ${exception.message}`,
+          exception.stack,
+        );
+      }
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled Exception: ${exception.message}`, exception.stack);
     } else {
