@@ -67,6 +67,13 @@ export function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
+/** Đọc body JSON; phản hồi rỗng (204 No Content / body trống) → undefined thay vì ném SyntaxError */
+async function parseJsonBody(response: Response): Promise<unknown> {
+  if (response.status === 204) return undefined;
+  const text = await response.text();
+  return text ? JSON.parse(text) : undefined;
+}
+
 /**
  * Gọi API và trả về JSON đã parse (dùng cho hầu hết endpoint).
  */
@@ -77,7 +84,7 @@ export async function apiFetch<T = unknown>(
   const method = (init?.method ?? 'GET').toUpperCase();
   if (method !== 'GET') {
     const response = await apiFetchRaw(input, init);
-    return (await response.json()) as T;
+    return (await parseJsonBody(response)) as T;
   }
 
   const key = resolveUrl(input);
@@ -90,7 +97,7 @@ export async function apiFetch<T = unknown>(
   if (running) return running as Promise<T>;
 
   const request = apiFetchRaw(input, init)
-    .then((response) => response.json() as Promise<T>)
+    .then((response) => parseJsonBody(response) as Promise<T>)
     .then((data) => {
       if (ttl > 0) cache.set(key, { data, at: Date.now() });
       return data;

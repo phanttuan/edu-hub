@@ -20,11 +20,13 @@ function normalizeYoutubeEmbeds(html: string): string {
     /https:\/\/(?:www\.youtube\.com|www\.youtube-nocookie\.com)\/embed\/([A-Za-z0-9_-]{6,})([^"'<>\s]*)/g,
     (src, id: string, query: string) => {
       void src;
-      const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
+      // HTML đã lưu mã hóa "&" trong thuộc tính thành "&amp;" → giải mã trước, nếu không sẽ ra khóa "amp;rel"
+      const rawQuery = (query.startsWith("?") ? query.slice(1) : query).replace(/&amp;/g, "&");
+      const params = new URLSearchParams(rawQuery);
       for (const [key, value] of Object.entries(YT_UI_PARAMS)) {
         if (!params.has(key)) params.set(key, value);
       }
-      return `https://www.youtube-nocookie.com/embed/${id}?${params.toString()}`;
+      return `https://www.youtube-nocookie.com/embed/${id}?${params.toString().replace(/&/g, "&amp;")}`;
     },
   );
 }

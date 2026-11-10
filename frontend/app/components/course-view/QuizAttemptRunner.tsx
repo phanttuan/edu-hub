@@ -85,6 +85,10 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       .then((res) => {
         if (!active) return;
         if (res.mode === "RESULT") {
+          // Lượt đã chốt → cờ "xem lại sau" không còn dùng, dọn khỏi localStorage
+          try {
+            window.localStorage.removeItem(flagsKey);
+          } catch {}
           router.replace(resultPath);
           return;
         }
@@ -98,7 +102,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     return () => {
       active = false;
     };
-  }, [courseId, quizId, attemptId, router, resultPath]);
+  }, [courseId, quizId, attemptId, router, resultPath, flagsKey]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow((prev) => (prev === null ? prev : Date.now() + offsetRef.current)), 1000);
@@ -243,6 +247,9 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       submittedRef.current = true;
       try {
         const result = await submitQuizAttempt(courseId, quizId, attemptId);
+        try {
+          window.localStorage.removeItem(flagsKey);
+        } catch {}
         toast.success(
           auto ? "Hết giờ — bài đã được nộp tự động" : "Nộp bài thành công",
           `Điểm: ${formatScore(result.totalScore)}/${formatScore(result.totalMaxScore)} · đúng ${result.correctCount}/${result.questionCount} câu`,
@@ -273,7 +280,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
         }, delay);
       }
     },
-    [attempt, flushSave, courseId, quizId, attemptId, router, resultPath],
+    [attempt, flushSave, courseId, quizId, attemptId, router, resultPath, flagsKey],
   );
   useEffect(() => {
     doSubmitRef.current = doSubmit;

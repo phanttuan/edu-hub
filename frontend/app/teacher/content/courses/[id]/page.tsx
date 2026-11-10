@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect } from "react";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { notFound, useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import CourseDetailView from "@/app/components/course-view/CourseDetailView";
 
 function TeacherCourseDetail() {
@@ -9,7 +9,9 @@ function TeacherCourseDetail() {
   const search = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const courseId = String(params?.id || "1");
+  // Route [id] luôn có tham số; thiếu (URL lạ) thì báo 404 thay vì lặng lẽ mở khóa học số 1
+  const courseId = typeof params?.id === "string" ? params.id : "";
+  if (!courseId) notFound();
   // ?tab=grades: mở thẳng Sổ điểm (vd. từ nút "Sửa trong Sổ điểm" ở trang đề kiểm tra)
   const tabParam = search.get("tab");
   const initialTab = tabParam === "grades" ? "grades" : "course";
