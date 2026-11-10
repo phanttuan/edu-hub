@@ -183,8 +183,24 @@ export class QuizAttemptService {
     };
   }
 
-  /** Kết quả lượt đã nộp — đáp án đúng chỉ lộ khi đề cho phép hoặc người xem là giáo viên */
-  private formatResult(quiz: QuizRow, attempt: AttemptRow, revealAnswers: boolean) {
+  /**
+   * Sinh viên được xem đáp án khi đề cho phép VÀ không còn làm lại được nữa: đã dùng hết số lượt, hoặc đề đã
+   * đóng / quá hạn / khóa học đã lưu trữ. Còn lượt làm mà lộ đáp án thì lượt sau chỉ là chép lại đáp án.
+   * 'PENDING' = đề cho xem nhưng phải chờ tới khi hết lượt / đề đóng.
+   */
+  private async answerVisibility(quiz: QuizRow, studentId: bigint): Promise<'REVEALED' | 'PENDING' | 'HIDDEN'> {
+    if (!quiz.showAnswersAfterSubmit) return 'HIDDEN';
+    const attempts = await this.prisma.quizAttempt.findMany({
+      where: { quizId: quiz.id, studentId },
+      select: { id: true, status: true },
+    });
+    const window = QuizAttemptService.computeWindow(quiz, attempts);
+    return window.canStart || window.inProgressAttemptId !== null ? 'PENDING' : 'REVEALED';
+  }
+
+  /** Kết quả lượt đã nộp — đáp án đúng chỉ lộ khi `visibility` là 'REVEALED' (giáo viên luôn thấy) */
+  private formatResult(quiz: QuizRow, attempt: AttemptRow, visibility: 'REVEALED' | 'PENDING' | 'HIDDEN') {
+    const revealAnswers = visibility === 'REVEALED';
     const questions = attempt.attemptQuestions.map((q) => {
       const snapshot = parseSnapshot(q.questionSnapshot);
       const selected = q.attemptAnswer?.selectedChoices.map((c) => c.choiceId.toString()) ?? [];
@@ -213,6 +229,8 @@ export class QuizAttemptService {
       correctCount: questions.filter((q) => q.isCorrect).length,
       questionCount: questions.length,
       answersRevealed: revealAnswers,
+      // Đề cho xem đáp án nhưng sinh viên còn lượt làm → hiện sau lượt cuối hoặc khi đề đóng
+      answersPending: visibility === 'PENDING',
       // Giáo viên không cho xem đáp án → sinh viên chỉ nhận điểm; câu hỏi và lựa chọn không rời khỏi máy chủ
       questions: revealAnswers ? questions : [],
     };
@@ -469,7 +487,7 @@ export class QuizAttemptService {
     this.assertOwner(attempt, studentId);
     attempt = await this.finalizeIfExpired(quiz, attempt);
     if (attempt.status === AttemptStatus.IN_PROGRESS) return { mode: 'IN_PROGRESS' as const, attempt: this.formatInProgress(quiz, attempt) };
-    return { mode: 'RESULT' as const, attempt: this.formatResult(quiz, attempt, quiz.showAnswersAfterSubmit) };
+    return { mode: 'RESULT' as const, attempt: this.formatResult(quiz, attempt, await this.answerVisibility(quiz, studentId)) };
   }
 
   /**
@@ -540,13 +558,13 @@ export class QuizAttemptService {
     this.assertOwner(attempt, studentId);
     if (attempt.status !== AttemptStatus.IN_PROGRESS) {
       // Đã nộp trước đó (bấm hai lần / mất mạng) → trả lại kết quả, không lỗi
-      return this.formatResult(quiz, attempt, quiz.showAnswersAfterSubmit);
+      return this.formatResult(quiz, attempt, await this.answerVisibility(quiz, studentId));
     }
     const deadlineAt = QuizAttemptService.attemptDeadline(quiz, attempt);
     const now = new Date();
     await this.gradeAndFinalize(quiz, attempt, now < deadlineAt ? now : deadlineAt);
     const graded = await this.loadAttempt(quizId, attemptId);
-    return this.formatResult(quiz, graded, quiz.showAnswersAfterSubmit);
+    return this.formatResult(quiz, graded, await this.answerVisibility(quiz, studentId));
   }
 
   /** Kết quả một lượt — sinh viên (chủ lượt) hoặc giáo viên phụ trách / admin (luôn thấy đáp án) */
@@ -561,7 +579,11 @@ export class QuizAttemptService {
     if (attempt.status === AttemptStatus.IN_PROGRESS) {
       throw new ConflictException('Lượt làm bài chưa được nộp');
     }
-    const result = this.formatResult(quiz, attempt, isTeacher || quiz.showAnswersAfterSubmit);
+    const result = this.formatResult(
+      quiz,
+      attempt,
+      isTeacher ? 'REVEALED' : await this.answerVisibility(quiz, viewer.id),
+    );
     if (!isTeacher) return result;
     const student = await this.prisma.user.findUnique({ where: { id: attempt.studentId }, select: studentSelect });
     return {

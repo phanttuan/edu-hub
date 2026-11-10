@@ -95,6 +95,7 @@ export default function TeacherTopbar({
         <div className="relative w-full min-w-0 max-w-[560px]">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
           <input
+            aria-label={placeholder || "Tìm kiếm"}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={placeholder}

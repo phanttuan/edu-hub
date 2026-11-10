@@ -397,11 +397,11 @@ export class QuizService {
       );
     }
 
-    const questions = await this.prisma.quizQuestion.findMany({
+    const draftQuestions = await this.prisma.quizQuestion.findMany({
       where: { quizId },
       select: { maxScore: true },
     });
-    if (questions.length === 0) {
+    if (draftQuestions.length === 0) {
       throw new BadRequestException(
         'Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản',
       );
@@ -414,9 +414,14 @@ export class QuizService {
         'Hạn đóng đề kiểm tra đã qua, hãy gia hạn (dueAt) trước khi xuất bản',
       );
     }
-    const totalMaxScore = sumScores(questions);
-
     const published = await this.prisma.$transaction(async (tx) => {
+      // Đọc lại câu hỏi trong transaction: thao tác xóa / sửa điểm câu hỏi chạy song song không làm
+      // đề được xuất bản khi đã rỗng hoặc với tổng điểm cũ
+      const questions = await tx.quizQuestion.findMany({ where: { quizId }, select: { maxScore: true } });
+      if (questions.length === 0) {
+        throw new BadRequestException('Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản');
+      }
+      const totalMaxScore = sumScores(questions);
       const updated = await tx.quiz.update({
         where: { id: quizId },
         data: {

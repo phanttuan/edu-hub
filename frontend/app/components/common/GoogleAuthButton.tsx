@@ -218,7 +218,7 @@ export function GoogleAuthButton({
         roleLabel = 'Quản trị viên';
       } else if (user?.role === 'TEACHER') {
         targetPath = '/teacher';
-        roleLabel = 'Giảng viên';
+        roleLabel = 'Giáo viên';
       }
 
       toast.flash(
@@ -253,9 +253,19 @@ export function GoogleAuthButton({
 
   // 3. Xử lý khi người dùng bấm nút Google
   const handleButtonClick = () => {
-    // Nếu chưa cấu hình Google Client ID -> Mở modal hướng dẫn
+    // Chưa cấu hình Google Client ID: lập trình viên (bản dev) thấy hướng dẫn cấu hình;
+    // người dùng thật chỉ thấy thông báo tính năng chưa khả dụng, không lộ chi tiết kỹ thuật
     if (!googleClientId) {
-      setShowConfigModal(true);
+      if (process.env.NODE_ENV === 'development') {
+        setShowConfigModal(true);
+      } else {
+        const message =
+          mode === 'login'
+            ? 'Đăng nhập bằng Google hiện chưa khả dụng. Vui lòng đăng nhập bằng email và mật khẩu.'
+            : 'Đăng ký bằng Google hiện chưa khả dụng. Vui lòng đăng ký bằng email và mật khẩu.';
+        toast.error('Chưa hỗ trợ', message);
+        onError?.(message);
+      }
       return;
     }
 
@@ -447,7 +457,7 @@ export function GoogleAuthButton({
 
             {/* Thẻ chọn vai trò */}
             <div className="grid grid-cols-1 gap-2.5">
-              {/* Thẻ Giảng viên */}
+              {/* Thẻ Giáo viên */}
               <button
                 type="button"
                 onClick={() => setSelectedRole('TEACHER')}
@@ -469,7 +479,7 @@ export function GoogleAuthButton({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">
-                      Giảng viên / Giáo viên
+                      Giáo viên / Giáo viên
                     </span>
                     {selectedRole === 'TEACHER' && (
                       <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
@@ -518,6 +528,17 @@ export function GoogleAuthButton({
 
             {/* Footer hành động: 2 nút đối xứng toàn chiều rộng, rộng rãi, chuẩn cao cấp */}
             <div className="pt-3 border-t border-slate-100">
+              <p className="mb-3 text-center text-[11.5px] leading-relaxed text-slate-500">
+                Khi bấm “Hoàn tất đăng ký”, bạn xác nhận đã đọc và đồng ý với{' '}
+                <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">
+                  Điều khoản sử dụng
+                </a>{' '}
+                và{' '}
+                <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">
+                  Chính sách bảo vệ dữ liệu cá nhân
+                </a>
+                .
+              </p>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"

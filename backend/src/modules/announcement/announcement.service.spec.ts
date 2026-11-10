@@ -143,6 +143,7 @@ describe('AnnouncementService', () => {
       include: {
         author: { select: { id: true, fullName: true, avatarUrl: true } },
       },
+      take: 300,
     });
   });
 

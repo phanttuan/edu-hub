@@ -77,6 +77,7 @@ describe('SubmissionService', () => {
       upsert: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
+      deleteMany: ReturnType<typeof vi.fn>;
     };
     resource: { create: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
     enrollment: { findMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
@@ -117,6 +118,7 @@ describe('SubmissionService', () => {
         upsert: vi.fn().mockResolvedValue({ id: 900n }),
         update: vi.fn().mockResolvedValue(undefined),
         delete: vi.fn().mockResolvedValue(undefined),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       resource: { create: vi.fn(), delete: vi.fn() },
       enrollment: {
@@ -337,8 +339,18 @@ describe('SubmissionService', () => {
     it('xóa bài nộp và tệp trên Cloudinary', async () => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow({ resource: { id: 7n, storageKey: 'raw:old' } }));
       await service.remove(courseId, assignmentId, studentId);
-      expect(prisma.submission.delete).toHaveBeenCalledWith({ where: { id: 900n } });
+      // Xóa có điều kiện "chưa chấm" để không xóa bài vừa được chấm ngay trước đó
+      expect(prisma.submission.deleteMany).toHaveBeenCalledWith({
+        where: { id: 900n, status: { not: SubmissionStatus.GRADED } },
+      });
       expect(cloudinary.destroy).toHaveBeenCalledWith('raw:old');
+    });
+
+    it('giáo viên chấm xong ngay trước lệnh xóa → 409, không xóa tệp', async () => {
+      prisma.submission.findUnique.mockResolvedValue(submissionRow({ resource: { id: 7n, storageKey: 'raw:old' } }));
+      prisma.submission.deleteMany.mockResolvedValue({ count: 0 });
+      await expect(service.remove(courseId, assignmentId, studentId)).rejects.toThrow(ConflictException);
+      expect(cloudinary.destroy).not.toHaveBeenCalled();
     });
 
     it('chưa nộp → 404; đã chấm → 409; hết hạn (không nộp trễ) → 409', async () => {
@@ -350,7 +362,7 @@ describe('SubmissionService', () => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow());
       prisma.assignment.findUnique.mockResolvedValue(pastDueAssignment);
       await expect(service.remove(courseId, assignmentId, studentId)).rejects.toThrow(ConflictException);
-      expect(prisma.submission.delete).not.toHaveBeenCalled();
+      expect(prisma.submission.deleteMany).not.toHaveBeenCalled();
     });
   });
 

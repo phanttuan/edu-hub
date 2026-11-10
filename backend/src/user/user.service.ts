@@ -1,6 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, PayloadTooLargeException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional, PayloadTooLargeException } from '@nestjs/common';
 import bcrypt from 'bcrypt';
 import { PrismaService } from '../database/prisma.service.js';
+import { CacheService } from '../common/redis/cache.service.js';
+import { TokenRevocationService } from '../common/redis/token-revocation.service.js';
+import { NotificationService } from '../modules/notification/notification.service.js';
 import { CloudinaryService } from '../modules/resource/cloudinary.service.js';
 import { ResourceUploadService, decodeOriginalName } from '../modules/resource/resource-upload.service.js';
 import { detectFileSignature } from '../modules/resource/file-signature.js';
@@ -47,6 +50,10 @@ export class UserService {
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
     private readonly uploadService: ResourceUploadService,
+    // Đổi mật khẩu → vô hiệu access token đang lưu hành + ngắt socket (tùy chọn để unit test cũ không phải truyền)
+    @Optional() private readonly revocation?: TokenRevocationService,
+    @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   async getProfile(userId: bigint): Promise<UserProfileResponseDto> {
@@ -76,13 +83,22 @@ export class UserService {
       throw new NotFoundException('Người dùng không tồn tại');
     }
 
+    // avatarUrl gửi lên chỉ được là: rỗng (xóa ảnh), giữ nguyên giá trị đang lưu, hoặc ảnh do CHÍNH người này
+    // tải lên qua POST /users/me/avatar. Không nhận URL tùy ý: (1) URL ảnh đại diện của người khác rồi tải ảnh
+    // mới sẽ khiến hệ thống xóa ảnh gốc của họ; (2) URL ngoài hiển thị cho cả lớp là một điểm theo dõi (tracking).
+    const nextAvatar = dto.avatarUrl === undefined ? undefined : dto.avatarUrl?.trim() || null;
+    if (nextAvatar && nextAvatar !== existing.avatarUrl && !this.isOwnAvatarUrl(userId, nextAvatar)) {
+      throw new BadRequestException('Ảnh đại diện phải được tải lên bằng chức năng "Đổi ảnh đại diện"');
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         fullName: dto.fullName.trim(),
-        ...(dto.avatarUrl !== undefined && { avatarUrl: dto.avatarUrl ? dto.avatarUrl.trim() : null }),
+        ...(nextAvatar !== undefined && { avatarUrl: nextAvatar }),
       },
     });
+    await this.invalidateOwnedCourseCaches(userId);
 
     return {
       id: updated.id.toString(),
@@ -138,9 +154,16 @@ export class UserService {
       data: { avatarUrl: result.secureUrl },
     });
 
-    // Dọn ảnh cũ trên Cloudinary (chỉ ảnh do hệ thống tải lên; link ngoài bỏ qua). Lỗi chỉ ghi log
+    // Tên / ảnh giáo viên nằm trong cây nội dung khóa học đã đệm → bỏ đệm TRƯỚC khi xóa ảnh cũ,
+    // nếu không cả lớp thấy URL ảnh đã bị xóa cho tới khi đệm hết hạn.
+    await this.invalidateOwnedCourseCaches(userId);
+
+    // Dọn ảnh cũ trên Cloudinary — CHỈ ảnh nằm trong thư mục avatars của chính người này
+    // (link ngoài, ảnh của người khác bỏ qua). Lỗi chỉ ghi log.
     const previous = avatarPublicIdFromUrl(existing.avatarUrl);
-    if (previous) await this.cloudinary.destroyContentImages([previous]);
+    if (previous && previous.startsWith(`${AVATAR_PREFIX}${userId}/`)) {
+      await this.cloudinary.destroyContentImages([previous]);
+    }
 
     return {
       id: updated.id.toString(),
@@ -152,6 +175,19 @@ export class UserService {
       authProvider: resolveAuthProvider(updated.passwordHash),
       createdAt: updated.createdAt,
     };
+  }
+
+  /** URL là ảnh đại diện do chính người dùng này tải lên (thư mục avatars/<userId>/ trên Cloudinary)? */
+  private isOwnAvatarUrl(userId: bigint, url: string): boolean {
+    const publicId = avatarPublicIdFromUrl(url);
+    return !!publicId && publicId.startsWith(`${AVATAR_PREFIX}${userId}/`);
+  }
+
+  /** Cây nội dung các khóa học người này phụ trách có kèm tên / ảnh của họ → bỏ đệm khi hồ sơ đổi */
+  private async invalidateOwnedCourseCaches(userId: bigint): Promise<void> {
+    if (!this.cache) return;
+    const owned = await this.prisma.course.findMany({ where: { ownerId: userId }, select: { id: true } });
+    await Promise.all(owned.map((course) => this.cache!.delByPrefix(`course:${course.id}:`)));
   }
 
   async changePassword(
@@ -201,6 +237,12 @@ export class UserService {
         data: { revoked: true },
       }),
     ]);
+
+    // Thu hồi refresh token là chưa đủ: access token đã phát (tới 15 phút) và socket đang nối của thiết bị
+    // khác vẫn dùng được. Vô hiệu mọi access token phát trước thời điểm này + ngắt socket — giống luồng
+    // đặt lại mật khẩu. Thiết bị đang thao tác còn refresh token nên tự làm mới phiên, không bị đăng xuất.
+    await this.revocation?.revokeAllBefore(userId);
+    this.notifications?.disconnectUser(userId);
 
     return { message: 'Đổi mật khẩu thành công' };
   }

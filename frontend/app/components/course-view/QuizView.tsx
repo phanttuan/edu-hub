@@ -616,7 +616,13 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
                   <InfoRow
                     icon={Eye}
                     label="Đáp án"
-                    value={quiz.showAnswersAfterSubmit ? <span className="text-emerald-700">Hiện sau khi nộp</span> : "Không hiện đáp án"}
+                    value={
+                      quiz.showAnswersAfterSubmit ? (
+                        <span className="text-emerald-700">{quiz.maxAttempts > 1 ? "Hiện sau lượt làm cuối" : "Hiện sau khi nộp"}</span>
+                      ) : (
+                        "Không hiện đáp án"
+                      )
+                    }
                   />
                   <InfoRow
                     icon={Award}

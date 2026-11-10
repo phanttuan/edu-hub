@@ -2,7 +2,9 @@ import { AdminModule } from './modules/admin/admin.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { JwtModule } from '@nestjs/jwt';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AppThrottlerGuard } from './common/guards/app-throttler.guard.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import type { Redis } from 'ioredis';
 import { RedisModule } from './common/redis/redis.module.js';
@@ -28,6 +30,7 @@ import { CalendarModule } from './modules/calendar/calendar.module.js';
 import { GradebookModule } from './modules/gradebook/gradebook.module.js';
 import { AnnouncementModule } from './modules/announcement/announcement.module.js';
 import { NotificationModule } from './modules/notification/notification.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 
@@ -40,6 +43,8 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
       validate: validateEnvironment,
     }),
     RedisModule,
+    // AppThrottlerGuard kiểm chữ ký access token để đếm rate-limit theo người dùng
+    JwtModule.register({}),
     // Bộ đếm rate-limit đặt trên Redis khi có REDIS_URL (dùng chung mọi instance, không mất khi restart);
     // chưa có thì dùng bộ nhớ tiến trình như mặc định của @nestjs/throttler
     ThrottlerModule.forRootAsync({
@@ -70,13 +75,14 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
     CalendarModule,
     GradebookModule,
     AnnouncementModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [
     AppService,
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: AppThrottlerGuard,
     },
     {
       provide: APP_INTERCEPTOR,

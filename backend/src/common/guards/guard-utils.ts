@@ -26,7 +26,8 @@ export function extractCourseId(req: any): bigint | null {
 
   if (typeof rawId === 'string') {
     const trimmed = rawId.trim();
-    if (!/^[1-9]\d*$/.test(trimmed)) {
+    // Tối đa 18 chữ số: dài hơn có thể vượt int8 của Postgres → truy vấn lỗi 500 thay vì "không tìm thấy"
+    if (!/^[1-9]\d{0,17}$/.test(trimmed)) {
       return null;
     }
     try {

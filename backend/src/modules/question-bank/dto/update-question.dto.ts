@@ -1,4 +1,5 @@
-import { Transform, Type } from 'class-transformer';
+import {
+  Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -12,6 +13,7 @@ import {
   Min,
   ValidateNested,
   Max,
+  ArrayMaxSize,
 } from 'class-validator';
 import { SCORE_MAX } from '../../../common/constants/score.js';
 import { QuestionType } from '../../../generated/prisma/enums.js';
@@ -57,5 +59,6 @@ export class UpdateQuestionDto {
   @ArrayMinSize(2, { message: 'Câu hỏi phải có ít nhất 2 lựa chọn' })
   @ValidateNested({ each: true })
   @Type(() => CreateQuestionChoiceDto)
+  @ArrayMaxSize(20, { message: 'Câu hỏi có tối đa 20 lựa chọn' })
   choices?: CreateQuestionChoiceDto[];
 }

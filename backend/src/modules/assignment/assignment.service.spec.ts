@@ -408,7 +408,7 @@ describe('AssignmentService', () => {
       expect(result.allowLateSubmission).toBe(true);
     });
 
-    it('BT-2: đổi hạn nộp → tính lại cờ nộp trễ của các bài đã nộp theo hạn mới (trong transaction)', async () => {
+    it('BT-2: đổi hạn nộp → gỡ cờ trễ cho bài nằm trong hạn mới, không phạt hồi tố bài đã nộp đúng hạn', async () => {
       prisma.assignment.findUnique.mockResolvedValue({
         ...baseAssignment,
         status: ActivityStatus.PUBLISHED,
@@ -421,10 +421,10 @@ describe('AssignmentService', () => {
       });
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(prisma.submission.updateMany).toHaveBeenCalledWith({
-        where: { assignmentId, submittedAt: { gt: newDueAt }, isLate: false },
-        data: { isLate: true },
-      });
+      expect(prisma.submission.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.submission.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { isLate: true } }),
+      );
       expect(prisma.submission.updateMany).toHaveBeenCalledWith({
         where: { assignmentId, submittedAt: { lte: newDueAt }, isLate: true },
         data: { isLate: false },

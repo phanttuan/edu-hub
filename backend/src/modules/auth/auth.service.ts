@@ -364,13 +364,20 @@ export class AuthService {
       expiresInSeconds: 300,
     };
 
+    // Nhánh "không gửi" vẫn chạy một lượt bcrypt như nhánh gửi thật: nếu trả về ngay thì thời gian phản hồi
+    // ngắn hơn hẳn → dò được email nào có tài khoản dù thông báo giống nhau (cùng lý do với login).
+    const respondWithoutSending = async () => {
+      await bcrypt.hash('000000', 10);
+      return genericResponse;
+    };
+
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (
       !user ||
       user.status === UserStatus.LOCKED ||
       user.passwordHash.startsWith('GOOGLE_OAUTH:')
     ) {
-      return genericResponse;
+      return respondWithoutSending();
     }
 
     const now = new Date();
@@ -384,7 +391,7 @@ export class AuthService {
       ((latestOtp.blockedUntil && latestOtp.blockedUntil > now) ||
         now.getTime() - latestOtp.createdAt.getTime() < 60_000)
     ) {
-      return genericResponse;
+      return respondWithoutSending();
     }
 
     const otp = crypto.randomInt(100000, 999999).toString();
@@ -405,14 +412,20 @@ export class AuthService {
       }),
     ]);
 
-    await this.mailService.sendOtpEmail({
-      to: email,
-      fullName: user.fullName,
-      otp,
-      roleName: '',
-      expiresInMinutes: 5,
-      type: OtpType.PASSWORD_RESET,
-    });
+    // Gửi email ở nền, KHÔNG chờ và không để lỗi gửi lọt ra response: chờ nhà cung cấp email (hàng trăm ms)
+    // hoặc trả lỗi "hệ thống email chưa sẵn sàng" chỉ xảy ra với email CÓ tài khoản → lộ email đã đăng ký.
+    void this.mailService
+      .sendOtpEmail({
+        to: email,
+        fullName: user.fullName,
+        otp,
+        roleName: '',
+        expiresInMinutes: 5,
+        type: OtpType.PASSWORD_RESET,
+      })
+      .catch((err: unknown) => {
+        this.logger.error(`[AuthService] Không gửi được email đặt lại mật khẩu: ${(err as Error)?.message}`);
+      });
 
     return genericResponse;
   }

@@ -88,6 +88,33 @@ describe('UserService', () => {
       });
     });
 
+    it('should invalidate outstanding access tokens and drop sockets after changing password', async () => {
+      const revocation = { revokeAllBefore: vi.fn().mockResolvedValue(undefined) };
+      const notifications = { disconnectUser: vi.fn() };
+      service = new UserService(mockPrisma, {} as any, {} as any, revocation as any, notifications as any);
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+
+      await service.changePassword(BigInt(1), {
+        currentPassword: 'oldPassword123',
+        newPassword: 'newSecretPassword456',
+      });
+
+      // Refresh token bị thu hồi trong DB là chưa đủ: access token đã phát còn hạn tới 15 phút
+      expect(revocation.revokeAllBefore).toHaveBeenCalledWith(BigInt(1));
+      expect(notifications.disconnectUser).toHaveBeenCalledWith(BigInt(1));
+    });
+
+    it('should not touch tokens when the current password is wrong', async () => {
+      const revocation = { revokeAllBefore: vi.fn() };
+      service = new UserService(mockPrisma, {} as any, {} as any, revocation as any);
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+
+      await expect(
+        service.changePassword(BigInt(1), { currentPassword: 'wrong', newPassword: 'newSecretPassword456' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(revocation.revokeAllBefore).not.toHaveBeenCalled();
+    });
+
     it('should revoke every other session but keep the current device session', async () => {
       const refreshToken = `h.${Buffer.from(JSON.stringify({ sub: '1', jti: '42' })).toString('base64url')}.sig`;
       mockPrisma.user.findUnique.mockResolvedValue(mockUser);

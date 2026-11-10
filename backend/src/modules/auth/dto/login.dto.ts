@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 
 export class LoginDto {
@@ -11,6 +11,7 @@ export class LoginDto {
 
   @IsNotEmpty({ message: 'Mật khẩu không được để trống.' })
   @IsString({ message: 'Mật khẩu phải là chuỗi ký tự.' })
+  @MaxLength(128, { message: 'Mật khẩu không hợp lệ.' })
   password: string;
 
   /**

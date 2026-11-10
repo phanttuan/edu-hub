@@ -48,7 +48,8 @@ function RegisterFormContent() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [acceptTerms, setAcceptTerms] = useState(true);
+  // Không đánh dấu sẵn: sự đồng ý phải do chính người dùng chủ động thể hiện
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   // Trạng thái Lỗi hiển thị
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -170,7 +171,7 @@ function RegisterFormContent() {
     }
 
     if (!acceptTerms) {
-      errors.acceptTerms = "Vui lòng đồng ý Điều khoản dịch vụ để\u00A0tiếp\u00A0tục.";
+      errors.acceptTerms = "Vui lòng đọc và đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân để\u00A0tiếp\u00A0tục.";
     }
 
     if (Object.keys(errors).length > 0) {
@@ -382,7 +383,7 @@ function RegisterFormContent() {
       `Tài khoản ${fullName} đã sẵn sàng bắt đầu hành trình.`,
       {
         icon: "register",
-        badge: role === "TEACHER" ? "Giảng viên" : "Sinh viên",
+        badge: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
       },
     );
     router.push(role === "TEACHER" ? "/teacher" : "/student");
@@ -469,7 +470,7 @@ function RegisterFormContent() {
                       }`}
                   >
                     <GraduationCap className="w-4 h-4 shrink-0" />
-                    <span>Giảng viên / Giáo viên</span>
+                    <span>Giáo viên / Giáo viên</span>
                   </button>
                   <button
                     type="button"
@@ -667,7 +668,7 @@ function RegisterFormContent() {
 
                 {/* Điều khoản */}
                 <div className="pt-0.5">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <label className="flex items-start gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={acceptTerms}
@@ -675,13 +676,19 @@ function RegisterFormContent() {
                         setAcceptTerms(e.target.checked);
                         handleFieldChange("acceptTerms");
                       }}
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 transition-colors cursor-pointer"
+                      aria-invalid={!!fieldErrors.acceptTerms}
+                      className="mt-0.5 w-4 h-4 shrink-0 rounded text-blue-600 focus:ring-blue-500 border-slate-300 transition-colors cursor-pointer"
                     />
                     <span className="text-xs sm:text-[13px] text-slate-600 leading-normal">
-                      Tôi đồng ý với{" "}
-                      <span className="font-medium text-blue-600 hover:underline">Điều khoản dịch vụ</span>{" "}
+                      Tôi đã đọc và đồng ý với{" "}
+                      <Link href="/terms" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
+                        Điều khoản sử dụng
+                      </Link>{" "}
                       và{" "}
-                      <span className="font-medium text-blue-600 hover:underline">Chính sách quyền riêng tư</span>.
+                      <Link href="/privacy" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
+                        Chính sách bảo vệ dữ liệu cá nhân
+                      </Link>
+                      .
                     </span>
                   </label>
                   {fieldErrors.acceptTerms && (
@@ -892,7 +899,7 @@ function RegisterFormContent() {
                 <p className="mt-1">
                   với vai trò{" "}
                   <span className="font-semibold text-blue-600">
-                    {role === "TEACHER" ? "Giáo viên / Giảng viên" : "Sinh viên / Sinh viên"}
+                    {role === "TEACHER" ? "Giáo viên / Giáo viên" : "Sinh viên / Sinh viên"}
                   </span>{" "}
                   đã được kích hoạt thành công trên hệ thống.
                 </p>

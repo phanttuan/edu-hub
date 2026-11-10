@@ -32,23 +32,11 @@ export function formatAssignmentApiError(
   err: unknown,
   fallback = 'Không thể thực hiện thao tác với bài tập. Vui lòng thử lại.',
 ): string {
+  // Máy chủ luôn trả kèm lời giải thích tiếng Việt cụ thể (vd. "Chỉ có thể xuất bản bài tập đang ở trạng thái nháp")
+  // và http-client đã Việt hóa lỗi mạng / lỗi không có nội dung → dùng thẳng, không dò chuỗi mã lỗi trong thông báo
+  // (cách cũ `includes('403')` đổi sai mọi thông báo tình cờ chứa "403", vd. tên bài "Bài 403").
   const rawMessage = err instanceof Error ? err.message.trim() : '';
-  if (!rawMessage) return fallback;
-
-  if (rawMessage.includes('HTTP Error 403') || rawMessage.includes('403')) {
-    return 'Bạn không có quyền thực hiện thao tác này trên khóa học.';
-  }
-  if (rawMessage.includes('HTTP Error 404') || rawMessage.includes('404')) {
-    return 'Không tìm thấy bài tập hoặc khóa học tương ứng.';
-  }
-  if (rawMessage.includes('HTTP Error 409')) {
-    return 'Trạng thái bài tập hiện tại không cho phép thực hiện thao tác này.';
-  }
-  if (rawMessage.includes('HTTP Error 400')) {
-    return 'Dữ liệu bài tập không hợp lệ (hạn nộp phải sau thời gian mở và điểm tối đa phải lớn hơn 0).';
-  }
-
-  return rawMessage;
+  return rawMessage || fallback;
 }
 
 export async function fetchCourseAssignments(

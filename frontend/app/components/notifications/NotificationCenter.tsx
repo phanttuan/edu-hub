@@ -27,6 +27,10 @@ import type {
 import NotificationRow, { NotificationRowSkeleton, useOpenNotification } from "./NotificationRow";
 
 const PAGE_SIZE = 20;
+/** Khoảng cách từ mép trên màn hình tới cột phải khi ghim (dưới thanh trên cùng 68px) */
+const ASIDE_TOP = 88;
+/** Số khóa học hiện sẵn trong ô "Theo khóa học" */
+const COURSE_PREVIEW = 5;
 type StatusFilter = "all" | "unread";
 
 interface Filters {
@@ -54,6 +58,13 @@ export default function NotificationCenter({
 }) {
   const { unreadCount } = useNotificationState();
   const [filters, setFilters] = useState<Filters>({ status: "all", type: null, courseId: null });
+  // Mở từ menu trên thẻ khóa học (?courseId=...) → lọc sẵn theo khóa học đó. Đọc sau khi trang đã hiển thị:
+  // lúc chuyển trang phía client, địa chỉ trên thanh URL chỉ đổi sau lần render đầu.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("courseId");
+    if (!fromUrl || !/^[1-9]\d*$/.test(fromUrl)) return;
+    queueMicrotask(() => setFilters((f) => ({ ...f, courseId: fromUrl })));
+  }, []);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -196,14 +207,39 @@ export default function NotificationCenter({
 
   const setFilter = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
 
+  // Cột phải bám theo khi cuộn. Nếu cột cao hơn màn hình thì ghim theo mép dưới (top âm) để vẫn thấy hết
+  // nội dung mà không cần thanh cuộn riêng bên trong.
+  const asideRef = useRef<HTMLElement>(null);
+  const [asideTop, setAsideTop] = useState(ASIDE_TOP);
+  useEffect(() => {
+    const el = asideRef.current;
+    if (!el) return;
+    const measure = () => setAsideTop(Math.min(ASIDE_TOP, window.innerHeight - el.offsetHeight - 16));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  // "Theo khóa học" chỉ hiện vài khóa mới nhất để cột phải gọn; khóa đang lọc luôn được giữ lại
+  const [showAllCourses, setShowAllCourses] = useState(false);
+  const allCourses = summary?.byCourse ?? [];
+  const visibleCourses = showAllCourses
+    ? allCourses
+    : allCourses.filter((c, i) => i < COURSE_PREVIEW || c.course.id === filters.courseId);
+
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
       {/* ===== Danh sách ===== */}
       <section className="min-w-0 rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-        <div className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
+        <div className="flex flex-col items-center gap-3 px-4 pt-5 text-center sm:px-6 sm:pt-6">
           <div>
             <h1 className="text-[24px] font-extrabold tracking-tight text-slate-900">Thông báo</h1>
-            <p className="mt-0.5 text-[13.5px] text-slate-500">
+            <p className="mt-1.5 text-[13.5px] text-slate-500">
               {NOTIFICATION_COPY[audience].subtitle}
             </p>
           </div>
@@ -218,8 +254,8 @@ export default function NotificationCenter({
         </div>
 
         {/* Bộ lọc */}
-        <div className="space-y-2.5 border-b border-slate-100 px-4 pb-3 pt-3.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Trạng thái">
+        <div className="space-y-3 border-b border-slate-100 px-4 pb-5 pt-4 sm:px-6 sm:pb-6">
+          <div className="flex flex-wrap items-center justify-center gap-1.5" role="tablist" aria-label="Trạng thái">
             {(
               [
                 ["all", "Tất cả"],
@@ -258,7 +294,7 @@ export default function NotificationCenter({
           </div>
 
           {typeFilters.length > 0 && (
-            <div className="flex flex-wrap gap-1.5" aria-label="Loại thông báo">
+            <div className="flex flex-wrap justify-center gap-1.5" aria-label="Loại thông báo">
               <button
                 type="button"
                 onClick={() => setFilter({ type: null })}
@@ -299,7 +335,7 @@ export default function NotificationCenter({
           )}
         </div>
 
-        <div className="px-1.5 py-2 sm:px-2.5">
+        <div className="px-2 py-3 sm:px-3 sm:pb-4">
           {error ? (
             <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
               <p className="text-[14px] text-slate-600">Không tải được thông báo.</p>
@@ -350,8 +386,8 @@ export default function NotificationCenter({
             <>
               {groups.map(([label, list]) => (
                 <div key={label} className="mb-1">
-                  <h2 className="px-3 pb-1 pt-2 text-[14px] font-bold text-slate-800">{label}</h2>
-                  <ul className="space-y-0.5">
+                  <h2 className="px-3 pb-2 pt-4 text-[14px] font-bold text-slate-800">{label}</h2>
+                  <ul className="space-y-1">
                     {list.map((item) => (
                       <NotificationRow
                         key={item.id}
@@ -385,10 +421,10 @@ export default function NotificationCenter({
       </section>
 
       {/* ===== Thanh bên ===== */}
-      <aside className="min-w-0 space-y-5">
-        <section className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+      <aside ref={asideRef} style={{ top: asideTop }} className="min-w-0 space-y-5 xl:sticky xl:self-start">
+        <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
           <h2 className="text-[15px] font-extrabold text-slate-900">Tổng quan</h2>
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="mt-4 grid grid-cols-3 gap-2.5">
             {[
               { label: "Tổng số", value: total, Icon: Inbox, tone: "text-slate-600" },
               { label: "Chưa đọc", value: unreadCount, Icon: Mail, tone: "text-blue-600" },
@@ -405,16 +441,16 @@ export default function NotificationCenter({
             type="button"
             onClick={handleMarkAll}
             disabled={unreadCount === 0}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-[13px] font-semibold text-blue-600 ring-1 ring-blue-200 transition hover:bg-blue-50 disabled:cursor-default disabled:text-slate-300 disabled:ring-slate-200 disabled:hover:bg-transparent"
+            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 text-[13px] font-semibold text-blue-600 ring-1 ring-blue-200 transition hover:bg-blue-50 disabled:cursor-default disabled:text-slate-300 disabled:ring-slate-200 disabled:hover:bg-transparent"
           >
             <CheckCheck className="h-4 w-4" /> Đánh dấu tất cả là đã đọc
           </button>
         </section>
 
-        <section className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+        <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
           <h2 className="text-[15px] font-extrabold text-slate-900">Theo khóa học</h2>
           {!summary ? (
-            <ul className="mt-3 space-y-2" aria-busy="true">
+            <ul className="mt-4 space-y-2" aria-busy="true">
               {Array.from({ length: 3 }, (_, i) => (
                 <li key={i} className="h-11 animate-pulse rounded-lg bg-slate-100" />
               ))}
@@ -422,8 +458,8 @@ export default function NotificationCenter({
           ) : summary.byCourse.length === 0 ? (
             <p className="mt-2 text-[13px] text-slate-500">Chưa có thông báo từ khóa học nào.</p>
           ) : (
-            <ul className="mt-2 space-y-0.5">
-              {summary.byCourse.map((c) => {
+            <ul className="-mx-2 mt-3 space-y-1">
+              {visibleCourses.map((c) => {
                 const active = filters.courseId === c.course.id;
                 return (
                   <li key={c.course.id}>
@@ -454,6 +490,16 @@ export default function NotificationCenter({
                 );
               })}
             </ul>
+          )}
+          {summary && summary.byCourse.length > COURSE_PREVIEW && (
+            <button
+              type="button"
+              onClick={() => setShowAllCourses((v) => !v)}
+              aria-expanded={showAllCourses}
+              className="mt-3 w-full border-t border-slate-100 pt-3 text-[12.5px] font-semibold text-blue-600 transition hover:text-blue-700"
+            >
+              {showAllCourses ? "Thu gọn" : `Xem thêm ${summary.byCourse.length - COURSE_PREVIEW} khóa học`}
+            </button>
           )}
         </section>
       </aside>

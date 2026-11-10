@@ -155,6 +155,16 @@ export class NotificationService {
       OR: [{ title: { not: title } }, { message: { not: message } }],
     };
     try {
+      // Sinh viên đã bị gỡ khỏi khóa học giữ nguyên bản thông báo cũ: không nhận nội dung mới của khóa học
+      // mà họ không còn là thành viên (thông báo cũ của họ vẫn còn, chỉ không được cập nhật nữa).
+      const source = await this.prisma.notification.findFirst({ where: { eventKey }, select: { courseId: true } });
+      if (source?.courseId) {
+        const removed = await this.prisma.enrollment.findMany({
+          where: { courseId: source.courseId, status: EnrollmentStatus.REMOVED },
+          select: { studentId: true },
+        });
+        if (removed.length > 0) where.recipientId = { notIn: removed.map((e) => e.studentId) };
+      }
       const recipients = await this.recipientsOf(where);
       if (recipients.length === 0) return 0;
       const { count } = await this.prisma.notification.updateMany({ where, data: { title, message } });

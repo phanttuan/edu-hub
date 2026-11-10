@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class LogoutDto {
   /**
@@ -15,5 +15,6 @@ export class LogoutDto {
    */
   @IsOptional()
   @IsString()
+  @MaxLength(4096)
   refreshToken?: string;
 }

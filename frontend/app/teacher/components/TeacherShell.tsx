@@ -129,7 +129,7 @@ export default function TeacherShell({
           onMenu={() => setSidebarOpen(true)}
           placeholder={searchPlaceholder}
         />
-        <main className={`page-enter mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
+        <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
           {children}
         </main>
       </div>

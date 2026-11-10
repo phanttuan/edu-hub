@@ -15,7 +15,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { CloudinaryService } from '../resource/cloudinary.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
 import { buildLessonFields } from './utils/lesson-fields.js';
-import { difference, extractContentImageIds } from './utils/content-images.js';
+import { CONTENT_IMAGE_PREFIX, difference, extractContentImageIds } from './utils/content-images.js';
 import { CreateModuleDto } from './dto/create-module.dto.js';
 import { UpdateModuleDto } from './dto/update-module.dto.js';
 import { CreateLessonDto } from './dto/create-lesson.dto.js';
@@ -23,7 +23,7 @@ import { UpdateLessonDto } from './dto/update-lesson.dto.js';
 import { DEFAULT_MODULE_TITLE } from './learning-content.constants.js';
 
 /** Cây nội dung khóa học được đệm bấy nhiêu ms; mọi thao tác ghi liên quan đều xóa đệm nên có thể để dài */
-const COURSE_CONTENT_CACHE_TTL_MS = 5 * 60_000;
+const COURSE_CONTENT_CACHE_TTL_MS = 60_000;
 
 /**
  * Trường tệp đính kèm trả cho client — không kèm `storageKey` (đường dẫn Cloudinary nội bộ).
@@ -111,24 +111,40 @@ export class LearningContentService {
    * Xóa trên Cloudinary các ảnh nội dung không còn bài nào dùng.
    * Gọi SAU khi đã lưu / xóa trong DB; kiểm tra lại toàn bộ bài vì cùng một ảnh có thể được dán sang bài khác.
    */
-  private async cleanupContentImages(candidates: Iterable<string>) {
-    const ids = [...candidates];
+  private async cleanupContentImages(courseId: bigint, candidates: Iterable<string>) {
+    // Chỉ dọn ảnh nằm trong thư mục của CHÍNH khóa học này: URL ảnh của khóa học khác dán vào bài học
+    // (ai cũng dán được) không được phép kéo theo việc xóa ảnh gốc của khóa học đó.
+    const ownPrefix = `${CONTENT_IMAGE_PREFIX}${courseId}/`;
+    const ids = [...candidates].filter((id) => id.startsWith(ownPrefix));
     if (!ids.length) return;
-    // Giữ ảnh còn được bài học hoặc thông báo sử dụng, kể cả khi nội dung dùng chung một URL.
-    const lessons = await this.prisma.lesson.findMany({
-      where: {
-        OR: ids.flatMap((id) => [{ content: { contains: id } }, { description: { contains: id } }]),
-      },
-      select: { content: true, description: true },
-    });
-    const announcements = await this.prisma.announcement.findMany({
-      where: { OR: ids.map((id) => ({ content: { contains: id } })) },
-      select: { content: true },
-    });
-    const stillUsed = (id: string) =>
-      lessons.some((l) => (l.content?.includes(id) ?? false) || (l.description?.includes(id) ?? false)) ||
-      announcements.some((announcement) => announcement.content.includes(id));
-    await this.cloudinary.destroyContentImages(ids.filter((id) => !stillUsed(id)));
+
+    // Giữ ảnh còn được dùng ở BẤT KỲ đâu: bài học, thông báo, mô tả bài tập, hướng dẫn đề, nhận xét điểm,
+    // câu hỏi / đáp án trong ngân hàng (cùng một ảnh hay được dán sang nơi khác).
+    const anyOf = <K extends string>(field: K) => ids.map((id) => ({ [field]: { contains: id } }) as Record<K, { contains: string }>);
+    const [lessons, announcements, assignments, quizzes, grades, questions, choices] = await Promise.all([
+      this.prisma.lesson.findMany({
+        where: { OR: [...anyOf('content'), ...anyOf('description')] },
+        select: { content: true, description: true },
+      }),
+      this.prisma.announcement.findMany({ where: { OR: anyOf('content') }, select: { content: true } }),
+      this.prisma.assignment.findMany({ where: { OR: anyOf('description') }, select: { description: true } }),
+      this.prisma.quiz.findMany({ where: { OR: anyOf('instructions') }, select: { instructions: true } }),
+      this.prisma.grade.findMany({ where: { OR: anyOf('feedback') }, select: { feedback: true } }),
+      this.prisma.questionBank.findMany({ where: { OR: anyOf('content') }, select: { content: true } }),
+      this.prisma.questionChoice.findMany({ where: { OR: anyOf('content') }, select: { content: true } }),
+    ]);
+    const haystack = [
+      ...lessons.flatMap((l) => [l.content, l.description]),
+      ...announcements.map((a) => a.content),
+      ...assignments.map((a) => a.description),
+      ...quizzes.map((q) => q.instructions),
+      ...grades.map((g) => g.feedback),
+      ...questions.map((q) => q.content),
+      ...choices.map((c) => c.content),
+    ]
+      .filter((text): text is string => !!text)
+      .join('\n');
+    await this.cloudinary.destroyContentImages(ids.filter((id) => !haystack.includes(id)));
   }
 
   /**
@@ -436,13 +452,17 @@ export class LearningContentService {
     // Xóa topic xóa dây chuyền (FK cascade) mọi bài tập / đề trong đó — kèm bài nộp, lượt làm và ĐIỂM
     // của sinh viên. Không có thao tác xóa bài tập nào khác giữ được lịch sử điểm (BR-EDU-021),
     // nên chặn khi đã có dữ liệu học tập: giáo viên chuyển các hoạt động sang topic khác trước.
-    const [submissionCount, attemptCount] = await Promise.all([
+    // Điểm nhập tay không cần bài nộp / lượt làm (nộp giấy, làm bù) nên phải đếm cả bảng điểm.
+    const [submissionCount, attemptCount, gradeCount] = await Promise.all([
       this.prisma.submission.count({ where: { assignment: { moduleId } } }),
       this.prisma.quizAttempt.count({ where: { quiz: { moduleId } } }),
+      this.prisma.grade.count({
+        where: { gradeItem: { OR: [{ assignment: { moduleId } }, { quiz: { moduleId } }] } },
+      }),
     ]);
-    if (submissionCount > 0 || attemptCount > 0) {
+    if (submissionCount > 0 || attemptCount > 0 || gradeCount > 0) {
       throw new ConflictException(
-        'Topic có bài tập đã có bài nộp hoặc đề kiểm tra đã có lượt làm. ' +
+        'Topic có bài tập / đề kiểm tra đã có bài nộp, lượt làm hoặc điểm. ' +
           'Hãy chuyển các hoạt động đó sang topic khác trước khi xóa để không mất bài làm và điểm của sinh viên.',
       );
     }
@@ -458,7 +478,7 @@ export class LearningContentService {
     });
     await this.invalidateCourseCache(module.courseId);
     await this.cloudinary.destroyMany(storageKeys);
-    await this.cleanupContentImages(imageIds);
+    await this.cleanupContentImages(module.courseId, imageIds);
 
     return { message: 'Đã xóa topic thành công' };
   }
@@ -508,13 +528,22 @@ export class LearningContentService {
 
     await this.verifyCourseTeacherAccess(module.courseId, userId, role);
 
-    const maxOrder = await this.prisma.lesson.findFirst({
-      where: { moduleId },
-      orderBy: { orderIndex: 'desc' },
-      select: { orderIndex: true },
-    });
+    // Bài học và bài tập trong một topic dùng chung dãy orderIndex (xếp xen kẽ trên trang khóa học)
+    // → vị trí mới phải sau mục cuối của CẢ HAI bảng, nếu không bài học mới trùng vị trí với bài tập.
+    const [maxLesson, maxAssignment] = await Promise.all([
+      this.prisma.lesson.findFirst({
+        where: { moduleId },
+        orderBy: { orderIndex: 'desc' },
+        select: { orderIndex: true },
+      }),
+      this.prisma.assignment.findFirst({
+        where: { moduleId },
+        orderBy: { orderIndex: 'desc' },
+        select: { orderIndex: true },
+      }),
+    ]);
 
-    const nextOrder = (maxOrder?.orderIndex ?? 0) + 1;
+    const nextOrder = Math.max(maxLesson?.orderIndex ?? 0, maxAssignment?.orderIndex ?? 0) + 1;
     const initialStatus = dto.status ?? LessonStatus.DRAFT;
     const fields = buildLessonFields(dto.type, dto);
 
@@ -640,6 +669,7 @@ export class LearningContentService {
 
     // Ảnh bị gỡ khỏi nội dung / mô tả → dọn trên Cloudinary nếu không bài nào khác còn dùng
     await this.cleanupContentImages(
+      lesson.module.courseId,
       difference(
         extractContentImageIds(lesson.content, lesson.description),
         extractContentImageIds(updated.content, updated.description),
@@ -671,7 +701,7 @@ export class LearningContentService {
     });
     await this.invalidateCourseCache(lesson.module.courseId);
     await this.cloudinary.destroyMany(storageKeys);
-    await this.cleanupContentImages(imageIds);
+    await this.cleanupContentImages(lesson.module.courseId, imageIds);
 
     return { message: 'Đã xóa bài học thành công' };
   }
@@ -763,6 +793,10 @@ export class LearningContentService {
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
 
+    // Kiểm tra thành viên TRƯỚC các kiểm tra trạng thái: người ngoài khóa học không được suy ra
+    // bài học đã xuất bản chưa / thuộc loại gì / khóa học đã lưu trữ chưa qua mã lỗi trả về.
+    await this.verifyCourseMemberOrTeacherAccess(lesson.module.courseId, studentId, UserRole.STUDENT);
+
     if (lesson.status !== LessonStatus.PUBLISHED) {
       throw new ForbiddenException('Chỉ có thể đánh dấu bài học đã xuất bản');
     }
@@ -773,8 +807,6 @@ export class LearningContentService {
     if (lesson.module.course.status === CourseStatus.ARCHIVED) {
       throw new BadRequestException('Khóa học đã lưu trữ, không thể thay đổi tiến độ học tập');
     }
-
-    await this.verifyCourseMemberOrTeacherAccess(lesson.module.courseId, studentId, UserRole.STUDENT);
 
     const existing = await this.prisma.lessonProgress.findUnique({
       where: {

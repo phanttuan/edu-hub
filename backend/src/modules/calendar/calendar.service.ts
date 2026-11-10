@@ -43,6 +43,12 @@ const EVENT_INCLUDE = {
 
 type EventWithRelations = Prisma.CalendarEventGetPayload<{ include: typeof EVENT_INCLUDE }>;
 
+/** Khoảng ngày mặc định khi client không gửi from / to */
+const DEFAULT_RANGE_PAST_MS = 183 * 24 * 60 * 60_000;
+const DEFAULT_RANGE_FUTURE_MS = 366 * 24 * 60 * 60_000;
+/** Trần số sự kiện một lần truy vấn — chặn khoảng ngày quá rộng kéo cả bảng */
+const MAX_EVENTS_PER_QUERY = 2000;
+
 @Injectable()
 export class CalendarService {
   constructor(
@@ -490,7 +496,16 @@ export class CalendarService {
   /**
    * Lấy danh sách sự kiện hiển thị cho người dùng hiện tại (AC-023, AC-024, BR-EDU-150 & Jira 138)
    */
-  async listEvents(viewer: CalendarViewer, query: QueryCalendarEventsDto) {
+  async listEvents(viewer: CalendarViewer, rawQuery: QueryCalendarEventsDto) {
+    // Không gửi khoảng ngày → không trả toàn bộ lịch sử: mặc định từ 6 tháng trước tới 12 tháng sau
+    const query: QueryCalendarEventsDto =
+      rawQuery.from || rawQuery.to
+        ? rawQuery
+        : {
+            ...rawQuery,
+            from: new Date(Date.now() - DEFAULT_RANGE_PAST_MS).toISOString(),
+            to: new Date(Date.now() + DEFAULT_RANGE_FUTURE_MS).toISOString(),
+          };
     let accessibleCourseIds: bigint[] = [];
 
     if (viewer.role === UserRole.TEACHER) {
@@ -547,6 +562,7 @@ export class CalendarService {
       where: { AND: andFilters },
       include: EVENT_INCLUDE,
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      take: MAX_EVENTS_PER_QUERY,
     });
 
     const manual = events.map((ev) => this.formatEventResponse(ev, viewer));

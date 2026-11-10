@@ -173,6 +173,8 @@ export class AnnouncementService {
       where: { courseId, status: AnnouncementStatus.ACTIVE },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: includeAuthor,
+      // Bảng tin hiển thị các thông báo mới nhất; trần này chặn khóa học lâu năm kéo cả nghìn bản ghi
+      take: 300,
     });
   }
 

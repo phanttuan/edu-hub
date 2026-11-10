@@ -31,8 +31,11 @@ export class TokenRevocationService {
     await this.cache.set(`revoked:tok:${h}`, 1, ttlMs, { localTtlMs: ttlMs });
   }
 
-  /** Mọi token của người dùng phát hành trước thời điểm này đều vô hiệu (đăng xuất khỏi tất cả thiết bị) */
-  async revokeAllBefore(userId: bigint | string, ttlMs: number): Promise<void> {
+  /**
+   * Mọi token của người dùng phát hành trước thời điểm này đều vô hiệu (đăng xuất khỏi tất cả thiết bị,
+   * đặt lại / đổi mật khẩu). Mốc chỉ cần sống lâu hơn access token dài nhất còn lưu hành; mặc định 7 ngày.
+   */
+  async revokeAllBefore(userId: bigint | string, ttlMs: number = 7 * 24 * 60 * 60_000): Promise<void> {
     this.knownGood.clear();
     // Mốc tính bằng mili-giây: `iat` của JWT chỉ chính xác tới giây, nên đăng nhập lại ngay trong cùng
     // giây với "đăng xuất mọi thiết bị" từng bị coi là token cũ và bị từ chối.

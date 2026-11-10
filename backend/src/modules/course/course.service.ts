@@ -569,7 +569,7 @@ export class CourseService {
 
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { id: true, ownerId: true },
+      select: { id: true, ownerId: true, status: true },
     });
 
     if (!course) {
@@ -580,6 +580,11 @@ export class CourseService {
       throw new ForbiddenException(
         'Chỉ chủ sở hữu khóa học mới có quyền gỡ sinh viên',
       );
+    }
+
+    // Khóa học lưu trữ là chỉ đọc (cũng không khôi phục thành viên được) → gỡ ở đây là không hoàn tác được
+    if (course.status === CourseStatus.ARCHIVED) {
+      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể gỡ thành viên');
     }
 
     const enrollment = await this.prisma.enrollment.findUnique({

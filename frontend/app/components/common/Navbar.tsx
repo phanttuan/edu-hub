@@ -123,7 +123,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
     dashboardHref = "/admin";
     profileHref = null;
   } else if (currentUser?.role === "TEACHER") {
-    roleLabel = "Giảng viên";
+    roleLabel = "Giáo viên";
     dashboardHref = "/teacher";
     profileHref = "/teacher/profile";
   }

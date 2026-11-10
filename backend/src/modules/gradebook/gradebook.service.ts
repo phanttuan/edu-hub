@@ -493,8 +493,10 @@ export class GradebookService {
             gradedBy: viewer.id,
             gradedAt: new Date(),
           },
+          // Lưu lại y nguyên → không đụng gì: nếu vẫn đổi gradingMethod thành MANUAL thì điểm chấm tự động
+          // của đề kiểm tra bị "đóng băng" (các lượt làm sau không còn cập nhật sổ điểm) mà không ai hay
           update: unchanged
-            ? { gradingMethod: GradingMethod.MANUAL, gradedBy: viewer.id }
+            ? {}
             : {
                 score,
                 feedback: cleanFeedback,

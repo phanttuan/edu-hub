@@ -102,6 +102,8 @@ export class QuestionBankService {
       where,
       orderBy: { createdAt: 'desc' },
       include: this.questionInclude(),
+      // Trần an toàn: ngân hàng rất lớn thì lọc theo bộ câu hỏi / từ khóa thay vì tải toàn bộ
+      take: 2000,
     });
 
     return questions.map((question) => this.formatQuestion(question));

@@ -406,43 +406,43 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
 
   const handleSaveModule = async () => {
     if (!moduleTitleInput.trim()) {
-      showToast("Vui lòng nhập tên topic");
+      showToast("Vui lòng nhập tên chủ đề");
       return;
     }
     try {
       if (editingModule) {
         await updateModule(editingModule.id, moduleTitleInput.trim());
-        showToast("Đã cập nhật topic");
+        showToast("Đã cập nhật chủ đề");
       } else {
         await createModule(courseId, moduleTitleInput.trim());
-        showToast("Đã thêm topic mới");
+        showToast("Đã thêm chủ đề mới");
       }
       setModuleModalOpen(false);
       await reloadData();
     } catch (err) {
-      showToast((err as Error)?.message || (editingModule ? "Cập nhật topic thất bại" : "Tạo topic thất bại"));
+      showToast((err as Error)?.message || (editingModule ? "Cập nhật chủ đề thất bại" : "Tạo chủ đề thất bại"));
     }
   };
 
   const handleDeleteModule = async (mod: ModuleDto) => {
     const ok = await confirm({
       tone: "danger",
-      title: "Xóa topic này?",
+      title: "Xóa chủ đề này?",
       message: (
         <>
           Topic <strong className="text-slate-800">{mod.title}</strong> cùng toàn bộ hoạt động, tài nguyên và tệp
           đính kèm bên trong sẽ bị xóa vĩnh viễn.
         </>
       ),
-      confirmText: "Xóa topic",
+      confirmText: "Xóa chủ đề",
     });
     if (!ok) return;
     try {
       await deleteModule(mod.id);
-      showToast("Đã xóa topic");
+      showToast("Đã xóa chủ đề");
       await reloadData();
     } catch (err) {
-      showToast((err as Error)?.message || "Xóa topic thất bại");
+      showToast((err as Error)?.message || "Xóa chủ đề thất bại");
     }
   };
 
@@ -563,9 +563,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
 
     try {
       await reorderModules(courseId, updated.map((m) => m.id));
-      showToast("Đã cập nhật thứ tự topic");
+      showToast("Đã cập nhật thứ tự chủ đề");
     } catch {
-      showToast("Không lưu được thứ tự topic");
+      showToast("Không lưu được thứ tự chủ đề");
       await reloadData();
     }
   };
@@ -620,9 +620,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 }
               : prev,
           );
-          showToast("Đã chuyển sang topic mới");
+          showToast("Đã chuyển sang chủ đề mới");
         } catch (err) {
-          showToast((err as Error)?.message || "Không chuyển được sang topic khác");
+          showToast((err as Error)?.message || "Không chuyển được sang chủ đề khác");
           await reloadData();
         }
         return;
@@ -630,30 +630,30 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
 
       if (movedItem.kind === "assignment") {
         if (movedItem.assignment.status !== "DRAFT") {
-          showToast("Chỉ bài tập ở trạng thái nháp mới có thể chuyển topic");
+          showToast("Chỉ bài tập ở trạng thái nháp mới có thể chuyển chủ đề");
           return;
         }
         try {
           const updated = await updateAssignment(courseId, movedItem.id, { moduleId: targetModId });
           setAssignments((prev) => prev.map((a) => (a.id === movedItem.id ? { ...a, ...updated } : a)));
-          showToast("Đã chuyển bài tập sang topic mới");
+          showToast("Đã chuyển bài tập sang chủ đề mới");
         } catch (err) {
-          showToast((err as Error)?.message || "Không chuyển được bài tập sang topic khác");
+          showToast((err as Error)?.message || "Không chuyển được bài tập sang chủ đề khác");
           await refreshAssignments();
         }
         return;
       }
 
       if (movedItem.quiz.status !== "DRAFT") {
-        showToast("Chỉ đề kiểm tra ở trạng thái nháp mới có thể chuyển topic");
+        showToast("Chỉ đề kiểm tra ở trạng thái nháp mới có thể chuyển chủ đề");
         return;
       }
       try {
         const updated = await updateQuiz(courseId, movedItem.id, { moduleId: targetModId });
         setQuizzes((prev) => prev.map((q) => (q.id === movedItem.id ? { ...q, ...updated } : q)));
-        showToast("Đã chuyển đề kiểm tra sang topic mới");
+        showToast("Đã chuyển đề kiểm tra sang chủ đề mới");
       } catch (err) {
-        showToast(formatQuizApiError(err, "Không chuyển được đề kiểm tra sang topic khác"));
+        showToast(formatQuizApiError(err, "Không chuyển được đề kiểm tra sang chủ đề khác"));
         await refreshQuizzes();
       }
       return;
@@ -662,7 +662,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     // ===== Đổi thứ tự trong cùng topic =====
     if (movedItem.kind === "quiz") {
       setDraggedItemInfo(null);
-      showToast("Đề kiểm tra không hỗ trợ đổi thứ tự trong cùng topic — hãy kéo sang topic khác");
+      showToast("Đề kiểm tra không hỗ trợ đổi thứ tự trong cùng chủ đề — hãy kéo sang chủ đề khác");
       return;
     }
 
@@ -1082,7 +1082,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         className={`group flex items-start gap-3 rounded-lg px-4 py-3.5 transition hover:bg-slate-50/80 ${hidden ? "bg-slate-50/60" : ""}`}
       >
         {canDrag && (
-          <span title="Kéo thả để chuyển topic" className="mt-2 cursor-grab text-slate-300 hover:text-slate-600">
+          <span title="Kéo thả để chuyển chủ đề" className="mt-2 cursor-grab text-slate-300 hover:text-slate-600">
             <GripVertical className="h-4 w-4" />
           </span>
         )}
@@ -1281,7 +1281,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       backHref={backHref}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      searchPlaceholder="Tìm kiếm topic, hoạt động trong khóa..."
+      searchPlaceholder="Tìm kiếm chủ đề, hoạt động trong khóa..."
       activeModuleId={activeNavId || course.modules[0]?.id}
       onModuleClick={scrollToModule}
       onAddTopic={role === "TEACHER" && !isReadOnly ? handleOpenCreateModule : undefined}
@@ -1345,7 +1345,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
           }}
           title={course.name}
           stats={[
-            { dot: "sky", label: `${course.modules.length} topic` },
+            { dot: "sky", label: `${course.modules.length} chủ đề` },
             { dot: "amber", label: `${totalLessons} hoạt động & tài nguyên` },
             ...(role === "STUDENT"
               ? [{ icon: Check, highlight: true, label: `Đã hoàn thành ${completedCount}/${trackableCount} (${progressPercent}%)` }]
@@ -1458,7 +1458,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <div className="flex items-center gap-2">
                 {editMode && role === "TEACHER" && (
                   <span className="hidden rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 sm:inline-block">
-                    💡 Kéo-thả để đổi thứ tự Topic và hoạt động
+                    💡 Kéo-thả để đổi thứ tự chủ đề và hoạt động
                   </span>
                 )}
               </div>
@@ -1469,7 +1469,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                     onClick={handleOpenCreateModule}
                     className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-[#0c599e]"
                   >
-                    <Plus className="h-4 w-4" /> Thêm Topic
+                    <Plus className="h-4 w-4" /> Thêm chủ đề
                   </button>
                 )}
                 <button onClick={toggleAllModules} className="whitespace-nowrap text-[13px] font-medium text-[#0f6cbf] hover:underline">
@@ -1482,9 +1482,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               {filteredModules.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
                   {isSearching ? (
-                    <p>Không tìm thấy topic hoặc hoạt động nào khớp với &quot;{searchQuery}&quot;.</p>
+                    <p>Không tìm thấy chủ đề hoặc hoạt động nào khớp với &quot;{searchQuery}&quot;.</p>
                   ) : (
-                    <p>Khóa học chưa có topic nào.</p>
+                    <p>Khóa học chưa có chủ đề nào.</p>
                   )}
                 </div>
               )}
@@ -1504,13 +1504,13 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                     <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                       <div className="flex flex-1 items-start gap-3">
                         {canDrag && (
-                          <span title="Kéo thả topic" className="mt-1 cursor-grab text-slate-300 hover:text-slate-600">
+                          <span title="Kéo thả chủ đề" className="mt-1 cursor-grab text-slate-300 hover:text-slate-600">
                             <GripVertical className="h-5 w-5" />
                           </span>
                         )}
                         <button
                           onClick={() => toggleModuleAccordion(m.id)}
-                          aria-label={expanded ? "Thu gọn topic" : "Mở rộng topic"}
+                          aria-label={expanded ? "Thu gọn chủ đề" : "Mở rộng chủ đề"}
                           className="mt-0.5 text-[#0f6cbf] hover:text-[#0b4e8a]"
                         >
                           {expanded ? <ChevronDown className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
@@ -1534,10 +1534,10 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                           </Link>
                           {!m.isDefault && (
                             <KebabMenu
-                              label="Thao tác với topic"
+                              label="Thao tác với chủ đề"
                               items={[
-                                { label: "Đổi tên topic", icon: Pencil, onClick: () => handleOpenEditModule(m) },
-                                { label: "Xóa topic", icon: Trash2, danger: true, onClick: () => handleDeleteModule(m) },
+                                { label: "Đổi tên chủ đề", icon: Pencil, onClick: () => handleOpenEditModule(m) },
+                                { label: "Xóa chủ đề", icon: Trash2, danger: true, onClick: () => handleDeleteModule(m) },
                               ]}
                             />
                           )}
@@ -1560,7 +1560,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                             onDrop={(e) => handleItemDrop(e, m.id, 0)}
                             className="py-6 text-center text-xs text-slate-400"
                           >
-                            Chưa có nội dung trong topic này.
+                            Chưa có nội dung trong chủ đề này.
                           </div>
                         )}
                       </div>
@@ -1576,7 +1576,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <div>
                 <h3 className="text-base font-bold text-slate-900">Danh sách thành viên khóa học</h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Danh sách giảng viên và sinh viên tham gia khóa học. Bấm vào thành viên để xem thông tin chi tiết.
+                  Danh sách giáo viên và sinh viên tham gia khóa học. Bấm vào thành viên để xem thông tin chi tiết.
                 </p>
               </div>
               {members && (
@@ -1619,13 +1619,13 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                     </tr>
                   ) : (
                     <>
-                      {/* Giảng viên phụ trách */}
+                      {/* Giáo viên phụ trách */}
                       {members?.owner && (
                         <tr className="hover:bg-slate-50/70 transition">
                           <td className="px-4 py-3">
                             <button
                               type="button"
-                              onClick={() => setViewingMember({ ...members.owner!, roleLabel: "Giảng viên" })}
+                              onClick={() => setViewingMember({ ...members.owner!, roleLabel: "Giáo viên" })}
                               className="flex items-center gap-3 text-left group cursor-pointer"
                             >
                               <div className="h-9 w-9 shrink-0 rounded-full bg-slate-200 overflow-hidden ring-1 ring-slate-200/80">
@@ -1648,7 +1648,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                           </td>
                           <td className="px-4 py-3">
                             <span className="inline-flex items-center rounded-md bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                              Giảng viên
+                              Giáo viên
                             </span>
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-500">
@@ -1834,9 +1834,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               className="fixed inset-0 cursor-default"
             />
             <div className="relative my-auto w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-slate-900">{editingModule ? "Đổi tên topic" : "Thêm topic mới"}</h3>
+            <h3 className="text-lg font-bold text-slate-900">{editingModule ? "Đổi tên chủ đề" : "Thêm chủ đề mới"}</h3>
             <div className="mt-4">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">Tên topic *</label>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">Tên chủ đề *</label>
               <input
                 type="text"
                 autoFocus

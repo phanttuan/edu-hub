@@ -44,23 +44,11 @@ export function formatQuizApiError(
   err: unknown,
   fallback = 'Không thể thực hiện thao tác với đề kiểm tra. Vui lòng thử lại.',
 ): string {
+  // Máy chủ luôn trả kèm lời giải thích tiếng Việt cụ thể và http-client đã Việt hóa lỗi mạng / lỗi không có
+  // nội dung → dùng thẳng, không dò chuỗi mã lỗi trong thông báo (cách cũ `includes('403')` đổi sai mọi
+  // thông báo tình cờ chứa "403").
   const rawMessage = err instanceof Error ? err.message.trim() : '';
-  if (!rawMessage) return fallback;
-
-  if (rawMessage.includes('HTTP Error 403') || rawMessage.includes('403')) {
-    return 'Bạn không có quyền thực hiện thao tác này với đề kiểm tra.';
-  }
-  if (rawMessage.includes('HTTP Error 404') || rawMessage.includes('404')) {
-    return 'Không tìm thấy đề kiểm tra hoặc khóa học tương ứng.';
-  }
-  if (rawMessage.includes('HTTP Error 409')) {
-    return 'Đề kiểm tra đã xuất bản/đóng nên không thể thay đổi. Chỉ đề nháp mới được chỉnh sửa.';
-  }
-  if (rawMessage.includes('HTTP Error 400')) {
-    return 'Dữ liệu đề kiểm tra không hợp lệ. Vui lòng kiểm tra lại thời gian, topic và điểm số.';
-  }
-
-  return rawMessage;
+  return rawMessage || fallback;
 }
 
 // =========================================================================

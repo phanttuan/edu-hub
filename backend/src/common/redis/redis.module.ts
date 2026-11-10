@@ -28,6 +28,8 @@ export function createRedisClient(config: ConfigService, logger = new Logger('Re
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
     connectTimeout: 5_000,
+    // Gửi gói giữ kết nối TCP định kỳ: thiết bị mạng / nhà cung cấp hay cắt kết nối để rảnh lâu
+    keepAlive: 30_000,
     retryStrategy: (times) => Math.min(times * 500, 10_000),
   });
 
@@ -45,6 +47,21 @@ export function createRedisClient(config: ConfigService, logger = new Logger('Re
     logger.log(`Đã kết nối Redis: ${safeHost(url)}`);
   });
   return client;
+}
+
+/** Chờ client sẵn sàng, tối đa `timeoutMs`; không bao giờ ném lỗi (Redis là thành phần tùy chọn) */
+export function waitUntilReady(client: Redis, timeoutMs: number): Promise<void> {
+  if (client.status === 'ready') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      client.off('ready', done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    timer.unref();
+    client.once('ready', done);
+  });
 }
 
 /** Chỉ in host để không lộ token trong log */
@@ -65,7 +82,13 @@ function safeHost(url: string): string {
     {
       provide: REDIS_CLIENT,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => createRedisClient(config),
+      useFactory: async (config: ConfigService) => {
+        const client = createRedisClient(config);
+        // Chờ kết nối xong rồi mới cho ứng dụng nhận request: các lệnh gọi ngay lúc khởi động không còn rơi vào
+        // khoảng "chưa nối xong". Redis không nối được thì vẫn khởi động (chạy bộ nhớ) sau thời gian chờ.
+        if (client) await waitUntilReady(client, 5_000);
+        return client;
+      },
     },
     CacheService,
     TokenRevocationService,

@@ -6,10 +6,12 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { SCORE_MAX } from '../../../common/constants/score.js';
 import { ASSIGNMENT_DESCRIPTION_MAX_LENGTH } from '../../../common/constants/feedback.js';
 
 export class UpdateAssignmentDto {
@@ -44,9 +46,11 @@ export class UpdateAssignmentDto {
   @MaxLength(ASSIGNMENT_DESCRIPTION_MAX_LENGTH, { message: 'Mô tả bài tập quá dài' })
   description?: string;
 
+  // Cùng giới hạn với lúc tạo: cột Decimal(10,2) — giá trị quá lớn làm tràn số ở DB (500)
   @IsOptional()
-  @IsNumber({}, { message: 'Điểm tối đa phải là số' })
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Điểm tối đa phải là số, tối đa 2 chữ số thập phân' })
   @Min(0.01, { message: 'Điểm tối đa phải lớn hơn hoặc bằng 0.01' })
+  @Max(SCORE_MAX, { message: `Điểm tối đa không được vượt quá ${SCORE_MAX}` })
   maxScore?: number;
 
   @IsOptional()

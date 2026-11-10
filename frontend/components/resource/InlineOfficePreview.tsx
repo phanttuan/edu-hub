@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fetchResourcePreview } from "@/lib/api/resource-api";
+import { sanitizeSheetHtml } from "@/lib/sanitize-sheet-html";
 
 export type OfficeKind = "docx" | "sheet";
 
@@ -59,7 +60,8 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
           setSheetNames(names);
           const first = names[0] ?? "";
           setActiveSheet(first);
-          if (first) setSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[first], { editable: false }));
+          // Bài nộp là tệp của người dùng → HTML sinh ra phải làm sạch (liên kết javascript:, HTML trong ô)
+          if (first) setSheetHtml(sanitizeSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[first], { editable: false })));
         }
         if (active) setStatus("ready");
       } catch (err) {
@@ -79,7 +81,7 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
     if (!wb || !activeSheet || !wb.Sheets[activeSheet]) return;
     let active = true;
     import("xlsx").then((XLSX) => {
-      if (active) setSheetHtml(XLSX.utils.sheet_to_html(wb.Sheets[activeSheet], { editable: false }));
+      if (active) setSheetHtml(sanitizeSheetHtml(XLSX.utils.sheet_to_html(wb.Sheets[activeSheet], { editable: false })));
     });
     return () => {
       active = false;

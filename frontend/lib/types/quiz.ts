@@ -170,6 +170,8 @@ export interface AttemptResultDto {
   correctCount: number;
   questionCount: number;
   answersRevealed: boolean;
+  /** Đề cho xem đáp án nhưng sinh viên còn lượt làm — đáp án hiện sau lượt cuối hoặc khi đề đóng */
+  answersPending?: boolean;
   questions: AttemptResultQuestionDto[];
   /** Chỉ có khi giáo viên xem */
   student?: { id: string; fullName: string; email: string; avatarUrl?: string | null } | null;

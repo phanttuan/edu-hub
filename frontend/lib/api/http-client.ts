@@ -21,13 +21,22 @@ const inflight = new Map<string, Promise<unknown>>();
 /** Kết quả GET đã nhận, kèm thời điểm nhận (chỉ các request có cacheTtl) */
 const cache = new Map<string, { data: unknown; at: number }>();
 
+/**
+ * Tăng mỗi lần xóa đệm. Request GET bắt đầu ở "thế hệ" cũ có thể mang dữ liệu trước thao tác ghi:
+ * nó không được ghi kết quả vào đệm, và lần đọc sau không được dùng chung promise của nó.
+ */
+let cacheEpoch = 0;
+
 /** Xóa bộ đệm GET (toàn bộ, hoặc các URL bắt đầu bằng prefix) — tự gọi sau mỗi request ghi */
 export function invalidateApiCache(prefix?: string) {
+  cacheEpoch += 1;
   if (!prefix) {
     cache.clear();
+    inflight.clear();
     return;
   }
   for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+  for (const key of inflight.keys()) if (key.startsWith(prefix)) inflight.delete(key);
 }
 
 function resolveUrl(input: RequestInfo | URL): string {
@@ -96,13 +105,18 @@ export async function apiFetch<T = unknown>(
   const running = inflight.get(key);
   if (running) return running as Promise<T>;
 
-  const request = apiFetchRaw(input, init)
+  const epoch = cacheEpoch;
+  const request: Promise<T> = apiFetchRaw(input, init)
     .then((response) => parseJsonBody(response) as Promise<T>)
     .then((data) => {
-      if (ttl > 0) cache.set(key, { data, at: Date.now() });
+      // Có thao tác ghi xen giữa lúc gửi và lúc nhận → dữ liệu này có thể đã cũ, không đưa vào đệm
+      if (ttl > 0 && epoch === cacheEpoch) cache.set(key, { data, at: Date.now() });
       return data;
     })
-    .finally(() => inflight.delete(key));
+    .finally(() => {
+      // Chỉ gỡ khi vẫn là request đang đăng ký (sau khi xóa đệm, khóa này có thể đã thuộc request mới)
+      if (inflight.get(key) === request) inflight.delete(key);
+    });
   inflight.set(key, request);
   return request;
 }
@@ -141,7 +155,7 @@ export async function apiFetchRaw(
   };
 
   // 3. Thực hiện gọi API với credentials: 'include' để tự động gửi nhận HttpOnly Cookies bảo mật
-  let response = await fetch(url, requestInit);
+  let response = await fetchOrFriendlyError(url, requestInit);
 
   // Vừa ghi dữ liệu → mọi kết quả GET đã đệm có thể đã cũ, xóa hết để lần đọc tiếp theo lấy từ máy chủ
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') invalidateApiCache();
@@ -156,7 +170,7 @@ export async function apiFetchRaw(
       const refreshed = await refreshSession();
       if (refreshed) {
         // Backend đã cấp Set-Cookie mới -> gọi lại API ban đầu (cookie mới tự gửi kèm)
-        response = await fetch(url, requestInit);
+        response = await fetchOrFriendlyError(url, requestInit);
       }
     }
   }
@@ -164,13 +178,53 @@ export async function apiFetchRaw(
   // 5. Bắt lỗi 401/403 của auth-guard khi không thể khôi phục phiên (trừ khi yêu cầu bỏ qua chuyển hướng)
   if ((response.status === 401 || response.status === 403) && !init?.skipAuthRedirect) {
     handleAuthError(response.status);
-    throw new Error(`HTTP Error ${response.status}: ${response.statusText}`);
+    throw new ApiError(fallbackErrorMessage(response.status), response.status);
   }
 
   if (!response.ok) {
-    const errorData = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(errorData?.message || `Lỗi hệ thống: ${response.statusText}`);
+    const errorData = (await response.json().catch(() => null)) as { message?: unknown } | null;
+    const serverMessage = typeof errorData?.message === 'string' ? errorData.message.trim() : '';
+    throw new ApiError(serverMessage || fallbackErrorMessage(response.status), response.status);
   }
 
   return response;
+}
+
+/**
+ * Lỗi do máy chủ trả về (HTTP không thành công). `message` luôn là câu tiếng Việt hiển thị được cho người dùng
+ * (lời giải thích của máy chủ, hoặc câu mặc định theo mã trạng thái); `status` để nơi gọi xử lý theo mã
+ * thay vì dò chuỗi trong thông báo.
+ */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/**
+ * fetch() ném TypeError "Failed to fetch" (tiếng Anh, tùy trình duyệt) khi mất mạng / máy chủ không phản hồi.
+ * Nhiều màn hình hiện thẳng `err.message` → đổi thành thông báo tiếng Việt dễ hiểu. Lệnh hủy (AbortError) giữ nguyên.
+ */
+async function fetchOrFriendlyError(url: RequestInfo | URL, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err;
+    throw new Error('Không kết nối được tới máy chủ. Vui lòng kiểm tra kết nối mạng rồi thử lại.');
+  }
+}
+
+/** Thông báo khi máy chủ không trả kèm lời giải thích (body không phải JSON, proxy trả lỗi…) */
+function fallbackErrorMessage(status: number): string {
+  if (status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+  if (status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
+  if (status === 404) return 'Không tìm thấy dữ liệu yêu cầu.';
+  if (status === 413) return 'Dữ liệu gửi lên vượt quá dung lượng cho phép.';
+  if (status === 429) return 'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.';
+  if (status >= 500) return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau ít phút.';
+  return 'Yêu cầu không thực hiện được. Vui lòng thử lại.';
 }

@@ -131,7 +131,7 @@ function LoginFormContent() {
       // Điều hướng đúng role của user
       const user = result.data?.user;
       let targetPath = "/teacher";
-      let roleLabel = "Giảng viên";
+      let roleLabel = "Giáo viên";
 
       if (user?.role === "ADMIN") {
         targetPath = "/admin";
@@ -141,7 +141,7 @@ function LoginFormContent() {
         roleLabel = "Sinh viên";
       } else if (user?.role === "TEACHER") {
         targetPath = "/teacher";
-        roleLabel = "Giảng viên";
+        roleLabel = "Giáo viên";
       }
 
       // Kích hoạt flash toast hiển thị trên trang đích

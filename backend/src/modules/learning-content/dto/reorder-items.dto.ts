@@ -1,5 +1,8 @@
-import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsNotEmpty, Matches, ValidateNested } from 'class-validator';
+import {
+  Type } from 'class-transformer';
+import { ArrayMinSize, IsArray, IsIn, IsNotEmpty, Matches, ValidateNested,
+  ArrayMaxSize,
+} from 'class-validator';
 
 export class ReorderItemDto {
   @IsIn(['LESSON', 'ASSIGNMENT'], { message: 'Loại mục phải là LESSON hoặc ASSIGNMENT' })
@@ -16,5 +19,6 @@ export class ReorderItemsDto {
   @ArrayMinSize(1, { message: 'Danh sách mục không được rỗng' })
   @ValidateNested({ each: true })
   @Type(() => ReorderItemDto)
+  @ArrayMaxSize(1000, { message: 'Danh sách mục quá dài' })
   items!: ReorderItemDto[];
 }

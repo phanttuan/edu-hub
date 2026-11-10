@@ -129,7 +129,7 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
     id: dto.id,
     code: dto.courseCode,
     name: dto.name,
-    teacher: dto.owner?.fullName || 'Giảng viên',
+    teacher: dto.owner?.fullName || 'Giáo viên',
     status,
     memberCount: dto._count?.enrollments ?? 0,
     coverGradient,

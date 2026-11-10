@@ -203,7 +203,7 @@ export class CourseController {
 
   /**
    * Khôi phục sinh viên đã bị gỡ (sinh viên bị gỡ không tự tham gia lại bằng mã mời được).
-   * Chủ khóa học hoặc admin.
+   * Chỉ giáo viên chủ khóa học (quản trị viên chỉ có quyền xem trong khóa học nên không gọi được).
    */
   @Post(':courseId/members/:userId/restore')
   @HttpCode(HttpStatus.OK)

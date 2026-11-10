@@ -1,3 +1,4 @@
+import { toStrictNumber } from '../../../common/utils/strict-number.js';
 import { Transform } from 'class-transformer';
 import {
   IsNotEmpty,
@@ -18,6 +19,7 @@ import {
  * Giáo viên chủ khóa học sửa / nhập điểm thủ công cho một ô trong sổ điểm.
  */
 export class UpdateGradeDto {
+  @Transform(toStrictNumber)
   @IsNotEmpty({ message: 'Điểm (score) không được để trống' })
   @IsNumber(
     { maxDecimalPlaces: 2 },

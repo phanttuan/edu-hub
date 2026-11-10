@@ -1,316 +1,292 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { BookOpen, ClipboardList, FilePen, FileText, PenLine, Plus } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
-import TeacherSidebar from "./components/TeacherSidebar";
-import TeacherTopbar from "./components/TeacherTopbar";
-import StatCards from "./components/StatCards";
-import CourseList from "./components/CourseList";
-import { PendingAssignments, RecentResults } from "./components/AssignmentPanels";
-import SchedulePanel from "./components/SchedulePanel";
+import TeacherShell from "./components/TeacherShell";
+import { useCourseActions } from "./components/useCourseActions";
+import KebabMenu from "@/components/ui/KebabMenu";
+import { toast } from "@/app/components/common/Toast";
 import RecentNotificationsCard from "../components/notifications/RecentNotificationsCard";
 import {
-  CourseDetailModal,
-  ConfirmStatusChangeModal,
-  CreateCourseModal,
-  EventDetailModal,
-  GradeModal,
-} from "./components/TeacherModals";
-import {
-  dashboardStats,
-  greetingDateLabel,
-  pendingAssignments,
-  recentResults,
-  scheduleEvents,
-  teacherProfile,
-} from "@/lib/mock/teacher-dashboard";
-import type {
-  PendingAssignment,
-  ScheduleEvent,
-  TeacherClass,
-  TeacherProfile,
-} from "@/lib/types/teacher";
-import { fetchUserProfile } from "@/lib/api/user-api";
-import {
-  fetchTeacherCourses,
-  createCourse,
-  updateCourse,
-  updateCourseStatus,
-} from "@/lib/api/course-api";
-import {
-  mapCourseDtoToTeacherClass,
-  type BackendCourseStatus,
-} from "@/lib/types/course";
-import { useSidebar } from "@/lib/context/sidebar-context";
+  ActivityIcon,
+  activityHref,
+  activityKindLabel,
+  Badge,
+  DashboardCard,
+  EventsCard,
+  PanelState,
+  RowLink,
+  StatGrid,
+  StatTile,
+} from "../components/dashboard/dashboard-ui";
+import CourseCoverCard, { CourseAccessFooter } from "../components/course/CourseCoverCard";
+import { fetchTeacherCourses } from "@/lib/api/course-api";
+import type { TeacherDashboard, TeacherDraftItem } from "@/lib/api/dashboard-api";
+import { dateLabel, useDashboard, useTodayLabel } from "@/lib/dashboard/use-dashboard";
+import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
+import { useDisplayName } from "@/lib/use-display-name";
 
+/** Số khóa học hiển thị trên trang tổng quan (quản lý đầy đủ ở trang "Khóa học") */
+const COURSE_PREVIEW = 3;
+
+const STATUS_LABEL: Record<BackendCourseStatus, string> = {
+  ACTIVE: "Đang mở",
+  CLOSED: "Ngừng nhận sinh viên",
+  ARCHIVED: "Đã lưu trữ",
+};
+
+/** Nơi soạn tiếp một bản nháp: bài học mở thẳng trình soạn; bài tập / đề kiểm tra mở trang của nó (có nút sửa, xuất bản) */
+function draftHref(item: TeacherDraftItem): string {
+  if (item.kind === "LESSON") return `/teacher/content/courses/${item.course.id}/lessons/${item.id}/edit`;
+  return activityHref("teacher", { kind: item.kind, id: item.id, course: item.course });
+}
+
+/**
+ * Trang tổng quan của giáo viên (FR-117–126): trọng tâm là việc của chính giáo viên — bài nộp đang chờ
+ * chấm và nội dung đang soạn dở (bản nháp chưa xuất bản) — bên dưới là khóa học, lịch và thông báo. Tạo / sửa / lưu trữ khóa học nằm ở trang "Khóa học".
+ */
 export default function TeacherDashboardPage() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [classes, setClasses] = useState<TeacherClass[]>([]);
-  const [profile, setProfile] = useState<TeacherProfile>(teacherProfile);
-  const { collapsed, toggleCollapse } = useSidebar();
+  const [search, setSearch] = useState("");
+  const name = useDisplayName();
+  const today = useTodayLabel();
+  const { data, loading, error, reload } = useDashboard<TeacherDashboard>();
 
-  // popup states
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editingClass, setEditingClass] = useState<TeacherClass | null>(null);
-  const [viewingClass, setViewingClass] = useState<TeacherClass | null>(null);
-  const [statusConfirm, setStatusConfirm] = useState<{
-    classInfo: TeacherClass;
-    targetStatus: "active" | "closed" | "archived";
-  } | null>(null);
-  const [grading, setGrading] = useState<PendingAssignment | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<ScheduleEvent | null>(null);
-  const [toast, setToast] = useState("");
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    window.clearTimeout((showToast as unknown as { t?: number }).t);
-    (showToast as unknown as { t?: number }).t = window.setTimeout(() => setToast(""), 2600);
-  };
+  const [courses, setCourses] = useState<CourseDto[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [coursesError, setCoursesError] = useState("");
+  const [coursesAttempt, setCoursesAttempt] = useState(0);
 
   useEffect(() => {
-    // 1. Tải profile ngay từ localStorage nếu có (đặt state qua microtask để không set-state đồng bộ trong effect)
-    queueMicrotask(() => {
-      try {
-        const raw = localStorage.getItem("user");
-        if (raw) {
-          const u = JSON.parse(raw);
-          setProfile({
-            id: u.id ? String(u.id) : "gv-001",
-            fullName: u.fullName || teacherProfile.fullName,
-            role: u.role === "TEACHER" ? "Giáo viên" : u.role === "ADMIN" ? "Quản trị viên" : u.role === "STUDENT" ? "Sinh viên" : (u.role || "Giáo viên"),
-            avatarUrl: u.avatarUrl || "/images/teacher.webp",
-          });
-        }
-      } catch {}
-    });
-
-    // 2. Fetch profile mới nhất từ CSDL qua /users/me
-    fetchUserProfile()
-      .then((data) => {
-        if (data) {
-          setProfile({
-            id: data.id,
-            fullName: data.fullName || teacherProfile.fullName,
-            role: data.role === "TEACHER" ? "Giáo viên" : data.role === "ADMIN" ? "Quản trị viên" : data.role === "STUDENT" ? "Sinh viên" : "Giáo viên",
-            avatarUrl: data.avatarUrl || "/images/teacher.webp",
-          });
-        }
-      })
-      .catch(() => {});
-
-    // 3. Tải danh sách môn học thật từ API
-    fetchTeacherCourses({ status: "all" })
+    let active = true;
+    fetchTeacherCourses({ limit: 50 })
       .then((res) => {
-        if (res && res.items) {
-          setClasses(res.items.map(mapCourseDtoToTeacherClass));
-        }
+        if (!active) return;
+        setCourses(res.items ?? []);
+        setCoursesError("");
       })
-      .catch(() => {
-        setClasses([]);
+      .catch((err) => {
+        // Lỗi tải ≠ "chưa có khóa học nào": báo lỗi và cho thử lại
+        if (active) setCoursesError((err as Error)?.message || "Không tải được danh sách khóa học.");
+      })
+      .finally(() => {
+        if (active) setCoursesLoading(false);
       });
-
-    // 4. Lắng nghe sự kiện cập nhật hồ sơ để đồng bộ ngay lập tức
-    const handleUpdate = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail) {
-        setProfile((prev) => ({
-          id: detail.id || prev.id,
-          fullName: detail.fullName || prev.fullName,
-          role: detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : detail.role === "STUDENT" ? "Sinh viên" : prev.role,
-          avatarUrl: detail.avatarUrl || prev.avatarUrl || "/images/teacher.webp",
-        }));
-      }
+    return () => {
+      active = false;
     };
-    window.addEventListener("user-profile-updated", handleUpdate);
-    return () => window.removeEventListener("user-profile-updated", handleUpdate);
-  }, []);
+  }, [coursesAttempt]);
 
-  const filteredClasses = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return classes;
-    return classes.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q),
-    );
-  }, [classes, searchQuery]);
+  // Menu 3 chấm + hộp thoại sửa khóa học dùng chung với trang "Khóa học"; đổi xong thì tải lại danh sách và số liệu
+  const courseActions = useCourseActions({
+    notify: (message) => toast.info(message),
+    onChanged: () => {
+      setCoursesAttempt((n) => n + 1);
+      reload();
+    },
+  });
 
-  // Thống kê động đồng bộ số môn thực tế
-  const dynamicStats = useMemo(() => {
-    return dashboardStats.map((s, idx) => {
-      if (idx === 0) {
-        return { ...s, value: classes.length };
-      }
-      return s;
-    });
-  }, [classes.length]);
+  const visibleCourses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return courses.slice(0, COURSE_PREVIEW);
+    return courses.filter((c) => `${c.name} ${c.courseCode}`.toLowerCase().includes(q));
+  }, [search, courses]);
 
-  const handleCreateSubmit = async (v: {
-    name: string;
-    description?: string;
-  }) => {
-    if (editingClass) {
-      try {
-        const res = await updateCourse(editingClass.id, {
-          name: v.name,
-          description: v.description,
-        });
-        const updated = mapCourseDtoToTeacherClass(res);
-        setClasses((prev) =>
-          prev.map((c) => (c.id === editingClass.id ? updated : c)),
-        );
-        showToast(`Đã lưu thay đổi khóa học ${res.courseCode}`);
-        setEditingClass(null);
-        setCreateOpen(false);
-      } catch (err: unknown) {
-        const error = err as { message?: string };
-        showToast(error?.message || "Không thể lưu thay đổi khóa học");
-      }
-    } else {
-      try {
-        const res = await createCourse({
-          name: v.name,
-          description: v.description,
-        });
-        const newClass = mapCourseDtoToTeacherClass(res);
-        setClasses((prev) => [newClass, ...prev]);
-        showToast(`Đã tạo khóa học ${res.courseCode} thành công!`);
-        setCreateOpen(false);
-      } catch (err: unknown) {
-        const error = err as { message?: string };
-        showToast(error?.message || "Không thể tạo khóa học");
-      }
-    }
-  };
-
-  const handleConfirmStatusChange = async () => {
-    if (!statusConfirm) return;
-    const { classInfo, targetStatus } = statusConfirm;
-
-    const statusMap: Record<"active" | "closed" | "archived", BackendCourseStatus> = {
-      active: "ACTIVE",
-      closed: "CLOSED",
-      archived: "ARCHIVED",
-    };
-
-    try {
-      const res = await updateCourseStatus(classInfo.id, statusMap[targetStatus]);
-      const updated = mapCourseDtoToTeacherClass(res);
-      setClasses((prev) => prev.map((c) => (c.id === classInfo.id ? updated : c)));
-
-      const labelMap = {
-        active: classInfo.status === "archived" ? "Đã khôi phục khóa học" : "Đã mở lại cho sinh viên tham gia khóa học",
-        closed: "Đã ngừng nhận sinh viên mới cho khóa học",
-        archived: "Đã lưu trữ khóa học",
-      };
-      showToast(`${labelMap[targetStatus]} ${res.courseCode}`);
-    } catch (err: unknown) {
-      const error = err as { message?: string };
-      showToast(error?.message || "Không thể thay đổi trạng thái khóa học");
-    } finally {
-      setStatusConfirm(null);
-    }
-  };
+  const stats = data?.stats;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <TeacherSidebar
-        mobileOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        activeId="home"
-        collapsed={collapsed}
-        onToggleCollapse={toggleCollapse}
-      />
+    <TeacherShell
+      activeId="home"
+      searchPlaceholder="Tìm kiếm khóa học của bạn..."
+      searchValue={search}
+      onSearchChange={setSearch}
+    >
+      <GreetingHeader name={name} subtitle="Đây là những việc cần xử lý trong các khóa học bạn phụ trách." dateLabel={today} />
 
-      <div className={`flex min-h-screen flex-col transition-all duration-300 ease-in-out ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
-        <TeacherTopbar
-          profile={profile}
-          audience="teacher"
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onMenu={() => setSidebarOpen(true)}
+      <StatGrid>
+        <StatTile
+          icon={BookOpen}
+          tone="blue"
+          value={stats?.courses ?? 0}
+          label="Khóa học đang phụ trách"
+          href="/teacher/content/courses"
+          loading={loading}
         />
+        <StatTile
+          icon={FilePen}
+          tone="amber"
+          value={stats?.drafts ?? 0}
+          label="Bản nháp chưa xuất bản"
+          hint={stats ? (stats.drafts > 0 ? "Sinh viên chưa nhìn thấy" : "Mọi nội dung đã xuất bản") : undefined}
+          loading={loading}
+        />
+        <StatTile icon={PenLine} tone="rose" value={stats?.toGrade ?? 0} label="Bài nộp chờ chấm" loading={loading} />
+        <StatTile
+          icon={ClipboardList}
+          tone="violet"
+          value={stats?.openActivities ?? 0}
+          label="Bài tập / kiểm tra đang mở"
+          loading={loading}
+        />
+      </StatGrid>
 
-        <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
-          {/* Chào mừng full-width (dùng chung 3 role) để cột Lịch bắt đầu ngang hàng stat cards */}
-          <GreetingHeader
-            name={profile.fullName}
-            subtitle="Đây là tổng quan hoạt động giảng dạy của bạn hôm nay."
-            dateLabel={greetingDateLabel}
-          />
+      {/* Hàng 1: chờ chấm | hạn sắp tới — hai cột bằng nhau, cùng chiều cao */}
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <DashboardCard title="Bài nộp chờ chấm" count={stats?.toGrade}>
+            <PanelState
+              loading={loading}
+              error={error}
+              empty={(data?.toGrade.length ?? 0) === 0}
+              emptyTitle="Không còn bài nào chờ chấm"
+              emptyHint="Bài nộp mới của sinh viên sẽ xuất hiện ở đây."
+              onRetry={reload}
+            />
+            {!loading && !error && data && data.toGrade.length > 0 && (
+              <ul>
+                {data.toGrade.map((item) => (
+                  <RowLink
+                    key={item.id}
+                    href={activityHref("teacher", { kind: "ASSIGNMENT", id: item.id, course: item.course })}
+                    leading={<ActivityIcon kind="ASSIGNMENT" />}
+                    title={item.title}
+                    subtitle={
+                      <>
+                        {item.course.courseCode} · Bài chờ lâu nhất nộp ngày {dateLabel(item.oldestSubmittedAt)}
+                      </>
+                    }
+                    trailing={<Badge tone="rose">{item.pending} bài chờ chấm</Badge>}
+                  />
+                ))}
+              </ul>
+            )}
+          </DashboardCard>
 
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
-            {/* ===== Cột trái ===== */}
-            <div className="min-w-0 space-y-5">
-              <StatCards stats={dynamicStats} />
-
-              <CourseList
-                classes={filteredClasses}
-                onCreate={() => {
-                  setEditingClass(null);
-                  setCreateOpen(true);
-                }}
-                onView={setViewingClass}
-                onEdit={(c) => {
-                  setEditingClass(c);
-                  setCreateOpen(true);
-                }}
-                onChangeStatus={(c, targetStatus) => {
-                  setStatusConfirm({ classInfo: c, targetStatus });
-                }}
-              />
-
-              <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2">
-                <PendingAssignments items={pendingAssignments} onGrade={setGrading} />
-                <RecentResults items={recentResults} />
-              </div>
-            </div>
-
-            {/* ===== Cột phải ===== */}
-            <div className="min-w-0 space-y-5">
-              <SchedulePanel
-                events={scheduleEvents}
-                onSelectEvent={setSelectedEvent}
-                onViewAll={() => setSelectedEvent(scheduleEvents[0])}
-              />
-              <RecentNotificationsCard audience="teacher" />
-            </div>
-          </div>
-        </main>
+          <DashboardCard title="Đang soạn dở" count={stats?.drafts}>
+            <PanelState
+              loading={loading}
+              error={error}
+              empty={(data?.drafts.length ?? 0) === 0}
+              emptyTitle="Không có bản nháp nào"
+              emptyHint="Bài học, bài tập và đề kiểm tra bạn lưu nháp sẽ hiện ở đây để soạn tiếp và xuất bản."
+              onRetry={reload}
+            />
+            {!loading && !error && data && data.drafts.length > 0 && (
+              <ul>
+                {data.drafts.map((item) => (
+                  <RowLink
+                    key={`${item.kind}-${item.id}`}
+                    href={draftHref(item)}
+                    leading={
+                      item.kind === "LESSON" ? (
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                          <FileText className="h-[18px] w-[18px]" aria-hidden />
+                        </span>
+                      ) : (
+                        <ActivityIcon kind={item.kind} />
+                      )
+                    }
+                    title={item.title}
+                    subtitle={
+                      <>
+                        {item.kind === "LESSON" ? "Bài học" : activityKindLabel(item.kind)} · {item.course.courseCode} · Sửa lần
+                        cuối {dateLabel(item.updatedAt)}
+                      </>
+                    }
+                    trailing={<Badge tone="amber">Nháp</Badge>}
+                  />
+                ))}
+              </ul>
+            )}
+          </DashboardCard>
       </div>
 
-      {/* ===== Popups ===== */}
-      <CreateCourseModal
-        open={createOpen}
-        initial={editingClass}
-        onClose={() => {
-          setCreateOpen(false);
-          setEditingClass(null);
-        }}
-        onSubmit={handleCreateSubmit}
-      />
-      <CourseDetailModal classInfo={viewingClass} onClose={() => setViewingClass(null)} />
-      <ConfirmStatusChangeModal
-        classInfo={statusConfirm?.classInfo ?? null}
-        targetStatus={statusConfirm?.targetStatus ?? null}
-        onClose={() => setStatusConfirm(null)}
-        onConfirm={handleConfirmStatusChange}
-      />
-      <GradeModal
-        assignment={grading}
-        onClose={() => setGrading(null)}
-        onSubmit={() => {
-          showToast("Đã mở sổ điểm (demo)");
-          setGrading(null);
-        }}
-      />
-      <EventDetailModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />
-
-      {/* Toast */}
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-medium text-white shadow-xl">
-          {toast}
+      {/* Hàng 2: khóa học — thẻ giống hệt trang "Khóa học" */}
+      <section className="mt-7">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-[16px] font-extrabold tracking-tight text-slate-900">Khóa học của tôi</h2>
+          <Link href="/teacher/content/courses" className="shrink-0 text-[13px] font-semibold text-blue-600 hover:text-blue-700">
+            Quản lý khóa học <span aria-hidden>→</span>
+          </Link>
         </div>
-      )}
-    </div>
+        {(coursesLoading || coursesError) && (
+          <div className="rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5">
+            <PanelState
+              loading={coursesLoading}
+              error={coursesError}
+              empty={false}
+              emptyTitle=""
+              onRetry={() => {
+                setCoursesLoading(true);
+                setCoursesAttempt((n) => n + 1);
+              }}
+            />
+          </div>
+        )}
+        {!coursesLoading && !coursesError && courses.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-10 text-center">
+            <BookOpen className="mx-auto h-9 w-9 text-slate-300" aria-hidden />
+            <p className="mt-2 text-[14px] font-semibold text-slate-700">Bạn chưa có khóa học nào</p>
+            <p className="mt-0.5 text-[12.5px] text-slate-500">Tạo khóa học đầu tiên để bắt đầu soạn nội dung.</p>
+            <Link
+              href="/teacher/content/courses"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" aria-hidden /> Tạo khóa học
+            </Link>
+          </div>
+        )}
+        {!coursesLoading && !coursesError && courses.length > 0 && visibleCourses.length === 0 && (
+          <p className="rounded-2xl border border-slate-200/70 bg-white py-8 text-center text-[13px] text-slate-500">
+            Không có khóa học nào khớp “{search.trim()}”.
+          </p>
+        )}
+        {!coursesLoading && !coursesError && visibleCourses.length > 0 && (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleCourses.map((c) => {
+              const href = `/teacher/content/courses/${c.id}`;
+              return (
+                <CourseCoverCard
+                  key={c.id}
+                  href={href}
+                  code={c.courseCode}
+                  name={c.name}
+                  subtitle={c.description || STATUS_LABEL[c.status]}
+                  muted={c.status === "ARCHIVED"}
+                  badges={
+                    c.status !== "ACTIVE" && (
+                      <span
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-bold backdrop-blur-md ${
+                          c.status === "ARCHIVED" ? "bg-slate-200/90 text-slate-700" : "bg-amber-300/90 text-amber-900"
+                        }`}
+                      >
+                        {STATUS_LABEL[c.status]}
+                      </span>
+                    )
+                  }
+                  topRight={
+                    <KebabMenu
+                      label={`Thao tác với ${c.name}`}
+                      items={courseActions.actionsFor(c)}
+                      triggerClassName="grid h-8 w-8 place-items-center rounded-lg bg-black/20 text-white backdrop-blur-md transition hover:bg-black/40"
+                    />
+                  }
+                  bannerNote={`${c._count?.modules ?? 0} chủ đề`}
+                >
+                  <CourseAccessFooter href={href} studentCount={c._count?.enrollments ?? 0} />
+                </CourseCoverCard>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Hàng 3: lịch | thông báo */}
+      <div className="mt-7 grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <EventsCard audience="teacher" events={data?.events ?? []} loading={loading} error={error} onRetry={reload} />
+        <RecentNotificationsCard audience="teacher" />
+      </div>
+      {courseActions.modal}
+    </TeacherShell>
   );
 }

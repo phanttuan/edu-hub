@@ -883,7 +883,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                       )
                     }
                   />
-                  {topic && <InfoRow icon={ClipboardList} label="Topic" value={topic.title} />}
+                  {topic && <InfoRow icon={ClipboardList} label="Chủ đề" value={topic.title} />}
                 </div>
               </Card>
 

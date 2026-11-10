@@ -406,8 +406,12 @@ export class SubmissionService {
       throw new ConflictException(BLOCK_MESSAGES[window.reason!]);
     }
 
-    // Xóa submission → cascade xóa bản ghi resource
-    await this.prisma.submission.delete({ where: { id: existing.id } });
+    // Xóa submission → cascade xóa bản ghi resource. Xóa có điều kiện (chưa GRADED): giáo viên chấm xong
+    // ngay giữa lúc kiểm tra ở trên và lệnh xóa thì KHÔNG xóa nữa (tránh còn điểm mà mất bài nộp).
+    const deleted = await this.prisma.submission.deleteMany({
+      where: { id: existing.id, status: { not: SubmissionStatus.GRADED } },
+    });
+    if (deleted.count === 0) throw new ConflictException(BLOCK_MESSAGES.GRADED);
     if (existing.resource) await this.cloudinary.destroy(existing.resource.storageKey);
     return { message: 'Đã loại bỏ bài nộp' };
   }
@@ -555,41 +559,47 @@ export class SubmissionService {
           gradedBy: teacherId,
           gradedAt: new Date(),
         },
-        update: {
-          score,
-          feedback: cleanFeedback,
-          gradingMethod: GradingMethod.MANUAL,
-          gradedBy: teacherId,
-          gradedAt: new Date(),
-        },
+        // Lưu lại y nguyên → giữ nguyên bản ghi điểm (không đổi thời điểm chấm)
+        update: unchanged
+          ? {}
+          : {
+              score,
+              feedback: cleanFeedback,
+              gradingMethod: GradingMethod.MANUAL,
+              gradedBy: teacherId,
+              gradedAt: new Date(),
+            },
         select: { id: true },
       });
 
-      // Lịch sử điểm: ghi mọi lần chấm / chấm lại để tra cứu
-      const history = await tx.gradeHistory.create({
-        data: {
-          gradeId: saved.id,
-          gradeItemId: gradeItem.id,
-          studentId: submission.studentId,
-          oldScore: existing?.score ?? null,
-          newScore: score,
-          oldFeedback: existing?.feedback ?? null,
-          newFeedback: cleanFeedback,
-          actorType: ActorType.USER,
-          actorId: teacherId,
-          reason: existing ? 'Chấm lại bài nộp' : 'Chấm bài nộp',
-        },
-      });
+      // Lịch sử điểm: ghi mỗi lần điểm / nhận xét THẬT SỰ thay đổi (giống sổ điểm) — bấm Lưu lại y nguyên
+      // không sinh dòng lịch sử "cũ = mới"
+      const history = unchanged
+        ? null
+        : await tx.gradeHistory.create({
+            data: {
+              gradeId: saved.id,
+              gradeItemId: gradeItem.id,
+              studentId: submission.studentId,
+              oldScore: existing?.score ?? null,
+              newScore: score,
+              oldFeedback: existing?.feedback ?? null,
+              newFeedback: cleanFeedback,
+              actorType: ActorType.USER,
+              actorId: teacherId,
+              reason: existing ? 'Chấm lại bài nộp' : 'Chấm bài nộp',
+            },
+          });
 
       await tx.submission.update({
         where: { id: submission.id },
         data: { status: SubmissionStatus.GRADED },
       });
-      return { historyId: history.id, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
+      return { historyId: history?.id ?? null, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
     });
 
     // Điểm hiện cho sinh viên ngay khi lưu → báo cho sinh viên đó (GRADE_POSTED), trừ khi không có gì thay đổi
-    if (!posted.unchanged) await this.notifications?.createMany({
+    if (!posted.unchanged && posted.historyId !== null) await this.notifications?.createMany({
       recipientIds: [submission.studentId],
       courseId,
       ...NotificationMessages.gradePosted({

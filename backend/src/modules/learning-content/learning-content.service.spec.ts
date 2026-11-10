@@ -32,8 +32,16 @@ describe('LearningContentService', () => {
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
     };
-    assignment: { findFirst: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
+    assignment: {
+      findFirst: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
+    };
     announcement: { findMany: ReturnType<typeof vi.fn> };
+    quiz: { findMany: ReturnType<typeof vi.fn> };
+    grade: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
+    questionBank: { findMany: ReturnType<typeof vi.fn> };
+    questionChoice: { findMany: ReturnType<typeof vi.fn> };
     lessonProgress: {
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
@@ -71,8 +79,13 @@ describe('LearningContentService', () => {
         update: vi.fn(),
         delete: vi.fn(),
       },
-      assignment: { findFirst: vi.fn(), count: vi.fn() },
+      assignment: { findFirst: vi.fn(), count: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       announcement: { findMany: vi.fn().mockResolvedValue([]) },
+      // Các nơi khác có thể còn dùng ảnh nội dung (kiểm tra trước khi xóa ảnh trên Cloudinary)
+      quiz: { findMany: vi.fn().mockResolvedValue([]) },
+      grade: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
+      questionBank: { findMany: vi.fn().mockResolvedValue([]) },
+      questionChoice: { findMany: vi.fn().mockResolvedValue([]) },
       lessonProgress: {
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
@@ -389,6 +402,38 @@ describe('LearningContentService', () => {
 
       expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/1/bo']);
     });
+
+    it('xóa bài: giữ ảnh còn dùng trong mô tả bài tập / hướng dẫn đề / nhận xét điểm', async () => {
+      prisma.lesson.findUnique.mockResolvedValue({
+        id: 1000n,
+        content: img('bt') + img('de') + img('diem') + img('tu-do'),
+        description: null,
+        module: { courseId },
+      });
+      prisma.assignment.findMany.mockResolvedValue([{ description: img('bt') }]);
+      prisma.quiz.findMany.mockResolvedValue([{ instructions: img('de') }]);
+      prisma.grade.findMany.mockResolvedValue([{ feedback: img('diem') }]);
+
+      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+
+      expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/1/tu-do']);
+    });
+
+    it('không bao giờ xóa ảnh thuộc thư mục của khóa học khác (URL dán từ khóa học khác)', async () => {
+      const foreign =
+        '<img src="https://res.cloudinary.com/demo/image/upload/v1/classroom-hub/content-images/999/cua-nguoi-khac.png">';
+      prisma.lesson.findUnique.mockResolvedValue({
+        id: 1000n,
+        content: foreign,
+        description: null,
+        module: { courseId },
+      });
+
+      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+
+      expect(prisma.lesson.delete).toHaveBeenCalled();
+      expect(cloudinary.destroyContentImages).not.toHaveBeenCalled();
+    });
   });
 
   describe('chuyển bài học sang topic khác', () => {
@@ -566,7 +611,28 @@ describe('LearningContentService', () => {
       expect(result.isCompleted).toBe(true);
     });
 
+    /** Sinh viên đang tham gia khóa học — các kiểm tra trạng thái bài học chỉ chạy sau khi qua bước này */
+    const asActiveMember = () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.ACTIVE });
+    };
+
+    it('người ngoài khóa học bị từ chối trước mọi kiểm tra trạng thái (không lộ bài nháp / loại bài / lưu trữ)', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.enrollment.findUnique.mockResolvedValue(null);
+      for (const lesson of [
+        { status: LessonStatus.DRAFT, module: { courseId, course: { status: CourseStatus.ACTIVE } } },
+        { status: LessonStatus.PUBLISHED, type: LessonType.LABEL, module: { courseId, course: { status: CourseStatus.ACTIVE } } },
+        { status: LessonStatus.PUBLISHED, type: LessonType.PAGE, module: { courseId, course: { status: CourseStatus.ARCHIVED } } },
+      ]) {
+        prisma.lesson.findUnique.mockResolvedValue({ id: 1000n, ...lesson });
+        await expect(service.toggleLessonProgress(studentId, 1000n)).rejects.toThrow(ForbiddenException);
+      }
+      expect(prisma.lessonProgress.upsert).not.toHaveBeenCalled();
+    });
+
     it('không cho đánh dấu hoàn thành Văn bản và phương tiện (LABEL)', async () => {
+      asActiveMember();
       prisma.lesson.findUnique.mockResolvedValue({
         id: 1000n,
         type: LessonType.LABEL,
@@ -579,6 +645,7 @@ describe('LearningContentService', () => {
     });
 
     it('không cho đánh dấu bài học chưa xuất bản', async () => {
+      asActiveMember();
       prisma.lesson.findUnique.mockResolvedValue({
         id: 1000n,
         status: LessonStatus.DRAFT,
@@ -591,6 +658,7 @@ describe('LearningContentService', () => {
     });
 
     it('không cho đổi tiến độ khi khóa học đã lưu trữ', async () => {
+      asActiveMember();
       prisma.lesson.findUnique.mockResolvedValue({
         id: 1000n,
         type: LessonType.PAGE,

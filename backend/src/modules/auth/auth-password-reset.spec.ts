@@ -57,6 +57,23 @@ describe('AuthService — quên mật khẩu', () => {
     }
   });
 
+  it('không chờ nhà cung cấp email: trả lời ngay cả khi việc gửi còn treo (không lộ email qua thời gian phản hồi)', async () => {
+    const { service, mail } = setup();
+    mail.sendOtpEmail.mockReturnValue(new Promise(() => undefined)); // không bao giờ xong
+    const res = await service.forgotPassword({ email: 'a@test.local' });
+    expect(res.message).toMatch(/Nếu email này có tài khoản/);
+    expect(mail.sendOtpEmail).toHaveBeenCalledOnce();
+  });
+
+  it('lỗi gửi email không lọt ra response (chỉ email có tài khoản mới gây ra lỗi này)', async () => {
+    const { service, mail } = setup();
+    mail.sendOtpEmail.mockRejectedValue(new BadRequestException('Hệ thống gửi email tạm thời chưa sẵn sàng'));
+    await expect(service.forgotPassword({ email: 'a@test.local' })).resolves.toMatchObject({
+      message: expect.stringMatching(/Nếu email này có tài khoản/),
+    });
+    await new Promise((resolve) => setImmediate(resolve)); // cho .catch ở nền chạy xong, không có unhandled rejection
+  });
+
   it('cooldown 60 giây: không gửi thêm mail', async () => {
     const { service, mail } = setup({ latestOtp: { createdAt: new Date(), blockedUntil: null } });
     await service.forgotPassword({ email: 'a@test.local' });

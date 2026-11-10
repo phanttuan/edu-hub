@@ -102,7 +102,11 @@ export default function QuestionBankPage() {
     setUnfiledCount(unfiled.length);
   }, []);
 
+  /** Số thứ tự lần tải gần nhất — kết quả của lần tải cũ về muộn không được ghi đè kết quả mới */
+  const loadSeq = useRef(0);
+
   const loadQuestions = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError("");
     try {
@@ -115,13 +119,16 @@ export default function QuestionBankPage() {
             ? { unfiled: true }
             : { setId: selectedKey },
       );
+      // Gõ nhanh "ab" → "abc": nếu kết quả "ab" về sau "abc" thì bỏ qua, không hiện sai dưới ô tìm kiếm
+      if (seq !== loadSeq.current) return;
       setQuestions(data);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       setError(
         bankErrorMessage(err, "Không tải được ngân hàng câu hỏi. Vui lòng thử lại."),
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [search, selectedKey, typeFilter]);
 

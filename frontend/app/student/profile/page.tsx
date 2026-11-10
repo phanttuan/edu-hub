@@ -108,6 +108,12 @@ export default function StudentProfilePage() {
     setUser(profile);
     setDraftName(profile.fullName);
     setDraftAvatarUrl(profile.avatarUrl ?? "");
+    // Lưu lại thông tin hiển thị: Navbar trang chủ và lần tải trang sau đọc tên / ảnh mới từ đây
+    try {
+      const raw = localStorage.getItem("user");
+      const existing = raw ? JSON.parse(raw) : {};
+      localStorage.setItem("user", JSON.stringify({ ...existing, ...profile }));
+    } catch {}
     window.dispatchEvent(new CustomEvent("user-profile-updated", { detail: profile }));
   }, []);
 
@@ -325,7 +331,7 @@ export default function StudentProfilePage() {
                     <h2 className="text-[16px] font-bold text-slate-800 flex items-center gap-2">
                       <User className="h-5 w-5 text-blue-600" /> Thông tin tài khoản
                     </h2>
-                    <p className="text-[13px] text-slate-500 mt-0.5">Dữ liệu được quản lý và bảo mật bởi hệ thống Classroom Hub</p>
+                    <p className="text-[13px] text-slate-500 mt-0.5">Dữ liệu được quản lý và bảo mật bởi hệ thống EduHub</p>
                   </div>
                   {!editing && (
                     <button onClick={() => setEditing(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1.5 text-[12.5px] font-semibold text-blue-600 hover:bg-blue-100">

@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import CourseCoverCard, { CourseProgressChip, CourseProgressFooter } from "@/app/components/course/CourseCoverCard";
 import {
-  CheckCircle2,
   LayoutGrid,
   List,
   Plus,
@@ -14,11 +13,11 @@ import StudentShell from "../components/StudentShell";
 import type { CourseProgressSummaryDto } from "@/lib/types/learning-content";
 import { fetchMyCourseProgress } from "@/lib/api/learning-content-api";
 import JoinCourseModal from "../components/JoinCourseModal";
+import StudentCourseMenu from "../components/StudentCourseMenu";
 import { toast } from "@/app/components/common/Toast";
 import type { CourseDto } from "@/lib/types/course";
 
 export default function StudentContentPage() {
-  const router = useRouter();
   const [topSearch, setTopSearch] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -204,7 +203,7 @@ export default function StudentContentPage() {
             <p className="mt-1 max-w-sm text-sm text-slate-500">
               {query || statusFilter !== "all"
                 ? "Không tìm thấy khóa học phù hợp với bộ lọc hiện tại."
-                : "Bạn chưa tham gia khóa học nào. Nhập mã khóa học do giảng viên cung cấp để bắt đầu."}
+                : "Bạn chưa tham gia khóa học nào. Nhập mã khóa học do giáo viên cung cấp để bắt đầu."}
             </p>
             <button
               onClick={() => setJoinOpen(true)}
@@ -217,85 +216,24 @@ export default function StudentContentPage() {
           <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((course) => {
               const pct = course.progressPercent || 0;
+              const href = `/student/content/courses/${course.id}`;
               return (
-                <div
+                <CourseCoverCard
                   key={course.id}
-                  className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-xl"
+                  href={href}
+                  code={course.courseCode}
+                  name={course.name}
+                  subtitle={course.owner?.fullName || "Giáo viên"}
+                  topRight={
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <CourseProgressChip percent={pct} />
+                      <StudentCourseMenu courseId={course.id} courseName={course.name} />
+                    </span>
+                  }
+                  bannerNote={`${course.completedLessons || 0}/${course.totalLessons || 0} bài học`}
                 >
-                  {/* Banner Card với ảnh avatar mặc định chuẩn logo EduHub */}
-                  <div
-                    onClick={() => router.push(`/student/content/courses/${course.id}`)}
-                    className="relative h-44 cursor-pointer overflow-hidden bg-slate-900 p-4 text-white transition-opacity group-hover:opacity-95"
-                  >
-                    {/* Ảnh avatar thương hiệu EduHub */}
-                    <div
-                      className="absolute inset-0 bg-cover bg-center transition-transform duration-500 ease-out group-hover:scale-105"
-                      style={{ backgroundImage: `url('/images/course-default-avatar.jpg')` }}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-slate-950/40" />
-
-                    <div className="relative z-10 flex h-full flex-col justify-between">
-                      <div className="flex items-start justify-between">
-                        <span className="rounded-md bg-white/20 px-2.5 py-1 text-[11px] font-bold backdrop-blur-md">
-                          {course.courseCode}
-                        </span>
-                        {pct === 100 ? (
-                          <span className="flex items-center gap-1 rounded-full bg-emerald-500/90 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Hoàn thành
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-black/30 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                            {pct}%
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="text-right text-xs opacity-80">
-                        {course.completedLessons || 0}/{course.totalLessons || 0} bài học
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Chi tiết bên dưới Card */}
-                  <div className="flex flex-1 flex-col justify-between p-4">
-                    <div>
-                      <Link
-                        href={`/student/content/courses/${course.id}`}
-                        className="block text-[15.5px] font-black text-slate-900 transition hover:text-blue-600 line-clamp-2"
-                      >
-                        {course.name}
-                      </Link>
-                      <p className="mt-1 text-[12.5px] text-slate-500 line-clamp-1">
-                        {course.owner?.fullName || "Giảng viên"}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 border-t border-slate-100 pt-3">
-                      {/* Progress Bar */}
-                      <div className="flex items-center justify-between text-[12px] mb-1.5">
-                        <span className="text-slate-500">Tiến độ học tập</span>
-                        <span className="font-bold text-blue-600">{pct}%</span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            pct === 100 ? "bg-emerald-500" : "bg-blue-600"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-end">
-                        <Link
-                          href={`/student/content/courses/${course.id}`}
-                          className="flex items-center gap-1 text-[13px] font-bold text-blue-600 hover:underline"
-                        >
-                          Vào học ngay <span>→</span>
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                  <CourseProgressFooter href={href} percent={pct} />
+                </CourseCoverCard>
               );
             })}
           </div>
@@ -320,7 +258,7 @@ export default function StudentContentPage() {
                       {course.name}
                     </Link>
                     <p className="text-[12.5px] text-slate-500">
-                      {course.courseCode} • {course.owner?.fullName || "Giảng viên"} • Tiến độ:{" "}
+                      {course.courseCode} • {course.owner?.fullName || "Giáo viên"} • Tiến độ:{" "}
                       {course.progressPercent}%
                     </p>
                   </div>
