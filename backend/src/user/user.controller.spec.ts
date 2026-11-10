@@ -57,9 +57,10 @@ describe('UserController', () => {
       newPassword: 'newPassword456',
     });
     expect(result.message).toBe('Đổi mật khẩu thành công');
-    expect(mockUserService.changePassword).toHaveBeenCalledWith(BigInt(1), {
-      currentPassword: 'oldPassword123',
-      newPassword: 'newPassword456',
-    });
+    expect(mockUserService.changePassword).toHaveBeenCalledWith(
+      BigInt(1),
+      { currentPassword: 'oldPassword123', newPassword: 'newPassword456' },
+      undefined,
+    );
   });
 });

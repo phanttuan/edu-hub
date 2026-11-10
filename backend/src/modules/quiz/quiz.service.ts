@@ -22,6 +22,7 @@ import { NotificationMessages } from '../notification/notification-messages.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { aggregateAttemptScores } from '../quiz-attempt/quiz-grading.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
 import { CreateQuizDto } from './dto/create-quiz.dto.js';
 import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { AddQuizQuestionDto } from './dto/add-quiz-question.dto.js';
@@ -87,7 +88,7 @@ export class QuizService {
           moduleId,
           createdBy: teacherId,
           title: dto.title.trim(),
-          instructions: dto.instructions ?? null,
+          instructions: normalizeInstructions(dto.instructions),
           openAt,
           dueAt,
           durationMinutes: dto.durationMinutes ?? null,
@@ -293,7 +294,7 @@ export class QuizService {
       data.module = { connect: { id: newModuleId } };
     }
     if (dto.title !== undefined) data.title = dto.title.trim();
-    if (dto.instructions !== undefined) data.instructions = dto.instructions;
+    if (dto.instructions !== undefined) data.instructions = normalizeInstructions(dto.instructions);
     if (dto.openAt !== undefined) data.openAt = new Date(dto.openAt);
     if (dto.dueAt !== undefined) data.dueAt = new Date(dto.dueAt);
     if (dto.durationMinutes !== undefined) {
@@ -930,4 +931,14 @@ export interface MyAttemptsSummary {
   latestScore: string | null;
   bestScore: string | null;
   gradeScore: string | null;
+}
+
+/**
+ * Làm sạch HTML hướng dẫn làm bài (frontend hiển thị bằng RichContent → phải chống stored XSS
+ * giống mô tả bài tập); hướng dẫn rỗng sau khi làm sạch → null.
+ */
+function normalizeInstructions(instructions: string | null | undefined): string | null {
+  if (instructions === null || instructions === undefined) return null;
+  const sanitized = sanitizeRichHtml(instructions);
+  return sanitized.length > 0 ? sanitized : null;
 }

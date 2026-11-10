@@ -751,6 +751,10 @@ export class AuthService {
       );
     }
 
+    // Thua cuộc đua làm mới đồng thời: request khác vừa xoay token này và đã đặt cookie mới
+    // → không xóa cookie (tránh ghi đè cặp token mới hợp lệ của request thắng)
+    let lostRotationRace = false;
+
     try {
       const decoded = this.jwtService.verify(refreshTokenRaw, {
         secret: this.getRefreshSecret(),
@@ -778,11 +782,16 @@ export class AuthService {
         );
       }
 
-      // Thu hồi token cũ (Refresh Token Rotation)
-      await this.prisma.refreshToken.update({
-        where: { id: matchedTokenRecord.id },
+      // Thu hồi token cũ (Refresh Token Rotation) — có điều kiện `revoked: false` để nguyên tử:
+      // hai request dùng cùng một refresh token chỉ một request được cấp cặp token mới.
+      const claimed = await this.prisma.refreshToken.updateMany({
+        where: { id: matchedTokenRecord.id, revoked: false },
         data: { revoked: true },
       });
+      if (claimed.count !== 1) {
+        lostRotationRace = true;
+        throw new UnauthorizedException('Refresh Token đã được sử dụng.');
+      }
 
       // Tạo cặp token mới
       const tokens = await this.generateAndSetTokens(user, res);
@@ -798,7 +807,7 @@ export class AuthService {
         tokens,
       };
     } catch {
-      this.clearAuthCookies(res);
+      if (!lostRotationRace) this.clearAuthCookies(res);
       throw new UnauthorizedException(
         'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
       );

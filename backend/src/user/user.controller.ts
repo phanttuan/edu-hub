@@ -50,6 +50,8 @@ export class UserController {
   @HttpCode(HttpStatus.OK)
   async changePassword(@Req() req: RequestWithUser, @Body() dto: ChangePasswordDto) {
     const userId = BigInt(req.user!.id);
-    return this.userService.changePassword(userId, dto);
+    // Giữ lại phiên của thiết bị đang đổi mật khẩu, thu hồi mọi phiên khác
+    const currentRefreshToken = (req as { cookies?: Record<string, string> }).cookies?.refresh_token;
+    return this.userService.changePassword(userId, dto, currentRefreshToken);
   }
 }

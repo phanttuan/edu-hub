@@ -69,6 +69,22 @@ function clearLegacyTokenStorage() {
   document.cookie = `${AUTH_COOKIE_NAME}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 
+/**
+ * Trả về đường dẫn nội bộ an toàn từ `callbackUrl`, hoặc null nếu không hợp lệ.
+ * Chống open redirect: `//evil.com`, `/\evil.com`, `https://evil.com`... đều bị loại vì sau khi
+ * phân giải theo origin hiện tại, origin của chúng khác origin của trang.
+ */
+export function safeCallbackPath(callbackUrl: string | null | undefined): string | null {
+  if (!callbackUrl || typeof window === 'undefined' || !callbackUrl.startsWith('/')) return null;
+  try {
+    const url = new URL(callbackUrl, window.location.origin);
+    if (url.origin !== window.location.origin) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 /** Dọn sạch mọi dữ liệu phiên lưu phía client (không đụng tới HttpOnly cookie — backend xóa) */
 export function clearClientSession() {
   if (typeof window === 'undefined') return;

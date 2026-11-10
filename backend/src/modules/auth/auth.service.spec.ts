@@ -20,7 +20,12 @@ describe('Auth locked account regression (mocked dependencies)', () => {
           }),
         update: vi.fn(),
       },
-      refreshToken: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+      refreshToken: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        updateMany: vi.fn(),
+        create: vi.fn(),
+      },
     };
     const jwt: any = {
       verify: vi.fn().mockReturnValue({ sub: '2', jti: '3' }),
@@ -79,6 +84,29 @@ describe('Auth locked account regression (mocked dependencies)', () => {
       UnauthorizedException,
     );
     expect(db.refreshToken.update).not.toHaveBeenCalled();
+    expect(db.refreshToken.updateMany).not.toHaveBeenCalled();
     expect(res.cookie).not.toHaveBeenCalled();
+  });
+  it('only one of two concurrent refreshes wins; the loser keeps cookies intact', async () => {
+    db.user.findUnique.mockResolvedValue({ id: 2n, status: 'ACTIVE' });
+    db.refreshToken.findUnique.mockResolvedValue({
+      id: 3n,
+      userId: 2n,
+      revoked: false,
+      tokenHash: 'hash',
+      expiresAt: new Date(Date.now() + 60000),
+    });
+    // Request khác đã thu hồi bản ghi giữa lúc đọc và lúc ghi
+    db.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.refreshToken('old-token', res)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(db.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { id: 3n, revoked: false },
+      data: { revoked: true },
+    });
+    expect(db.refreshToken.create).not.toHaveBeenCalled();
+    expect(res.cookie).not.toHaveBeenCalled();
+    expect(res.clearCookie).not.toHaveBeenCalled();
   });
 });

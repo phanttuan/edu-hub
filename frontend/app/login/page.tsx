@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
 import { toast } from "../components/common/Toast";
-import { saveAuthSession } from "@/lib/auth";
+import { safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 
 const API_BASE_URL =
@@ -159,9 +159,9 @@ function LoginFormContent() {
       let destination = targetPath;
       if (typeof window !== "undefined") {
         const searchParams = new URLSearchParams(window.location.search);
-        const callbackUrl = searchParams.get("callbackUrl");
-        if (callbackUrl && callbackUrl.startsWith("/")) {
-          destination = callbackUrl;
+        const callbackPath = safeCallbackPath(searchParams.get("callbackUrl"));
+        if (callbackPath) {
+          destination = callbackPath;
         }
       }
 

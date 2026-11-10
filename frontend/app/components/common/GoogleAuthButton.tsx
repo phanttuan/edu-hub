@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { toast } from '@/app/components/common/Toast';
-import { saveAuthSession } from '@/lib/auth';
+import { safeCallbackPath, saveAuthSession } from '@/lib/auth';
 import {
   Sparkles,
   X,
@@ -239,8 +239,8 @@ export function GoogleAuthButton({
       let destination = targetPath;
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        const cb = params.get('callbackUrl');
-        if (cb && cb.startsWith('/')) {
+        const cb = safeCallbackPath(params.get('callbackUrl'));
+        if (cb) {
           destination = cb;
         }
       }

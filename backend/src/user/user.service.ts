@@ -30,6 +30,17 @@ function avatarPublicIdFromUrl(url: string | null | undefined): string | null {
   return publicId.length > AVATAR_PREFIX.length ? publicId : null;
 }
 
+/** Đọc một claim trong payload JWT mà KHÔNG xác minh chữ ký (người gọi phải tự xác minh bằng cách khác) */
+function readJwtClaim(token: string | undefined, claim: string): unknown {
+  const payload = token?.split('.')[1];
+  if (!payload) return undefined;
+  try {
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))?.[claim];
+  } catch {
+    return undefined;
+  }
+}
+
 @Injectable()
 export class UserService {
   constructor(
@@ -143,7 +154,11 @@ export class UserService {
     };
   }
 
-  async changePassword(userId: bigint, dto: ChangePasswordDto): Promise<{ message: string }> {
+  async changePassword(
+    userId: bigint,
+    dto: ChangePasswordDto,
+    currentRefreshToken?: string,
+  ): Promise<{ message: string }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('Người dùng không tồn tại');
@@ -167,11 +182,42 @@ export class UserService {
     }
 
     const newHash = await bcrypt.hash(dto.newPassword, 10);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: newHash },
-    });
+    const keepSessionId = await this.resolveCurrentSessionId(userId, currentRefreshToken);
+
+    // Đổi mật khẩu + thu hồi mọi phiên khác trong cùng transaction (chuẩn OWASP):
+    // ai đang giữ refresh token cũ (vd. thiết bị bị lộ) không làm mới phiên được nữa.
+    // Thiết bị đang thao tác giữ nguyên phiên để người dùng không bị đăng xuất.
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash: newHash },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: {
+          userId,
+          revoked: false,
+          ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
+        },
+        data: { revoked: true },
+      }),
+    ]);
 
     return { message: 'Đổi mật khẩu thành công' };
+  }
+
+  /**
+   * Id phiên (bản ghi refresh_tokens) của thiết bị đang gửi request, hoặc null.
+   * Lấy `jti` từ payload refresh token rồi xác nhận bằng bcrypt với hash lưu trong DB
+   * (không cần secret JWT: chỉ token thật của đúng người dùng này mới khớp hash).
+   */
+  private async resolveCurrentSessionId(
+    userId: bigint,
+    refreshToken: string | undefined,
+  ): Promise<bigint | null> {
+    const jti = readJwtClaim(refreshToken, 'jti');
+    if (typeof jti !== 'string' || !/^[1-9]\d*$/.test(jti)) return null;
+    const record = await this.prisma.refreshToken.findUnique({ where: { id: BigInt(jti) } });
+    if (!record || record.userId !== userId || record.revoked || !refreshToken) return null;
+    return (await bcrypt.compare(refreshToken, record.tokenHash)) ? record.id : null;
   }
 }
