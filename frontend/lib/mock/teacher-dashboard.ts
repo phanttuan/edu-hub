@@ -14,8 +14,6 @@ import type {
   PendingAssignment,
   RecentResult,
   ScheduleEvent,
-  SidebarItem,
-  TeacherClass,
   TeacherProfile,
 } from "@/lib/types/teacher";
 
@@ -62,8 +60,6 @@ export const dashboardStats: DashboardStat[] = [
     detailHref: "/teacher/content/courses",
   },
 ];
-
-export const teacherClasses: TeacherClass[] = [];
 
 export const pendingAssignments: PendingAssignment[] = [
   {
@@ -158,23 +154,4 @@ export const scheduleEvents: ScheduleEvent[] = [
     className: "Cấu trúc dữ liệu và giải thuật",
     type: "live",
   },
-];
-
-export const teacherSidebarNav: SidebarItem[] = [
-  { id: "home", label: "Tổng quan", icon: "home", href: "/teacher" },
-  {
-    id: "content",
-    label: "Khóa học",
-    icon: "content",
-    href: "/teacher/content/courses",
-  },
-  {
-    id: "question-bank",
-    label: "Ngân hàng câu hỏi",
-    icon: "quiz",
-    href: "/teacher/question-bank",
-  },
-  { id: "notifs", label: "Thông báo", icon: "bell", href: "/teacher/notifications" },
-  { id: "schedule", label: "Lịch", icon: "calendar", href: "/teacher/schedule" },
-  { id: "profile", label: "Hồ sơ cá nhân", icon: "profile", href: "/teacher/profile" },
 ];

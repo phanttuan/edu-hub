@@ -10,7 +10,7 @@ import type { NotificationAudience } from "@/lib/types/notification";
 import NotificationBell from "@/app/components/notifications/NotificationBell";
 
 const DEFAULT_MENU = [
-  { label: "Cài đặt", href: "/teacher/settings" },
+  { label: "Hồ sơ cá nhân", href: "/teacher/profile" },
   { label: "Đăng xuất", href: "/login" },
 ];
 

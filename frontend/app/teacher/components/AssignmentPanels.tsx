@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ArrowRight, FileText } from "lucide-react";
 import type { PendingAssignment, RecentResult } from "@/lib/types/teacher";
 
@@ -60,9 +61,9 @@ export function RecentResults({ items }: { items: RecentResult[] }) {
     <section className="flex h-full flex-col rounded-xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-[16px] font-bold text-slate-900">Kết quả gần đây</h2>
-        <a href="/teacher/grades" className="text-[13px] font-medium text-blue-600 hover:text-blue-700">
+        <Link href="/teacher/content/courses" className="text-[13px] font-medium text-blue-600 hover:text-blue-700">
           Xem tất cả <ArrowRight className="inline h-3.5 w-3.5" />
-        </a>
+        </Link>
       </div>
       <ul className="flex flex-1 flex-col justify-between gap-4">
         {items.map((r) => (

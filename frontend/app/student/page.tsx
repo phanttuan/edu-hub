@@ -233,11 +233,11 @@ export default function StudentDashboardPage() {
         {/* Cột phải */}
         <div className="min-w-0 space-y-5">
           <section className="rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-            <SectionHead title="⏳ Sắp đến hạn" onAction={() => router.push("/student/assignments")} />
+            <SectionHead title="⏳ Sắp đến hạn" onAction={() => router.push("/student/content")} />
             <ul className="space-y-3.5">
               {studentDeadlines.map((d) => (
                 <li key={d.id}>
-                  <button onClick={() => router.push(d.kind === "assignment" ? "/student/assignments" : "/student/content")} className="flex w-full gap-2.5 text-left">
+                  <button onClick={() => router.push("/student/content")} className="flex w-full gap-2.5 text-left">
                     <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${TONE_BOX[d.tone]}`}>
                       <FileText className="h-5 w-5" />
                     </span>
