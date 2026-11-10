@@ -511,7 +511,8 @@ export class ResourceUploadService {
     // Kiểm tra an toàn: publicId phải thuộc thư mục khóa học này
     const { resourceType, publicId } = this.cloudinary.parseStorageKey(storageKey);
     const expectedPrefix = `classroom-hub/content-attachments/${courseId}/`;
-    if (!publicId.startsWith(expectedPrefix)) {
+    // Chặn cả "..": key do người dùng gửi lên có thể bắt đầu đúng tiền tố rồi "nhảy" sang khóa học khác
+    if (!publicId.startsWith(expectedPrefix) || publicId.split('/').some((seg) => seg === '..' || seg === '.')) {
       throw new ForbiddenException('Tài liệu không thuộc khóa học này');
     }
 

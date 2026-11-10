@@ -503,6 +503,15 @@ export class SubmissionService {
     if (!submission || submission.assignmentId !== assignmentId) {
       throw new NotFoundException('Bài nộp không tồn tại');
     }
+    // Sinh viên đã bị gỡ khỏi khóa: không chấm (danh sách bài nộp cũng chỉ hiện sinh viên đang tham gia;
+    // khôi phục sinh viên trước nếu cần chấm)
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { uk_enrollments_course_student: { courseId, studentId: submission.studentId } },
+      select: { status: true },
+    });
+    if (enrollment?.status !== EnrollmentStatus.ACTIVE) {
+      throw new ConflictException('Sinh viên không còn tham gia khóa học; hãy khôi phục sinh viên trước khi chấm.');
+    }
 
     const maxScore = Number(assignment.maxScore);
     if (!Number.isFinite(dto.score) || dto.score < 0 || dto.score > maxScore) {
@@ -678,7 +687,7 @@ export class SubmissionService {
 
     const archive = archiver('zip', { zlib: { level: 6 } });
     const missing: string[] = [];
-    const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim();
+    const safe = safeArchiveName;
     const hasText = (content: string | null) =>
       !!content && (htmlToPlainText(content).length > 0 || /<img\b/i.test(content));
 
@@ -707,7 +716,8 @@ export class SubmissionService {
             expiresInSeconds: 600,
             format: extname(r.fileName).slice(1),
           });
-          const res = await fetch(signed.url);
+          // Một tệp treo không được giữ cả gói zip (và response) vô thời hạn
+          const res = await fetch(signed.url, { signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS) });
           if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
           archive.append(Readable.fromWeb(res.body as never), { name: entry, date: s.submittedAt });
         } catch (error) {
@@ -768,4 +778,17 @@ function buildTextSubmissionHtml(assignmentTitle: string, studentName: string, c
     '</body>',
     '</html>',
   ].join('\n');
+}
+
+/** Thời gian tối đa tải một tệp bài nộp từ Cloudinary khi đóng gói zip */
+const ZIP_FETCH_TIMEOUT_MS = 60_000;
+
+/**
+ * Tên thư mục / tệp an toàn trong gói zip: bỏ ký tự đường dẫn / ký tự Windows cấm, và không để tên
+ * chỉ gồm dấu chấm (".", "..") — khi giải nén, mục "thư-mục/.." trỏ ra ngoài thư mục đích (zip-slip).
+ */
+export function safeArchiveName(s: string): string {
+  const noControl = [...s].filter((ch) => ch.charCodeAt(0) >= 0x20).join('');
+  const cleaned = noControl.replace(/[\\/:*?"<>|]+/g, '-').trim().replace(/^\.+/, '_');
+  return cleaned || '_';
 }

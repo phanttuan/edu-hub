@@ -37,6 +37,9 @@ export interface TokenPayload {
 }
 
 const DEFAULT_ACCESS_EXPIRES_IN = '15m';
+
+/** Hash bcrypt (cost 10) của một chuỗi ngẫu nhiên — chỉ dùng để cân bằng thời gian khi email không tồn tại */
+const DUMMY_PASSWORD_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8.ZQ9nOq5qGEZ2u5Yc4mWzv8ARzZ1a';
 const DEFAULT_REFRESH_EXPIRES_IN = '7d';
 /** Số phiên đăng nhập (refresh token) tối đa còn hiệu lực của một người dùng; phiên cũ nhất bị loại */
 const MAX_ACTIVE_SESSIONS = 10;
@@ -658,6 +661,9 @@ export class AuthService {
     });
 
     if (!user) {
+      // Vẫn chạy bcrypt với hash giả: nếu trả lỗi ngay, thời gian phản hồi nhanh hơn hẳn trường hợp
+      // email có thật → kẻ tấn công dò được email nào đã đăng ký
+      await bcrypt.compare(dto.password, DUMMY_PASSWORD_HASH);
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác.');
     }
 
@@ -809,16 +815,25 @@ export class AuthService {
     const avatarUrl = payload.picture;
     const passwordHash = `GOOGLE_OAUTH:${googleId}`;
 
-    const newUser = await this.prisma.user.create({
-      data: {
-        email,
-        fullName,
-        passwordHash,
-        avatarUrl,
-        role: dto.role,
-        status: UserStatus.ACTIVE,
-      },
-    });
+    let newUser;
+    try {
+      newUser = await this.prisma.user.create({
+        data: {
+          email,
+          fullName,
+          passwordHash,
+          avatarUrl,
+          role: dto.role,
+          status: UserStatus.ACTIVE,
+        },
+      });
+    } catch (error) {
+      // Bấm đăng ký 2 lần / 2 tab cùng lúc: request sau đụng unique email → 409 thay vì 500
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException('Email này đã được đăng ký. Vui lòng dùng "Đăng nhập với Google".');
+      }
+      throw error;
+    }
 
     // 3. Cấp phát JWT HttpOnly Cookie
     const tokens = await this.generateAndSetTokens(newUser, res);
