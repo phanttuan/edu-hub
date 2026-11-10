@@ -116,12 +116,12 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
   // Xác định vai trò & đường dẫn dashboard tương ứng
   let roleLabel = "Sinh viên";
   let dashboardHref = "/student";
-  let profileHref = "/student/profile";
+  let profileHref: string | null = "/student/profile";
 
   if (currentUser?.role === "ADMIN") {
     roleLabel = "Quản trị viên";
     dashboardHref = "/admin";
-    profileHref = "/admin/profile";
+    profileHref = null;
   } else if (currentUser?.role === "TEACHER") {
     roleLabel = "Giảng viên";
     dashboardHref = "/teacher";
@@ -252,6 +252,16 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                         <LayoutDashboard className="w-4 h-4 text-slate-400" />
                         <span>Trang tổng quan</span>
                       </Link>
+                      {profileHref && (
+                        <Link
+                          href={profileHref}
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors"
+                        >
+                          <UserIcon className="w-4 h-4 text-slate-400" />
+                          <span>Hồ sơ cá nhân</span>
+                        </Link>
+                      )}
                     </div>
 
                     {/* Nút Đăng xuất an toàn */}
@@ -262,6 +272,8 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                           await logoutUser();
                           setCurrentUser(null);
                           setProfileMenuOpen(false);
+                          // Tải lại toàn trang (không dùng router): xóa sạch state trong bộ nhớ của phiên cũ (thông báo, cache API)
+                          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                           window.location.href = "/login";
                         }}
                         className="w-full flex items-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-medium text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer text-left"
@@ -364,12 +376,24 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                   Trang tổng quan
                 </Link>
 
+                {profileHref && (
+                  <Link
+                    href={profileHref}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full text-center py-2.5 text-sm font-semibold text-slate-700 border border-slate-200 rounded-full"
+                  >
+                    Hồ sơ cá nhân
+                  </Link>
+                )}
+
                 <button
                   type="button"
                   onClick={async () => {
                     await logoutUser();
                     setCurrentUser(null);
                     setMobileMenuOpen(false);
+                    // Tải lại toàn trang (không dùng router): xóa sạch state trong bộ nhớ của phiên cũ (thông báo, cache API)
+                    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                     window.location.href = "/login";
                   }}
                   className="w-full text-center py-2.5 text-sm font-semibold text-rose-600 border border-rose-200 hover:bg-rose-50 rounded-full cursor-pointer"

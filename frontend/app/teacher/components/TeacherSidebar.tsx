@@ -12,7 +12,6 @@ import {
   ChevronRight,
   ClipboardList,
   FileText,
-  GraduationCap,
   Home,
   NotebookPen,
   Users,

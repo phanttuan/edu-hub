@@ -153,6 +153,8 @@ export default function TeacherTopbar({
                       type="button"
                       onClick={async () => {
                         await logoutUser();
+                        // Tải lại toàn trang (không dùng router): xóa sạch state trong bộ nhớ của phiên cũ (thông báo, cache API)
+                        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                         window.location.href = "/login";
                       }}
                       className="w-full text-left block px-4 py-2.5 text-sm text-red-600 transition hover:bg-red-50 cursor-pointer"

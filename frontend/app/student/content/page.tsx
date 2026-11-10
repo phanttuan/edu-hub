@@ -17,13 +17,6 @@ import JoinCourseModal from "../components/JoinCourseModal";
 import { toast } from "@/app/components/common/Toast";
 import type { CourseDto } from "@/lib/types/course";
 
-const GRADIENTS = [
-  "from-blue-600 via-indigo-600 to-sky-700",
-  "from-emerald-600 via-teal-600 to-cyan-700",
-  "from-purple-600 via-violet-600 to-indigo-700",
-  "from-amber-600 via-orange-600 to-rose-700",
-];
-
 export default function StudentContentPage() {
   const router = useRouter();
   const [topSearch, setTopSearch] = useState("");
@@ -222,8 +215,7 @@ export default function StudentContentPage() {
           </div>
         ) : view === "grid" ? (
           <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((course, idx) => {
-              const gradient = GRADIENTS[idx % GRADIENTS.length];
+            {filtered.map((course) => {
               const pct = course.progressPercent || 0;
               return (
                 <div

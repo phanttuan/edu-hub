@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useRouter } from 'next/navigation';
 import { toast } from '@/app/components/common/Toast';
 import { safeCallbackPath, saveAuthSession } from '@/lib/auth';
 import {
@@ -88,7 +87,6 @@ export function GoogleAuthButton({
   onLoading,
   className = '',
 }: GoogleAuthButtonProps) {
-  const router = useRouter();
   // Chỉ true ở client sau lần render đầu (dùng để bật createPortal)
   const [mounted, setMounted] = useState(false);
   const [, setScriptLoaded] = useState(false);
@@ -184,12 +182,6 @@ export function GoogleAuthButton({
 
         const isLocalAccount =
           errorMsg.includes('Mật khẩu thông thường') || errorMsg.includes('mật khẩu');
-
-        const isAlreadyRegistered =
-          res.status === 409 ||
-          errorMsg.includes('đã được sử dụng') ||
-          errorMsg.includes('đã được đăng ký') ||
-          errorMsg.includes('đã tồn tại');
 
         const toastTitle =
           mode === 'register'

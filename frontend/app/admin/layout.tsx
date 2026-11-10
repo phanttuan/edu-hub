@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { SidebarProvider } from "@/lib/context/sidebar-context";
 
 export const metadata: Metadata = {
-  title: "EduLearn | Quản trị viên",
+  title: "EduHub | Quản trị viên",
   description: "Tổng quan hệ thống, quản lý người dùng và giám sát khóa học.",
 };
 
