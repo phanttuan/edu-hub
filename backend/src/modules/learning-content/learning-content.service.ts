@@ -90,7 +90,6 @@ export class LearningContentService {
   // =========================================================================
 
   private async verifyCourseTeacherAccess(courseId: bigint, userId: bigint, role: UserRole) {
-    if (role === UserRole.ADMIN) return;
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },
       select: { ownerId: true, status: true },
@@ -98,7 +97,8 @@ export class LearningContentService {
     if (!course) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
-    if (course.ownerId !== userId) {
+    // Admin bỏ qua kiểm tra chủ sở hữu, nhưng vẫn phải tôn trọng trạng thái lưu trữ (chỉ đọc)
+    if (role !== UserRole.ADMIN && course.ownerId !== userId) {
       throw new ForbiddenException('Bạn không phải giáo viên phụ trách khóa học này');
     }
     if (course.status === CourseStatus.ARCHIVED) {
@@ -460,11 +460,18 @@ export class LearningContentService {
     if (defaultModule) {
       parsedIds = [defaultModule.id, ...parsedIds.filter((id) => id !== defaultModule.id)];
     }
-    const ownedCount = await this.prisma.module.count({
-      where: { id: { in: parsedIds }, courseId },
-    });
-    if (ownedCount !== parsedIds.length) {
-      throw new BadRequestException('Danh sách topic không hợp lệ hoặc không thuộc khóa học này');
+    // Phải gửi đủ toàn bộ topic, không trùng: thiếu một topic thì đánh số lại sẽ đụng
+    // unique (course_id, order_index) của topic còn lại → 500
+    const [ownedCount, totalCount] = await Promise.all([
+      this.prisma.module.count({ where: { id: { in: parsedIds }, courseId } }),
+      this.prisma.module.count({ where: { courseId } }),
+    ]);
+    if (
+      new Set(parsedIds).size !== parsedIds.length ||
+      ownedCount !== parsedIds.length ||
+      totalCount !== parsedIds.length
+    ) {
+      throw new BadRequestException('Danh sách topic không hợp lệ hoặc không khớp với khóa học này');
     }
 
     await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'modules', parsedIds));
@@ -664,11 +671,16 @@ export class LearningContentService {
     await this.verifyCourseTeacherAccess(module.courseId, userId, role);
 
     const parsedIds = lessonIds.map((id) => BigInt(id));
-    const ownedCount = await this.prisma.lesson.count({
-      where: { id: { in: parsedIds }, moduleId },
-    });
-    if (ownedCount !== parsedIds.length) {
-      throw new BadRequestException('Danh sách bài học không hợp lệ hoặc không thuộc topic này');
+    const [ownedCount, totalCount] = await Promise.all([
+      this.prisma.lesson.count({ where: { id: { in: parsedIds }, moduleId } }),
+      this.prisma.lesson.count({ where: { moduleId } }),
+    ]);
+    if (
+      new Set(parsedIds).size !== parsedIds.length ||
+      ownedCount !== parsedIds.length ||
+      totalCount !== parsedIds.length
+    ) {
+      throw new BadRequestException('Danh sách bài học không hợp lệ hoặc không khớp với topic này');
     }
 
     await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'lessons', parsedIds));

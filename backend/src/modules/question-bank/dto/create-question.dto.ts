@@ -12,7 +12,9 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  Max,
 } from 'class-validator';
+import { SCORE_MAX } from '../../../common/constants/score.js';
 import { QuestionType } from '../../../generated/prisma/enums.js';
 
 export class CreateQuestionChoiceDto {
@@ -36,14 +38,16 @@ export class CreateQuestionDto {
   questionType!: QuestionType;
 
   @IsOptional()
-  @IsNumber({}, { message: 'Điểm mặc định phải là số' })
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'Điểm mặc định phải là số, tối đa 2 chữ số thập phân' },
+  )
+  @Max(SCORE_MAX, { message: `Điểm mặc định không được vượt quá ${SCORE_MAX}` })
   @Min(0.01, { message: 'Điểm mặc định phải lớn hơn hoặc bằng 0.01' })
   defaultScore?: number;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @Matches(/^[1-9]\d*$/, { message: 'Mã bộ câu hỏi (setId) không hợp lệ' })
   setId?: string;
 

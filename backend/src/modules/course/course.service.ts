@@ -247,7 +247,22 @@ export class CourseService {
 
     const canSeeEmails = requester.role === UserRole.ADMIN || course.owner.id === requester.id;
 
+    // Chủ khóa học / admin thấy thêm danh sách đã bị gỡ để khôi phục khi cần
+    const removedStudents = canSeeEmails
+      ? (
+          await this.prisma.enrollment.findMany({
+            where: { courseId, status: EnrollmentStatus.REMOVED },
+            select: {
+              removedAt: true,
+              student: { select: { id: true, fullName: true, email: true, avatarUrl: true } },
+            },
+            orderBy: { removedAt: 'desc' },
+          })
+        ).map((e) => ({ ...e.student, status: EnrollmentStatus.REMOVED, removedAt: e.removedAt }))
+      : undefined;
+
     return {
+      ...(removedStudents && { removedStudents }),
       owner: course.owner,
       students: course.enrollments.map((e) => {
         const { email, ...student } = e.student;
@@ -509,22 +524,11 @@ export class CourseService {
         throw new ConflictException('Bạn đã là thành viên của khóa học này');
       }
 
-      // Tái kích hoạt enrollment đã bị REMOVED
-      const updatedEnrollment = await this.prisma.enrollment.update({
-        where: { id: existingEnrollment.id },
-        data: {
-          status: EnrollmentStatus.ACTIVE,
-          removedAt: null,
-          joinedAt: new Date(),
-        },
-      });
-      await this.cache?.del(studentContentCacheKey(course.id, studentId));
-
-      return {
-        course,
-        enrollment: updatedEnrollment,
-        isReactivated: true,
-      };
+      // Đã bị giáo viên gỡ → không tự vào lại bằng mã mời (mã vẫn còn trong tay sinh viên,
+      // nếu cho phép thì thao tác "gỡ" vô nghĩa). Chỉ chủ khóa học khôi phục được (restoreMember).
+      throw new ForbiddenException(
+        'Bạn đã bị giáo viên gỡ khỏi khóa học này. Vui lòng liên hệ giáo viên để được thêm lại.',
+      );
     }
 
     // Tạo mới enrollment
@@ -614,6 +618,32 @@ export class CourseService {
       message: 'Đã gỡ sinh viên khỏi khóa học',
       data: updated,
     };
+  }
+
+  /**
+   * Khôi phục sinh viên đã bị gỡ (REMOVED → ACTIVE). Chỉ chủ khóa học (hoặc admin) — sinh viên
+   * bị gỡ không tự tham gia lại được bằng mã mời. Bài nộp / điểm cũ vẫn còn nên hiện lại như trước.
+   */
+  async restoreMember(courseId: bigint, studentId: bigint) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, status: true },
+    });
+    if (!course) throw new NotFoundException('Khóa học không tồn tại');
+    if (course.status === CourseStatus.ARCHIVED) {
+      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể khôi phục thành viên');
+    }
+
+    const restored = await this.prisma.enrollment.updateMany({
+      where: { courseId, studentId, status: EnrollmentStatus.REMOVED },
+      data: { status: EnrollmentStatus.ACTIVE, removedAt: null },
+    });
+    if (restored.count === 0) {
+      throw new NotFoundException('Không tìm thấy sinh viên đã bị gỡ trong khóa học này');
+    }
+    await this.cache?.del(studentContentCacheKey(courseId, studentId));
+
+    return { message: 'Đã khôi phục sinh viên vào khóa học' };
   }
 }
 

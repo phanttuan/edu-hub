@@ -8,7 +8,9 @@ import {
   Matches,
   MaxLength,
   Min,
+  Max,
 } from 'class-validator';
+import { SCORE_MAX } from '../../../common/constants/score.js';
 import { Transform } from 'class-transformer';
 import { ASSIGNMENT_DESCRIPTION_MAX_LENGTH } from '../../../common/constants/feedback.js';
 
@@ -28,7 +30,9 @@ export class CreateAssignmentDto {
   @IsBoolean({ message: 'Tùy chọn đính kèm tệp phải là true/false' })
   allowFileSubmission?: boolean;
 
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : String(value ?? '')))
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : String(value ?? ''),
+  )
   @IsString({ message: 'Mã chủ đề (moduleId) phải là chuỗi' })
   @IsNotEmpty({ message: 'Mã chủ đề (moduleId) không được để trống' })
   @Matches(/^[1-9]\d*$/, { message: 'Mã chủ đề (moduleId) không hợp lệ' })
@@ -43,19 +47,30 @@ export class CreateAssignmentDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Mô tả bài tập phải là chuỗi' })
-  @MaxLength(ASSIGNMENT_DESCRIPTION_MAX_LENGTH, { message: 'Mô tả bài tập quá dài' })
+  @MaxLength(ASSIGNMENT_DESCRIPTION_MAX_LENGTH, {
+    message: 'Mô tả bài tập quá dài',
+  })
   description?: string;
 
-  @IsNumber({}, { message: 'Điểm tối đa phải là số' })
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'Điểm tối đa phải là số, tối đa 2 chữ số thập phân' },
+  )
+  @Max(SCORE_MAX, { message: `Điểm tối đa không được vượt quá ${SCORE_MAX}` })
   @Min(0.01, { message: 'Điểm tối đa phải lớn hơn hoặc bằng 0.01' })
   maxScore!: number;
 
-  @IsDateString({}, { message: 'Thời gian mở (openAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  @IsDateString(
+    {},
+    { message: 'Thời gian mở (openAt) phải là chuỗi ngày hợp lệ (ISO 8601)' },
+  )
   @IsNotEmpty({ message: 'Thời gian mở (openAt) không được để trống' })
   openAt!: string;
 
-  @IsDateString({}, { message: 'Hạn nộp (dueAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  @IsDateString(
+    {},
+    { message: 'Hạn nộp (dueAt) phải là chuỗi ngày hợp lệ (ISO 8601)' },
+  )
   @IsNotEmpty({ message: 'Hạn nộp (dueAt) không được để trống' })
   dueAt!: string;
 }
-

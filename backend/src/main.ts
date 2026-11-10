@@ -12,6 +12,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { CorsIoAdapter } from './common/adapters/cors-io.adapter.js';
 import { createOriginCheckMiddleware } from './common/middleware/origin-check.middleware.js';
+import { flattenValidationErrors } from './common/utils/validation-errors.js';
 import { REDIS_CLIENT } from './common/redis/redis.constants.js';
 import type { Redis } from 'ioredis';
 
@@ -109,18 +110,11 @@ async function bootstrap() {
       transformOptions: {
         enableImplicitConversion: true,
       },
-      exceptionFactory: (validationErrors = []) => {
-        const errors: Record<string, string> = {};
-        for (const err of validationErrors) {
-          if (err.constraints) {
-            errors[err.property] = Object.values(err.constraints)[0];
-          }
-        }
-        return new BadRequestException({
+      exceptionFactory: (validationErrors = []) =>
+        new BadRequestException({
           message: 'Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.',
-          errors,
-        });
-      },
+          errors: flattenValidationErrors(validationErrors),
+        }),
     }),
   );
 

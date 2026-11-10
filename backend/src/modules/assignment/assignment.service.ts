@@ -9,6 +9,7 @@ import {
 import { NotificationService } from '../notification/notification.service.js';
 import { NotificationMessages } from '../notification/notification-messages.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { assertCourseWritable } from '../../common/utils/course-writable.js';
 import {
   ActivityStatus,
   EnrollmentStatus,
@@ -57,6 +58,7 @@ export class AssignmentService {
     courseId: bigint,
     dto: CreateAssignmentDto,
   ) {
+    await assertCourseWritable(this.prisma, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
 
@@ -266,6 +268,7 @@ export class AssignmentService {
     assignmentId: bigint,
     dto: UpdateAssignmentDto,
   ) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
     });
@@ -429,6 +432,7 @@ export class AssignmentService {
    * Xuất bản bài tập (DRAFT -> PUBLISHED)
    */
   async publish(courseId: bigint, assignmentId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
     });
@@ -470,6 +474,7 @@ export class AssignmentService {
    * Đóng bài tập (PUBLISHED -> CLOSED)
    */
   async close(courseId: bigint, assignmentId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
     });

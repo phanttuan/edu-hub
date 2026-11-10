@@ -19,6 +19,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 describe('QuizService', () => {
   let service: QuizService;
   let prisma: {
+    course: { findUnique: ReturnType<typeof vi.fn> };
     quiz: {
       create: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
@@ -108,6 +109,8 @@ describe('QuizService', () => {
 
   beforeEach(() => {
     prisma = {
+      // Khóa học ACTIVE mặc định — test riêng cho ARCHIVED / CLOSED ghi đè
+      course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
       quiz: {
         create: vi.fn(),
         findFirst: vi.fn(),
@@ -533,6 +536,18 @@ describe('QuizService', () => {
   });
 
   describe('close', () => {
+    it('should refuse every quiz mutation in an ARCHIVED course', async () => {
+      prisma.course.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+      await expect(service.close(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.publish(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.reopen(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, { questions: [] } as any),
+      ).rejects.toThrow(/lưu trữ/);
+      expect(prisma.quiz.findFirst).not.toHaveBeenCalled();
+    });
+
     it('should throw ConflictException when closing DRAFT quiz', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
         ...baseQuiz,

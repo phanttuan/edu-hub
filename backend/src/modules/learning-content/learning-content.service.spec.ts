@@ -510,6 +510,22 @@ describe('LearningContentService', () => {
       ).rejects.toThrow(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
+
+    it('từ chối danh sách thiếu mục (tránh đụng unique order_index → 500) hoặc bị trùng', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      // 2 id gửi lên đều thuộc khóa học, nhưng khóa học có 3 topic
+      prisma.module.count.mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+      await expect(
+        service.reorderModules(teacherId, UserRole.TEACHER, courseId, ['100', '101']),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.module.findUnique.mockResolvedValue({ courseId });
+      prisma.lesson.count.mockResolvedValue(2);
+      await expect(
+        service.reorderLessons(teacherId, UserRole.TEACHER, 100n, ['1000', '1000']),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 
   describe('toggleLessonProgress', () => {

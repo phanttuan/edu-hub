@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { assertCourseWritable } from '../../common/utils/course-writable.js';
 import {
   ActivityStatus,
   AttemptGradingMethod,
@@ -72,6 +73,7 @@ export class QuizService {
 
   /** Tạo đề kiểm tra DRAFT; chỉ tạo GradeItem khi bật chấm điểm. */
   async create(teacherId: bigint, courseId: bigint, dto: CreateQuizDto) {
+    await assertCourseWritable(this.prisma, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
     this.assertValidDateRange(openAt, dueAt);
@@ -256,6 +258,7 @@ export class QuizService {
     quizId: bigint,
     dto: UpdateQuizDto,
   ) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: { gradeItem: { select: { id: true } } },
@@ -379,6 +382,7 @@ export class QuizService {
 
   /** Xuất bản DRAFT → PUBLISHED, chốt tổng điểm vào GradeItem. */
   async publish(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: { gradeItem: { select: { id: true } } },
@@ -450,6 +454,7 @@ export class QuizService {
 
   /** Đóng đề PUBLISHED → CLOSED. */
   async close(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: {
@@ -489,6 +494,7 @@ export class QuizService {
    * nên lượt có `submittedAt >= updatedAt` chính là lượt bị chốt vì đóng đề.
    */
   async reopen(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: {
@@ -533,6 +539,7 @@ export class QuizService {
 
   /** Xóa đề kiểm tra — chỉ khi DRAFT. */
   async remove(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       select: { id: true, status: true },
@@ -735,6 +742,7 @@ export class QuizService {
   }
 
   private async assertQuizDraft(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const quiz = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       select: { id: true, status: true },

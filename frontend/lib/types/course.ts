@@ -58,11 +58,14 @@ export interface CourseMemberDto {
   avatarUrl?: string | null;
   status?: string;
   joinedAt?: string;
+  removedAt?: string | null;
 }
 
 export interface CourseMembersResponse {
   owner: CourseMemberDto | null;
   students: CourseMemberDto[];
+  /** Sinh viên đã bị gỡ — chỉ trả cho chủ khóa học / admin để khôi phục */
+  removedStudents?: CourseMemberDto[];
 }
 
 export function mapCourseDtoToTeacherClass(dto: CourseDto): TeacherClass {

@@ -19,6 +19,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 describe('AssignmentService', () => {
   let service: AssignmentService;
   let prisma: {
+    course: { findUnique: ReturnType<typeof vi.fn> };
     assignment: {
       create: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
@@ -72,6 +73,8 @@ describe('AssignmentService', () => {
 
   beforeEach(() => {
     prisma = {
+      // Khóa học ACTIVE mặc định — test riêng cho ARCHIVED / CLOSED ghi đè
+      course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
       assignment: {
         create: vi.fn(),
         findUnique: vi.fn(),
@@ -107,6 +110,26 @@ describe('AssignmentService', () => {
   });
 
   describe('create', () => {
+    it('should refuse to create in an ARCHIVED or CLOSED course and to edit in an ARCHIVED one', async () => {
+      const dto = {
+        moduleId: '50',
+        title: 'Bài tập',
+        maxScore: 10,
+        openAt: '2026-10-15T08:00:00.000Z',
+        dueAt: '2026-10-20T23:59:59.000Z',
+      };
+      prisma.course.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+      await expect(service.create(teacherId, courseId, dto)).rejects.toThrow(/lưu trữ/);
+      await expect(service.publish(courseId, assignmentId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.close(courseId, assignmentId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.update(teacherId, courseId, assignmentId, { title: 'x' })).rejects.toThrow(/lưu trữ/);
+
+      prisma.course.findUnique.mockResolvedValue({ status: 'CLOSED' });
+      await expect(service.create(teacherId, courseId, dto)).rejects.toThrow(/đã đóng/);
+      expect(prisma.assignment.create).not.toHaveBeenCalled();
+      expect(prisma.assignment.findUnique).not.toHaveBeenCalled();
+    });
+
     it('should create assignment (DRAFT) and GradeItem (ASSIGNMENT) in the same transaction', async () => {
       prisma.assignment.create.mockResolvedValue(baseAssignment);
       prisma.gradeItem.create.mockResolvedValue({
