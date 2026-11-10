@@ -106,9 +106,10 @@ export class CalendarService {
     courseId: bigint,
     viewer: CalendarViewer,
   ) {
-    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
+    // Quản trị viên chỉ được xem nội dung khóa học (kể cả sự kiện khóa học)
+    if (viewer.role !== UserRole.TEACHER) {
       throw new ForbiddenException(
-        'Chỉ giáo viên mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
+        'Chỉ giáo viên phụ trách mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
       );
     }
 
@@ -127,7 +128,7 @@ export class CalendarService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
-    if (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN) {
+    if (course.ownerId !== viewer.id) {
       throw new ForbiddenException('Bạn không phải giáo viên chủ khóa học này');
     }
 
@@ -189,9 +190,8 @@ export class CalendarService {
    * Ai được sửa / xóa / đánh dấu hoàn thành một sự kiện:
    *  - Sự kiện hệ thống (hạn bài tập / đề kiểm tra): không ai.
    *  - PERSONAL: chỉ người tạo.
-   *  - COURSE: giáo viên phụ trách khóa học hoặc admin (không phụ thuộc ai tạo — admin tạo được
-   *    thì giáo viên chủ khóa phải sửa / xóa được và ngược lại), khi khóa học chưa lưu trữ.
-   *    Sinh viên luôn chỉ được xem sự kiện của khóa học.
+   *  - COURSE: chỉ giáo viên phụ trách khóa học (không phụ thuộc ai tạo — kể cả sự kiện cũ do người khác
+   *    tạo), khi khóa học chưa lưu trữ. Sinh viên và quản trị viên chỉ được xem sự kiện của khóa học.
    */
   private canManage(
     ev: {
@@ -208,8 +208,8 @@ export class CalendarService {
     return (
       !!ev.course &&
       ev.course.status !== CourseStatus.ARCHIVED &&
-      (viewer.role === UserRole.ADMIN ||
-        (viewer.role === UserRole.TEACHER && ev.course.ownerId === viewer.id))
+      viewer.role === UserRole.TEACHER &&
+      ev.course.ownerId === viewer.id
     );
   }
 
@@ -234,12 +234,14 @@ export class CalendarService {
       );
     }
     if (ev.scope === CalendarEventScope.COURSE) {
-      if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
+      if (viewer.role !== UserRole.TEACHER) {
         throw new ForbiddenException(
-          `Sinh viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
+          viewer.role === UserRole.ADMIN
+            ? `Quản trị viên chỉ có quyền xem, không thể ${action} sự kiện của khóa học`
+            : `Sinh viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
         );
       }
-      if (!ev.course || (viewer.role !== UserRole.ADMIN && ev.course.ownerId !== viewer.id)) {
+      if (!ev.course || ev.course.ownerId !== viewer.id) {
         throw new ForbiddenException(`Bạn không có quyền ${action} sự kiện khóa học này`);
       }
       if (ev.course.status === CourseStatus.ARCHIVED) {

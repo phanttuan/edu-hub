@@ -17,8 +17,10 @@ import { UserService, AVATAR_MAX_BYTES } from './user.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
+import { AdminWritable } from '../common/decorators/admin-writable.decorator.js';
 import type { RequestWithUser } from '../common/interfaces/request-with-user.interface.js';
 
+@AdminWritable()
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UserController {

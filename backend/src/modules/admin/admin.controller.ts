@@ -11,6 +11,7 @@ import {
 import { isUUID } from 'class-validator';
 import { UserRole } from '../../generated/prisma/enums.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { AdminWritable } from '../../common/decorators/admin-writable.decorator.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
@@ -30,6 +31,7 @@ function requestId(req: RequestWithUser) {
   return typeof id === 'string' && isUUID(id) ? id : undefined;
 }
 
+@AdminWritable()
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)

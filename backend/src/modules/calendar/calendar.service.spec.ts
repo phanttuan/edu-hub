@@ -260,10 +260,11 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         expect(notifications.retract).toHaveBeenCalledWith({ targetType: 'CALENDAR_EVENT', targetId: 300n, courseId: 1n });
       });
 
-      it('sự kiện khóa học do admin tạo: chủ khóa học vẫn xóa được, admin cũng xóa được', async () => {
+      it('sự kiện khóa học do người khác tạo: chủ khóa học vẫn xóa được, admin thì không', async () => {
         prisma.calendarEvent.findUnique.mockResolvedValue({ ...base, createdBy: 1n });
         await expect(svc.deleteEvent(teacherOwner, 300n)).resolves.toMatchObject({ deleted: true });
-        await expect(svc.deleteEvent({ id: 1n, role: UserRole.ADMIN }, 300n)).resolves.toMatchObject({ deleted: true });
+        // Quản trị viên chỉ được xem
+        await expect(svc.deleteEvent({ id: 1n, role: UserRole.ADMIN }, 300n)).rejects.toThrow(/chỉ có quyền xem/);
         await expect(svc.deleteEvent(otherTeacher, 300n)).rejects.toThrow(/không có quyền/);
       });
     });

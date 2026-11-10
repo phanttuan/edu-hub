@@ -223,12 +223,13 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
   });
 
   it.each(['11', '21', '22', '30'])(
-    'rejects read/write for outsider or admin %s, including guard admin bypass',
+    'rejects writes for outsider or admin %s (admin is read-only), and reads for outsiders',
     async (id) => {
+      // Quản trị viên chỉ được xem: đọc được thông báo, mọi thao tác ghi đều 403
       await request(app.getHttpServer())
         .get(path)
         .set('Authorization', auth(id))
-        .expect(403);
+        .expect(id === '30' ? 200 : 403);
       await request(app.getHttpServer())
         .post(path)
         .set('Authorization', auth(id))

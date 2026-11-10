@@ -2,6 +2,7 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   UnauthorizedException,
   Optional,
 } from '@nestjs/common';
@@ -12,6 +13,10 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import type { RequestWithUser, AuthenticatedUser } from '../interfaces/request-with-user.interface.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+import { ADMIN_WRITABLE_KEY } from '../decorators/admin-writable.decorator.js';
+
+/** Phương thức chỉ đọc — quản trị viên được phép ở mọi route */
+const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 import { CacheService } from '../redis/cache.service.js';
 import { TokenRevocationService } from '../redis/token-revocation.service.js';
 
@@ -134,12 +139,33 @@ export class JwtAuthGuard implements CanActivate {
       };
 
       req.user = user;
-      return true;
     } catch (err) {
       if (err instanceof UnauthorizedException) {
         throw err;
       }
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
+    }
+
+    this.assertAdminReadOnly(context, req.user.role, req.method);
+    return true;
+  }
+
+  /**
+   * Quản trị viên chỉ được XEM nội dung khóa học: mọi request ghi bị chặn,
+   * trừ route / controller gắn @AdminWritable() (trang quản trị, hồ sơ, thông báo, lịch cá nhân).
+   * Vai trò lấy từ DB (không phải từ token) nên không lách được bằng token cũ.
+   */
+  private assertAdminReadOnly(context: ExecutionContext, role: UserRole, method: string | undefined) {
+    if (role !== UserRole.ADMIN || READ_ONLY_METHODS.has((method ?? 'GET').toUpperCase())) return;
+    if (!this.reflector) return; // unit test dựng guard thủ công
+    const writable = this.reflector.getAllAndOverride<boolean>(ADMIN_WRITABLE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!writable) {
+      throw new ForbiddenException(
+        'Quản trị viên chỉ có quyền xem nội dung khóa học, không thể thực hiện thao tác này.',
+      );
     }
   }
 

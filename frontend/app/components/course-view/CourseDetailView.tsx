@@ -149,11 +149,16 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   // Trạng thái mở rộng Accordion từng Topic (mặc định mở)
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
 
+  const currentUser = useCurrentUser(role);
+  // Quản trị viên chỉ được xem nội dung khóa học (backend chặn mọi thao tác ghi của admin)
+  const isAdminViewer = currentUser?.role === "Quản trị viên";
+
   // Chế độ chỉnh sửa cho Giáo viên
   const [editModeSetting, setEditMode] = useState(role === "TEACHER");
   // Lớp đã lưu trữ là chỉ đọc (backend cũng chặn mọi thay đổi nội dung)
   const isArchived = course?.status === "ARCHIVED";
-  const editMode = editModeSetting && !isArchived;
+  const isReadOnly = isArchived || isAdminViewer;
+  const editMode = editModeSetting && !isReadOnly;
   const [restoring, setRestoring] = useState(false);
 
   // Modal Topic
@@ -162,8 +167,6 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   const [moduleTitleInput, setModuleTitleInput] = useState("");
 
   const [previewResource, setPreviewResource] = useState<ResourceDto | null>(null);
-
-  const currentUser = useCurrentUser(role);
 
   // Danh sách thành viên lớp học (tải khi mở tab members)
   const [members, setMembers] = useState<CourseMembersResponse | null>(null);
@@ -1281,10 +1284,10 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       searchPlaceholder="Tìm kiếm topic, hoạt động trong khóa..."
       activeModuleId={activeNavId || course.modules[0]?.id}
       onModuleClick={scrollToModule}
-      onAddTopic={role === "TEACHER" && !isArchived ? handleOpenCreateModule : undefined}
+      onAddTopic={role === "TEACHER" && !isReadOnly ? handleOpenCreateModule : undefined}
       actionRight={
         <div className="flex items-center gap-2">
-          {role === "TEACHER" && !isArchived && (
+          {role === "TEACHER" && !isReadOnly && (
             <button
               type="button"
               role="switch"
@@ -1352,6 +1355,15 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
           status={COURSE_STATUS[course.status]}
         />
 
+        {isAdminViewer && !isArchived && (
+          <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-[13.5px] text-slate-700">
+            <Eye className="h-5 w-5 shrink-0 text-blue-600" />
+            <span>
+              <strong className="text-slate-900">Chế độ xem của quản trị viên.</strong> Bạn xem được toàn bộ nội dung,
+              bài nộp và điểm số nhưng không thể chỉnh sửa hay chấm điểm.
+            </span>
+          </div>
+        )}
         {isArchived && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3">
             <p className="flex items-center gap-2.5 text-[13.5px] text-slate-700">
@@ -1370,7 +1382,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 )}
               </span>
             </p>
-            {role === "TEACHER" && (
+            {isCourseOwner && (
               <button
                 onClick={handleRestoreCourse}
                 disabled={restoring}
@@ -1793,7 +1805,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
             <CourseGradebookTab
               courseId={courseId}
               coursePath={coursePath}
-              isArchived={course?.status === "ARCHIVED"}
+              // Sổ điểm chỉ đọc khi khóa học lưu trữ hoặc người xem là quản trị viên
+              isArchived={course?.status === "ARCHIVED" || isAdminViewer}
               onToast={(msg) => showToast(msg)}
             />
           ) : (

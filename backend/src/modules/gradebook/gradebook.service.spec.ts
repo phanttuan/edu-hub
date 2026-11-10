@@ -80,6 +80,26 @@ describe('GradebookService', () => {
       );
       await expect(service.assertTeacherOwnerOr404(1n, adminViewer)).rejects.toThrow(NotFoundException);
     });
+
+    it('admin chỉ được xem: thao tác đọc (allowAdminView) qua được, thao tác ghi vẫn 404', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 999n,
+        name: 'Lập trình Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.ACTIVE,
+      });
+      await expect(
+        service.assertTeacherOwnerOr404(1n, adminViewer, { allowAdminView: true }),
+      ).resolves.toMatchObject({ id: 1n });
+      await expect(
+        service.updateGradeConfig(1n, adminViewer, { assignmentWeight: 50, quizWeight: 50 } as never),
+      ).rejects.toThrow(NotFoundException);
+      prisma.course.findUnique.mockResolvedValue(null);
+      await expect(
+        service.assertTeacherOwnerOr404(1n, adminViewer, { allowAdminView: true }),
+      ).rejects.toThrow(NotFoundException);
+    });
   });
 
   describe('getGradeConfig & updateGradeConfig', () => {

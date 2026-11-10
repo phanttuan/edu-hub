@@ -28,7 +28,8 @@ export class AnnouncementController {
 
   @Get()
   @UseGuards(RolesGuard, CourseMemberGuard)
-  @Roles(UserRole.TEACHER, UserRole.STUDENT)
+  // Quản trị viên được xem (chỉ đọc); tạo / sửa / hủy vẫn chỉ giáo viên phụ trách
+  @Roles(UserRole.TEACHER, UserRole.STUDENT, UserRole.ADMIN)
   list(@Req() req: RequestWithCourseContext) {
     return this.service.findAll(
       { id: BigInt(req.user!.id), role: req.user!.role },

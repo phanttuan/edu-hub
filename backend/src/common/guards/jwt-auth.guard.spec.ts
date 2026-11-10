@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { AdminWritable } from '../decorators/admin-writable.decorator.js';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { JwtAuthGuard, invalidateUserStateCache } from './jwt-auth.guard.js';
@@ -279,3 +281,48 @@ describe('JwtAuthGuard', () => {
   });
 });
 
+
+describe('JwtAuthGuard — quản trị viên chỉ được xem', () => {
+  const ADMIN_PAYLOAD = { sub: '1', email: 'admin@test.local', role: UserRole.ADMIN };
+
+  class CourseLikeController {
+    write() {}
+  }
+  @AdminWritable()
+  class AdminPanelController {
+    write() {}
+  }
+
+  const run = async (method: string, controller: new () => { write(): void }, role: UserRole = UserRole.ADMIN) => {
+    const guard = new JwtAuthGuard(
+      { verifyAsync: vi.fn().mockResolvedValue({ ...ADMIN_PAYLOAD, role }) } as unknown as JwtService,
+      { get: vi.fn().mockReturnValue('test-jwt-secret') } as unknown as ConfigService,
+      new Reflector(),
+    );
+    const req = { method, headers: { authorization: 'Bearer token' } };
+    const context = {
+      switchToHttp: () => ({ getRequest: () => req }),
+      getHandler: () => controller.prototype.write,
+      getClass: () => controller,
+    } as unknown as ExecutionContext;
+    return guard.canActivate(context);
+  };
+
+  it('admin được xem (GET) ở mọi route', async () => {
+    await expect(run('GET', CourseLikeController)).resolves.toBe(true);
+  });
+
+  it('admin bị chặn thao tác ghi ở route khóa học (POST / PATCH / PUT / DELETE)', async () => {
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+      await expect(run(method, CourseLikeController)).rejects.toThrow(ForbiddenException);
+    }
+  });
+
+  it('admin vẫn ghi được ở controller @AdminWritable (trang quản trị, hồ sơ, thông báo)', async () => {
+    await expect(run('PATCH', AdminPanelController)).resolves.toBe(true);
+  });
+
+  it('giáo viên không bị ảnh hưởng', async () => {
+    await expect(run('POST', CourseLikeController, UserRole.TEACHER)).resolves.toBe(true);
+  });
+});

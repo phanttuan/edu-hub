@@ -226,10 +226,13 @@ describe('AnnouncementService', () => {
   it.each([
     { id: 99n, role: UserRole.TEACHER },
     { id: 10n, role: UserRole.ADMIN },
-  ])('blocks outsiders/admin from every operation: %s', async (viewer) => {
-    await expect(service.findAll(viewer, 1n)).rejects.toThrow(
-      ForbiddenException,
-    );
+  ])('blocks outsiders from every operation and admin from writes: %s', async (viewer) => {
+    // Quản trị viên chỉ được xem; giáo viên ngoài khóa thì không đọc được
+    if (viewer.role === UserRole.ADMIN) {
+      await expect(service.findAll(viewer, 1n)).resolves.toBeDefined();
+    } else {
+      await expect(service.findAll(viewer, 1n)).rejects.toThrow(ForbiddenException);
+    }
     await expect(service.create(viewer, 1n, dto)).rejects.toThrow(
       ForbiddenException,
     );
