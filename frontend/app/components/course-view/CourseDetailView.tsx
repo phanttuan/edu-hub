@@ -29,7 +29,6 @@ import {
   Loader2,
   Mail,
   UserX,
-  RotateCcw,
   X,
 } from "lucide-react";
 import type { LessonDto, ModuleDto, ResourceDto } from "@/lib/types/learning-content";

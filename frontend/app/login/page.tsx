@@ -10,14 +10,12 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
-  X,
-  KeyRound,
-  CheckCircle2,
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
 import { toast } from "../components/common/Toast";
 import { safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
+import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
@@ -38,11 +36,8 @@ function LoginFormContent() {
     password?: string;
   }>({});
 
-  // Modal Quên mật khẩu
+  // Modal Quên mật khẩu (gửi OTP → nhập mã + mật khẩu mới)
   const [showForgotModal, setShowForgotModal] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState("");
-  const [forgotSubmitted, setForgotSubmitted] = useState(false);
-  const [forgotLoading, setForgotLoading] = useState(false);
 
   // Khi người dùng mở trang đăng nhập, tự động xóa sạch dữ liệu phiên cũ chưa đăng xuất hết
   // (token thật nằm trong HttpOnly cookie do backend quản lý; "auth_token" ở đây chỉ là rác từ phiên bản cũ)
@@ -112,6 +107,7 @@ function LoginFormContent() {
         body: JSON.stringify({
           email: trimmedEmail,
           password,
+          rememberMe,
         }),
       });
 
@@ -173,20 +169,6 @@ function LoginFormContent() {
       toast.error("Lỗi kết nối", networkError);
       setIsLoading(false);
     }
-  };
-
-  const handleForgotSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!forgotEmail) return;
-    setForgotLoading(true);
-    setTimeout(() => {
-      setForgotLoading(false);
-      setForgotSubmitted(true);
-      toast.success(
-        "Đã gửi email khôi phục",
-        `Vui lòng kiểm tra hộp thư đến của ${forgotEmail}`,
-      );
-    }, 1200);
   };
 
   return (
@@ -334,7 +316,6 @@ function LoginFormContent() {
               </label>
               <button
                 type="button"
-                tabIndex={-1}
                 onClick={() => setShowForgotModal(true)}
                 className="text-xs sm:text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
               >
@@ -392,94 +373,15 @@ function LoginFormContent() {
 
       {/* Modal Quên mật khẩu */}
       {showForgotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <button
-            type="button"
-            aria-label="Đóng"
-            tabIndex={-1}
-            onClick={() => {
-              setShowForgotModal(false);
-              setForgotSubmitted(false);
-            }}
-            className="absolute inset-0 cursor-default"
-          />
-          <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 relative">
-            <button
-              onClick={() => {
-                setShowForgotModal(false);
-                setForgotSubmitted(false);
-              }}
-              className="absolute top-5 right-5 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {!forgotSubmitted ? (
-              <form onSubmit={handleForgotSubmit} className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2">
-                  <KeyRound className="w-6 h-6" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-xl font-bold text-slate-900">Quên mật khẩu?</h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Nhập địa chỉ email tài khoản của bạn để nhận liên kết khôi phục mật khẩu.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5 pt-2">
-                  <label className="block text-xs font-semibold text-slate-700 uppercase">Email đã đăng ký</label>
-                  <input
-                    type="email"
-                    value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-
-                <div className="flex gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotModal(false)}
-                    className="w-1/2 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={forgotLoading}
-                    className="w-1/2 py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center gap-2"
-                  >
-                    {forgotLoading ? "Đang gửi..." : "Gửi liên kết"}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="text-center py-4 space-y-4">
-                <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-                  <CheckCircle2 className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-lg font-bold text-slate-900">Đã gửi email khôi phục</h3>
-                  <p className="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
-                    Vui lòng kiểm tra hộp thư đến của <span className="font-semibold text-slate-700">{forgotEmail}</span> để tạo lại mật khẩu mới.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForgotModal(false);
-                    setForgotSubmitted(false);
-                  }}
-                  className="w-full py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700"
-                >
-                  Xác nhận
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <ForgotPasswordModal
+          initialEmail={email}
+          onClose={() => setShowForgotModal(false)}
+          onDone={(resetEmail) => {
+            setEmail(resetEmail);
+            setPassword("");
+            setErrorMessage(null);
+          }}
+        />
       )}
 
     </div>
