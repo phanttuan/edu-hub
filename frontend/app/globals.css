@@ -440,3 +440,15 @@ input::-webkit-credentials-auto-fill-button {
 @media (prefers-reduced-motion: reduce) {
   .page-enter, .skeleton { animation: none; }
 }
+
+/* ==========================================================================
+   MỤC LỤC VĂN BẢN PHÁP LÝ — khi ghim, nằm chính giữa phần màn hình dưới Navbar (cao 64px):
+   khoảng trống phía trên và phía dưới luôn bằng nhau, ở mọi chiều cao màn hình.
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .legal-toc {
+    /* Cao tối đa 840px để màn hình rất cao không làm các dòng quá thưa */
+    --toc-height: min(calc(100vh - 64px - 48px), 840px);
+    top: calc(64px + (100vh - 64px - var(--toc-height)) / 2);
+  }
+}

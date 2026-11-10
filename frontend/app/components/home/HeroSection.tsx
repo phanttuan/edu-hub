@@ -37,7 +37,7 @@ export default function HeroSection() {
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/40 via-transparent to-slate-950/50 pointer-events-none" />
 
       {/* Content 2 cột */}
-      <div className="relative z-10 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-[104px] pb-12">
+      <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-[104px] pb-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-6 items-center">
           {/* Cột trái: text */}
           <div className="lg:col-span-6 max-w-[600px] lg:-mt-8">

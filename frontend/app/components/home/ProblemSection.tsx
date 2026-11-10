@@ -19,11 +19,13 @@ export default function ProblemSection() {
       id="problem"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 pt-16 sm:pt-20 lg:pt-24 pb-10 sm:pb-12 lg:pb-14 bg-[#EFF6FF] relative overflow-hidden"
     >
-      {/* Container chuẩn max-w-[1320px] cân đối, mở rộng nhẹ nhàng */}
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 xl:gap-12 items-center">
+      {/* Container chuẩn max-w-[1400px]. Từ 1440px: ba phần (chữ · mạng lưới công cụ · thẻ EduHub) dàn đều theo chiều ngang,
+          hai khoảng trống bằng nhau, mạng lưới và thẻ phóng to nhẹ. Các lớp min-[1440px] có "!" vì Tailwind xếp biến thể
+          min-[..] tùy ý trước sm / lg nên nếu không sẽ bị chúng ghi đè. */}
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center min-[1440px]:flex! min-[1440px]:gap-0!">
           {/* Cột trái: Tiêu đề, mô tả căn đều 2 bên (text-justify), nút Khám phá giải pháp */}
-          <div className="lg:col-span-5 flex flex-col space-y-6 max-w-[460px]">
+          <div className="lg:col-span-5 flex flex-col space-y-6 max-w-[460px] min-[1440px]:w-[430px]! min-[1440px]:shrink-0!">
             {/* Title */}
             <ScrollReveal variant="fade-up" delay={120} duration={1000}>
               <h2 className="text-3xl sm:text-4xl lg:text-[44px] font-extrabold text-[#0B132B] tracking-tight leading-[1.16]">
@@ -34,7 +36,7 @@ export default function ProblemSection() {
 
             {/* Description: Căn đều 2 bên (text-justify), giới hạn độ rộng ngang chữ 'nên' của tiêu đề */}
             <ScrollReveal variant="fade-up" delay={240} duration={1000}>
-              <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed text-justify max-w-[395px]">
+              <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed text-justify max-w-[395px] min-[1440px]:max-w-[410px]!">
                 Giáo viên và sinh viên thường phải sử dụng nhiều công cụ khác
                 nhau để quản lý khóa học, tài liệu, bài tập, điểm số và lịch
                 học. Điều này gây tốn thời gian và dễ bỏ sót thông tin quan
@@ -57,11 +59,11 @@ export default function ProblemSection() {
           </div>
 
           {/* Cột phải: Mạng lưới ứng dụng bố cục nhịp sóng đều tăm tắp + Card EduHub */}
-          <div className="lg:col-span-7 flex justify-center lg:justify-end w-full">
+          <div className="lg:col-span-7 flex justify-center lg:justify-end w-full min-[1440px]:min-w-0! min-[1440px]:flex-1! min-[1440px]:pl-[79px]!">
             <ScrollReveal variant="zoom-in" delay={150} duration={1100} className="w-full flex justify-center lg:justify-end">
-              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-end gap-5 sm:gap-6 pb-12 sm:pb-14">
+              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-end gap-5 sm:gap-6 pb-12 sm:pb-14 min-[1440px]:w-full! min-[1440px]:justify-between! min-[1440px]:gap-0!">
                 {/* 1. Mạng lưới các ứng dụng: Chiều cao đồng bộ với card, mũi tên nằm ngay giữa trọng tâm */}
-                <div className="relative w-[410px] h-[245px] shrink-0">
+                <div className="relative w-[410px] h-[245px] shrink-0 min-[1440px]:[zoom:1.1]!">
                   {/* Chữ ghi chú viết tay bên trái: Xích lên cao thoáng đãng, không đè vào icon */}
                   <div className="absolute -top-4 sm:-top-5 left-22 sm:left-24 select-none pointer-events-none z-10">
                     <p className="font-handwriting font-bold text-blue-600 text-[19px] sm:text-[21px] leading-[1.18] -rotate-[4deg] tracking-wide whitespace-nowrap">
@@ -154,7 +156,7 @@ export default function ProblemSection() {
                 </div>
 
                 {/* 2. Card giải pháp EduHub & Chữ ghi chú viết tay dưới card */}
-                <div className="relative shrink-0 w-[260px] sm:w-[270px]">
+                <div className="relative shrink-0 w-[260px] sm:w-[270px] min-[1440px]:[zoom:1.1]!">
                   {/* Card EduHub trắng sang trọng nổi bật trên nền xanh nhạt */}
                   <div className="w-full rounded-[22px] bg-white border border-blue-100 shadow-[0_12px_36px_rgba(37,99,235,0.08)] p-5.5 transition-all hover:shadow-[0_16px_42px_rgba(37,99,235,0.12)]">
                     {/* Header EduHub: Chuẩn logo hệ thống */}

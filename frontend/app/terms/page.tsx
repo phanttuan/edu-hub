@@ -1,5 +1,6 @@
 import Link from "next/link";
-import LegalDocument, { ContactLine, type LegalSection } from "../components/legal/LegalDocument";
+import { GraduationCap, Lock, PenLine } from "lucide-react";
+import LegalDocument, { ContactLine, type LegalHighlight, type LegalSection } from "../components/legal/LegalDocument";
 
 export const metadata = {
   title: "EduHub | Điều khoản sử dụng",
@@ -11,6 +12,24 @@ const PrivacyLink = () => (
     Chính sách bảo vệ dữ liệu cá nhân
   </Link>
 );
+
+const HIGHLIGHTS: LegalHighlight[] = [
+  {
+    icon: Lock,
+    title: "Tài khoản của riêng bạn",
+    text: "Mỗi người một tài khoản; bạn giữ bí mật mật khẩu và chịu trách nhiệm về hoạt động của nó.",
+  },
+  {
+    icon: PenLine,
+    title: "Nội dung vẫn thuộc về bạn",
+    text: "Bạn giữ quyền với bài giảng, bài nộp của mình; EduHub chỉ lưu trữ và hiển thị trong đúng khóa học.",
+  },
+  {
+    icon: GraduationCap,
+    title: "Học tập trung thực",
+    text: "Không nộp bài của người khác, không làm bài thay, không chia sẻ đề và đáp án khi chưa được phép.",
+  },
+];
 
 const SECTIONS: LegalSection[] = [
   {
@@ -24,7 +43,7 @@ const SECTIONS: LegalSection[] = [
           website, ứng dụng và các tính năng của EduHub (“<strong>Dịch vụ</strong>”).
         </p>
         <p>
-          Khi tạo tài khoản và đánh dấu vào ô “Tôi đồng ý”, hoặc khi hoàn tất đăng ký bằng tài khoản Google, bạn xác nhận đã
+          Khi tạo tài khoản (bằng email hoặc bằng tài khoản Google) và tự đánh dấu vào ô “Tôi đã đọc và đồng ý”, bạn xác nhận đã
           đọc, hiểu và đồng ý với Điều khoản này. Việc đồng ý được thực hiện bằng phương tiện điện tử và có giá trị theo
           quy định của Luật Giao dịch điện tử. Nếu không đồng ý, vui lòng không đăng ký hoặc ngừng sử dụng Dịch vụ.
         </p>
@@ -258,6 +277,7 @@ const SECTIONS: LegalSection[] = [
 export default function TermsPage() {
   return (
     <LegalDocument
+      current="/terms"
       title="Điều khoản sử dụng"
       intro={
         <p>
@@ -265,8 +285,8 @@ export default function TermsPage() {
           quản lý học tập kết nối giáo viên và sinh viên.
         </p>
       }
+      highlights={HIGHLIGHTS}
       sections={SECTIONS}
-      sibling={{ href: "/privacy", label: "Chính sách dữ liệu cá nhân" }}
     />
   );
 }

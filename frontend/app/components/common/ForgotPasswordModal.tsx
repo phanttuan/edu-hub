@@ -131,7 +131,7 @@ export function ForgotPasswordModal({
   };
 
   const inputClass =
-    "w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600";
+    "w-full px-4 py-3 text-[15px] bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition";
 
   return (
     // overflow-y-auto + my-auto: màn hình thấp (điện thoại xoay ngang) vẫn cuộn tới được nút gửi
@@ -148,7 +148,7 @@ export function ForgotPasswordModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="forgot-password-title"
-        className="my-auto w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 relative"
+        className="my-auto w-full max-w-[460px] bg-white rounded-3xl p-6 sm:p-9 shadow-2xl border border-slate-100 relative"
       >
         <button
           type="button"
@@ -161,15 +161,15 @@ export function ForgotPasswordModal({
         </button>
 
         {step === "done" ? (
-          <div className="text-center py-4 space-y-4">
-            <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-              <CheckCircle2 className="w-8 h-8" />
+          <div className="text-center py-3 space-y-5">
+            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 ring-8 ring-emerald-50/60 mx-auto flex items-center justify-center">
+              <CheckCircle2 className="w-9 h-9" />
             </div>
-            <div className="space-y-1">
-              <h3 id="forgot-password-title" className="text-lg font-bold text-slate-900">
+            <div className="space-y-2">
+              <h3 id="forgot-password-title" className="text-[22px] font-extrabold tracking-tight text-slate-900">
                 Đã đặt lại mật khẩu
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
+              <p className="text-[14.5px] text-slate-500 leading-relaxed max-w-[340px] mx-auto">
                 Mọi phiên đăng nhập cũ đã được đăng xuất. Hãy đăng nhập lại bằng mật khẩu mới.
               </p>
             </div>
@@ -179,7 +179,7 @@ export function ForgotPasswordModal({
                 onDone?.(email.trim());
                 onClose();
               }}
-              className="w-full py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+              className="w-full py-3 text-[15px] font-semibold rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 cursor-pointer transition"
             >
               Đăng nhập ngay
             </button>
@@ -190,17 +190,17 @@ export function ForgotPasswordModal({
               e.preventDefault();
               void (step === "email" ? requestCode() : submitReset());
             }}
-            className="space-y-4"
+            className="space-y-5"
             noValidate
           >
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2">
-              {step === "email" ? <KeyRound className="w-6 h-6" /> : <MailCheck className="w-6 h-6" />}
+            <div className="w-16 h-16 rounded-full bg-blue-50 text-blue-600 ring-8 ring-blue-50/60 mx-auto flex items-center justify-center">
+              {step === "email" ? <KeyRound className="w-7 h-7" /> : <MailCheck className="w-7 h-7" />}
             </div>
-            <div className="space-y-1">
-              <h3 id="forgot-password-title" className="text-xl font-bold text-slate-900">
+            <div className="space-y-2 text-center">
+              <h3 id="forgot-password-title" className="text-[22px] font-extrabold tracking-tight text-slate-900">
                 {step === "email" ? "Quên mật khẩu?" : "Đặt mật khẩu mới"}
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-[14.5px] text-slate-500 leading-relaxed max-w-[360px] mx-auto">
                 {step === "email" ? (
                   "Nhập email tài khoản của bạn, chúng tôi sẽ gửi mã xác thực 6 số để đặt lại mật khẩu."
                 ) : (
@@ -213,8 +213,8 @@ export function ForgotPasswordModal({
             </div>
 
             {step === "email" ? (
-              <div className="space-y-1.5 pt-2">
-                <label htmlFor="forgot-email" className="block text-xs font-semibold text-slate-700 uppercase">
+              <div className="space-y-2">
+                <label htmlFor="forgot-email" className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide">
                   Email đã đăng ký
                 </label>
                 <input
@@ -229,9 +229,9 @@ export function ForgotPasswordModal({
                 />
               </div>
             ) : (
-              <div className="space-y-3 pt-1">
-                <div className="space-y-1.5">
-                  <label htmlFor="forgot-otp" className="block text-xs font-semibold text-slate-700 uppercase">
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <label htmlFor="forgot-otp" className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide">
                     Mã xác thực
                   </label>
                   <input
@@ -242,12 +242,12 @@ export function ForgotPasswordModal({
                     maxLength={6}
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="123456"
-                    className={`${inputClass} tracking-[0.4em] font-semibold`}
+                    placeholder="••••••"
+                    className={`${inputClass} text-center !text-[22px] !py-2.5 tracking-[0.5em] font-bold text-slate-900 placeholder:font-semibold placeholder:text-slate-300`}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="forgot-new-password" className="block text-xs font-semibold text-slate-700 uppercase">
+                  <label htmlFor="forgot-new-password" className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide">
                     Mật khẩu mới
                   </label>
                   <div className="relative">
@@ -257,23 +257,23 @@ export function ForgotPasswordModal({
                       autoComplete="new-password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Tối thiểu 8 ký tự, có chữ hoa, chữ thường, số"
-                      className={`${inputClass} pr-10`}
+                      placeholder="Tối thiểu 8 ký tự"
+                      className={`${inputClass} pr-11`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
                     </button>
                   </div>
                 </div>
                 <div className="space-y-1.5">
                   <label
                     htmlFor="forgot-confirm-password"
-                    className="block text-xs font-semibold text-slate-700 uppercase"
+                    className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide"
                   >
                     Nhập lại mật khẩu mới
                   </label>
@@ -286,7 +286,7 @@ export function ForgotPasswordModal({
                     className={inputClass}
                   />
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-center text-[13.5px] text-slate-500">
                   Không nhận được mã?{" "}
                   <button
                     type="button"
@@ -314,25 +314,28 @@ export function ForgotPasswordModal({
             )}
 
             {error && (
-              <p role="alert" className="text-xs text-rose-600 flex items-start gap-1.5 leading-snug">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
+              <p
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13.5px] leading-snug text-rose-700"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
                 <span>{error}</span>
               </p>
             )}
 
-            <div className="flex gap-2.5 pt-2">
+            <div className="flex gap-3 pt-1">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={loading}
-                className="w-1/2 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-1/2 py-3 text-[15px] font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer transition"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-1/2 py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-1/2 py-3 text-[15px] font-semibold rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading ? "Đang xử lý..." : step === "email" ? "Gửi mã" : "Đặt lại mật khẩu"}
               </button>

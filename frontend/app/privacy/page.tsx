@@ -1,9 +1,28 @@
-import LegalDocument, { ContactLine, type LegalSection } from "../components/legal/LegalDocument";
+import { Cookie, ShieldCheck, UserCheck } from "lucide-react";
+import LegalDocument, { ContactLine, type LegalHighlight, type LegalSection } from "../components/legal/LegalDocument";
 
 export const metadata = {
   title: "EduHub | Chính sách bảo vệ dữ liệu cá nhân",
   description: "Cách EduHub thu thập, sử dụng, lưu trữ và bảo vệ dữ liệu cá nhân của người dùng.",
 };
+
+const HIGHLIGHTS: LegalHighlight[] = [
+  {
+    icon: ShieldCheck,
+    title: "Không bán dữ liệu",
+    text: "Dữ liệu chỉ phục vụ việc dạy và học; không bán, không chia sẻ cho quảng cáo hay tiếp thị.",
+  },
+  {
+    icon: Cookie,
+    title: "Chỉ cookie cần thiết",
+    text: "Chỉ dùng cookie để duy trì phiên đăng nhập; không có cookie quảng cáo hay công cụ theo dõi.",
+  },
+  {
+    icon: UserCheck,
+    title: "Bạn nắm quyền kiểm soát",
+    text: "Bạn được xem, sửa, yêu cầu xóa dữ liệu của mình và rút lại sự đồng ý bất cứ lúc nào.",
+  },
+];
 
 const SECTIONS: LegalSection[] = [
   {
@@ -268,6 +287,7 @@ const SECTIONS: LegalSection[] = [
 export default function PrivacyPage() {
   return (
     <LegalDocument
+      current="/privacy"
       title="Chính sách bảo vệ dữ liệu cá nhân"
       intro={
         <p>
@@ -275,8 +295,8 @@ export default function PrivacyPage() {
           ai được tiếp cận, lưu trong bao lâu và bạn có những quyền nào đối với dữ liệu của mình.
         </p>
       }
+      highlights={HIGHLIGHTS}
       sections={SECTIONS}
-      sibling={{ href: "/terms", label: "Điều khoản sử dụng" }}
     />
   );
 }

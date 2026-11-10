@@ -138,7 +138,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
         }`}
       />
 
-      <div className="relative max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="relative max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="relative flex items-center justify-between h-16">
           {/* Logo — chỉ dùng logo.webp */}
           <Link

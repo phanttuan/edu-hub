@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
+import FieldError from "../components/common/FieldError";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import {
@@ -75,18 +76,18 @@ function LoginFormContent() {
     const trimmedEmail = email.trim();
 
     if (!trimmedEmail) {
-      errors.email = "Vui lòng nhập địa chỉ email.";
+      errors.email = "Chưa nhập email";
     } else {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmedEmail)) {
-        errors.email = "Email không đúng định dạng (vd:\u00A0name@domain.com).";
+        errors.email = "Email chưa đúng định dạng";
       }
     }
 
     if (!password) {
-      errors.password = "Vui lòng nhập mật khẩu.";
+      errors.password = "Chưa nhập mật khẩu";
     } else if (password.length < 8) {
-      errors.password = "Mật khẩu phải có tối\u00A0thiểu 8\u00A0ký\u00A0tự.";
+      errors.password = "Cần tối thiểu 8 ký tự";
     }
 
     if (Object.keys(errors).length > 0) {
@@ -223,15 +224,18 @@ function LoginFormContent() {
           )}
 
           {/* Form đăng nhập */}
-          <form onSubmit={handleLoginSubmit} noValidate className="space-y-3.5 sm:space-y-4">
+          <form onSubmit={handleLoginSubmit} noValidate className="space-y-4">
             {/* Field Email */}
             <div className="space-y-1.5">
-              <label
-                htmlFor="email"
-                className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
-              >
-                Email
-              </label>
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor="email"
+                  className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
+                >
+                  Email
+                </label>
+                <FieldError message={fieldErrors.email} />
+              </div>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Mail className="w-4 h-4" />
@@ -251,22 +255,19 @@ function LoginFormContent() {
                 />
               </div>
               {/* Lỗi chữ đỏ bên dưới trường */}
-              {fieldErrors.email && (
-                <p className="text-xs text-rose-600 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                  <span className="[text-wrap:pretty]">{fieldErrors.email}</span>
-                </p>
-              )}
             </div>
 
             {/* Field Mật khẩu */}
             <div className="space-y-1.5">
-              <label
-                htmlFor="password"
-                className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
-              >
-                Mật khẩu
-              </label>
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor="password"
+                  className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
+                >
+                  Mật khẩu
+                </label>
+                <FieldError message={fieldErrors.password} />
+              </div>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Lock className="w-4 h-4" />
@@ -295,16 +296,10 @@ function LoginFormContent() {
                 </button>
               </div>
               {/* Lỗi chữ đỏ bên dưới trường */}
-              {fieldErrors.password && (
-                <p className="text-xs text-rose-600 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                  <span className="[text-wrap:pretty]">{fieldErrors.password}</span>
-                </p>
-              )}
             </div>
 
             {/* Remember Me & Quên mật khẩu */}
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center justify-between pt-0.5">
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
