@@ -211,22 +211,6 @@ describe('CourseController', () => {
       });
     });
 
-    it('should show reactivation message if enrollment was previously removed', async () => {
-      const req = {
-        user: { id: '20', role: UserRole.STUDENT, email: 's@school.edu.vn' },
-      } as RequestWithUser;
-      const dto = { courseCode: 'CODE1234' };
-      const course = { id: 1n, name: 'Môn Tin', courseCode: 'CODE1234' };
-
-      service.joinCourse.mockResolvedValue({
-        course,
-        enrollment: { id: 100n },
-        isReactivated: true,
-      });
-
-      const result = await controller.joinCourse(req, dto);
-      expect(result.message).toContain('Lịch sử học tập trước đó đã được khôi phục');
-    });
   });
 
   describe('removeMember', () => {

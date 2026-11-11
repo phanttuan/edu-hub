@@ -50,6 +50,15 @@ export class CacheService {
     return this.redis !== null;
   }
 
+  /**
+   * Client Redis khi đang nối sẵn sàng; null khi không cấu hình hoặc đang nối / nối lại.
+   * Lúc chưa sẵn sàng thì dùng bộ nhớ tiến trình luôn, không gửi lệnh (gửi sẽ lỗi "Stream isn't writeable")
+   * — đây là trạng thái bình thường khi khởi động hoặc mạng chập chờn, không phải sự cố cần cảnh báo.
+   */
+  private get live(): Redis | null {
+    return this.redis && this.redis.status === 'ready' ? this.redis : null;
+  }
+
   /** Khóa đầy đủ trong Redis (có tiền tố) — dùng cho các storage khác muốn cùng không gian khóa */
   fullKey(key: string): string {
     return `${this.prefix}${key}`;
@@ -58,12 +67,13 @@ export class CacheService {
   async get<T>(key: string, options?: CacheGetOptions): Promise<T | undefined> {
     const hit = this.readLocal(key);
     if (hit !== undefined) return deserialize<T>(hit);
-    if (!this.redis) return undefined;
+    const redis = this.live;
+    if (!redis) return undefined;
 
     try {
       const [text, pttl] = await Promise.all([
-        this.redis.get(this.fullKey(key)),
-        this.redis.pttl(this.fullKey(key)),
+        redis.get(this.fullKey(key)),
+        redis.pttl(this.fullKey(key)),
       ]);
       if (text === null) return undefined;
       this.writeLocal(key, text, Math.min(options?.localTtlMs ?? DEFAULT_LOCAL_TTL_MS, pttl > 0 ? pttl : DEFAULT_LOCAL_TTL_MS));
@@ -77,10 +87,11 @@ export class CacheService {
   async set<T>(key: string, value: T, ttlMs: number, options?: CacheGetOptions): Promise<void> {
     const text = serialize(value);
     // Không có Redis → L1 giữ trọn TTL (đây là cache duy nhất); có Redis → L1 chỉ giữ ngắn
-    this.writeLocal(key, text, this.redis ? Math.min(options?.localTtlMs ?? DEFAULT_LOCAL_TTL_MS, ttlMs) : ttlMs);
-    if (!this.redis) return;
+    const redis = this.live;
+    this.writeLocal(key, text, redis ? Math.min(options?.localTtlMs ?? DEFAULT_LOCAL_TTL_MS, ttlMs) : ttlMs);
+    if (!redis) return;
     try {
-      await this.redis.set(this.fullKey(key), text, 'PX', Math.max(1, Math.floor(ttlMs)));
+      await redis.set(this.fullKey(key), text, 'PX', Math.max(1, Math.floor(ttlMs)));
     } catch (err) {
       this.warnOnce(err);
     }
@@ -88,10 +99,12 @@ export class CacheService {
 
   async del(...keys: string[]): Promise<void> {
     if (keys.length === 0) return;
+    this.invalidations += 1;
     for (const key of keys) this.local.delete(key);
-    if (!this.redis) return;
+    const redis = this.live;
+    if (!redis) return;
     try {
-      await this.redis.del(...keys.map((k) => this.fullKey(k)));
+      await redis.del(...keys.map((k) => this.fullKey(k)));
     } catch (err) {
       this.warnOnce(err);
     }
@@ -99,27 +112,37 @@ export class CacheService {
 
   /** Xóa mọi khóa bắt đầu bằng prefix (vd. `course:12:` sau khi giáo viên sửa nội dung khóa học) */
   async delByPrefix(prefix: string): Promise<void> {
+    this.invalidations += 1;
     for (const key of this.local.keys()) if (key.startsWith(prefix)) this.local.delete(key);
-    if (!this.redis) return;
+    const redis = this.live;
+    if (!redis) return;
     try {
       const pattern = `${this.fullKey(prefix)}*`;
       let cursor = '0';
       do {
-        const [next, keys] = await this.redis.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
+        const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
         cursor = next;
-        if (keys.length) await this.redis.del(...keys);
+        if (keys.length) await redis.del(...keys);
       } while (cursor !== '0');
     } catch (err) {
       this.warnOnce(err);
     }
   }
 
-  /** Đọc từ cache, không có thì gọi loader rồi lưu lại */
+  /** Số lần xóa đệm đã diễn ra ở tiến trình này — để `wrap` biết có thao tác ghi xen giữa lúc nó đang tải */
+  private invalidations = 0;
+
+  /**
+   * Đọc từ cache, không có thì gọi loader rồi lưu lại.
+   * Nếu trong lúc loader chạy có lệnh xóa đệm (một thao tác ghi vừa xong), kết quả có thể là dữ liệu
+   * TRƯỚC thao tác ghi đó → trả về cho người gọi nhưng không lưu, tránh giữ bản cũ suốt cả TTL.
+   */
   async wrap<T>(key: string, ttlMs: number, loader: () => Promise<T>, options?: CacheGetOptions): Promise<T> {
     const cached = await this.get<T>(key, options);
     if (cached !== undefined) return cached;
+    const before = this.invalidations;
     const value = await loader();
-    if (value !== undefined) await this.set(key, value, ttlMs, options);
+    if (value !== undefined && before === this.invalidations) await this.set(key, value, ttlMs, options);
     return value;
   }
 

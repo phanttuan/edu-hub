@@ -32,6 +32,7 @@ import {
 import type { CalendarEventDto } from "@/lib/types/calendar";
 import { deleteCalendarEvent, updateCalendarEvent } from "@/lib/api/calendar-api";
 import { deadlineActionLabel, eventSpan } from "./calendar-helpers";
+import RichContent from "@/components/content/RichContent";
 
 interface CalendarEventDetailModalProps {
   event: CalendarEventDto | null;
@@ -373,9 +374,9 @@ export default function CalendarEventDetailModal({
             <div className="mt-4">
               <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-slate-400">{isDeadline ? "Mô tả hoạt động" : "Ghi chú"}</p>
               {act?.descriptionHtml ? (
-                <div
-                  className="prose prose-sm max-h-64 max-w-none overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-[13.5px] leading-relaxed text-slate-700"
-                  dangerouslySetInnerHTML={{ __html: act.descriptionHtml }}
+                <RichContent
+                  html={act.descriptionHtml}
+                  className="max-h-64 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 !text-[13.5px] leading-relaxed text-slate-700"
                 />
               ) : (
                 <p className="whitespace-pre-wrap rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-[13.5px] leading-relaxed text-slate-700">

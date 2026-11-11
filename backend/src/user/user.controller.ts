@@ -17,8 +17,10 @@ import { UserService, AVATAR_MAX_BYTES } from './user.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
+import { AdminWritable } from '../common/decorators/admin-writable.decorator.js';
 import type { RequestWithUser } from '../common/interfaces/request-with-user.interface.js';
 
+@AdminWritable()
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UserController {
@@ -50,6 +52,8 @@ export class UserController {
   @HttpCode(HttpStatus.OK)
   async changePassword(@Req() req: RequestWithUser, @Body() dto: ChangePasswordDto) {
     const userId = BigInt(req.user!.id);
-    return this.userService.changePassword(userId, dto);
+    // Giữ lại phiên của thiết bị đang đổi mật khẩu, thu hồi mọi phiên khác
+    const currentRefreshToken = (req as { cookies?: Record<string, string> }).cookies?.refresh_token;
+    return this.userService.changePassword(userId, dto, currentRefreshToken);
   }
 }

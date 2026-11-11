@@ -25,6 +25,7 @@ import {
 import { fetchMyCourseGrades } from "@/lib/api/gradebook-api";
 import type { GradeHistoryEntryDto, MyCourseGradeItemDto, MyCourseGradesResponse } from "@/lib/types/gradebook";
 import { formatDateTime } from "@/lib/assignment-utils";
+import RichContent from "@/components/content/RichContent";
 
 interface StudentGradesViewProps {
   courseId: string;
@@ -795,10 +796,7 @@ export function GradeItemModal({
         {tab === "feedback" ? (
           g?.feedback ? (
             <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#0f6cbf] bg-white p-4">
-              <div
-                className="prose prose-sm max-w-none text-[13.5px] leading-relaxed text-slate-700"
-                dangerouslySetInnerHTML={{ __html: g.feedback }}
-              />
+              <RichContent html={g.feedback} className="!text-[13.5px] leading-relaxed text-slate-700" />
               <p className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[12px] text-slate-400">
                 <UserRound className="h-3.5 w-3.5" />
                 {g.gradedBy ?? (g.gradingMethod === "AUTO" ? "Hệ thống" : "Giáo viên")} · {formatDateTime(g.gradedAt)}

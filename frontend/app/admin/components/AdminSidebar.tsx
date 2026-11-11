@@ -6,11 +6,12 @@ import {
   ChevronLeft,
   ChevronRight,
   GraduationCap,
+  Home,
   ScrollText,
-  ShieldCheck,
   Users,
 } from "lucide-react";
 const adminSidebarNav = [
+  { id: "home", label: "Tổng quan", href: "/admin", icon: "home" },
   { id: "users", label: "Người dùng", href: "/admin/users", icon: "users" },
   { id: "classes", label: "Khóa học", href: "/admin/classes", icon: "classes" },
   {
@@ -23,6 +24,7 @@ const adminSidebarNav = [
 import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 
 const ICONS = {
+  home: Home,
   users: Users,
   classes: GraduationCap,
   "audit-logs": ScrollText,
@@ -116,17 +118,6 @@ export default function AdminSidebar({
           <Logo collapsed={collapsed} />
         </div>
 
-        {!collapsed && (
-          <div className="mx-4 mt-5 rounded-xl border border-indigo-100 bg-indigo-50/70 p-3">
-            <p className="flex items-center gap-2 text-xs font-bold text-indigo-800">
-              <ShieldCheck className="h-4 w-4" /> Admin workspace
-            </p>
-            <p className="mt-1 pl-6 text-[10px] text-indigo-500">
-              Quản trị Classroom Hub
-            </p>
-          </div>
-        )}
-
         {/* Nav */}
         <nav
           className={`flex-1 overflow-y-auto pb-4 pt-3 ${collapsed ? "px-2" : "px-3"}`}
@@ -181,7 +172,7 @@ export default function AdminSidebar({
         {!collapsed && (
           <div className="mx-4 mb-5 rounded-xl border border-slate-100 bg-slate-50 p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Classroom Hub
+              EduHub
             </p>
             <p className="mt-1 text-xs text-slate-500">
               Mỗi lớp học, một kết nối.

@@ -190,15 +190,15 @@ export default function FeaturesRadarSection() {
       id="features"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 py-10 sm:py-12 lg:py-14 bg-[#EFF6FF] relative overflow-hidden"
     >
-      {/* Container chuẩn max-w-[1320px] đồng bộ 100% với ProblemSection */}
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10 w-full">
+      {/* Container chuẩn max-w-[1400px] đồng bộ 100% với ProblemSection */}
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left Column: Heading, Subtitle, CTA and Handwriting Doodle */}
-          <div className="lg:col-span-5 flex flex-col space-y-5 max-w-[480px]">
+          <div className="lg:col-span-5 flex flex-col space-y-5 max-w-[480px] min-[1440px]:max-w-[540px]!">
             {/* Title đồng bộ với ProblemSection & WorkflowSection, kèm hiệu ứng nhá xanh khi lia vào logo */}
             <ScrollReveal variant="fade-up" delay={80} duration={800}>
               <h2
-                className={`text-3xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight leading-[1.18] transition-all duration-300 ${
+                className={`text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold tracking-tight leading-[1.18] transition-all duration-300 ${
                   isLogoHovered ? "scale-[1.015]" : ""
                 }`}
               >
@@ -224,7 +224,7 @@ export default function FeaturesRadarSection() {
 
             {/* Description */}
             <ScrollReveal variant="fade-up" delay={180} duration={800}>
-              <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed">
+              <p className="text-slate-600 text-[15px] sm:text-base min-[1440px]:text-[17px]! leading-relaxed">
                 Những tính năng cốt lõi giúp giáo viên dễ dàng tổ chức dạy học và
                 sinh viên học tập hiệu quả hơn.
               </p>
@@ -278,9 +278,9 @@ export default function FeaturesRadarSection() {
           </div>
 
           {/* Right Column: Segmented Circular Wheel with outer labels */}
-          <div className="lg:col-span-7 flex justify-center items-center pt-14 pb-14 overflow-visible">
+          <div className="lg:col-span-7 flex justify-center items-center pt-14 pb-14 overflow-visible min-[1440px]:pt-20! min-[1440px]:pb-20!">
             {/* Desktop & Tablet Interactive Wheel */}
-            <div className="relative w-[320px] h-[320px] sm:w-[340px] sm:h-[340px] flex items-center justify-center scale-[0.85] sm:scale-100 origin-center transition-transform">
+            <div className="relative w-[320px] h-[320px] sm:w-[340px] sm:h-[340px] flex items-center justify-center scale-[0.85] sm:scale-100 origin-center transition-transform min-[1440px]:[zoom:1.2]!">
               {/* Circular Donut Slices SVG */}
               <svg
                 viewBox="0 0 340 340"

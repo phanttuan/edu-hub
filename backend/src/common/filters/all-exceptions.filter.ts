@@ -7,6 +7,26 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { Prisma } from '../../generated/prisma/client.js';
+
+/** Lỗi Prisma đã biết mà service chưa tự bắt → mã HTTP + thông báo an toàn (không lộ tên bảng / cột) */
+const PRISMA_ERROR_RESPONSES: Record<string, { status: number; message: string }> = {
+  // Trùng khóa duy nhất: thường do hai thao tác cùng lúc (tạo trùng, sắp xếp đồng thời)
+  P2002: {
+    status: HttpStatus.CONFLICT,
+    message: 'Dữ liệu vừa được thay đổi bởi một thao tác khác hoặc đã tồn tại. Vui lòng tải lại và thử lại.',
+  },
+  // Vi phạm khóa ngoại: đối tượng liên quan không còn / đang được dùng
+  P2003: {
+    status: HttpStatus.CONFLICT,
+    message: 'Không thể thực hiện vì dữ liệu liên quan không còn tồn tại hoặc đang được sử dụng.',
+  },
+  // Bản ghi cần sửa / xóa không còn
+  P2025: { status: HttpStatus.NOT_FOUND, message: 'Dữ liệu không tồn tại hoặc đã bị xóa.' },
+  // Giá trị quá dài / vượt miền giá trị của cột
+  P2000: { status: HttpStatus.BAD_REQUEST, message: 'Giá trị nhập vào vượt quá giới hạn cho phép.' },
+  P2020: { status: HttpStatus.BAD_REQUEST, message: 'Giá trị nhập vào vượt quá giới hạn cho phép.' },
+};
 
 function safeStringify(value: unknown): string {
   try {
@@ -59,6 +79,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
           errors = resObj.errors;
         }
       }
+      // HttpException 5xx (vd. InternalServerErrorException do code tự ném) là lỗi máy chủ thật → phải có log
+      if (status >= 500) {
+        this.logger.error(
+          `${request.method} ${(request.originalUrl || request.url || '').split('?')[0]} -> ${status}: ${exception.message}`,
+          exception.stack,
+        );
+      }
+    } else if (
+      exception instanceof Prisma.PrismaClientKnownRequestError &&
+      PRISMA_ERROR_RESPONSES[exception.code]
+    ) {
+      // Lỗi ràng buộc dữ liệu do hai thao tác chạy đồng thời hoặc dữ liệu vừa bị xóa: đây là lỗi phía
+      // yêu cầu (409 / 404 / 400), không phải lỗi máy chủ — trả mã đúng thay vì 500 chung chung.
+      ({ status, message } = PRISMA_ERROR_RESPONSES[exception.code]);
+      this.logger.warn(
+        `${request.method} ${(request.originalUrl || request.url || '').split('?')[0]} -> ${status} (Prisma ${exception.code})`,
+      );
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled Exception: ${exception.message}`, exception.stack);
     } else {

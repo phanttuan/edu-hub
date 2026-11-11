@@ -177,7 +177,7 @@ const TYPE_TIPS: Record<EditorActivityType, string[]> = {
   QUIZ: [
     "Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản.",
     "Câu hỏi được sao lưu (snapshot) tại thời điểm thêm vào đề — sửa ngân hàng sau đó không làm thay đổi đề đã tạo.",
-    "Chỉ đề ở trạng thái nháp (DRAFT) mới được sửa câu hỏi, đổi topic hoặc xóa.",
+    "Chỉ đề ở trạng thái nháp (DRAFT) mới được sửa câu hỏi, đổi chủ đề hoặc xóa.",
     "Khi xuất bản, tổng điểm các câu hỏi được chốt vào sổ điểm nếu bật chấm điểm.",
     "Tắt chấm điểm với bài khảo sát/luyện tập — hệ thống sẽ không tạo cột điểm.",
   ],
@@ -611,7 +611,7 @@ export default function LessonEditor({
 
     const targetMod = moduleId || targetModuleId;
     if (!targetMod) {
-      setSubmitError("Vui lòng chọn topic cho bài tập");
+      setSubmitError("Vui lòng chọn chủ đề cho bài tập");
       return;
     }
 
@@ -848,7 +848,7 @@ export default function LessonEditor({
 
     const targetMod = moduleId || targetModuleId;
     if (!targetMod) {
-      setSubmitError("Vui lòng chọn topic cho đề kiểm tra");
+      setSubmitError("Vui lòng chọn chủ đề cho đề kiểm tra");
       return;
     }
 
@@ -1167,7 +1167,7 @@ export default function LessonEditor({
                   </Field>
 
                   {course && (
-                    <Field label="Topic" required>
+                    <Field label="Chủ đề" required>
                       <select
                         value={targetModuleId}
                         onChange={(e) => {
@@ -1416,7 +1416,7 @@ export default function LessonEditor({
                       </Field>
 
                       {course && (
-                        <Field label="Topic" required>
+                        <Field label="Chủ đề" required>
                           <select
                             value={targetModuleId}
                             onChange={(e) => {
@@ -1628,7 +1628,7 @@ export default function LessonEditor({
                             }}
                             disabled={quizLocked}
                             label="Cho sinh viên xem đáp án sau khi nộp"
-                            hint="Hiển thị đáp án đúng và điểm từng câu sau khi sinh viên hoàn tất lượt làm bài."
+                            hint="Hiển thị đáp án đúng và điểm từng câu sau khi sinh viên nộp bài. Nếu đề cho làm nhiều lượt, đáp án chỉ mở sau lượt cuối hoặc khi đề đóng."
                           />
                         </div>
                       </Field>
@@ -2396,7 +2396,7 @@ export default function LessonEditor({
                     </select>
                   </Field>
                   {!isEdit && course && (
-                    <Field label="Topic">
+                    <Field label="Chủ đề">
                       <select
                         value={targetModuleId}
                         onChange={(e) => setModuleId(e.target.value)}
@@ -2535,7 +2535,7 @@ export default function LessonEditor({
                   <>
                     <p className="text-[12.5px] text-slate-500">
                       {isEdit
-                        ? "Cập nhật bài tập trong topic đã chọn."
+                        ? "Cập nhật bài tập trong chủ đề đã chọn."
                         : "Lưu bài tập vào khóa học. Sinh viên có thể nộp bài khi đến thời gian mở."}
                     </p>
                     <button

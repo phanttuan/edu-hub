@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CourseService } from './course.service.js';
 import { UserRole, UserStatus, CourseStatus, EnrollmentStatus } from '../../generated/prisma/enums.js';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 
 describe('CourseService Real DB Integration Test', () => {
   let prisma: PrismaService;
@@ -143,18 +143,27 @@ describe('CourseService Real DB Integration Test', () => {
     ).rejects.toThrow(ConflictException);
   });
 
-  it('11. Sinh viên bị xóa khỏi khóa học sau đó tham gia lại -> Tái kích hoạt và giữ dữ liệu (BR-EDU-021)', async () => {
+  it('11. Sinh viên bị gỡ không tự vào lại bằng mã; giáo viên khôi phục thì giữ dữ liệu cũ (BR-EDU-021)', async () => {
     // Giả lập giáo viên xóa sinh viên khỏi môn học
     await prisma.enrollment.updateMany({
       where: { courseId: testCourseId, studentId: testStudentId },
       data: { status: EnrollmentStatus.REMOVED, removedAt: new Date() },
     });
 
-    // Sinh viên nhập mã tham gia lại
-    const rejoinResult = await service.joinCourse(testStudentId, testCourseCode);
-    expect(rejoinResult.isReactivated).toBe(true);
-    expect(rejoinResult.enrollment.status).toBe(EnrollmentStatus.ACTIVE);
-    expect(rejoinResult.enrollment.removedAt).toBeNull();
+    // Sinh viên nhập lại mã mời -> bị từ chối
+    await expect(service.joinCourse(testStudentId, testCourseCode)).rejects.toThrow(ForbiddenException);
+
+    // Chủ khóa học thấy sinh viên trong danh sách đã gỡ
+    const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER });
+    expect(members.removedStudents?.some((s) => s.id === testStudentId)).toBe(true);
+
+    // Giáo viên khôi phục -> ACTIVE lại
+    await service.restoreMember(testCourseId, testStudentId);
+    const enrollment = await prisma.enrollment.findFirst({
+      where: { courseId: testCourseId, studentId: testStudentId },
+    });
+    expect(enrollment?.status).toBe(EnrollmentStatus.ACTIVE);
+    expect(enrollment?.removedAt).toBeNull();
 
     // Kiểm tra sinh viên lại xuất hiện trong danh sách môn của mình
     const studentCourses = await service.findStudentCourses(testStudentId, {});

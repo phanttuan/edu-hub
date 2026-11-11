@@ -110,19 +110,19 @@ export default function WorkflowSection() {
       id="how-it-works"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 py-10 sm:py-12 lg:py-14 bg-[#EFF6FF] relative overflow-hidden"
     >
-      {/* Container chuẩn max-w-[1320px] đồng bộ 100% với ProblemSection */}
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      {/* Container chuẩn max-w-[1400px] đồng bộ 100% với ProblemSection */}
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {/* Header cân đối, khoảng cách vừa phải không bị trống */}
-        <div className="text-center max-w-3xl mx-auto mb-6 sm:mb-8">
+        <div className="text-center max-w-3xl min-[1440px]:max-w-4xl! mx-auto mb-6 sm:mb-8 min-[1440px]:mb-12!">
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
-            <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0B132B] tracking-tight leading-tight">
+            <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-tight">
               Từ khóa học đến kết quả,{" "}
               <span className="text-blue-600">tất cả liền mạch</span>
             </h2>
           </ScrollReveal>
 
           <ScrollReveal variant="fade-up" delay={160} duration={800}>
-            <p className="mt-2.5 text-base sm:text-lg text-slate-600">
+            <p className="mt-2.5 text-base sm:text-lg min-[1440px]:text-[19px]! text-slate-600">
               Một quy trình hoàn chỉnh, kết nối tất cả các hoạt động dạy và học.
             </p>
           </ScrollReveal>
@@ -130,7 +130,7 @@ export default function WorkflowSection() {
 
         {/* 7-Step Stepper with Organic Balanced Flow Curve */}
         <div className="overflow-x-auto lg:overflow-visible pt-1 scrollbar-none">
-          <div className="min-w-[1040px] lg:min-w-0 relative h-[250px]">
+          <div className="min-w-[1040px] lg:min-w-0 relative h-[250px] min-[1440px]:[zoom:1.2]!">
             {/* SVG Connecting Flow Curve & Decorative Dots */}
             <svg
               className="absolute inset-0 w-full h-full pointer-events-none"

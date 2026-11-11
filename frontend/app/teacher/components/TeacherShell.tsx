@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import TeacherSidebar from "./TeacherSidebar";
 import TeacherTopbar from "./TeacherTopbar";
-import { teacherProfile } from "@/lib/mock/teacher-dashboard";
+import { DEFAULT_TEACHER_AVATAR } from "@/lib/profile-defaults";
 import type { TeacherProfile } from "@/lib/types/teacher";
 import { fetchUserProfile } from "@/lib/api/user-api";
 import { useSidebar } from "@/lib/context/sidebar-context";
+
+/** Hiển thị tạm trong lúc hồ sơ thật đang tải — không dùng tên giả */
+const PLACEHOLDER_PROFILE: TeacherProfile = { id: "", fullName: "", role: "Giáo viên", avatarUrl: DEFAULT_TEACHER_AVATAR };
 
 /**
  * Shell dùng chung cho mọi trang /teacher/*.
@@ -40,7 +43,7 @@ export default function TeacherShell({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Khởi tạo từ hồ sơ đã tải ở trang trước → tên / avatar không nháy về mặc định khi chuyển trang
-  const [loadedUser, setLoadedUser] = useState<TeacherProfile>(() => cachedTeacherProfile ?? teacherProfile);
+  const [loadedUser, setLoadedUser] = useState<TeacherProfile>(() => cachedTeacherProfile ?? PLACEHOLDER_PROFILE);
   useEffect(() => {
     cachedTeacherProfile = loadedUser;
   }, [loadedUser]);
@@ -54,9 +57,9 @@ export default function TeacherShell({
           const u = JSON.parse(raw);
           setLoadedUser({
             id: u.id ? String(u.id) : "gv-001",
-            fullName: u.fullName || teacherProfile.fullName,
+            fullName: u.fullName || "",
             role: u.role === "TEACHER" ? "Giáo viên" : u.role === "ADMIN" ? "Quản trị viên" : u.role === "STUDENT" ? "Sinh viên" : (u.role || "Giáo viên"),
-            avatarUrl: u.avatarUrl || "/images/teacher.webp",
+            avatarUrl: u.avatarUrl || DEFAULT_TEACHER_AVATAR,
           });
         }
       } catch {}
@@ -67,9 +70,9 @@ export default function TeacherShell({
         if (data) {
           setLoadedUser({
             id: data.id,
-            fullName: data.fullName || teacherProfile.fullName,
+            fullName: data.fullName || "",
             role: data.role === "TEACHER" ? "Giáo viên" : data.role === "ADMIN" ? "Quản trị viên" : data.role === "STUDENT" ? "Sinh viên" : "Giáo viên",
-            avatarUrl: data.avatarUrl || "/images/teacher.webp",
+            avatarUrl: data.avatarUrl || DEFAULT_TEACHER_AVATAR,
           });
         }
       })
@@ -84,7 +87,7 @@ export default function TeacherShell({
           id: detail.id || prev.id,
           fullName: detail.fullName || prev.fullName,
           role: detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : detail.role === "STUDENT" ? "Sinh viên" : (detail.role || prev.role),
-          avatarUrl: detail.avatarUrl || prev.avatarUrl || "/images/teacher.webp",
+          avatarUrl: detail.avatarUrl || prev.avatarUrl || DEFAULT_TEACHER_AVATAR,
         }));
       }
     };
@@ -98,7 +101,7 @@ export default function TeacherShell({
         id: userProfile.id || loadedUser.id,
         fullName: userProfile.fullName,
         role: userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : userProfile.role === "STUDENT" ? "Sinh viên" : (userProfile.role || loadedUser.role),
-        avatarUrl: userProfile.avatarUrl || loadedUser.avatarUrl || "/images/teacher.webp",
+        avatarUrl: userProfile.avatarUrl || loadedUser.avatarUrl || DEFAULT_TEACHER_AVATAR,
       };
     }
     return loadedUser;
@@ -126,7 +129,7 @@ export default function TeacherShell({
           onMenu={() => setSidebarOpen(true)}
           placeholder={searchPlaceholder}
         />
-        <main className={`page-enter mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
+        <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
           {children}
         </main>
       </div>

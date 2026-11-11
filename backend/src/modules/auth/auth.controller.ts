@@ -12,6 +12,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
@@ -60,6 +61,30 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async resendOtp(@Body() dto: ResendOtpDto) {
     return this.authService.resendOtp(dto);
+  }
+
+  /**
+   * Quên mật khẩu — gửi mã OTP đặt lại (luôn trả cùng thông báo, không lộ email nào có tài khoản)
+   * Giới hạn Rate Limit: 3 lần / phút (chống spam email)
+   */
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto);
+  }
+
+  /**
+   * Đặt lại mật khẩu bằng mã OTP; thu hồi mọi phiên đăng nhập cũ
+   * Giới hạn Rate Limit: 10 lần / phút (mỗi mã còn giới hạn 5 lần nhập sai)
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
   }
 
   /**

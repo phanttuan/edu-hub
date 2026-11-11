@@ -86,10 +86,17 @@ export class GradebookService {
 
   /**
    * Xác thực quyền truy cập: TEACHER sở hữu khóa học.
+   * `allowAdminView`: thao tác chỉ đọc (xem sổ điểm, xuất file, lịch sử) — quản trị viên được xem mọi khóa học
+   * nhưng không bao giờ được sửa điểm / trọng số.
    * Tất cả trường hợp khác (TEACHER khác IDOR, STUDENT, hoặc khóa học không tồn tại) đều trả về 404 Not Found.
    */
-  async assertTeacherOwnerOr404(courseId: bigint, viewer: GradebookViewer) {
-    if (viewer.role !== UserRole.TEACHER) {
+  async assertTeacherOwnerOr404(
+    courseId: bigint,
+    viewer: GradebookViewer,
+    { allowAdminView = false }: { allowAdminView?: boolean } = {},
+  ) {
+    const adminViewing = allowAdminView && viewer.role === UserRole.ADMIN;
+    if (viewer.role !== UserRole.TEACHER && !adminViewing) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -104,7 +111,7 @@ export class GradebookService {
       },
     });
 
-    if (!course || course.ownerId !== viewer.id) {
+    if (!course || (!adminViewing && course.ownerId !== viewer.id)) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -142,7 +149,7 @@ export class GradebookService {
 
   /** Lấy cấu hình trọng số điểm của khóa học (mặc định 50.00 / 50.00 nếu chưa tạo) */
   async getGradeConfig(courseId: bigint, viewer: GradebookViewer) {
-    await this.assertTeacherOwnerOr404(courseId, viewer);
+    await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
 
     const config = await this.prisma.gradeConfig.findUnique({
       where: { courseId },
@@ -339,7 +346,7 @@ export class GradebookService {
    * kèm điểm trung bình từng nhóm, điểm tổng kết chuẩn hóa trọng số và trung bình chung của khóa học.
    */
   async getGradebook(courseId: bigint, viewer: GradebookViewer) {
-    const course = await this.assertTeacherOwnerOr404(courseId, viewer);
+    const course = await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
     const { matrix, config } = await this.computeMatrix(courseId);
 
     return {
@@ -363,7 +370,7 @@ export class GradebookService {
     viewer: GradebookViewer,
     format: GradebookExportFormat,
   ): Promise<GradebookExportFile> {
-    const course = await this.assertTeacherOwnerOr404(courseId, viewer);
+    const course = await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
     const { matrix, config } = await this.computeMatrix(courseId);
     const input = {
       course: { name: course.name, courseCode: course.courseCode },
@@ -486,8 +493,10 @@ export class GradebookService {
             gradedBy: viewer.id,
             gradedAt: new Date(),
           },
+          // Lưu lại y nguyên → không đụng gì: nếu vẫn đổi gradingMethod thành MANUAL thì điểm chấm tự động
+          // của đề kiểm tra bị "đóng băng" (các lượt làm sau không còn cập nhật sổ điểm) mà không ai hay
           update: unchanged
-            ? { gradingMethod: GradingMethod.MANUAL, gradedBy: viewer.id }
+            ? {}
             : {
                 score,
                 feedback: cleanFeedback,
@@ -594,7 +603,7 @@ export class GradebookService {
     gradeItemId: bigint,
     studentId: bigint,
   ) {
-    await this.assertTeacherOwnerOr404(courseId, viewer);
+    await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
     const item = await this.prisma.gradeItem.findUnique({
       where: { id: gradeItemId },
       select: { id: true, courseId: true, category: true, maxScore: true },

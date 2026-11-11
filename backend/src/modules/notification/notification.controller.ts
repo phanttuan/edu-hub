@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import { AdminWritable } from '../../common/decorators/admin-writable.decorator.js';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
@@ -15,6 +16,7 @@ import { UpdateNotificationDto } from './dto/update-notification.dto.js';
 const READ_THROTTLE = { default: { limit: 600, ttl: 60_000 } };
 
 /** Thông báo của người dùng đang đăng nhập — mọi vai trò; chỉ thao tác trên thông báo của chính mình */
+@AdminWritable()
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationController {

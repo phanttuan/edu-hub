@@ -20,7 +20,8 @@ export default function GreetingHeader({
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 className="text-[24px] font-extrabold tracking-tight sm:text-[28px]">
-          Xin chào, {name} <span aria-hidden>👋</span>
+          {/* Chưa biết tên (đang tải hồ sơ) → chỉ "Xin chào", không hiện tên mẫu */}
+          Xin chào{name ? `, ${name}` : ""} <span aria-hidden>👋</span>
         </h1>
         <p className="mt-1 text-[14px] text-slate-500">{subtitle}</p>
       </div>
@@ -30,7 +31,8 @@ export default function GreetingHeader({
         </span>
         <span>
           <span className="block text-[12px] text-slate-400">Hôm nay</span>
-          <span className="block text-[14px] font-bold text-slate-900">{dateLabel}</span>
+          {/* min-h giữ chỗ khi ngày chưa có (tính ở trình duyệt) để khối không nhảy */}
+          <span className="block min-h-[21px] text-[14px] font-bold text-slate-900">{dateLabel}</span>
         </span>
       </div>
     </div>

@@ -19,6 +19,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 describe('QuizService', () => {
   let service: QuizService;
   let prisma: {
+    course: { findUnique: ReturnType<typeof vi.fn> };
     quiz: {
       create: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
@@ -108,6 +109,8 @@ describe('QuizService', () => {
 
   beforeEach(() => {
     prisma = {
+      // Khóa học ACTIVE mặc định — test riêng cho ARCHIVED / CLOSED ghi đè
+      course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
       quiz: {
         create: vi.fn(),
         findFirst: vi.fn(),
@@ -251,6 +254,33 @@ describe('QuizService', () => {
 
       expect(prisma.gradeItem.create).not.toHaveBeenCalled();
       expect(result.gradeItemId).toBeNull();
+    });
+
+    it('should sanitize instructions HTML (stored XSS) and store empty result as null', async () => {
+      prisma.quiz.create.mockResolvedValue(baseQuiz);
+      prisma.gradeItem.create.mockResolvedValue({ id: gradeItemId, maxScore: new Prisma.Decimal(0) });
+
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Kiểm tra XSS',
+        instructions: '<p>Đọc kỹ đề</p><script>alert(1)</script><img src=x onerror="alert(2)">',
+        openAt: '2026-11-01T08:00:00.000Z',
+        dueAt: '2026-11-05T23:59:59.000Z',
+      });
+
+      const stored = prisma.quiz.create.mock.calls[0][0].data.instructions as string;
+      expect(stored).toContain('<p>Đọc kỹ đề</p>');
+      expect(stored).not.toMatch(/<script|onerror/i);
+
+      prisma.quiz.create.mockClear();
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Chỉ có script',
+        instructions: '<script>alert(1)</script>',
+        openAt: '2026-11-01T08:00:00.000Z',
+        dueAt: '2026-11-05T23:59:59.000Z',
+      });
+      expect(prisma.quiz.create.mock.calls[0][0].data.instructions).toBeNull();
     });
   });
 
@@ -506,6 +536,18 @@ describe('QuizService', () => {
   });
 
   describe('close', () => {
+    it('should refuse every quiz mutation in an ARCHIVED course', async () => {
+      prisma.course.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+      await expect(service.close(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.publish(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.reopen(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, { questions: [] } as any),
+      ).rejects.toThrow(/lưu trữ/);
+      expect(prisma.quiz.findFirst).not.toHaveBeenCalled();
+    });
+
     it('should throw ConflictException when closing DRAFT quiz', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
         ...baseQuiz,

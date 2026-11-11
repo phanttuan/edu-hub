@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useRouter } from 'next/navigation';
 import { toast } from '@/app/components/common/Toast';
-import { saveAuthSession } from '@/lib/auth';
+import { safeCallbackPath, saveAuthSession } from '@/lib/auth';
 import {
   Sparkles,
   X,
@@ -12,6 +11,7 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ShieldCheck,
+  AlertCircle,
 } from 'lucide-react';
 
 /** Kiểu tối thiểu cho Google Identity Services (chỉ những phần dự án dùng) */
@@ -88,7 +88,6 @@ export function GoogleAuthButton({
   onLoading,
   className = '',
 }: GoogleAuthButtonProps) {
-  const router = useRouter();
   // Chỉ true ở client sau lần render đầu (dùng để bật createPortal)
   const [mounted, setMounted] = useState(false);
   const [, setScriptLoaded] = useState(false);
@@ -99,6 +98,10 @@ export function GoogleAuthButton({
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [selectedRole, setSelectedRole] = useState<'TEACHER' | 'STUDENT'>(role);
   const [pendingToken, setPendingToken] = useState<string>('');
+  // Ô đồng ý điều khoản trong hộp thoại chọn vai trò: không đánh dấu sẵn; `termsError` bật khi bấm hoàn tất mà chưa đánh dấu
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [termsError, setTermsError] = useState(false);
+  const termsRef = useRef<HTMLInputElement>(null);
   const [pendingProfile, setPendingProfile] = useState<GoogleUserProfile | null>(null);
 
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
@@ -185,12 +188,6 @@ export function GoogleAuthButton({
         const isLocalAccount =
           errorMsg.includes('Mật khẩu thông thường') || errorMsg.includes('mật khẩu');
 
-        const isAlreadyRegistered =
-          res.status === 409 ||
-          errorMsg.includes('đã được sử dụng') ||
-          errorMsg.includes('đã được đăng ký') ||
-          errorMsg.includes('đã tồn tại');
-
         const toastTitle =
           mode === 'register'
             ? 'Đăng ký không thành công'
@@ -226,7 +223,7 @@ export function GoogleAuthButton({
         roleLabel = 'Quản trị viên';
       } else if (user?.role === 'TEACHER') {
         targetPath = '/teacher';
-        roleLabel = 'Giảng viên';
+        roleLabel = 'Giáo viên';
       }
 
       toast.flash(
@@ -239,8 +236,8 @@ export function GoogleAuthButton({
       let destination = targetPath;
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        const cb = params.get('callbackUrl');
-        if (cb && cb.startsWith('/')) {
+        const cb = safeCallbackPath(params.get('callbackUrl'));
+        if (cb) {
           destination = cb;
         }
       }
@@ -261,9 +258,19 @@ export function GoogleAuthButton({
 
   // 3. Xử lý khi người dùng bấm nút Google
   const handleButtonClick = () => {
-    // Nếu chưa cấu hình Google Client ID -> Mở modal hướng dẫn
+    // Chưa cấu hình Google Client ID: lập trình viên (bản dev) thấy hướng dẫn cấu hình;
+    // người dùng thật chỉ thấy thông báo tính năng chưa khả dụng, không lộ chi tiết kỹ thuật
     if (!googleClientId) {
-      setShowConfigModal(true);
+      if (process.env.NODE_ENV === 'development') {
+        setShowConfigModal(true);
+      } else {
+        const message =
+          mode === 'login'
+            ? 'Đăng nhập bằng Google hiện chưa khả dụng. Vui lòng đăng nhập bằng email và mật khẩu.'
+            : 'Đăng ký bằng Google hiện chưa khả dụng. Vui lòng đăng ký bằng email và mật khẩu.';
+        toast.error('Chưa hỗ trợ', message);
+        onError?.(message);
+      }
       return;
     }
 
@@ -313,6 +320,8 @@ export function GoogleAuthButton({
               setPendingProfile(profile);
               setSelectedRole(role); // Khởi tạo theo vai trò đã chọn trên trang
               setIsProcessing(false);
+              setAcceptTerms(false);
+              setTermsError(false);
               setShowRoleModal(true);
             } else {
               // Khi Đăng nhập: Gửi thẳng Token lên Backend xác thực
@@ -332,6 +341,12 @@ export function GoogleAuthButton({
   // Xác nhận tạo tài khoản với vai trò đã chọn
   const handleConfirmRegister = async () => {
     if (!pendingToken) return;
+    // Sự đồng ý phải do người dùng chủ động đánh dấu — chưa đánh dấu thì báo ngay tại ô đó và không gửi đi
+    if (!acceptTerms) {
+      setTermsError(true);
+      termsRef.current?.focus();
+      return;
+    }
     await sendTokenToBackend(pendingToken, selectedRole);
   };
 
@@ -455,7 +470,7 @@ export function GoogleAuthButton({
 
             {/* Thẻ chọn vai trò */}
             <div className="grid grid-cols-1 gap-2.5">
-              {/* Thẻ Giảng viên */}
+              {/* Thẻ Giáo viên */}
               <button
                 type="button"
                 onClick={() => setSelectedRole('TEACHER')}
@@ -477,7 +492,7 @@ export function GoogleAuthButton({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">
-                      Giảng viên / Giáo viên
+                      Giáo viên
                     </span>
                     {selectedRole === 'TEACHER' && (
                       <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
@@ -511,7 +526,7 @@ export function GoogleAuthButton({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">
-                      Sinh viên / Sinh viên
+                      Sinh viên
                     </span>
                     {selectedRole === 'STUDENT' && (
                       <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
@@ -526,6 +541,49 @@ export function GoogleAuthButton({
 
             {/* Footer hành động: 2 nút đối xứng toàn chiều rộng, rộng rãi, chuẩn cao cấp */}
             <div className="pt-3 border-t border-slate-100">
+              <div className="mb-3">
+                <label
+                  className={`flex cursor-pointer select-none items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
+                    termsError ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    ref={termsRef}
+                    type="checkbox"
+                    checked={acceptTerms}
+                    onChange={(e) => {
+                      setAcceptTerms(e.target.checked);
+                      if (e.target.checked) setTermsError(false);
+                    }}
+                    aria-invalid={termsError}
+                    aria-describedby={termsError ? 'google-terms-error' : undefined}
+                    className={`mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded text-blue-600 focus:ring-blue-500 ${
+                      termsError ? 'border-rose-400' : 'border-slate-300'
+                    }`}
+                  />
+                  <span className="text-left text-[12.5px] leading-relaxed text-slate-600 sm:text-[13px]">
+                    Tôi đã đọc và đồng ý với{' '}
+                    <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">
+                      Điều khoản sử dụng
+                    </a>{' '}
+                    và{' '}
+                    <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">
+                      Chính sách bảo vệ dữ liệu cá nhân
+                    </a>
+                    .
+                  </span>
+                </label>
+                {termsError && (
+                  <p
+                    id="google-terms-error"
+                    role="alert"
+                    className="mt-1.5 flex items-start gap-1.5 pl-0.5 text-left text-xs leading-snug text-rose-600 animate-fadeIn"
+                  >
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                    <span>Bạn cần đánh dấu vào ô đồng ý ở trên để hoàn tất đăng ký.</span>
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"

@@ -30,6 +30,14 @@ import type {
   RequestWithUser,
   RequestWithCourseContext,
 } from '../../common/interfaces/request-with-user.interface.js';
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
+
+/** `?page=abc` / `?limit=-1` → bỏ qua (dùng mặc định) thay vì NaN lọt xuống Prisma (skip: NaN → 500) */
+function toPositiveInt(value?: string): number | undefined {
+  if (!value || !/^\d+$/.test(value.trim())) return undefined;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
 
 @UseGuards(JwtAuthGuard)
 @Controller('courses')
@@ -71,9 +79,7 @@ export class CourseController {
     const studentId = BigInt(req.user!.id);
     const result = await this.courseService.joinCourse(studentId, dto.courseCode);
     return {
-      message: result.isReactivated
-        ? 'Tham gia lại khóa học thành công. Lịch sử học tập trước đó đã được khôi phục.'
-        : 'Tham gia khóa học thành công',
+      message: 'Tham gia khóa học thành công',
       data: result.course,
     };
   }
@@ -97,8 +103,8 @@ export class CourseController {
     const filter = {
       status,
       search,
-      page: page ? parseInt(page, 10) : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
+      page: toPositiveInt(page),
+      limit: toPositiveInt(limit),
     };
 
     if (userRole === UserRole.TEACHER) {
@@ -193,6 +199,21 @@ export class CourseController {
     const courseId = req.course!.id;
     const requesterId = BigInt(req.user!.id);
     return this.courseService.removeMember(requesterId, courseId, studentId);
+  }
+
+  /**
+   * Khôi phục sinh viên đã bị gỡ (sinh viên bị gỡ không tự tham gia lại bằng mã mời được).
+   * Chỉ giáo viên chủ khóa học (quản trị viên chỉ có quyền xem trong khóa học nên không gọi được).
+   */
+  @Post(':courseId/members/:userId/restore')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CourseOwnerGuard)
+  async restoreMember(
+    @Req() req: RequestWithCourseContext,
+    @Param('userId') userIdParam: string,
+  ) {
+    const studentId = parseBigIntParam(userIdParam, 'Mã người dùng (userId)');
+    return this.courseService.restoreMember(req.course!.id, studentId);
   }
 }
 

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, Suspense, useMemo } from "react";
 import Link from "next/link";
+import FieldError from "../components/common/FieldError";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -48,7 +49,8 @@ function RegisterFormContent() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [acceptTerms, setAcceptTerms] = useState(true);
+  // Không đánh dấu sẵn: sự đồng ý phải do chính người dùng chủ động thể hiện
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   // Trạng thái Lỗi hiển thị
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -143,34 +145,34 @@ function RegisterFormContent() {
     const trimmedEmail = email.trim().toLowerCase();
 
     if (!trimmedName || trimmedName.length < 2) {
-      errors.fullName = "Vui lòng nhập họ và\u00A0tên đầy\u00A0đủ (tối\u00A0thiểu 2\u00A0ký\u00A0tự).";
+      errors.fullName = "Cần ít nhất 2 ký tự";
     }
 
     if (!trimmedEmail) {
-      errors.email = "Vui lòng nhập địa chỉ email.";
+      errors.email = "Chưa nhập email";
     } else {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmedEmail)) {
-        errors.email = "Email không đúng định dạng (vd:\u00A0name@domain.com).";
+        errors.email = "Email chưa đúng định dạng";
       }
     }
 
     if (!password) {
-      errors.password = "Vui lòng nhập mật khẩu.";
+      errors.password = "Chưa nhập mật khẩu";
     } else if (password.length < 8) {
-      errors.password = "Mật khẩu phải có tối\u00A0thiểu 8\u00A0ký\u00A0tự.";
+      errors.password = "Cần tối thiểu 8 ký tự";
     } else if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(password)) {
-      errors.password = "Mật khẩu cần gồm chữ hoa, chữ thường và\u00A0chữ\u00A0số.";
+      errors.password = "Cần chữ hoa, chữ thường và số";
     }
 
     if (!confirmPassword) {
-      errors.confirmPassword = "Vui lòng xác nhận mật khẩu.";
+      errors.confirmPassword = "Chưa nhập lại";
     } else if (password !== confirmPassword) {
-      errors.confirmPassword = "Mật khẩu xác nhận không\u00A0khớp.";
+      errors.confirmPassword = "Không khớp";
     }
 
     if (!acceptTerms) {
-      errors.acceptTerms = "Vui lòng đồng ý Điều khoản dịch vụ để\u00A0tiếp\u00A0tục.";
+      errors.acceptTerms = "Bạn cần đánh dấu vào ô đồng ý ở trên để tiếp tục.";
     }
 
     if (Object.keys(errors).length > 0) {
@@ -382,7 +384,7 @@ function RegisterFormContent() {
       `Tài khoản ${fullName} đã sẵn sàng bắt đầu hành trình.`,
       {
         icon: "register",
-        badge: role === "TEACHER" ? "Giảng viên" : "Sinh viên",
+        badge: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
       },
     );
     router.push(role === "TEACHER" ? "/teacher" : "/student");
@@ -408,7 +410,7 @@ function RegisterFormContent() {
 
       {/* 3. Card Đăng ký căn giữa hoàn hảo (Khoảng cách trên và dưới bằng nhau tuyệt đối) */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-2.5 sm:py-3">
-        <div className="w-full max-w-[800px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-5.5 sm:px-11 sm:py-6.5 transition-all duration-300 overflow-hidden">
+        <div className="w-full max-w-[700px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-6 sm:px-11 sm:py-6.5 transition-all duration-300 overflow-hidden">
           {/* ========================================================================= */}
           {/* GIAO DIỆN BƯỚC 1: FORM ĐIỀN THÔNG TIN ĐĂNG KÝ                           */}
           {/* ========================================================================= */}
@@ -458,44 +460,47 @@ function RegisterFormContent() {
               )}
 
               {/* Chọn vai trò (Giáo viên / Sinh viên) */}
-              <div className="mb-2.5 sm:mb-3">
+              <div className="mb-3.5 sm:mb-4">
                 <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
                   <button
                     type="button"
                     onClick={() => setRole("TEACHER")}
-                    className={`py-1.5 sm:py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "TEACHER"
+                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "TEACHER"
                       ? "bg-white text-blue-600 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                       }`}
                   >
                     <GraduationCap className="w-4 h-4 shrink-0" />
-                    <span>Giảng viên / Giáo viên</span>
+                    <span>Giáo viên</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setRole("STUDENT")}
-                    className={`py-1.5 sm:py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "STUDENT"
+                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "STUDENT"
                       ? "bg-white text-blue-600 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                       }`}
                   >
                     <BookOpenCheck className="w-4 h-4 shrink-0" />
-                    <span>Sinh viên / Sinh viên</span>
+                    <span>Sinh viên</span>
                   </button>
                 </div>
               </div>
 
               {/* Form nhập thông tin */}
-              <form onSubmit={handleRegisterSubmit} noValidate className="space-y-2.5 sm:space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2 sm:gap-y-2.5">
+              <form onSubmit={handleRegisterSubmit} noValidate>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
                   {/* Họ và tên */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="fullname"
-                      className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                    >
-                      Họ và tên
-                    </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="fullname"
+                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
+                      >
+                        Họ và tên
+                      </label>
+                      <FieldError message={fieldErrors.fullName} />
+                    </div>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                         <User className="w-4 h-4" />
@@ -510,28 +515,25 @@ function RegisterFormContent() {
                         }}
                         placeholder={role === "TEACHER" ? "Nguyễn Văn Teacher" : "Nguyễn Thị Student"}
                         autoComplete="name"
-                        className={`w-full pl-10 pr-3.5 py-2 sm:py-2.2 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.fullName
+                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.fullName
                           ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                           : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                           }`}
                       />
                     </div>
-                    {fieldErrors.fullName && (
-                      <p className="text-xs text-rose-600 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                        <span className="[text-wrap:pretty]">{fieldErrors.fullName}</span>
-                      </p>
-                    )}
                   </div>
 
                   {/* Email */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="email"
-                      className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                    >
-                      Email
-                    </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="email"
+                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
+                      >
+                        Email
+                      </label>
+                      <FieldError message={fieldErrors.email} />
+                    </div>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                         <Mail className="w-4 h-4" />
@@ -546,28 +548,39 @@ function RegisterFormContent() {
                         }}
                         placeholder="name@example.com"
                         autoComplete="email"
-                        className={`w-full pl-10 pr-3.5 py-2 sm:py-2.2 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.email
+                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.email
                           ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                           : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                           }`}
                       />
                     </div>
-                    {fieldErrors.email && (
-                      <p className="text-xs text-rose-600 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                        <span className="[text-wrap:pretty]">{fieldErrors.email}</span>
-                      </p>
-                    )}
                   </div>
 
                   {/* Mật khẩu */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="password"
-                      className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                    >
-                      Mật khẩu
-                    </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="password"
+                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
+                      >
+                        Mật khẩu
+                      </label>
+                      {fieldErrors.password ? (
+                        <FieldError message={fieldErrors.password} />
+                      ) : password ? (
+                        <span className="flex items-center gap-1.5" title={`Độ mạnh: ${passwordStrength.label}`}>
+                          <span className="grid h-1.5 w-16 grid-cols-4 gap-0.5">
+                            {[1, 2, 3, 4].map((stepIdx) => (
+                              <span
+                                key={stepIdx}
+                                className={`h-full rounded-full transition-colors ${stepIdx <= passwordStrength.score ? passwordStrength.color : "bg-slate-200"}`}
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500">{passwordStrength.label}</span>
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                         <Lock className="w-4 h-4" />
@@ -582,7 +595,7 @@ function RegisterFormContent() {
                         }}
                         placeholder="Tối thiểu 8 ký tự"
                         autoComplete="new-password"
-                        className={`w-full pl-10 pr-10 py-2 sm:py-2.2 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.password
+                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.password
                           ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                           : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                           }`}
@@ -598,35 +611,19 @@ function RegisterFormContent() {
                       </button>
                     </div>
 
-                    {fieldErrors.password ? (
-                      <p className="text-xs text-rose-600 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                        <span className="[text-wrap:pretty]">{fieldErrors.password}</span>
-                      </p>
-                    ) : password ? (
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <div className="flex-1 grid grid-cols-4 gap-1 h-1.5">
-                          {[1, 2, 3, 4].map((stepIdx) => (
-                            <div
-                              key={stepIdx}
-                              className={`rounded-full h-full transition-colors ${stepIdx <= passwordStrength.score ? passwordStrength.color : "bg-slate-200"
-                                }`}
-                            />
-                          ))}
-                        </div>
-                        <span className="text-[11px] text-slate-500 font-medium shrink-0">{passwordStrength.label}</span>
-                      </div>
-                    ) : null}
                   </div>
 
                   {/* Xác nhận mật khẩu */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="confirm-password"
-                      className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                    >
-                      Xác nhận mật khẩu
-                    </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="confirm-password"
+                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
+                      >
+                        Xác nhận mật khẩu
+                      </label>
+                      <FieldError message={fieldErrors.confirmPassword} />
+                    </div>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                         <Lock className="w-4 h-4" />
@@ -641,7 +638,7 @@ function RegisterFormContent() {
                         }}
                         placeholder="Nhập lại mật khẩu"
                         autoComplete="new-password"
-                        className={`w-full pl-10 pr-10 py-2 sm:py-2.2 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.confirmPassword
+                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.confirmPassword
                           ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                           : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                           }`}
@@ -656,18 +653,16 @@ function RegisterFormContent() {
                         {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
-                    {fieldErrors.confirmPassword && (
-                      <p className="text-xs text-rose-600 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                        <span className="[text-wrap:pretty]">{fieldErrors.confirmPassword}</span>
-                      </p>
-                    )}
                   </div>
                 </div>
 
                 {/* Điều khoản */}
-                <div className="pt-0.5">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                <div className="pt-2.5">
+                  <label
+                    className={`-mx-2.5 flex items-center gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer select-none ring-1 transition-colors ${
+                      fieldErrors.acceptTerms ? "bg-rose-50 ring-rose-200" : "ring-transparent hover:bg-slate-50"
+                    }`}
+                  >
                     <input
                       type="checkbox"
                       checked={acceptTerms}
@@ -675,28 +670,30 @@ function RegisterFormContent() {
                         setAcceptTerms(e.target.checked);
                         handleFieldChange("acceptTerms");
                       }}
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 transition-colors cursor-pointer"
+                      aria-invalid={!!fieldErrors.acceptTerms}
+                      className={`w-4 h-4 shrink-0 rounded text-blue-600 focus:ring-blue-500 transition-colors cursor-pointer ${fieldErrors.acceptTerms ? "border-rose-500" : "border-slate-300"}`}
                     />
-                    <span className="text-xs sm:text-[13px] text-slate-600 leading-normal">
-                      Tôi đồng ý với{" "}
-                      <span className="font-medium text-blue-600 hover:underline">Điều khoản dịch vụ</span>{" "}
+                    <span
+                      className={`text-xs sm:text-[13px] leading-normal ${fieldErrors.acceptTerms ? "text-rose-700" : "text-slate-600"}`}
+                    >
+                      {fieldErrors.acceptTerms ? "Vui lòng đánh dấu để đồng ý với" : "Tôi đã đọc và đồng ý với"}{" "}
+                      <Link href="/terms" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
+                        Điều khoản sử dụng
+                      </Link>{" "}
                       và{" "}
-                      <span className="font-medium text-blue-600 hover:underline">Chính sách quyền riêng tư</span>.
+                      <Link href="/privacy" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
+                        Chính sách bảo vệ dữ liệu cá nhân
+                      </Link>
+                      .
                     </span>
                   </label>
-                  {fieldErrors.acceptTerms && (
-                    <p className="text-xs text-rose-600 mt-1 pl-0.5 flex items-start gap-1.5 leading-snug animate-fadeIn">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
-                      <span className="[text-wrap:pretty]">{fieldErrors.acceptTerms}</span>
-                    </p>
-                  )}
                 </div>
 
                 {/* Nút Đăng ký */}
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-2.2 sm:py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-1.5 active:scale-[0.99]"
+                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
                 >
                   {isLoading ? (
                     <>
@@ -710,7 +707,7 @@ function RegisterFormContent() {
               </form>
 
               {/* Phân cách Hoặc: Sử dụng Flexbox thuần không bị vệt nền trắng */}
-              <div className="flex items-center my-2.5 sm:my-3">
+              <div className="flex items-center my-3">
                 <div className="flex-1 border-t border-slate-200" />
                 <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
                   Hoặc
@@ -735,7 +732,7 @@ function RegisterFormContent() {
               </div>
 
               {/* Chuyển sang Đăng nhập */}
-              <div className="mt-2.5 pt-2 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
+              <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
                 Đã có tài khoản?{" "}
                 <Link
                   href="/login"
@@ -892,7 +889,7 @@ function RegisterFormContent() {
                 <p className="mt-1">
                   với vai trò{" "}
                   <span className="font-semibold text-blue-600">
-                    {role === "TEACHER" ? "Giáo viên / Giảng viên" : "Sinh viên / Sinh viên"}
+                    {role === "TEACHER" ? "Giáo viên" : "Sinh viên"}
                   </span>{" "}
                   đã được kích hoạt thành công trên hệ thống.
                 </p>

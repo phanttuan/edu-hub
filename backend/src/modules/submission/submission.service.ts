@@ -406,8 +406,12 @@ export class SubmissionService {
       throw new ConflictException(BLOCK_MESSAGES[window.reason!]);
     }
 
-    // Xóa submission → cascade xóa bản ghi resource
-    await this.prisma.submission.delete({ where: { id: existing.id } });
+    // Xóa submission → cascade xóa bản ghi resource. Xóa có điều kiện (chưa GRADED): giáo viên chấm xong
+    // ngay giữa lúc kiểm tra ở trên và lệnh xóa thì KHÔNG xóa nữa (tránh còn điểm mà mất bài nộp).
+    const deleted = await this.prisma.submission.deleteMany({
+      where: { id: existing.id, status: { not: SubmissionStatus.GRADED } },
+    });
+    if (deleted.count === 0) throw new ConflictException(BLOCK_MESSAGES.GRADED);
     if (existing.resource) await this.cloudinary.destroy(existing.resource.storageKey);
     return { message: 'Đã loại bỏ bài nộp' };
   }
@@ -503,6 +507,15 @@ export class SubmissionService {
     if (!submission || submission.assignmentId !== assignmentId) {
       throw new NotFoundException('Bài nộp không tồn tại');
     }
+    // Sinh viên đã bị gỡ khỏi khóa: không chấm (danh sách bài nộp cũng chỉ hiện sinh viên đang tham gia;
+    // khôi phục sinh viên trước nếu cần chấm)
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { uk_enrollments_course_student: { courseId, studentId: submission.studentId } },
+      select: { status: true },
+    });
+    if (enrollment?.status !== EnrollmentStatus.ACTIVE) {
+      throw new ConflictException('Sinh viên không còn tham gia khóa học; hãy khôi phục sinh viên trước khi chấm.');
+    }
 
     const maxScore = Number(assignment.maxScore);
     if (!Number.isFinite(dto.score) || dto.score < 0 || dto.score > maxScore) {
@@ -546,41 +559,47 @@ export class SubmissionService {
           gradedBy: teacherId,
           gradedAt: new Date(),
         },
-        update: {
-          score,
-          feedback: cleanFeedback,
-          gradingMethod: GradingMethod.MANUAL,
-          gradedBy: teacherId,
-          gradedAt: new Date(),
-        },
+        // Lưu lại y nguyên → giữ nguyên bản ghi điểm (không đổi thời điểm chấm)
+        update: unchanged
+          ? {}
+          : {
+              score,
+              feedback: cleanFeedback,
+              gradingMethod: GradingMethod.MANUAL,
+              gradedBy: teacherId,
+              gradedAt: new Date(),
+            },
         select: { id: true },
       });
 
-      // Lịch sử điểm: ghi mọi lần chấm / chấm lại để tra cứu
-      const history = await tx.gradeHistory.create({
-        data: {
-          gradeId: saved.id,
-          gradeItemId: gradeItem.id,
-          studentId: submission.studentId,
-          oldScore: existing?.score ?? null,
-          newScore: score,
-          oldFeedback: existing?.feedback ?? null,
-          newFeedback: cleanFeedback,
-          actorType: ActorType.USER,
-          actorId: teacherId,
-          reason: existing ? 'Chấm lại bài nộp' : 'Chấm bài nộp',
-        },
-      });
+      // Lịch sử điểm: ghi mỗi lần điểm / nhận xét THẬT SỰ thay đổi (giống sổ điểm) — bấm Lưu lại y nguyên
+      // không sinh dòng lịch sử "cũ = mới"
+      const history = unchanged
+        ? null
+        : await tx.gradeHistory.create({
+            data: {
+              gradeId: saved.id,
+              gradeItemId: gradeItem.id,
+              studentId: submission.studentId,
+              oldScore: existing?.score ?? null,
+              newScore: score,
+              oldFeedback: existing?.feedback ?? null,
+              newFeedback: cleanFeedback,
+              actorType: ActorType.USER,
+              actorId: teacherId,
+              reason: existing ? 'Chấm lại bài nộp' : 'Chấm bài nộp',
+            },
+          });
 
       await tx.submission.update({
         where: { id: submission.id },
         data: { status: SubmissionStatus.GRADED },
       });
-      return { historyId: history.id, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
+      return { historyId: history?.id ?? null, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
     });
 
     // Điểm hiện cho sinh viên ngay khi lưu → báo cho sinh viên đó (GRADE_POSTED), trừ khi không có gì thay đổi
-    if (!posted.unchanged) await this.notifications?.createMany({
+    if (!posted.unchanged && posted.historyId !== null) await this.notifications?.createMany({
       recipientIds: [submission.studentId],
       courseId,
       ...NotificationMessages.gradePosted({
@@ -678,7 +697,7 @@ export class SubmissionService {
 
     const archive = archiver('zip', { zlib: { level: 6 } });
     const missing: string[] = [];
-    const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim();
+    const safe = safeArchiveName;
     const hasText = (content: string | null) =>
       !!content && (htmlToPlainText(content).length > 0 || /<img\b/i.test(content));
 
@@ -707,7 +726,8 @@ export class SubmissionService {
             expiresInSeconds: 600,
             format: extname(r.fileName).slice(1),
           });
-          const res = await fetch(signed.url);
+          // Một tệp treo không được giữ cả gói zip (và response) vô thời hạn
+          const res = await fetch(signed.url, { signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS) });
           if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
           archive.append(Readable.fromWeb(res.body as never), { name: entry, date: s.submittedAt });
         } catch (error) {
@@ -768,4 +788,17 @@ function buildTextSubmissionHtml(assignmentTitle: string, studentName: string, c
     '</body>',
     '</html>',
   ].join('\n');
+}
+
+/** Thời gian tối đa tải một tệp bài nộp từ Cloudinary khi đóng gói zip */
+const ZIP_FETCH_TIMEOUT_MS = 60_000;
+
+/**
+ * Tên thư mục / tệp an toàn trong gói zip: bỏ ký tự đường dẫn / ký tự Windows cấm, và không để tên
+ * chỉ gồm dấu chấm (".", "..") — khi giải nén, mục "thư-mục/.." trỏ ra ngoài thư mục đích (zip-slip).
+ */
+export function safeArchiveName(s: string): string {
+  const noControl = [...s].filter((ch) => ch.charCodeAt(0) >= 0x20).join('');
+  const cleaned = noControl.replace(/[\\/:*?"<>|]+/g, '-').trim().replace(/^\.+/, '_');
+  return cleaned || '_';
 }

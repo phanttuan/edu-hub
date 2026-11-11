@@ -1,3 +1,5 @@
+import { toStrictNumber } from '../../../common/utils/strict-number.js';
+import { Transform } from 'class-transformer';
 import { IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import {
   FEEDBACK_MAX_LENGTH,
@@ -7,6 +9,7 @@ import {
 /** Body của PUT /courses/:courseId/assignments/:assignmentId/submissions/:submissionId/grade */
 export class GradeSubmissionDto {
   /** Điểm trong khoảng 0..maxScore của bài tập (kiểm tra ở service) */
+  @Transform(toStrictNumber)
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Điểm phải là số (tối đa 2 chữ số thập phân)' })
   @Min(0, { message: 'Điểm không được âm' })
   score!: number;

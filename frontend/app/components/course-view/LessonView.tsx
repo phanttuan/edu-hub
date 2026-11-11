@@ -31,6 +31,7 @@ import { DISPLAY_OPTIONS, LESSON_TYPE_META, fileTypeLabel, formatFileSize } from
 import { formatDate, readingMinutes, withHeadingAnchors } from "@/lib/rich-html";
 import DocumentPreview from "@/components/resource/DocumentPreview";
 import RichContent from "@/components/content/RichContent";
+import { toast } from "@/app/components/common/Toast";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 
@@ -108,10 +109,13 @@ function DownloadButton({ resource, compact }: { resource: ResourceDto; compact?
     <button
       onClick={async () => {
         setBusy(true);
-        await triggerResourceDownload(resource.id, resource.fileName).catch(() => {});
+        await triggerResourceDownload(resource.id, resource.fileName).catch((err) =>
+          toast.error("Không tải được tệp", (err as Error)?.message || "Vui lòng thử lại."),
+        );
         setBusy(false);
       }}
       title={`Tải ${resource.fileName}`}
+      aria-label={`Tải ${resource.fileName}`}
       className={
         compact
           ? "grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
@@ -169,6 +173,9 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
     try {
       await toggleLessonProgress(lessonId, !isCompleted);
       await reload();
+    } catch (err) {
+      // Không báo thì nút quay xong mà không có gì đổi → người học tưởng đã đánh dấu
+      toast.error("Không cập nhật được tiến độ", (err as Error)?.message || "Vui lòng thử lại.");
     } finally {
       setSavingProgress(false);
     }
@@ -176,11 +183,15 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
 
   const downloadAll = async () => {
     setDownloadingAll(true);
+    let failed = 0;
     for (const r of files) {
-      await triggerResourceDownload(r.id, r.fileName).catch(() => {});
+      await triggerResourceDownload(r.id, r.fileName).catch(() => {
+        failed += 1;
+      });
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
     setDownloadingAll(false);
+    if (failed > 0) toast.error("Một số tệp chưa tải được", `${failed} / ${files.length} tệp tải không thành công. Vui lòng thử lại.`);
   };
 
   // ===================== Banner =====================

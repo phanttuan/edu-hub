@@ -29,9 +29,9 @@ export default function RecentNotificationsCard({
   }, []);
 
   return (
-    <section className="rounded-xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5">
+    <section className="rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[16px] font-bold text-slate-900">
+        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight text-slate-900">
           {title}
           {unreadCount > 0 && (
             <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">

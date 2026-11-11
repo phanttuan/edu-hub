@@ -33,6 +33,7 @@ export class CreateQuizDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Hướng dẫn làm bài phải là chuỗi' })
+  @MaxLength(200_000, { message: 'Hướng dẫn làm bài quá dài (tối đa 200.000 ký tự)' })
   instructions?: string;
 
   @IsDateString(

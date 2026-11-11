@@ -58,11 +58,14 @@ export interface CourseMemberDto {
   avatarUrl?: string | null;
   status?: string;
   joinedAt?: string;
+  removedAt?: string | null;
 }
 
 export interface CourseMembersResponse {
   owner: CourseMemberDto | null;
   students: CourseMemberDto[];
+  /** Sinh viên đã bị gỡ — chỉ trả cho chủ khóa học / admin để khôi phục */
+  removedStudents?: CourseMemberDto[];
 }
 
 export function mapCourseDtoToTeacherClass(dto: CourseDto): TeacherClass {
@@ -126,7 +129,7 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
     id: dto.id,
     code: dto.courseCode,
     name: dto.name,
-    teacher: dto.owner?.fullName || 'Giảng viên',
+    teacher: dto.owner?.fullName || 'Giáo viên',
     status,
     memberCount: dto._count?.enrollments ?? 0,
     coverGradient,

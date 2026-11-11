@@ -282,7 +282,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
               // Chia theo ngày như trang Thông báo; tiêu đề nhóm dính ở đầu khi cuộn
               groupByDay(items, now).map(([label, list]) => (
                 <section key={label} aria-label={label}>
-                  <h3 className="sticky top-0 z-[1] bg-white px-3 pb-1 pt-2.5 text-[12.5px] font-bold text-slate-500">
+                  <h3 className="sticky top-0 z-[1] bg-white px-3 pb-1.5 pt-3 text-[12.5px] font-bold text-slate-500">
                     {label}
                   </h3>
                   <ul className="space-y-0.5">

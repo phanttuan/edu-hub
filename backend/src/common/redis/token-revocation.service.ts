@@ -31,14 +31,25 @@ export class TokenRevocationService {
     await this.cache.set(`revoked:tok:${h}`, 1, ttlMs, { localTtlMs: ttlMs });
   }
 
-  /** Mọi token của người dùng phát hành trước thời điểm này đều vô hiệu (đăng xuất khỏi tất cả thiết bị) */
-  async revokeAllBefore(userId: bigint | string, ttlMs: number): Promise<void> {
+  /**
+   * Mọi token của người dùng phát hành trước thời điểm này đều vô hiệu (đăng xuất khỏi tất cả thiết bị,
+   * đặt lại / đổi mật khẩu). Mốc chỉ cần sống lâu hơn access token dài nhất còn lưu hành; mặc định 7 ngày.
+   */
+  async revokeAllBefore(userId: bigint | string, ttlMs: number = 7 * 24 * 60 * 60_000): Promise<void> {
     this.knownGood.clear();
-    await this.cache.set(`revoked:user:${userId}`, Math.floor(Date.now() / 1000), ttlMs, { localTtlMs: ttlMs });
+    // Mốc tính bằng mili-giây: `iat` của JWT chỉ chính xác tới giây, nên đăng nhập lại ngay trong cùng
+    // giây với "đăng xuất mọi thiết bị" từng bị coi là token cũ và bị từ chối.
+    await this.cache.set(`revoked:user:${userId}`, Date.now(), ttlMs, { localTtlMs: ttlMs });
   }
 
-  /** Token đã bị thu hồi? (payload cần `sub` và `iat` như JWT chuẩn) */
-  async isRevoked(token: string, payload: { sub?: unknown; iat?: unknown }): Promise<boolean> {
+  /**
+   * Token đã bị thu hồi? (payload cần `sub` và `iat` như JWT chuẩn; `iatMs` nếu có thì chính xác hơn).
+   * Dùng `iatMs` (claim mili-giây do hệ thống tự thêm) khi có; token cũ chỉ có `iat` (giây).
+   */
+  async isRevoked(
+    token: string,
+    payload: { sub?: unknown; iat?: unknown; iatMs?: unknown },
+  ): Promise<boolean> {
     const h = this.hash(token);
     const okUntil = this.knownGood.get(h);
     if (okUntil && okUntil > Date.now()) return false;
@@ -48,7 +59,7 @@ export class TokenRevocationService {
       payload.sub !== undefined ? this.cache.get<number>(`revoked:user:${payload.sub}`) : Promise.resolve(undefined),
     ]);
     if (byToken !== undefined) return true;
-    if (cutoff !== undefined && typeof payload.iat === 'number' && payload.iat <= cutoff) return true;
+    if (cutoff !== undefined && isIssuedBefore(payload, cutoff)) return true;
 
     this.knownGood.set(h, Date.now() + KNOWN_GOOD_TTL_MS);
     if (this.knownGood.size > 10_000) {
@@ -57,4 +68,16 @@ export class TokenRevocationService {
     }
     return false;
   }
+}
+
+/** Mốc lưu trước bản sửa này tính bằng giây (~1.7e9), mốc mới bằng mili-giây (~1.7e12) */
+const LEGACY_SECONDS_THRESHOLD = 1e11;
+
+/** Token phát hành không muộn hơn mốc thu hồi `cutoff` (mili-giây, hoặc giây với mốc cũ)? */
+export function isIssuedBefore(payload: { iat?: unknown; iatMs?: unknown }, cutoff: number): boolean {
+  const cutoffMs = cutoff < LEGACY_SECONDS_THRESHOLD ? cutoff * 1000 : cutoff;
+  if (typeof payload.iatMs === 'number') return payload.iatMs <= cutoffMs;
+  // Token cũ chỉ có `iat` (giây) → tính từ đầu giây đó (giữ hành vi cũ: cùng giây là bị thu hồi)
+  if (typeof payload.iat === 'number') return payload.iat * 1000 <= cutoffMs;
+  return false;
 }

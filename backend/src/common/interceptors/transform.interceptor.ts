@@ -3,16 +3,21 @@ import {
   NestInterceptor,
   ExecutionContext,
   CallHandler,
+  HttpStatus,
 } from '@nestjs/common';
+import { HTTP_CODE_METADATA } from '@nestjs/common/constants.js';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
+import { Prisma } from '../../generated/prisma/client.js';
 
 /**
- * Hàm đệ quy chuyển đổi tất cả BigInt sang string để JSON.stringify không bị lỗi
+ * Hàm đệ quy chuyển đổi tất cả BigInt sang string để JSON.stringify không bị lỗi.
+ * Prisma Decimal → chuỗi số ("10.50"); nếu duyệt như object thường sẽ ra các trường nội bộ (d, e, s).
  */
-function serializeBigInt(obj: any): any {
+export function serializeBigInt(obj: any): any {
   if (obj === null || obj === undefined) return obj;
   if (typeof obj === 'bigint') return obj.toString();
+  if (Prisma.Decimal.isDecimal(obj)) return obj.toString();
   if (Array.isArray(obj)) return obj.map(serializeBigInt);
   if (typeof obj === 'object' && !(obj instanceof Date)) {
     const newObj: Record<string, any> = {};
@@ -40,8 +45,12 @@ export class TransformInterceptor<T>
     context: ExecutionContext,
     next: CallHandler,
   ): Observable<ApiResponse<T>> {
-    const res = context.switchToHttp().getResponse();
-    const statusCode = res.statusCode || 200;
+    // Nest chỉ đặt mã trạng thái (201 cho POST, hoặc @HttpCode) SAU khi interceptor chạy xong,
+    // nên đọc res.statusCode ở đây luôn ra 200 → tự tính giống cách Nest tính.
+    const req = context.switchToHttp().getRequest<{ method?: string }>();
+    const explicit = Reflect.getMetadata(HTTP_CODE_METADATA, context.getHandler()) as number | undefined;
+    const statusCode =
+      explicit ?? (req?.method === 'POST' ? HttpStatus.CREATED : HttpStatus.OK);
 
     return next.handle().pipe(
       map((raw) => {

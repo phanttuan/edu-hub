@@ -9,6 +9,9 @@ import { invalidateApiCache } from "@/lib/api/http-client";
 import type { UserProfile } from "@/lib/types/user";
 import { useSidebar } from "@/lib/context/sidebar-context";
 
+/** Hồ sơ quản trị đã xác thực, giữ giữa các lần chuyển trang (chỉ tồn tại phía client) → đổi tab không nháy màn hình chờ */
+let cachedAdminProfile: UserProfile | null = null;
+
 export default function AdminShell({
   activeId,
   searchPlaceholder,
@@ -23,25 +26,29 @@ export default function AdminShell({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(() => cachedAdminProfile);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const { collapsed, toggleCollapse } = useSidebar();
   const router = useRouter();
   useEffect(() => {
     let active = true;
-    invalidateApiCache("/users/me");
+    // Lần đầu (chưa có hồ sơ) luôn hỏi máy chủ; các lần đổi tab sau vẫn kiểm tra lại ở nền nhưng không chặn giao diện.
+    // Quyền thật do máy chủ kiểm ở từng API — bước này chỉ để điều hướng người không phải admin ra ngoài.
+    if (!cachedAdminProfile) invalidateApiCache("/users/me");
     fetchUserProfile()
       .then((user) => {
         if (!active) return;
         if (user.role !== "ADMIN") {
+          cachedAdminProfile = null;
           router.replace("/forbidden");
           return;
         }
+        cachedAdminProfile = user;
         setProfile(user);
       })
       .catch(() => {
-        if (active) setError("Không thể xác thực phiên quản trị.");
+        if (active && !cachedAdminProfile) setError("Không thể xác thực phiên quản trị.");
       });
     return () => {
       active = false;

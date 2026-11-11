@@ -27,7 +27,7 @@ export default function CtaBannerSection() {
       </div>
 
       {/* 2. Content Container - Cân đối theo bố cục ảnh mẫu: Sinh viên bên trái, nội dung ở giữa, chữ viết tay bên phải */}
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 w-full relative z-10 py-10 sm:py-12 lg:py-14">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 w-full relative z-10 py-10 sm:py-12 lg:py-14">
         <div className="flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-4">
           
           {/* Spacer cột trái (để lộ rõ hình nhân vật sinh viên đeo balo trong ảnh nền) */}

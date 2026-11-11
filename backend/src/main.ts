@@ -11,6 +11,8 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { CorsIoAdapter } from './common/adapters/cors-io.adapter.js';
+import { createOriginCheckMiddleware } from './common/middleware/origin-check.middleware.js';
+import { flattenValidationErrors } from './common/utils/validation-errors.js';
 import { REDIS_CLIENT } from './common/redis/redis.constants.js';
 import type { Redis } from 'ioredis';
 
@@ -85,6 +87,10 @@ async function bootstrap() {
     exposedHeaders: ['Content-Disposition', 'X-Submission-Files'],
   });
 
+  // 6a. Chống CSRF: request thay đổi dữ liệu từ trình duyệt phải đến từ origin trong CORS_ORIGINS
+  //     (CORS không chặn được form POST / simple request, còn cookie SameSite=None vẫn được gửi kèm)
+  app.use(createOriginCheckMiddleware(corsOrigins));
+
   // 6b. WebSocket (Socket.IO) cho thông báo realtime: cùng origin CORS, cho gửi cookie để xác thực;
   //     có REDIS_URL thì dùng Redis adapter để nhiều instance cùng phát được thông báo
   const redis = app.get<Redis | null>(REDIS_CLIENT, { strict: false });
@@ -104,18 +110,11 @@ async function bootstrap() {
       transformOptions: {
         enableImplicitConversion: true,
       },
-      exceptionFactory: (validationErrors = []) => {
-        const errors: Record<string, string> = {};
-        for (const err of validationErrors) {
-          if (err.constraints) {
-            errors[err.property] = Object.values(err.constraints)[0];
-          }
-        }
-        return new BadRequestException({
+      exceptionFactory: (validationErrors = []) =>
+        new BadRequestException({
           message: 'Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.',
-          errors,
-        });
-      },
+          errors: flattenValidationErrors(validationErrors),
+        }),
     }),
   );
 

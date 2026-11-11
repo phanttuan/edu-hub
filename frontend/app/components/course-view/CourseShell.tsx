@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, CheckSquare, ChevronDown, ClipboardList, Clock, EyeOff, ListTree, Plus, X, type LucideIcon } from "lucide-react";
 import type { CourseContentDto, LessonDto, ModuleDto } from "@/lib/types/learning-content";
@@ -130,7 +131,7 @@ export function useCurrentUser(role: CourseRole) {
     () =>
       cachedCourseUser ?? {
         id: role === "TEACHER" ? "gv-001" : "st-001",
-        fullName: role === "TEACHER" ? "Giảng viên" : "Sinh viên",
+        fullName: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
         role: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
         avatarUrl: fallbackAvatar,
       }
@@ -203,6 +204,8 @@ export default function CourseShell({
   const router = useRouter();
   const currentUser = useCurrentUser(role);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  useFocusTrap(drawerRef, drawerOpen, () => setDrawerOpen(false));
   const [localSearch, setLocalSearch] = useState("");
   // Topic đã thu gọn trong mục lục (mặc định mở hết)
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
@@ -282,8 +285,11 @@ export default function CourseShell({
 
       {/* Nút tròn mở mục lục */}
       <button
+        type="button"
         onClick={() => setDrawerOpen(true)}
         aria-label="Mở mục lục khóa học"
+        aria-expanded={drawerOpen}
+        aria-controls="course-outline-drawer"
         title="Mục lục khóa học"
         className="fixed left-3 top-20 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-md transition-all duration-200 hover:scale-105 hover:border-[#0f6cbf] hover:text-[#0f6cbf] active:scale-95"
       >
@@ -297,7 +303,14 @@ export default function CourseShell({
         />
       )}
       <aside
-        className={`fixed left-0 top-0 z-50 flex h-full w-[330px] flex-col border-r border-slate-200 bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
+        ref={drawerRef}
+        id="course-outline-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mục lục khóa học"
+        // Đang đóng: nằm ngoài màn hình nên phải loại khỏi thứ tự Tab và trình đọc màn hình
+        inert={!drawerOpen}
+        className={`fixed left-0 top-0 z-50 flex h-full w-[330px] max-w-[88vw] flex-col border-r border-slate-200 bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -307,8 +320,9 @@ export default function CourseShell({
             <span className="truncate">{course?.name || "Mục lục khóa học"}</span>
           </div>
           <button
+            type="button"
             onClick={() => setDrawerOpen(false)}
-            aria-label="Đóng"
+            aria-label="Đóng mục lục"
             className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
@@ -334,7 +348,7 @@ export default function CourseShell({
                       type="button"
                       onClick={() => setCollapsedModules((prev) => ({ ...prev, [m.id]: !isCollapsed }))}
                       aria-expanded={!isCollapsed}
-                      aria-label={isCollapsed ? "Mở rộng topic" : "Thu gọn topic"}
+                      aria-label={isCollapsed ? "Mở rộng chủ đề" : "Thu gọn chủ đề"}
                       disabled={!hasLessons}
                       className={`grid h-6 w-6 shrink-0 place-items-center rounded-md transition ${
                         isSelected ? "text-white hover:bg-white/20" : "text-slate-400 hover:bg-slate-200"
@@ -397,7 +411,7 @@ export default function CourseShell({
               }}
               className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-blue-50/50 py-2.5 text-[13px] font-bold text-[#0f6cbf] transition hover:bg-blue-50"
             >
-              <Plus className="h-4 w-4" /> Thêm topic mới
+              <Plus className="h-4 w-4" /> Thêm chủ đề mới
             </button>
           </div>
         )}

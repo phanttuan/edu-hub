@@ -65,6 +65,8 @@ export function scoreToneClass(score?: string | number | null, max?: string | nu
 
 /** Tỉ lệ điểm 0..1 dùng để tô màu */
 export function scoreRatio(score?: string | number | null, max?: string | number | null): number | null {
+  // Chưa có điểm: Number(null) === 0 sẽ bị tô màu như điểm 0 → trả null
+  if (score === null || score === undefined || score === '') return null;
   const s = Number(score);
   const m = Number(max);
   if (!Number.isFinite(s) || !Number.isFinite(m) || m <= 0) return null;

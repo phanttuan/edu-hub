@@ -206,7 +206,7 @@ function Content({
                       <thead>
                         <tr className="border-b text-slate-500">
                           <th className="p-3">Khóa học</th>
-                          <th className="p-3">Giảng viên / Sinh viên</th>
+                          <th className="p-3">Giáo viên / Sinh viên</th>
                           <th className="p-3">Trạng thái</th>
                           <th className="p-3 text-right">Thao tác</th>
                         </tr>
@@ -328,7 +328,7 @@ function Content({
                 <div className="grid gap-3 rounded-xl border border-slate-200 p-4 text-sm">
                   <div>
                     <p className="mb-1 text-xs text-slate-500">
-                      Giảng viên phụ trách
+                      Giáo viên phụ trách
                     </p>
                     <p className="font-semibold">{detail.owner?.fullName}</p>
                     <p className="break-words text-xs text-slate-500">

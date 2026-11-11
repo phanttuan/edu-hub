@@ -10,5 +10,6 @@ export class CreateAnnouncementDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(200_000, { message: 'Nội dung quá dài (tối đa 200.000 ký tự)' })
   content!: string;
 }

@@ -9,6 +9,7 @@ import {
 import { NotificationService } from '../notification/notification.service.js';
 import { NotificationMessages } from '../notification/notification-messages.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { assertCourseWritable } from '../../common/utils/course-writable.js';
 import {
   ActivityStatus,
   EnrollmentStatus,
@@ -57,6 +58,7 @@ export class AssignmentService {
     courseId: bigint,
     dto: CreateAssignmentDto,
   ) {
+    await assertCourseWritable(this.prisma, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
 
@@ -266,6 +268,7 @@ export class AssignmentService {
     assignmentId: bigint,
     dto: UpdateAssignmentDto,
   ) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
     });
@@ -348,7 +351,8 @@ export class AssignmentService {
       );
     }
 
-    // Gia hạn / rút hạn nộp → tính lại cờ "nộp trễ" của các bài đã nộp theo hạn mới
+    // Đổi hạn nộp: gia hạn → bài nộp trong hạn mới hết bị tính trễ; rút hạn → KHÔNG phạt hồi tố
+    // (bài đã nộp đúng hạn theo hạn lúc nộp vẫn là đúng hạn; chỉ bài nộp sau thời điểm này mới theo hạn mới)
     const newDueAt = dto.dueAt !== undefined ? new Date(dto.dueAt) : null;
     const dueAtChanged =
       newDueAt !== null && newDueAt.getTime() !== existing.dueAt.getTime();
@@ -385,11 +389,7 @@ export class AssignmentService {
         }
 
         if (dueAtChanged && newDueAt) {
-          // isLate = submittedAt > dueAt mới (cả hai chiều: gia hạn → hết trễ, rút hạn → thành trễ)
-          await tx.submission.updateMany({
-            where: { assignmentId, submittedAt: { gt: newDueAt }, isLate: false },
-            data: { isLate: true },
-          });
+          // Chỉ gỡ cờ trễ (có lợi cho sinh viên); cờ "đúng hạn" đã chốt lúc nộp thì giữ nguyên
           await tx.submission.updateMany({
             where: { assignmentId, submittedAt: { lte: newDueAt }, isLate: true },
             data: { isLate: false },
@@ -429,6 +429,7 @@ export class AssignmentService {
    * Xuất bản bài tập (DRAFT -> PUBLISHED)
    */
   async publish(courseId: bigint, assignmentId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
     });
@@ -470,6 +471,7 @@ export class AssignmentService {
    * Đóng bài tập (PUBLISHED -> CLOSED)
    */
   async close(courseId: bigint, assignmentId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
     });

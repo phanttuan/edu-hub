@@ -23,6 +23,7 @@ describe('CourseService', () => {
     };
     enrollment: {
       findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
     };
@@ -42,6 +43,7 @@ describe('CourseService', () => {
       },
       enrollment: {
         findUnique: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
         update: vi.fn(),
       },
@@ -311,6 +313,7 @@ describe('CourseService', () => {
 
       const result = await service.findMembers(courseId, { id: 10n, role: UserRole.TEACHER });
 
+      expect(result.removedStudents).toEqual([]);
       expect(result.owner).toEqual(owner);
       expect(result.students).toEqual([
         { id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
@@ -503,41 +506,23 @@ describe('CourseService', () => {
       );
     });
 
-    it('should reactivate enrollment if student was previously REMOVED', async () => {
-      const mockCourse = {
+    it('should NOT let a REMOVED student rejoin with the invite code', async () => {
+      prisma.course.findUnique.mockResolvedValue({
         id: 1n,
         courseCode: 'CODE1234',
         status: CourseStatus.ACTIVE,
-      };
-      const existingEnrollment = {
+      });
+      prisma.enrollment.findUnique.mockResolvedValue({
         id: 100n,
         courseId: 1n,
         studentId,
         status: EnrollmentStatus.REMOVED,
         removedAt: new Date(),
-      };
-      const updatedEnrollment = {
-        ...existingEnrollment,
-        status: EnrollmentStatus.ACTIVE,
-        removedAt: null,
-      };
-
-      prisma.course.findUnique.mockResolvedValue(mockCourse);
-      prisma.enrollment.findUnique.mockResolvedValue(existingEnrollment);
-      prisma.enrollment.update.mockResolvedValue(updatedEnrollment);
-
-      const result = await service.joinCourse(studentId, courseCode);
-
-      expect(prisma.enrollment.update).toHaveBeenCalledWith({
-        where: { id: 100n },
-        data: expect.objectContaining({
-          status: EnrollmentStatus.ACTIVE,
-          removedAt: null,
-        }),
       });
-      expect(result.isReactivated).toBe(true);
-      expect(result.course).toEqual(mockCourse);
-      expect(result.enrollment).toEqual(updatedEnrollment);
+
+      await expect(service.joinCourse(studentId, courseCode)).rejects.toThrow(ForbiddenException);
+      expect(prisma.enrollment.update).not.toHaveBeenCalled();
+      expect(prisma.enrollment.create).not.toHaveBeenCalled();
     });
 
     it('should create new enrollment when student joins for the first time', async () => {

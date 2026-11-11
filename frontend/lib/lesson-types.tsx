@@ -49,7 +49,7 @@ export const CHOOSER_ITEMS: ChooserItem[] = [
     type: null,
     category: "activity",
     label: "Diễn đàn",
-    summary: "Trao đổi, thảo luận không đồng bộ giữa giảng viên và sinh viên.",
+    summary: "Trao đổi, thảo luận không đồng bộ giữa giáo viên và sinh viên.",
     icon: MessagesSquare,
     iconClass: "bg-violet-50 text-violet-600",
   },

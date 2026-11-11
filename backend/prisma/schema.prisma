@@ -208,6 +208,7 @@ model Course {
   taggedPersonalEvents CalendarEvent[] @relation("PersonalTaggedCalendarEvents")
   notifications        Notification[]
 
+  @@index([ownerId], map: "idx_courses_owner_id")
   @@map("courses")
 }
 
@@ -223,6 +224,7 @@ model Enrollment {
   student User   @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
   @@unique([courseId, studentId], name: "uk_enrollments_course_student")
+  @@index([studentId], map: "idx_enrollments_student_id")
   @@map("enrollments")
 }
 
@@ -286,6 +288,7 @@ model LessonProgress {
   student User   @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
   @@unique([lessonId, studentId], name: "uk_lesson_progress_lesson_student")
+  @@index([studentId], map: "idx_lesson_progress_student_id")
   @@map("lesson_progress")
 }
 
@@ -305,6 +308,7 @@ model Resource {
   submission Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   uploader   User        @relation("ResourceUploader", fields: [uploadedBy], references: [id], onDelete: Restrict)
 
+  @@index([lessonId], map: "idx_resources_lesson_id")
   @@map("resources")
 }
 
@@ -340,6 +344,8 @@ model Assignment {
   gradeItem      GradeItem?
   calendarEvents CalendarEvent[] @relation("AssignmentCalendarEvents")
 
+  @@index([courseId], map: "idx_assignments_course_id")
+  @@index([moduleId], map: "idx_assignments_module_id")
   @@map("assignments")
 }
 
@@ -378,6 +384,7 @@ model GradeItem {
   grades         Grade[]
   gradeHistories GradeHistory[]
 
+  @@index([courseId], map: "idx_grade_items_course_id")
   @@map("grade_items")
 }
 
@@ -525,6 +532,8 @@ model Quiz {
   gradeItem      GradeItem?
   calendarEvents CalendarEvent[] @relation("QuizCalendarEvents")
 
+  @@index([courseId], map: "idx_quizzes_course_id")
+  @@index([moduleId], map: "idx_quizzes_module_id")
   @@map("quizzes")
 }
 
@@ -565,6 +574,7 @@ model QuizAttempt {
   attemptQuestions AttemptQuestion[]
 
   @@unique([quizId, studentId, attemptNumber], name: "uk_quiz_attempts_quiz_student_attempt")
+  @@index([status, deadlineAt], map: "idx_quiz_attempts_status_deadline")
   @@map("quiz_attempts")
 }
 
@@ -627,6 +637,7 @@ model Announcement {
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
   author User   @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Restrict)
 
+  @@index([courseId], map: "idx_announcements_course_id")
   @@map("announcements")
 }
 
@@ -707,6 +718,7 @@ model AuditLog {
 
   actor User? @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  @@index([occurredAt], map: "idx_audit_logs_occurred_at")
   @@map("audit_logs")
 }
 

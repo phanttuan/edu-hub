@@ -164,10 +164,13 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                   <div className="grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-500">
                     <EyeOff className="h-7 w-7" />
                   </div>
-                  <p className="mt-4 text-[16px] font-bold text-slate-900">Chi tiết bài làm được ẩn</p>
+                  <p className="mt-4 text-[16px] font-bold text-slate-900">
+                    {result.answersPending ? "Đáp án sẽ hiện sau lượt làm cuối" : "Chi tiết bài làm được ẩn"}
+                  </p>
                   <p className="mt-1 max-w-md text-[13.5px] text-slate-500">
-                    Giáo viên không cho xem lại đáp án của đề này, nên chỉ hiển thị điểm số và số câu đúng. Câu hỏi và lựa chọn bạn đã
-                    chọn không được hiển thị.
+                    {result.answersPending
+                      ? "Bạn vẫn còn lượt làm bài, nên lúc này chỉ hiển thị điểm số và số câu đúng. Đáp án và chi tiết từng câu sẽ mở khi bạn dùng hết số lượt hoặc khi đề đóng."
+                      : "Giáo viên không cho xem lại đáp án của đề này, nên chỉ hiển thị điểm số và số câu đúng. Câu hỏi và lựa chọn bạn đã chọn không được hiển thị."}
                   </p>
                 </div>
               )}

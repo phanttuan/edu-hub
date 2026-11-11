@@ -64,11 +64,11 @@ export default function RolesSection() {
       id="roles"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 pt-10 sm:pt-12 lg:pt-14 pb-16 sm:pb-20 lg:pb-24 bg-[#EFF6FF] relative overflow-hidden"
     >
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Top Header: Dòng chữ kiểu nằm ngang giữa 2 dòng tiêu đề */}
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-12 sm:mb-14 gap-4">
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
-            <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0B132B] tracking-tight leading-[1.18]">
+            <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-[1.18]">
               Cùng nhau tạo nên <br className="hidden sm:inline" />
               <span className="text-blue-600">một môi trường học tập tốt hơn</span>
             </h2>
@@ -83,8 +83,8 @@ export default function RolesSection() {
           </ScrollReveal>
         </div>
 
-        {/* Roles Layout: 3 Parts trải rộng vừa vặn toàn bộ container max-w-[1320px] */}
-        <div className="flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-6 xl:gap-8">
+        {/* Roles Layout: 3 Parts trải rộng vừa vặn toàn bộ container max-w-[1400px] */}
+        <div className="flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-6 xl:gap-8 min-[1440px]:[zoom:1.07]!">
           {/* Column 1: Role Switcher Tabs - Kích thước gọn gàng, hiệu ứng chuyển đổi mượt mà */}
           <div className="w-full lg:w-[260px] xl:w-[275px] shrink-0 flex flex-col gap-3.5">
             <ScrollReveal variant="slide-left" delay={80} duration={800}>

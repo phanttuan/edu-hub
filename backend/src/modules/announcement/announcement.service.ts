@@ -62,10 +62,10 @@ export class AnnouncementService {
     courseId: bigint,
     write = false,
   ) {
-    if (
-      viewer.role !== UserRole.TEACHER &&
-      (write || viewer.role !== UserRole.STUDENT)
-    ) {
+    // Đọc: giáo viên phụ trách, sinh viên đang tham gia, quản trị viên (chỉ xem). Ghi: chỉ giáo viên phụ trách.
+    const canRead =
+      viewer.role === UserRole.STUDENT || viewer.role === UserRole.ADMIN;
+    if (viewer.role !== UserRole.TEACHER && (write || !canRead)) {
       throw new ForbiddenException(
         'Bạn không có quyền truy cập thông báo khóa học',
       );
@@ -74,6 +74,7 @@ export class AnnouncementService {
       where: { id: courseId },
     });
     if (!course) throw new NotFoundException('Khóa học không tồn tại');
+    if (viewer.role === UserRole.ADMIN) return course;
     if (viewer.role === UserRole.TEACHER) {
       if (course.ownerId !== viewer.id)
         throw new ForbiddenException(
@@ -172,6 +173,8 @@ export class AnnouncementService {
       where: { courseId, status: AnnouncementStatus.ACTIVE },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: includeAuthor,
+      // Bảng tin hiển thị các thông báo mới nhất; trần này chặn khóa học lâu năm kéo cả nghìn bản ghi
+      take: 300,
     });
   }
 

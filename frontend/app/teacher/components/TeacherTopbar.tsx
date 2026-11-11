@@ -10,7 +10,7 @@ import type { NotificationAudience } from "@/lib/types/notification";
 import NotificationBell from "@/app/components/notifications/NotificationBell";
 
 const DEFAULT_MENU = [
-  { label: "Cài đặt", href: "/teacher/settings" },
+  { label: "Hồ sơ cá nhân", href: "/teacher/profile" },
   { label: "Đăng xuất", href: "/login" },
 ];
 
@@ -95,6 +95,7 @@ export default function TeacherTopbar({
         <div className="relative w-full min-w-0 max-w-[560px]">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
           <input
+            aria-label={placeholder || "Tìm kiếm"}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={placeholder}
@@ -153,6 +154,8 @@ export default function TeacherTopbar({
                       type="button"
                       onClick={async () => {
                         await logoutUser();
+                        // Tải lại toàn trang (không dùng router): xóa sạch state trong bộ nhớ của phiên cũ (thông báo, cache API)
+                        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                         window.location.href = "/login";
                       }}
                       className="w-full text-left block px-4 py-2.5 text-sm text-red-600 transition hover:bg-red-50 cursor-pointer"

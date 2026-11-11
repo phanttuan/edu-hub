@@ -18,6 +18,7 @@ import {
   triggerResourceDownload,
 } from '@/lib/api/resource-api';
 import { toast } from '@/app/components/common/Toast';
+import { sanitizeSheetHtml } from '@/lib/sanitize-sheet-html';
 import type { ResourcePreviewResponse } from '@/lib/types/resource';
 
 interface DocumentPreviewProps {
@@ -254,15 +255,19 @@ export default function DocumentPreview({
 
         const first = names[0] ?? '';
         setActiveSheet(first);
+        // Tệp do người dùng tải lên → HTML sinh ra phải làm sạch (liên kết javascript:, HTML trong ô)
         setSheetHtml(
           first && workbook.Sheets[first]
-            ? XLSX.utils.sheet_to_html(workbook.Sheets[first], { id: 'spreadsheet-table', editable: false })
+            ? sanitizeSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[first], { editable: false }))
             : '',
         );
       } catch {
         if (!isMounted) return;
         workbookRef.current = null;
-        setSheetHtml('');
+        // Không đọc được bảng tính → báo rõ thay vì để khung xem trước trắng trơn
+        setSheetHtml(
+          '<p style="padding:16px;color:#92400e">Không đọc được bảng tính này. Hãy tải tệp xuống để xem.</p>',
+        );
       }
     }
 
@@ -280,9 +285,7 @@ export default function DocumentPreview({
     let isMounted = true;
     import('xlsx').then((XLSX) => {
       if (!isMounted) return;
-      setSheetHtml(
-        XLSX.utils.sheet_to_html(workbook.Sheets[activeSheet], { id: 'spreadsheet-table', editable: false }),
-      );
+      setSheetHtml(sanitizeSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[activeSheet], { editable: false })));
     });
     return () => {
       isMounted = false;

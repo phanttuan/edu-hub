@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { AdminWritable } from '../../common/decorators/admin-writable.decorator.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
 import { CalendarService } from './calendar.service.js';
 import { CreateCalendarEventDto } from './dto/create-calendar-event.dto.js';
@@ -30,6 +31,7 @@ function parseEventId(raw: string): bigint {
   return BigInt(trimmed);
 }
 
+@AdminWritable()
 @UseGuards(JwtAuthGuard)
 @Controller('calendar-events')
 export class CalendarController {

@@ -26,6 +26,12 @@ describe('UserService', () => {
         findUnique: vi.fn(),
         update: vi.fn(),
       },
+      refreshToken: {
+        findUnique: vi.fn(),
+        updateMany: vi.fn(),
+      },
+      // Dạng mảng: các câu lệnh đã được tạo sẵn (mock trả về promise) → chờ tất cả
+      $transaction: vi.fn((ops: unknown[]) => Promise.all(ops)),
     };
     // Cloudinary / upload chỉ dùng cho ảnh đại diện — không cần trong các test này
     service = new UserService(mockPrisma, {} as any, {} as any);
@@ -75,6 +81,83 @@ describe('UserService', () => {
 
       expect(result.message).toBe('Đổi mật khẩu thành công');
       expect(mockPrisma.user.update).toHaveBeenCalled();
+      // Không xác định được phiên hiện tại → thu hồi mọi phiên
+      expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), revoked: false },
+        data: { revoked: true },
+      });
+    });
+
+    it('should invalidate outstanding access tokens and drop sockets after changing password', async () => {
+      const revocation = { revokeAllBefore: vi.fn().mockResolvedValue(undefined) };
+      const notifications = { disconnectUser: vi.fn() };
+      service = new UserService(mockPrisma, {} as any, {} as any, revocation as any, notifications as any);
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+
+      await service.changePassword(BigInt(1), {
+        currentPassword: 'oldPassword123',
+        newPassword: 'newSecretPassword456',
+      });
+
+      // Refresh token bị thu hồi trong DB là chưa đủ: access token đã phát còn hạn tới 15 phút
+      expect(revocation.revokeAllBefore).toHaveBeenCalledWith(BigInt(1));
+      expect(notifications.disconnectUser).toHaveBeenCalledWith(BigInt(1));
+    });
+
+    it('should not touch tokens when the current password is wrong', async () => {
+      const revocation = { revokeAllBefore: vi.fn() };
+      service = new UserService(mockPrisma, {} as any, {} as any, revocation as any);
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+
+      await expect(
+        service.changePassword(BigInt(1), { currentPassword: 'wrong', newPassword: 'newSecretPassword456' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(revocation.revokeAllBefore).not.toHaveBeenCalled();
+    });
+
+    it('should revoke every other session but keep the current device session', async () => {
+      const refreshToken = `h.${Buffer.from(JSON.stringify({ sub: '1', jti: '42' })).toString('base64url')}.sig`;
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+      mockPrisma.refreshToken.findUnique.mockResolvedValue({
+        id: BigInt(42),
+        userId: BigInt(1),
+        revoked: false,
+        tokenHash: await bcrypt.hash(refreshToken, 4),
+      });
+
+      await service.changePassword(
+        BigInt(1),
+        { currentPassword: 'oldPassword123', newPassword: 'newSecretPassword456' },
+        refreshToken,
+      );
+
+      expect(mockPrisma.$transaction).toHaveBeenCalledOnce();
+      expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), revoked: false, id: { not: BigInt(42) } },
+        data: { revoked: true },
+      });
+    });
+
+    it('should not spare a session whose token does not match the stored hash (forged jti)', async () => {
+      const forged = `h.${Buffer.from(JSON.stringify({ jti: '42' })).toString('base64url')}.sig`;
+      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
+      mockPrisma.refreshToken.findUnique.mockResolvedValue({
+        id: BigInt(42),
+        userId: BigInt(1),
+        revoked: false,
+        tokenHash: await bcrypt.hash('the-real-token', 4),
+      });
+
+      await service.changePassword(
+        BigInt(1),
+        { currentPassword: 'oldPassword123', newPassword: 'newSecretPassword456' },
+        forged,
+      );
+
+      expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), revoked: false },
+        data: { revoked: true },
+      });
     });
 
     it('should reject change password for Google OAuth accounts with a clear message', async () => {

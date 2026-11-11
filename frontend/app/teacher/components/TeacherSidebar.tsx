@@ -12,7 +12,6 @@ import {
   ChevronRight,
   ClipboardList,
   FileText,
-  GraduationCap,
   Home,
   NotebookPen,
   Users,
@@ -22,7 +21,7 @@ import {
 import { useState } from "react";
 import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 import type { SidebarItem } from "@/lib/types/teacher";
-import { teacherSidebarNav } from "@/lib/mock/teacher-dashboard";
+import { teacherSidebarNav } from "./teacher-nav";
 
 const ICON_MAP: Record<SidebarItem["icon"], LucideIcon> = {
   home: Home,

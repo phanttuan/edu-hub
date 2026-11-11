@@ -19,6 +19,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
@@ -31,9 +32,14 @@ export interface TokenPayload {
   email: string;
   fullName: string;
   role: UserRole;
+  /** Thời điểm phát hành (mili-giây) — `iat` chỉ tới giây, không đủ để so với mốc "đăng xuất mọi thiết bị" */
+  iatMs?: number;
 }
 
 const DEFAULT_ACCESS_EXPIRES_IN = '15m';
+
+/** Hash bcrypt (cost 10) của một chuỗi ngẫu nhiên — chỉ dùng để cân bằng thời gian khi email không tồn tại */
+const DUMMY_PASSWORD_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8.ZQ9nOq5qGEZ2u5Yc4mWzv8ARzZ1a';
 const DEFAULT_REFRESH_EXPIRES_IN = '7d';
 /** Số phiên đăng nhập (refresh token) tối đa còn hiệu lực của một người dùng; phiên cũ nhất bị loại */
 const MAX_ACTIVE_SESSIONS = 10;
@@ -268,6 +274,212 @@ export class AuthService {
   }
 
   /**
+   * Kiểm tra mã OTP người dùng nhập (dùng chung cho xác thực đăng ký và đặt lại mật khẩu):
+   * đang bị khóa → 403; hết hạn → 400; giữ chỗ lượt thử nguyên tử rồi so bcrypt; sai đủ số lần → khóa 15 phút.
+   * Chỉ trả về khi mã đúng — người gọi tự đánh dấu OTP đã dùng (consumedAt) trong transaction của mình.
+   */
+  private async checkOtpCode(
+    otpRecord: { id: bigint; otpHash: string; maxAttempts: number; expiresAt: Date; blockedUntil: Date | null },
+    code: string,
+    now: Date,
+  ): Promise<void> {
+    // 1. Kiểm tra block do sai quá số lần quy định
+    if (otpRecord.blockedUntil && otpRecord.blockedUntil > now) {
+      const remainingMinutes = Math.ceil(
+        (otpRecord.blockedUntil.getTime() - now.getTime()) / 60000,
+      );
+      throw new ForbiddenException(
+        `Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng đợi ${remainingMinutes} phút trước khi thử lại.`,
+      );
+    }
+
+    // 2. Kiểm tra hạn mã OTP
+    if (otpRecord.expiresAt < now) {
+      throw new BadRequestException(
+        'Mã xác thực OTP đã hết hạn (5 phút). Vui lòng yêu cầu gửi lại mã mới.',
+      );
+    }
+
+    // 3. Giữ chỗ một lượt thử NGUYÊN TỬ trước khi so mã: nếu đọc `attempts` rồi mới tăng sau bcrypt
+    //    (chậm), N request song song cùng đọc giá trị cũ → đoán được nhiều hơn MAX_ATTEMPTS lần.
+    const MAX_ATTEMPTS = otpRecord.maxAttempts || 5;
+    // Hết thời gian khóa → cấp lại MAX_ATTEMPTS lượt (chỉ 1 request khớp điều kiện blockedUntil <= now)
+    await this.prisma.otp.updateMany({
+      where: { id: otpRecord.id, blockedUntil: { lte: now } },
+      data: { attempts: 0, blockedUntil: null },
+    });
+    const reserved = await this.prisma.otp.updateMany({
+      where: {
+        id: otpRecord.id,
+        consumedAt: null,
+        blockedUntil: null,
+        attempts: { lt: MAX_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (reserved.count !== 1) {
+      throw new ForbiddenException(
+        `Bạn đã nhập sai mã OTP quá ${MAX_ATTEMPTS} lần. Vui lòng đợi 15 phút trước khi thử lại.`,
+      );
+    }
+
+    // 4. Đối chiếu mã OTP an toàn bằng bcrypt compare
+    const isOtpValid = await bcrypt.compare(code, otpRecord.otpHash);
+    if (!isOtpValid) {
+      const current = await this.prisma.otp.findUnique({
+        where: { id: otpRecord.id },
+        select: { attempts: true },
+      });
+      const usedAttempts = current?.attempts ?? MAX_ATTEMPTS;
+
+      if (usedAttempts >= MAX_ATTEMPTS) {
+        await this.prisma.otp.updateMany({
+          where: { id: otpRecord.id, blockedUntil: null },
+          data: { blockedUntil: new Date(now.getTime() + 15 * 60 * 1000) }, // Khóa 15 phút
+        });
+        throw new ForbiddenException(
+          `Bạn đã nhập sai OTP ${MAX_ATTEMPTS} lần liên tiếp. Vui lòng đợi 15 phút rồi yêu cầu mã mới.`,
+        );
+      }
+
+      const remainingAttempts = MAX_ATTEMPTS - usedAttempts;
+      throw new UnauthorizedException(
+        `Mã xác thực OTP không chính xác. Bạn còn ${remainingAttempts} lần thử.`,
+      );
+    }
+  }
+
+  /**
+   * QUÊN MẬT KHẨU — BƯỚC 1: gửi mã OTP đặt lại mật khẩu tới email.
+   * Luôn trả cùng một thông báo dù email có tồn tại hay không (không cho dò email nào có tài khoản);
+   * chỉ thực sự gửi mã khi tài khoản tồn tại, đăng nhập bằng mật khẩu (không phải Google) và không bị khóa.
+   */
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const email = dto.email.trim().toLowerCase();
+    const genericResponse = {
+      message:
+        'Nếu email này có tài khoản EduHub đăng nhập bằng mật khẩu, mã đặt lại mật khẩu đã được gửi tới hộp thư của bạn.',
+      email,
+      cooldownSeconds: 60,
+      expiresInSeconds: 300,
+    };
+
+    // Nhánh "không gửi" vẫn chạy một lượt bcrypt như nhánh gửi thật: nếu trả về ngay thì thời gian phản hồi
+    // ngắn hơn hẳn → dò được email nào có tài khoản dù thông báo giống nhau (cùng lý do với login).
+    const respondWithoutSending = async () => {
+      await bcrypt.hash('000000', 10);
+      return genericResponse;
+    };
+
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (
+      !user ||
+      user.status === UserStatus.LOCKED ||
+      user.passwordHash.startsWith('GOOGLE_OAUTH:')
+    ) {
+      return respondWithoutSending();
+    }
+
+    const now = new Date();
+    const latestOtp = await this.prisma.otp.findFirst({
+      where: { email, type: OtpType.PASSWORD_RESET },
+      orderBy: { createdAt: 'desc' },
+    });
+    // Đang bị khóa / vừa gửi trong 60 giây → không gửi thêm (vẫn trả thông báo chung)
+    if (
+      latestOtp &&
+      ((latestOtp.blockedUntil && latestOtp.blockedUntil > now) ||
+        now.getTime() - latestOtp.createdAt.getTime() < 60_000)
+    ) {
+      return respondWithoutSending();
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    await this.prisma.$transaction([
+      this.prisma.otp.updateMany({
+        where: { email, type: OtpType.PASSWORD_RESET, consumedAt: null },
+        data: { consumedAt: now },
+      }),
+      this.prisma.otp.create({
+        data: {
+          email,
+          type: OtpType.PASSWORD_RESET,
+          otpHash: await bcrypt.hash(otp, 10),
+          attempts: 0,
+          maxAttempts: 5,
+          expiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+        },
+      }),
+    ]);
+
+    // Gửi email ở nền, KHÔNG chờ và không để lỗi gửi lọt ra response: chờ nhà cung cấp email (hàng trăm ms)
+    // hoặc trả lỗi "hệ thống email chưa sẵn sàng" chỉ xảy ra với email CÓ tài khoản → lộ email đã đăng ký.
+    void this.mailService
+      .sendOtpEmail({
+        to: email,
+        fullName: user.fullName,
+        otp,
+        roleName: '',
+        expiresInMinutes: 5,
+        type: OtpType.PASSWORD_RESET,
+      })
+      .catch((err: unknown) => {
+        this.logger.error(`[AuthService] Không gửi được email đặt lại mật khẩu: ${(err as Error)?.message}`);
+      });
+
+    return genericResponse;
+  }
+
+  /**
+   * QUÊN MẬT KHẨU — BƯỚC 2: xác thực OTP rồi đặt mật khẩu mới.
+   * Mật khẩu cũ có thể đã lộ → thu hồi mọi phiên (refresh token + access token đang dùng) trên mọi thiết bị;
+   * người dùng đăng nhập lại bằng mật khẩu mới.
+   */
+  async resetPassword(dto: ResetPasswordDto) {
+    const email = dto.email.trim().toLowerCase();
+    const now = new Date();
+    const invalid = () =>
+      new BadRequestException('Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu mã mới.');
+
+    const otpRecord = await this.prisma.otp.findFirst({
+      where: { email, type: OtpType.PASSWORD_RESET, consumedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!otpRecord) throw invalid();
+
+    await this.checkOtpCode(otpRecord, dto.otp, now);
+
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || user.status === UserStatus.LOCKED || user.passwordHash.startsWith('GOOGLE_OAUTH:')) {
+      throw invalid();
+    }
+    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+      throw new BadRequestException('Mật khẩu mới không được trùng với mật khẩu hiện tại');
+    }
+
+    const newHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.prisma.$transaction(async (tx) => {
+      // Khóa chống dùng lại: hai request cùng một mã chỉ một request đổi được mật khẩu
+      const consumed = await tx.otp.updateMany({
+        where: { id: otpRecord.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+      if (consumed.count === 0) throw invalid();
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash: newHash } });
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revoked: false },
+        data: { revoked: true },
+      });
+    });
+
+    await this.revocation?.revokeAllBefore(user.id, this.getRefreshExpiry().ms);
+    this.notifications?.disconnectUser(user.id);
+    this.logger.log(`[AuthService] User ${user.id} đã đặt lại mật khẩu qua OTP; đã thu hồi mọi phiên.`);
+
+    return { message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.' };
+  }
+
+  /**
    * BƯỚC 2 ĐĂNG KÝ: Xác thực OTP, tạo tài khoản chính thức và tự động đăng nhập
    */
   async verifyOtp(dto: VerifyOtpDto, res: Response) {
@@ -289,59 +501,16 @@ export class AuthService {
       );
     }
 
-    // 1. Kiểm tra block do sai quá số lần quy định
-    if (otpRecord.blockedUntil && otpRecord.blockedUntil > now) {
-      const remainingMinutes = Math.ceil(
-        (otpRecord.blockedUntil.getTime() - now.getTime()) / 60000,
-      );
-      throw new ForbiddenException(
-        `Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng đợi ${remainingMinutes} phút trước khi thử lại.`,
-      );
-    }
+    await this.checkOtpCode(otpRecord, dto.otp, now);
 
-    // 2. Kiểm tra hạn mã OTP
-    if (otpRecord.expiresAt < now) {
-      throw new BadRequestException(
-        'Mã xác thực OTP đã hết hạn (5 phút). Vui lòng yêu cầu gửi lại mã mới.',
-      );
-    }
-
-    // 3. Đối chiếu mã OTP an toàn bằng bcrypt compare
-    const isOtpValid = await bcrypt.compare(dto.otp, otpRecord.otpHash);
-    if (!isOtpValid) {
-      const nextAttempts = otpRecord.attempts + 1;
-      const MAX_ATTEMPTS = otpRecord.maxAttempts || 5;
-
-      if (nextAttempts >= MAX_ATTEMPTS) {
-        const blockedUntil = new Date(now.getTime() + 15 * 60 * 1000); // Khóa 15 phút
-        await this.prisma.otp.update({
-          where: { id: otpRecord.id },
-          data: { attempts: nextAttempts, blockedUntil },
-        });
-        throw new ForbiddenException(
-          'Bạn đã nhập sai OTP 5 lần liên tiếp. Tài khoản đăng ký bị tạm khóa trong 15 phút.',
-        );
-      }
-
-      await this.prisma.otp.update({
-        where: { id: otpRecord.id },
-        data: { attempts: nextAttempts },
-      });
-
-      const remainingAttempts = MAX_ATTEMPTS - nextAttempts;
-      throw new UnauthorizedException(
-        `Mã xác thực OTP không chính xác. Bạn còn ${remainingAttempts} lần thử.`,
-      );
-    }
-
-    // 4. Giải mã payload và tạo tài khoản chính thức
+    // 5. Giải mã payload và tạo tài khoản chính thức
     const payload = JSON.parse(otpRecord.payload);
 
     // Chỉ chấp nhận vai trò tự đăng ký (phòng payload OTP cũ chứa ADMIN)
     const role: UserRole =
       payload.role === UserRole.TEACHER ? UserRole.TEACHER : UserRole.STUDENT;
 
-    // 5. Tạo tài khoản trong một transaction: dùng updateMany(consumedAt: null) làm khóa
+    // 6. Tạo tài khoản trong một transaction: dùng updateMany(consumedAt: null) làm khóa
     //    để hai request verify đồng thời không cùng tạo user (tránh vỡ unique email -> 500)
     const newUser = await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.otp.updateMany({
@@ -379,7 +548,7 @@ export class AuthService {
       }
     });
 
-    // 6. Cấp phát JWT token & lưu vào HttpOnly Cookie
+    // 7. Cấp phát JWT token & lưu vào HttpOnly Cookie
     const tokens = await this.generateAndSetTokens(newUser, res);
 
     return {
@@ -505,6 +674,9 @@ export class AuthService {
     });
 
     if (!user) {
+      // Vẫn chạy bcrypt với hash giả: nếu trả lỗi ngay, thời gian phản hồi nhanh hơn hẳn trường hợp
+      // email có thật → kẻ tấn công dò được email nào đã đăng ký
+      await bcrypt.compare(dto.password, DUMMY_PASSWORD_HASH);
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác.');
     }
 
@@ -531,8 +703,8 @@ export class AuthService {
       );
     }
 
-    // 4. Tạo token và lưu vào HttpOnly Cookie
-    const tokens = await this.generateAndSetTokens(user, res);
+    // 4. Tạo token và lưu vào HttpOnly Cookie (bỏ "Ghi nhớ đăng nhập" → cookie phiên)
+    const tokens = await this.generateAndSetTokens(user, res, dto.rememberMe !== false);
 
     return {
       message: 'Đăng nhập thành công!',
@@ -656,16 +828,25 @@ export class AuthService {
     const avatarUrl = payload.picture;
     const passwordHash = `GOOGLE_OAUTH:${googleId}`;
 
-    const newUser = await this.prisma.user.create({
-      data: {
-        email,
-        fullName,
-        passwordHash,
-        avatarUrl,
-        role: dto.role,
-        status: UserStatus.ACTIVE,
-      },
-    });
+    let newUser;
+    try {
+      newUser = await this.prisma.user.create({
+        data: {
+          email,
+          fullName,
+          passwordHash,
+          avatarUrl,
+          role: dto.role,
+          status: UserStatus.ACTIVE,
+        },
+      });
+    } catch (error) {
+      // Bấm đăng ký 2 lần / 2 tab cùng lúc: request sau đụng unique email → 409 thay vì 500
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException('Email này đã được đăng ký. Vui lòng dùng "Đăng nhập với Google".');
+      }
+      throw error;
+    }
 
     // 3. Cấp phát JWT HttpOnly Cookie
     const tokens = await this.generateAndSetTokens(newUser, res);
@@ -751,6 +932,10 @@ export class AuthService {
       );
     }
 
+    // Thua cuộc đua làm mới đồng thời: request khác vừa xoay token này và đã đặt cookie mới
+    // → không xóa cookie (tránh ghi đè cặp token mới hợp lệ của request thắng)
+    let lostRotationRace = false;
+
     try {
       const decoded = this.jwtService.verify(refreshTokenRaw, {
         secret: this.getRefreshSecret(),
@@ -778,14 +963,19 @@ export class AuthService {
         );
       }
 
-      // Thu hồi token cũ (Refresh Token Rotation)
-      await this.prisma.refreshToken.update({
-        where: { id: matchedTokenRecord.id },
+      // Thu hồi token cũ (Refresh Token Rotation) — có điều kiện `revoked: false` để nguyên tử:
+      // hai request dùng cùng một refresh token chỉ một request được cấp cặp token mới.
+      const claimed = await this.prisma.refreshToken.updateMany({
+        where: { id: matchedTokenRecord.id, revoked: false },
         data: { revoked: true },
       });
+      if (claimed.count !== 1) {
+        lostRotationRace = true;
+        throw new UnauthorizedException('Refresh Token đã được sử dụng.');
+      }
 
-      // Tạo cặp token mới
-      const tokens = await this.generateAndSetTokens(user, res);
+      // Tạo cặp token mới (giữ nguyên lựa chọn "Ghi nhớ đăng nhập" của lần đăng nhập)
+      const tokens = await this.generateAndSetTokens(user, res, decoded?.rem !== false);
 
       return {
         message: 'Làm mới token thành công',
@@ -798,7 +988,7 @@ export class AuthService {
         tokens,
       };
     } catch {
-      this.clearAuthCookies(res);
+      if (!lostRotationRace) this.clearAuthCookies(res);
       throw new UnauthorizedException(
         'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
       );
@@ -1021,12 +1211,18 @@ export class AuthService {
     }
   }
 
-  private async generateAndSetTokens(user: any, res: Response) {
+  /**
+   * Cấp cặp token mới và đặt cookie.
+   * `persistent = false` ("Ghi nhớ đăng nhập" bỏ chọn) → cookie phiên (không maxAge, đóng trình duyệt là hết);
+   * lựa chọn được lưu trong claim `rem` của refresh token để các lần làm mới sau giữ nguyên.
+   */
+  private async generateAndSetTokens(user: any, res: Response, persistent = true) {
     const payload: TokenPayload = {
       sub: user.id.toString(),
       email: user.email,
       fullName: user.fullName,
       role: user.role,
+      iatMs: Date.now(),
     };
 
     // Thời hạn JWT, cookie và bản ghi DB đều tính từ cùng một giá trị env (XT-6)
@@ -1048,7 +1244,11 @@ export class AuthService {
     });
 
     const refreshToken = this.jwtService.sign(
-      { sub: user.id.toString(), jti: sessionRecord.id.toString() },
+      {
+        sub: user.id.toString(),
+        jti: sessionRecord.id.toString(),
+        ...(!persistent && { rem: false }),
+      },
       {
         secret: this.getRefreshSecret(),
         expiresIn: refreshExpiry.expiresIn as any,
@@ -1064,12 +1264,14 @@ export class AuthService {
     // Thiết lập Cookie bảo mật chuẩn HttpOnly chống tấn công XSS
     res.cookie('auth_token', accessToken, {
       ...this.baseCookieOptions(),
-      maxAge: accessExpiry.ms, // Access token ngắn hạn theo chuẩn OWASP
+      // Access token ngắn hạn theo chuẩn OWASP; không ghi nhớ → cookie phiên
+      ...(persistent && { maxAge: accessExpiry.ms }),
     });
 
     res.cookie('refresh_token', refreshToken, {
       ...this.baseCookieOptions(),
-      maxAge: refreshExpiry.ms, // Refresh token dài hạn
+      // Refresh token dài hạn; không ghi nhớ → cookie phiên
+      ...(persistent && { maxAge: refreshExpiry.ms }),
     });
 
     // Token chỉ nằm trong HttpOnly cookie; client không lưu token vào localStorage / cookie JS.

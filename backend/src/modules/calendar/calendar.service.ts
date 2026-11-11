@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { NotificationMessages } from '../notification/notification-messages.js';
 import {
@@ -41,6 +42,12 @@ const EVENT_INCLUDE = {
 } satisfies Prisma.CalendarEventInclude;
 
 type EventWithRelations = Prisma.CalendarEventGetPayload<{ include: typeof EVENT_INCLUDE }>;
+
+/** Khoảng ngày mặc định khi client không gửi from / to */
+const DEFAULT_RANGE_PAST_MS = 183 * 24 * 60 * 60_000;
+const DEFAULT_RANGE_FUTURE_MS = 366 * 24 * 60 * 60_000;
+/** Trần số sự kiện một lần truy vấn — chặn khoảng ngày quá rộng kéo cả bảng */
+const MAX_EVENTS_PER_QUERY = 2000;
 
 @Injectable()
 export class CalendarService {
@@ -105,9 +112,10 @@ export class CalendarService {
     courseId: bigint,
     viewer: CalendarViewer,
   ) {
-    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
+    // Quản trị viên chỉ được xem nội dung khóa học (kể cả sự kiện khóa học)
+    if (viewer.role !== UserRole.TEACHER) {
       throw new ForbiddenException(
-        'Chỉ giáo viên mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
+        'Chỉ giáo viên phụ trách mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
       );
     }
 
@@ -126,7 +134,7 @@ export class CalendarService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
-    if (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN) {
+    if (course.ownerId !== viewer.id) {
       throw new ForbiddenException('Bạn không phải giáo viên chủ khóa học này');
     }
 
@@ -188,8 +196,8 @@ export class CalendarService {
    * Ai được sửa / xóa / đánh dấu hoàn thành một sự kiện:
    *  - Sự kiện hệ thống (hạn bài tập / đề kiểm tra): không ai.
    *  - PERSONAL: chỉ người tạo.
-   *  - COURSE: chỉ giáo viên phụ trách khóa học, đồng thời là người tạo, khi khóa học chưa lưu trữ.
-   *    Sinh viên luôn chỉ được xem sự kiện của khóa học.
+   *  - COURSE: chỉ giáo viên phụ trách khóa học (không phụ thuộc ai tạo — kể cả sự kiện cũ do người khác
+   *    tạo), khi khóa học chưa lưu trữ. Sinh viên và quản trị viên chỉ được xem sự kiện của khóa học.
    */
   private canManage(
     ev: {
@@ -204,11 +212,10 @@ export class CalendarService {
     const isCreator = ev.createdBy !== null && ev.createdBy === viewer.id;
     if (ev.scope === CalendarEventScope.PERSONAL) return isCreator;
     return (
-      viewer.role === UserRole.TEACHER &&
-      isCreator &&
       !!ev.course &&
-      ev.course.ownerId === viewer.id &&
-      ev.course.status !== CourseStatus.ARCHIVED
+      ev.course.status !== CourseStatus.ARCHIVED &&
+      viewer.role === UserRole.TEACHER &&
+      ev.course.ownerId === viewer.id
     );
   }
 
@@ -235,10 +242,12 @@ export class CalendarService {
     if (ev.scope === CalendarEventScope.COURSE) {
       if (viewer.role !== UserRole.TEACHER) {
         throw new ForbiddenException(
-          `Sinh viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
+          viewer.role === UserRole.ADMIN
+            ? `Quản trị viên chỉ có quyền xem, không thể ${action} sự kiện của khóa học`
+            : `Sinh viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
         );
       }
-      if (!ev.course || ev.course.ownerId !== viewer.id || ev.createdBy !== viewer.id) {
+      if (!ev.course || ev.course.ownerId !== viewer.id) {
         throw new ForbiddenException(`Bạn không có quyền ${action} sự kiện khóa học này`);
       }
       if (ev.course.status === CourseStatus.ARCHIVED) {
@@ -487,7 +496,16 @@ export class CalendarService {
   /**
    * Lấy danh sách sự kiện hiển thị cho người dùng hiện tại (AC-023, AC-024, BR-EDU-150 & Jira 138)
    */
-  async listEvents(viewer: CalendarViewer, query: QueryCalendarEventsDto) {
+  async listEvents(viewer: CalendarViewer, rawQuery: QueryCalendarEventsDto) {
+    // Không gửi khoảng ngày → không trả toàn bộ lịch sử: mặc định từ 6 tháng trước tới 12 tháng sau
+    const query: QueryCalendarEventsDto =
+      rawQuery.from || rawQuery.to
+        ? rawQuery
+        : {
+            ...rawQuery,
+            from: new Date(Date.now() - DEFAULT_RANGE_PAST_MS).toISOString(),
+            to: new Date(Date.now() + DEFAULT_RANGE_FUTURE_MS).toISOString(),
+          };
     let accessibleCourseIds: bigint[] = [];
 
     if (viewer.role === UserRole.TEACHER) {
@@ -544,6 +562,7 @@ export class CalendarService {
       where: { AND: andFilters },
       include: EVENT_INCLUDE,
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      take: MAX_EVENTS_PER_QUERY,
     });
 
     const manual = events.map((ev) => this.formatEventResponse(ev, viewer));
@@ -755,7 +774,8 @@ export class CalendarService {
         ...base('quiz', q),
         activity: {
           title: q.title,
-          descriptionHtml: q.instructions,
+          // Hướng dẫn đề tạo trước bản sửa XSS có thể còn HTML thô → làm sạch trước khi trả về
+          descriptionHtml: q.instructions ? sanitizeRichHtml(q.instructions) : q.instructions,
           openAt: q.openAt,
           dueAt: q.dueAt,
           maxScore: q.gradeItem ? q.gradeItem.maxScore.toFixed(2) : null,
@@ -956,6 +976,14 @@ export class CalendarService {
     this.assertCanManage(existing, viewer, 'xóa');
 
     await this.prisma.calendarEvent.delete({ where: { id: eventId } });
+    // Sự kiện khóa học đã báo cho sinh viên → thu hồi thông báo, không để thông báo trỏ tới sự kiện đã xóa
+    if (this.notifications && existing.scope === CalendarEventScope.COURSE && existing.courseId !== null) {
+      await this.notifications.retract({
+        targetType: 'CALENDAR_EVENT',
+        targetId: existing.id,
+        courseId: existing.courseId,
+      });
+    }
     return { id: eventId.toString(), deleted: true };
   }
 }

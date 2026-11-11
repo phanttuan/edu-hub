@@ -82,6 +82,18 @@ export async function removeCourseMember(
   return unwrap(res);
 }
 
+/** Khôi phục sinh viên đã bị gỡ (sinh viên bị gỡ không tự tham gia lại bằng mã mời được) */
+export async function restoreCourseMember(
+  courseId: string,
+  userId: string,
+): Promise<{ message: string }> {
+  const res = await apiFetch<ApiEnvelope<{ message: string }>>(
+    `/courses/${courseId}/members/${userId}/restore`,
+    { method: 'POST' },
+  );
+  return unwrap(res);
+}
+
 export async function createCourse(payload: CreateCoursePayload): Promise<CourseDto> {
   const res = await apiFetch<ApiEnvelope<CourseDto> | CourseDto>('/courses', {
     method: 'POST',

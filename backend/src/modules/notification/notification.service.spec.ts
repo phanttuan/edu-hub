@@ -141,6 +141,25 @@ describe('NotificationService', () => {
       expect(gateway.emitToUser).toHaveBeenCalledWith(21n, NotificationSocketEvent.SYNC, { unreadCount: 0, changed: true });
     });
 
+    it('updateContent: sinh viên đã bị gỡ khỏi khóa học không nhận nội dung mới', async () => {
+      prisma.notification.findFirst.mockResolvedValue({ courseId: 5n });
+      prisma.enrollment.findMany.mockResolvedValue([{ studentId: 21n }]);
+      prisma.notification.findMany.mockResolvedValue([{ recipientId: 20n }]);
+      prisma.notification.updateMany.mockResolvedValue({ count: 1 });
+      prisma.notification.groupBy.mockResolvedValue([]);
+
+      expect(await service.updateContent('k1', { title: 'Mới', message: 'Nội dung mới' })).toBe(1);
+      expect(prisma.enrollment.findMany).toHaveBeenCalledWith({
+        where: { courseId: 5n, status: 'REMOVED' },
+        select: { studentId: true },
+      });
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ eventKey: 'k1', recipientId: { notIn: [21n] } }),
+        data: { title: 'Mới', message: 'Nội dung mới' },
+      });
+      expect(gateway.emitToUser).not.toHaveBeenCalledWith(21n, expect.anything(), expect.anything());
+    });
+
     it('updateContent: nội dung không đổi → không ghi DB, không phát đồng bộ', async () => {
       prisma.notification.findMany.mockResolvedValue([]);
       expect(await service.updateContent('k1', { title: 't', message: 'm' })).toBe(0);

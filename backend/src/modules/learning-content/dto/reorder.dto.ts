@@ -1,8 +1,15 @@
-import { ArrayMinSize, IsArray, IsNotEmpty } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { ArrayMinSize, IsArray, IsNotEmpty, Matches } from 'class-validator';
 
 export class ReorderDto {
   @IsArray({ message: 'Danh sách ID phải là mảng' })
   @ArrayMinSize(1, { message: 'Danh sách ID không được rỗng' })
   @IsNotEmpty({ message: 'Danh sách ID không được để trống' })
-  itemIds: (string | number)[];
+  // Chấp nhận cả số lẫn chuỗi từ client, chuẩn hóa về chuỗi rồi kiểm tra là số nguyên dương
+  // (tránh BigInt('abc') ném lỗi 500 trong service)
+  @Transform(({ value }) =>
+    Array.isArray(value) ? value.map((v) => (typeof v === 'number' ? String(v) : v)) : value,
+  )
+  @Matches(/^[1-9]\d*$/, { each: true, message: 'Mã trong danh sách không hợp lệ' })
+  itemIds: string[];
 }

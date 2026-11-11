@@ -18,10 +18,12 @@ export class UpdateLessonDto {
 
   @IsString({ message: 'Mô tả phải là chuỗi' })
   @IsOptional()
+  @MaxLength(50_000, { message: 'Mô tả quá dài (tối đa 50.000 ký tự)' })
   description?: string;
 
   @IsString({ message: 'Nội dung phải là chuỗi' })
   @IsOptional()
+  @MaxLength(200_000, { message: 'Nội dung quá dài (tối đa 200.000 ký tự)' })
   content?: string;
 
   @IsString({ message: 'URL phải là chuỗi' })

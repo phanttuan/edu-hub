@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { assertCourseWritable } from '../../common/utils/course-writable.js';
 import {
   ActivityStatus,
   AttemptGradingMethod,
@@ -22,6 +23,7 @@ import { NotificationMessages } from '../notification/notification-messages.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { aggregateAttemptScores } from '../quiz-attempt/quiz-grading.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
 import { CreateQuizDto } from './dto/create-quiz.dto.js';
 import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { AddQuizQuestionDto } from './dto/add-quiz-question.dto.js';
@@ -71,6 +73,7 @@ export class QuizService {
 
   /** Tạo đề kiểm tra DRAFT; chỉ tạo GradeItem khi bật chấm điểm. */
   async create(teacherId: bigint, courseId: bigint, dto: CreateQuizDto) {
+    await assertCourseWritable(this.prisma, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
     this.assertValidDateRange(openAt, dueAt);
@@ -87,7 +90,7 @@ export class QuizService {
           moduleId,
           createdBy: teacherId,
           title: dto.title.trim(),
-          instructions: dto.instructions ?? null,
+          instructions: normalizeInstructions(dto.instructions),
           openAt,
           dueAt,
           durationMinutes: dto.durationMinutes ?? null,
@@ -255,6 +258,7 @@ export class QuizService {
     quizId: bigint,
     dto: UpdateQuizDto,
   ) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: { gradeItem: { select: { id: true } } },
@@ -293,7 +297,7 @@ export class QuizService {
       data.module = { connect: { id: newModuleId } };
     }
     if (dto.title !== undefined) data.title = dto.title.trim();
-    if (dto.instructions !== undefined) data.instructions = dto.instructions;
+    if (dto.instructions !== undefined) data.instructions = normalizeInstructions(dto.instructions);
     if (dto.openAt !== undefined) data.openAt = new Date(dto.openAt);
     if (dto.dueAt !== undefined) data.dueAt = new Date(dto.dueAt);
     if (dto.durationMinutes !== undefined) {
@@ -378,6 +382,7 @@ export class QuizService {
 
   /** Xuất bản DRAFT → PUBLISHED, chốt tổng điểm vào GradeItem. */
   async publish(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: { gradeItem: { select: { id: true } } },
@@ -392,11 +397,11 @@ export class QuizService {
       );
     }
 
-    const questions = await this.prisma.quizQuestion.findMany({
+    const draftQuestions = await this.prisma.quizQuestion.findMany({
       where: { quizId },
       select: { maxScore: true },
     });
-    if (questions.length === 0) {
+    if (draftQuestions.length === 0) {
       throw new BadRequestException(
         'Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản',
       );
@@ -409,9 +414,14 @@ export class QuizService {
         'Hạn đóng đề kiểm tra đã qua, hãy gia hạn (dueAt) trước khi xuất bản',
       );
     }
-    const totalMaxScore = sumScores(questions);
-
     const published = await this.prisma.$transaction(async (tx) => {
+      // Đọc lại câu hỏi trong transaction: thao tác xóa / sửa điểm câu hỏi chạy song song không làm
+      // đề được xuất bản khi đã rỗng hoặc với tổng điểm cũ
+      const questions = await tx.quizQuestion.findMany({ where: { quizId }, select: { maxScore: true } });
+      if (questions.length === 0) {
+        throw new BadRequestException('Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản');
+      }
+      const totalMaxScore = sumScores(questions);
       const updated = await tx.quiz.update({
         where: { id: quizId },
         data: {
@@ -449,6 +459,7 @@ export class QuizService {
 
   /** Đóng đề PUBLISHED → CLOSED. */
   async close(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: {
@@ -488,6 +499,7 @@ export class QuizService {
    * nên lượt có `submittedAt >= updatedAt` chính là lượt bị chốt vì đóng đề.
    */
   async reopen(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       include: {
@@ -532,6 +544,7 @@ export class QuizService {
 
   /** Xóa đề kiểm tra — chỉ khi DRAFT. */
   async remove(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       select: { id: true, status: true },
@@ -734,6 +747,7 @@ export class QuizService {
   }
 
   private async assertQuizDraft(courseId: bigint, quizId: bigint) {
+    await assertCourseWritable(this.prisma, courseId);
     const quiz = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
       select: { id: true, status: true },
@@ -859,7 +873,8 @@ export class QuizService {
       moduleId: quiz.moduleId.toString(),
       createdBy: quiz.createdBy.toString(),
       title: quiz.title,
-      instructions: quiz.instructions,
+      // Làm sạch cả khi đọc: dữ liệu tạo trước bản sửa XSS vẫn còn HTML thô trong DB
+      instructions: normalizeInstructions(quiz.instructions),
       openAt: quiz.openAt,
       dueAt: quiz.dueAt,
       durationMinutes: quiz.durationMinutes,
@@ -930,4 +945,14 @@ export interface MyAttemptsSummary {
   latestScore: string | null;
   bestScore: string | null;
   gradeScore: string | null;
+}
+
+/**
+ * Làm sạch HTML hướng dẫn làm bài (frontend hiển thị bằng RichContent → phải chống stored XSS
+ * giống mô tả bài tập); hướng dẫn rỗng sau khi làm sạch → null.
+ */
+function normalizeInstructions(instructions: string | null | undefined): string | null {
+  if (instructions === null || instructions === undefined) return null;
+  const sanitized = sanitizeRichHtml(instructions);
+  return sanitized.length > 0 ? sanitized : null;
 }

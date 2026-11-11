@@ -420,12 +420,13 @@ input::-webkit-credentials-auto-fill-button {
 /* ==========================================================================
    CHUYỂN TRANG — nội dung mới hiện mờ dần + trượt nhẹ, sidebar / header đứng yên
    ========================================================================== */
+/* Vào trang: chỉ hiện dần rất nhanh, không trượt — trượt làm cả trang "giật" mỗi lần chuyển */
 @keyframes pageEnter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.6; }
+  to { opacity: 1; }
 }
 .page-enter {
-  animation: pageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pageEnter 140ms ease-out both;
 }
 @keyframes skeletonPulse {
   0%, 100% { opacity: 1; }
@@ -438,4 +439,16 @@ input::-webkit-credentials-auto-fill-button {
 }
 @media (prefers-reduced-motion: reduce) {
   .page-enter, .skeleton { animation: none; }
+}
+
+/* ==========================================================================
+   MỤC LỤC VĂN BẢN PHÁP LÝ — khi ghim, nằm chính giữa phần màn hình dưới Navbar (cao 64px):
+   khoảng trống phía trên và phía dưới luôn bằng nhau, ở mọi chiều cao màn hình.
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .legal-toc {
+    /* Cao tối đa 840px để màn hình rất cao không làm các dòng quá thưa */
+    --toc-height: min(calc(100vh - 64px - 48px), 840px);
+    top: calc(64px + (100vh - 64px - var(--toc-height)) / 2);
+  }
 }

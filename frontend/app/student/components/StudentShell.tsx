@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import TeacherTopbar from "../../teacher/components/TeacherTopbar";
 import StudentSidebar from "./StudentSidebar";
-import { studentProfile } from "@/lib/mock/student";
+import { DEFAULT_STUDENT_AVATAR } from "@/lib/profile-defaults";
 import type { TeacherProfile } from "@/lib/types/teacher";
 import { fetchUserProfile } from "@/lib/api/user-api";
 import { useSidebar } from "@/lib/context/sidebar-context";
@@ -53,9 +53,9 @@ export default function StudentShell({
           const u = JSON.parse(raw);
           setLoadedUser({
             id: u.id ? String(u.id) : "st-001",
-            fullName: u.fullName || studentProfile.fullName,
+            fullName: u.fullName || "",
             role: u.role === "STUDENT" ? "Sinh viên" : u.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
-            avatarUrl: u.avatarUrl || studentProfile.avatarUrl,
+            avatarUrl: u.avatarUrl || DEFAULT_STUDENT_AVATAR,
           });
         }
       } catch {}
@@ -68,7 +68,7 @@ export default function StudentShell({
             id: data.id,
             fullName: data.fullName,
             role: data.role === "STUDENT" ? "Sinh viên" : data.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
-            avatarUrl: data.avatarUrl || studentProfile.avatarUrl,
+            avatarUrl: data.avatarUrl || DEFAULT_STUDENT_AVATAR,
           });
         }
       })
@@ -83,7 +83,7 @@ export default function StudentShell({
           id: detail.id || prev?.id || "st-001",
           fullName: detail.fullName || prev?.fullName || "",
           role: detail.role === "STUDENT" ? "Sinh viên" : detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : (detail.role || prev?.role || "Sinh viên"),
-          avatarUrl: detail.avatarUrl || prev?.avatarUrl || studentProfile.avatarUrl,
+          avatarUrl: detail.avatarUrl || prev?.avatarUrl || DEFAULT_STUDENT_AVATAR,
         }));
       }
     };
@@ -97,7 +97,7 @@ export default function StudentShell({
         id: userProfile.id || loadedUser?.id || "st-001",
         fullName: userProfile.fullName,
         role: userProfile.role === "STUDENT" ? "Sinh viên" : userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : (userProfile.role || loadedUser?.role || "Sinh viên"),
-        avatarUrl: userProfile.avatarUrl || loadedUser?.avatarUrl || studentProfile.avatarUrl,
+        avatarUrl: userProfile.avatarUrl || loadedUser?.avatarUrl || DEFAULT_STUDENT_AVATAR,
       };
     }
     if (loadedUser) {
@@ -105,9 +105,9 @@ export default function StudentShell({
     }
     return {
       id: "st-001",
-      fullName: studentProfile.fullName,
-      role: studentProfile.role,
-      avatarUrl: studentProfile.avatarUrl,
+      fullName: "",
+      role: "Sinh viên",
+      avatarUrl: DEFAULT_STUDENT_AVATAR,
     };
   }, [userProfile, loadedUser]);
 
@@ -133,11 +133,11 @@ export default function StudentShell({
           onMenu={() => setSidebarOpen(true)}
           placeholder={searchPlaceholder}
           menuItems={[
-            { label: "Cài đặt", href: "/student/settings" },
+            { label: "Hồ sơ cá nhân", href: "/student/profile" },
             { label: "Đăng xuất", href: "/login" },
           ]}
         />
-        <main className={`page-enter mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
+        <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
           {children}
         </main>
       </div>

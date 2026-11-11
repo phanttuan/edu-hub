@@ -42,7 +42,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import RichContent from "@/components/content/RichContent";
 import RichTextEditor from "@/components/editor/RichTextEditor";
 import InlineOfficePreview, { officeKindOf } from "@/components/resource/InlineOfficePreview";
-import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
+import CourseShell, { coursePathOf, useCourseContent, useCurrentUser } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 import { TeacherGradeHistoryModal } from "./ActivityGradeHistory";
 
@@ -115,6 +115,9 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
   const [submission, setSubmission] = useState<SubmissionDto | null>(null);
   const [error, setError] = useState("");
 
+  // Quản trị viên chỉ được xem bài nộp và điểm (backend chặn mọi thao tác chấm của admin)
+  const viewer = useCurrentUser("TEACHER");
+  const isAdminViewer = viewer?.role === "Quản trị viên";
   const [score, setScore] = useState("");
   const [feedback, setFeedback] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -424,6 +427,27 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                   )
                 }
               >
+                {isAdminViewer ? (
+                  // Quản trị viên chỉ được xem: hiển thị điểm / nhận xét hiện tại, không có form chấm
+                  <div className="space-y-3 px-5 py-4">
+                    <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[12.5px] text-slate-700">
+                      Chế độ xem của quản trị viên — không thể chấm hoặc sửa điểm.
+                    </p>
+                    <div>
+                      <p className="text-[13px] font-semibold text-slate-700">Điểm</p>
+                      <p className="mt-1 text-[20px] font-bold text-slate-900">
+                        {submission.status === "GRADED" && score !== "" ? score : "Chưa chấm"}
+                        <span className="ml-1 text-[15px] font-semibold text-slate-500">/ {formatScore(maxScore)}</span>
+                      </p>
+                    </div>
+                    {feedback && (
+                      <div>
+                        <p className="text-[13px] font-semibold text-slate-700">Nhận xét</p>
+                        <RichContent html={feedback} className="mt-1 !text-[13.5px] text-slate-700" />
+                      </div>
+                    )}
+                  </div>
+                ) : (
                 <div className="space-y-4 px-5 py-4">
                   <div>
                     <label className="text-[13px] font-semibold text-slate-700">
@@ -536,6 +560,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                     <p className="text-center text-[12px] text-slate-400">Chấm lần cuối {formatDateTime(submission.gradedAt)}</p>
                   )}
                 </div>
+                )}
               </Card>
 
               <Card title="Sinh viên đã nộp" icon={Users}>

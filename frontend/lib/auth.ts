@@ -38,8 +38,7 @@ export interface StoredSessionUser {
  * client KHÔNG lưu token vào localStorage hay cookie JS. Tham số `_tokens` chỉ giữ để tương thích
  * chữ ký cũ và bị bỏ qua hoàn toàn.
  *
- * Cookie `user_role` chỉ là gợi ý hiển thị (Navbar), KHÔNG dùng để phân quyền —
- * proxy và backend chỉ tin vào JWT trong cookie HttpOnly.
+ * Vai trò không lưu ở cookie JS: proxy và backend chỉ tin vào JWT trong cookie HttpOnly.
  */
 export function saveAuthSession(
   _tokens?: unknown,
@@ -54,9 +53,6 @@ export function saveAuthSession(
     try {
       localStorage.setItem('user', JSON.stringify(user));
     } catch {}
-    if (user.role) {
-      document.cookie = `${ROLE_COOKIE_NAME}=${user.role}; path=/; max-age=604800; SameSite=Lax`;
-    }
   }
 }
 
@@ -67,6 +63,22 @@ function clearLegacyTokenStorage() {
   } catch {}
   // Cookie JS `auth_token` cũ (không HttpOnly) — cookie HttpOnly thật của backend không bị ảnh hưởng
   document.cookie = `${AUTH_COOKIE_NAME}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+}
+
+/**
+ * Trả về đường dẫn nội bộ an toàn từ `callbackUrl`, hoặc null nếu không hợp lệ.
+ * Chống open redirect: `//evil.com`, `/\evil.com`, `https://evil.com`... đều bị loại vì sau khi
+ * phân giải theo origin hiện tại, origin của chúng khác origin của trang.
+ */
+export function safeCallbackPath(callbackUrl: string | null | undefined): string | null {
+  if (!callbackUrl || typeof window === 'undefined' || !callbackUrl.startsWith('/')) return null;
+  try {
+    const url = new URL(callbackUrl, window.location.origin);
+    if (url.origin !== window.location.origin) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
 }
 
 /** Dọn sạch mọi dữ liệu phiên lưu phía client (không đụng tới HttpOnly cookie — backend xóa) */

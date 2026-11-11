@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Archiver } from 'archiver';
-import { SubmissionService } from './submission.service.js';
+import { SubmissionService, safeArchiveName } from './submission.service.js';
 import type { PrismaService } from '../../database/prisma.service.js';
 import type { CloudinaryService } from '../resource/cloudinary.service.js';
 import type { ResourceUploadService } from '../resource/resource-upload.service.js';
@@ -77,9 +77,10 @@ describe('SubmissionService', () => {
       upsert: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
+      deleteMany: ReturnType<typeof vi.fn>;
     };
     resource: { create: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
-    enrollment: { findMany: ReturnType<typeof vi.fn> };
+    enrollment: { findMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
     gradeItem: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
     grade: {
       findMany: ReturnType<typeof vi.fn>;
@@ -117,9 +118,14 @@ describe('SubmissionService', () => {
         upsert: vi.fn().mockResolvedValue({ id: 900n }),
         update: vi.fn().mockResolvedValue(undefined),
         delete: vi.fn().mockResolvedValue(undefined),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       resource: { create: vi.fn(), delete: vi.fn() },
-      enrollment: { findMany: vi.fn().mockResolvedValue([]) },
+      enrollment: {
+        findMany: vi.fn().mockResolvedValue([]),
+        // Mặc định sinh viên đang tham gia khóa học
+        findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }),
+      },
       gradeItem: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 5n }) },
       grade: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -333,8 +339,18 @@ describe('SubmissionService', () => {
     it('xóa bài nộp và tệp trên Cloudinary', async () => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow({ resource: { id: 7n, storageKey: 'raw:old' } }));
       await service.remove(courseId, assignmentId, studentId);
-      expect(prisma.submission.delete).toHaveBeenCalledWith({ where: { id: 900n } });
+      // Xóa có điều kiện "chưa chấm" để không xóa bài vừa được chấm ngay trước đó
+      expect(prisma.submission.deleteMany).toHaveBeenCalledWith({
+        where: { id: 900n, status: { not: SubmissionStatus.GRADED } },
+      });
       expect(cloudinary.destroy).toHaveBeenCalledWith('raw:old');
+    });
+
+    it('giáo viên chấm xong ngay trước lệnh xóa → 409, không xóa tệp', async () => {
+      prisma.submission.findUnique.mockResolvedValue(submissionRow({ resource: { id: 7n, storageKey: 'raw:old' } }));
+      prisma.submission.deleteMany.mockResolvedValue({ count: 0 });
+      await expect(service.remove(courseId, assignmentId, studentId)).rejects.toThrow(ConflictException);
+      expect(cloudinary.destroy).not.toHaveBeenCalled();
     });
 
     it('chưa nộp → 404; đã chấm → 409; hết hạn (không nộp trễ) → 409', async () => {
@@ -346,7 +362,7 @@ describe('SubmissionService', () => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow());
       prisma.assignment.findUnique.mockResolvedValue(pastDueAssignment);
       await expect(service.remove(courseId, assignmentId, studentId)).rejects.toThrow(ConflictException);
-      expect(prisma.submission.delete).not.toHaveBeenCalled();
+      expect(prisma.submission.deleteMany).not.toHaveBeenCalled();
     });
   });
 
@@ -356,6 +372,12 @@ describe('SubmissionService', () => {
     beforeEach(() => {
       prisma.submission.findUnique.mockResolvedValue(submissionRow());
       prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
+    });
+
+    it('không chấm bài của sinh viên đã bị gỡ khỏi khóa học', async () => {
+      prisma.enrollment.findUnique.mockResolvedValueOnce({ status: 'REMOVED' });
+      await expect(service.grade(courseId, assignmentId, 900n, 10n, gradeInput)).rejects.toThrow(/khôi phục sinh viên/);
+      expect(prisma.grade.upsert).not.toHaveBeenCalled();
     });
 
     it('chấm lần đầu: upsert Grade, ghi GradeHistory (oldScore null), đặt bài nộp GRADED — trong transaction', async () => {
@@ -576,5 +598,21 @@ describe('SubmissionService', () => {
       // Bài chỉ có tệp → không sinh bai-lam.html
       expect(names).not.toContain('Lê Hoàng Nam (s2@x.vn) [NOP TRE]/bai-lam.html');
     });
+  });
+});
+
+describe('safeArchiveName (tên mục trong gói zip)', () => {
+  it('không để tên ".." / "." trỏ ra ngoài thư mục khi giải nén', () => {
+    expect(safeArchiveName('..')).toBe('_');
+    expect(safeArchiveName('.')).toBe('_');
+    // Không còn dấu phân cách đường dẫn → ".." chỉ là ký tự thường trong tên một mục
+    expect(safeArchiveName('../../etc/passwd')).toBe('_-..-etc-passwd');
+    expect(safeArchiveName(String.raw`a\b/c`)).toBe('a-b-c');
+    expect(safeArchiveName('.htaccess')).toBe('_htaccess');
+  });
+
+  it('giữ nguyên tên bình thường, thay ký tự cấm', () => {
+    expect(safeArchiveName('Bài làm: phần 1?.docx')).toBe('Bài làm- phần 1-.docx');
+    expect(safeArchiveName('   ')).toBe('_');
   });
 });

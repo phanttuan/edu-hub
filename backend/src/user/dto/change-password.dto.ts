@@ -9,6 +9,7 @@ import {
 export class ChangePasswordDto {
   @IsString({ message: 'Mật khẩu hiện tại phải là chuỗi' })
   @IsNotEmpty({ message: 'Vui lòng nhập mật khẩu hiện tại' })
+  @MaxLength(128, { message: 'Mật khẩu hiện tại không hợp lệ' })
   currentPassword: string;
 
   // Áp dụng cùng chính sách mật khẩu với lúc đăng ký (độ dài + chữ hoa/thường/số)

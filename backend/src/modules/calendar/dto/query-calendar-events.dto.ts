@@ -10,12 +10,14 @@ import {
 } from '../../../generated/prisma/enums.js';
 
 export class QueryCalendarEventsDto {
+  // strict: chỉ nhận ngày ISO mà `new Date()` phân tích được — dạng tuần / ngày-trong-năm ("2026-W05",
+  // "2026-123") qua được kiểm tra thường nhưng ra Invalid Date và làm truy vấn lỗi 500
   @IsOptional()
-  @IsDateString({}, { message: 'Tham số from phải là chuỗi ngày ISO hợp lệ' })
+  @IsDateString({ strict: true }, { message: 'Tham số from phải là chuỗi ngày ISO hợp lệ' })
   from?: string;
 
   @IsOptional()
-  @IsDateString({}, { message: 'Tham số to phải là chuỗi ngày ISO hợp lệ' })
+  @IsDateString({ strict: true }, { message: 'Tham số to phải là chuỗi ngày ISO hợp lệ' })
   to?: string;
 
   @IsOptional()
