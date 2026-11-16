@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { AiService } from './ai.service.js';
 import { readAiConfig } from '../../config/ai.config.js';
 import { RedisThrottlerStorage } from '../../common/redis/redis-throttler.storage.js';
@@ -156,6 +157,27 @@ describe('AiService', () => {
     s.log.create.mockRejectedValue(new Error('secret DB details'));
     await expect(s.service.generateStructured(s.request)).rejects.toMatchObject({ code: 'AI_LOG_UNAVAILABLE' });
     expect(s.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { input: '', code: 'AI_INPUT_INVALID', status: 400 },
+    { input: 'valid input', code: 'AI_RATE_LIMITED', status: 429 },
+  ])('preserves $code when rejected-request logging fails', async ({ input, code, status }) => {
+    const s = setup();
+    const logger = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    s.log.create.mockRejectedValue(new Error('private database details'));
+    s.count.mockResolvedValue({ totalHits: 6, timeToExpire: 12, isBlocked: false, timeToBlockExpire: 0 });
+
+    await expect(s.service.generateStructured({ ...s.request, input })).rejects.toMatchObject({
+      code, status,
+      response: { errors: { code, ...(status === 429 ? { retryAfterSeconds: '12' } : {}) } },
+    });
+    expect(s.log.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'REJECTED', errorCode: code }),
+    }));
+    expect(logger).toHaveBeenCalledExactlyOnceWith('AI_LOG_UNAVAILABLE');
+    expect(s.generate).not.toHaveBeenCalled();
+    expect(s.log.update).not.toHaveBeenCalled();
   });
 
   it('does not return success or retry provider if log completion fails', async () => {

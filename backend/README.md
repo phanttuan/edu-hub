@@ -98,6 +98,8 @@ usage và mã lỗi, không lưu prompt/output/raw provider error. Một row m�
 không tạo được log thì không gọi provider, không cập nhật được log thì không trả thành công.
 Row STARTED có thể còn lại khi process/DB lỗi. Usage không biết là null và
 usageComplete=false; outputTokens của Gemini gồm cả thinking tokens đã báo.
+Log REJECTED là best effort: nếu DB lỗi, Logger ghi cảnh báo lỗi và request vẫn trả
+lỗi từ chối gốc (ví dụ 400 input hoặc 429 quota), không thay bằng lỗi ghi log.
 
 Mã lỗi trong `errors.code`: AI_DISABLED (503), AI_INPUT_INVALID (400),
 AI_RATE_LIMITED (429, `errors.retryAfterSeconds` dạng chuỗi), AI_TIMEOUT (504),

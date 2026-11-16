@@ -63,7 +63,8 @@ export class AiService {
         throw new AiException('AI_INPUT_INVALID');
       }
     } catch {
-      await this.createLog({ ...logBase, status: 'REJECTED', errorCode: 'AI_INPUT_INVALID', finishedAt: new Date(), durationMs: Date.now() - startedAt });
+      // createLog đã ghi Logger; lỗi log REJECTED không được che lỗi từ chối gốc.
+      await this.createLog({ ...logBase, status: 'REJECTED', errorCode: 'AI_INPUT_INVALID', finishedAt: new Date(), durationMs: Date.now() - startedAt }).catch(() => undefined);
       throw new AiException('AI_INPUT_INVALID');
     }
     let rejection: AiException | undefined;
@@ -75,7 +76,7 @@ export class AiService {
       } catch { rejection = new AiException('AI_PROVIDER_UNAVAILABLE'); }
     }
     if (rejection) {
-      await this.createLog({ ...logBase, source, status: 'REJECTED', errorCode: rejection.code, finishedAt: new Date(), durationMs: Date.now() - startedAt });
+      await this.createLog({ ...logBase, source, status: 'REJECTED', errorCode: rejection.code, finishedAt: new Date(), durationMs: Date.now() - startedAt }).catch(() => undefined);
       throw rejection;
     }
 
