@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { readAiConfig } from './ai.config.js';
 import { plainToInstance, Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -216,6 +217,7 @@ export class EnvironmentVariables {
 export function validateEnvironment(
   config: Record<string, unknown>,
 ): EnvironmentVariables {
+  readAiConfig(config);
   const validatedConfig = plainToInstance(EnvironmentVariables, config);
 
   const errors = validateSync(validatedConfig, {

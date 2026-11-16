@@ -177,6 +177,7 @@ model User {
   calendarEvents          CalendarEvent[]  @relation("CalendarEventCreator")
   auditLogs               AuditLog[]       @relation("AuditLogActor")
   refreshTokens           RefreshToken[]
+  aiRequestLogs           AiRequestLog[]
 
   @@map("users")
 }
@@ -184,6 +185,45 @@ model User {
 // ==============================================================================
 // 2. CORE IDENTITY & COURSE DOMAIN (NGƯỜI DÙNG & MÔN HỌC / LỚP HỌC PHẦN)
 // ==============================================================================
+
+enum AiFeature {
+  AI_1
+  AI_3
+  GV_1
+  GV_2
+}
+
+enum AiRequestStatus {
+  STARTED
+  SUCCESS
+  FAILED
+  REJECTED
+}
+
+model AiRequestLog {
+  id            BigInt          @id @default(autoincrement())
+  userId        BigInt?         @map("user_id")
+  feature       AiFeature
+  provider      String          @db.VarChar(32)
+  model         String          @db.VarChar(128)
+  resolvedModel String?         @map("resolved_model") @db.VarChar(128)
+  promptVersion String          @map("prompt_version") @db.VarChar(100)
+  source        Json?           @db.JsonB
+  status        AiRequestStatus @default(STARTED)
+  errorCode     String?         @map("error_code") @db.VarChar(40)
+  attemptCount  Int             @default(0) @map("attempt_count")
+  inputTokens   Int?            @map("input_tokens")
+  outputTokens  Int?            @map("output_tokens")
+  usageComplete Boolean         @default(false) @map("usage_complete")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt    DateTime?       @map("finished_at") @db.Timestamptz(6)
+  durationMs    Int?            @map("duration_ms")
+  user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt], map: "idx_ai_request_logs_user_created")
+  @@index([feature, createdAt], map: "idx_ai_request_logs_feature_created")
+  @@map("ai_request_logs")
+}
 
 model Course {
   id          BigInt       @id @default(autoincrement())

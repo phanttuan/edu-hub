@@ -30,7 +30,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
   private warned = false;
 
   constructor(
-    private readonly redis: Redis,
+    private readonly redis: Redis | null,
     private readonly keyPrefix: string,
   ) {}
 
@@ -42,7 +42,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     throttlerName: string,
   ): Promise<ThrottlerStorageRecord> {
     const base = `${this.keyPrefix}throttle:${throttlerName}:${key}`;
-    if (this.redis.status !== 'ready') return this.incrementLocal(base, ttl, limit, blockDuration);
+    if (this.redis?.status !== 'ready') return this.incrementLocal(base, ttl, limit, blockDuration);
     try {
       const [hits, ttlLeft, blockLeft] = (await this.redis.eval(
         INCREMENT_SCRIPT,

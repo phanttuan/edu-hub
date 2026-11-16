@@ -1,5 +1,29 @@
 import { describe, it, expect } from 'vitest';
 import { describeEnvValue, validateEnvironment } from './env.validation.js';
+import { readAiConfig } from './ai.config.js';
+
+describe('AI config', () => {
+  it('is disabled by default and never requires an API key', () => {
+    expect(readAiConfig({})).toMatchObject({ provider: 'disabled', timeoutMs: 30000, maxRetries: 1, rateLimit: 5 });
+  });
+  it.each(['AI_TIMEOUT_MS', 'AI_MAX_RETRIES', 'AI_RATE_LIMIT', 'AI_RATE_TTL_MS', 'AI_MAX_INPUT_CHARS', 'AI_MAX_OUTPUT_TOKENS'])('rejects non-integer %s without echoing it', (key) => {
+    for (const value of ['10ms', '1.5', '', '-1', 'secret-value']) {
+      expect(() => readAiConfig({ [key]: value })).toThrow(key);
+      expect(() => readAiConfig({ [key]: value })).not.toThrow(value === '' ? /^$/ : new RegExp(value.replace('.', '\\.')));
+    }
+  });
+  it('enforces upper limits and disallows mock in production', () => {
+    expect(() => readAiConfig({ AI_TIMEOUT_MS: 30001 })).toThrow('AI_TIMEOUT_MS');
+    expect(() => readAiConfig({ AI_MAX_RETRIES: 3 })).toThrow('AI_MAX_RETRIES');
+    expect(() => readAiConfig({ NODE_ENV: 'production', AI_PROVIDER: 'mock' })).toThrow('production');
+  });
+  it('validates Gemini key/model and masks secrets through startup validation', () => {
+    expect(() => readAiConfig({ AI_PROVIDER: 'gemini' })).toThrow('AI_API_KEY');
+    expect(() => readAiConfig({ AI_PROVIDER: 'gemini', AI_API_KEY: 'secret-value', AI_MODEL: '../invalid?key=x' })).toThrow('AI_MODEL');
+    expect(() => validateEnvironment({ AI_PROVIDER: 'gemini', AI_API_KEY: 'secret-value' })).not.toThrow(/secret-value/);
+    expect(readAiConfig({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test', AI_MODEL: 'test-model' })).toMatchObject({ provider: 'gemini', model: 'test-model' });
+  });
+});
 
 describe('Environment Validation', () => {
   it('should pass with default/valid configuration', () => {
