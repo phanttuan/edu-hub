@@ -57,8 +57,10 @@ export class AssignmentService {
     teacherId: bigint,
     courseId: bigint,
     dto: CreateAssignmentDto,
+    transaction?: Prisma.TransactionClient,
   ) {
-    await assertCourseWritable(this.prisma, courseId, { creating: true });
+    const db = transaction ?? this.prisma;
+    await assertCourseWritable(db, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
 
@@ -73,7 +75,7 @@ export class AssignmentService {
     }
 
     const moduleId = BigInt(dto.moduleId);
-    const module = await this.prisma.module.findUnique({
+    const module = await db.module.findUnique({
       where: { id: moduleId },
       select: { courseId: true },
     });
@@ -85,9 +87,9 @@ export class AssignmentService {
     }
 
     const submissionOptions = resolveSubmissionOptions(dto);
-    const orderIndex = await this.nextOrderIndex(moduleId);
+    const orderIndex = await this.nextOrderIndex(moduleId, db);
 
-    return this.prisma.$transaction(async (tx) => {
+    const createDraft = async (tx: Prisma.TransactionClient) => {
       const assignment = await tx.assignment.create({
         data: {
           courseId,
@@ -115,7 +117,8 @@ export class AssignmentService {
       });
 
       return this.formatAssignment(assignment, { gradeItemId: gradeItem.id });
-    });
+    };
+    return transaction ? createDraft(transaction) : this.prisma.$transaction(createDraft);
   }
 
   /**
@@ -497,10 +500,10 @@ export class AssignmentService {
   }
 
   /** Vị trí kế tiếp trong topic — sau toàn bộ bài học và bài tập hiện có (cùng dãy với Lesson.orderIndex) */
-  private async nextOrderIndex(moduleId: bigint): Promise<number> {
+  private async nextOrderIndex(moduleId: bigint, db: Prisma.TransactionClient = this.prisma): Promise<number> {
     const [lesson, assignment] = await Promise.all([
-      this.prisma.lesson.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
-      this.prisma.assignment.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
+      db.lesson.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
+      db.assignment.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
     ]);
     return Math.max(lesson._max.orderIndex ?? 0, assignment._max.orderIndex ?? 0) + 1;
   }

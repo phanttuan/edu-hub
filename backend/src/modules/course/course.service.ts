@@ -23,6 +23,10 @@ import { CacheService } from '../../common/redis/cache.service.js';
 const studentContentCacheKey = (courseId: bigint, studentId: bigint) =>
   `course:${courseId}:content:${UserRole.STUDENT}:${studentId}`;
 
+function courseDates<T extends { startDate?: Date | null; endDate?: Date | null }>(course: T) {
+  return { ...course, ...('startDate' in course ? { startDate: course.startDate?.toISOString().slice(0, 10) ?? null } : {}), ...('endDate' in course ? { endDate: course.endDate?.toISOString().slice(0, 10) ?? null } : {}) };
+}
+
 export interface CourseListFilter {
   status?: string;
   search?: string;
@@ -65,7 +69,7 @@ export class CourseService {
             },
           },
         });
-        return course;
+        return courseDates(course);
       } catch (error) {
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -123,7 +127,7 @@ export class CourseService {
     });
     // Tên / mô tả nằm trong cây nội dung đã đệm của mọi người xem
     await this.cache?.delByPrefix(`course:${courseId}:`);
-    return updated;
+    return courseDates(updated);
   }
 
   /**
@@ -167,7 +171,7 @@ export class CourseService {
         })
       : await this.prisma.course.update({ where: { id: courseId }, data: { status: dto.status } });
     await this.cache?.delByPrefix(`course:${courseId}:`);
-    return updated;
+    return courseDates(updated);
   }
 
   /**
@@ -202,7 +206,7 @@ export class CourseService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
-    return course;
+    return courseDates(course);
   }
 
   /**
@@ -331,7 +335,7 @@ export class CourseService {
     ]);
 
     return {
-      items,
+      items: items.map(courseDates),
       meta: {
         total,
         page,
@@ -409,7 +413,7 @@ export class CourseService {
     ]);
 
     return {
-      items,
+      items: items.map(courseDates),
       meta: {
         total,
         page,
@@ -475,7 +479,7 @@ export class CourseService {
     ]);
 
     return {
-      items,
+      items: items.map(courseDates),
       meta: {
         total,
         page,

@@ -385,7 +385,7 @@ describe('QuizService', () => {
       });
 
       const result = await service.update(teacherId, courseId, quizId, {
-        dueAt: '2026-11-10T23:59:59.000Z',
+        dueAt: new Date(baseQuiz.dueAt.getTime() + 24 * 60 * 60 * 1000).toISOString(),
         maxAttempts: 3,
         attemptGrading: 'AVERAGE',
       });
@@ -976,7 +976,7 @@ describe('QuizService', () => {
       expect(prisma.quiz.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { courseId, status: ActivityStatus.DRAFT },
-          orderBy: { createdAt: 'asc' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         }),
       );
       expect(prisma.enrollment.count).toHaveBeenCalledWith({

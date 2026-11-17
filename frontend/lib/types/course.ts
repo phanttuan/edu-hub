@@ -4,6 +4,9 @@ import type { StudentClass, StudentClassStatus } from './student';
 export type BackendCourseStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
 
 export interface CourseDto {
+  startDate?: string | null;
+  endDate?: string | null;
+  weekCount?: number | null;
   id: string;
   ownerId: string;
   courseCode: string;

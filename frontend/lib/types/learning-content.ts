@@ -56,6 +56,7 @@ export interface LessonDto {
 }
 
 export interface ModuleDto {
+  plannedWeek?: number | null;
   id: string;
   courseId: string;
   title: string;
@@ -80,6 +81,9 @@ export interface CourseOwnerSummaryDto {
  * Trả về từ GET /courses/:courseId/content
  */
 export interface CourseContentDto {
+  startDate?: string | null;
+  endDate?: string | null;
+  weekCount?: number | null;
   id: string;
   ownerId: string;
   courseCode: string;

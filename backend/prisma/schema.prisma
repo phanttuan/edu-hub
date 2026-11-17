@@ -178,6 +178,7 @@ model User {
   auditLogs               AuditLog[]       @relation("AuditLogActor")
   refreshTokens           RefreshToken[]
   aiRequestLogs           AiRequestLog[]
+  teachingPlans           TeachingPlan[]
 
   @@map("users")
 }
@@ -219,13 +220,47 @@ model AiRequestLog {
   finishedAt    DateTime?       @map("finished_at") @db.Timestamptz(6)
   durationMs    Int?            @map("duration_ms")
   user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  teachingPlans TeachingPlan[]
 
   @@index([userId, createdAt], map: "idx_ai_request_logs_user_created")
   @@index([feature, createdAt], map: "idx_ai_request_logs_feature_created")
   @@map("ai_request_logs")
 }
 
+enum TeachingPlanOrigin {
+  MANUAL
+  AI
+}
+
+model TeachingPlan {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @unique @map("course_id")
+  createdBy BigInt @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  startDate DateTime @map("start_date") @db.Date
+  endDate DateTime @map("end_date") @db.Date
+  weekCount Int @map("week_count")
+  sessionsPerWeek Int @map("sessions_per_week")
+  inputSnapshot Json @map("input_snapshot") @db.JsonB
+  proposedSnapshot Json? @map("proposed_snapshot") @db.JsonB
+  appliedSnapshot Json @map("applied_snapshot") @db.JsonB
+  origin TeachingPlanOrigin
+  aiRequestId BigInt? @map("ai_request_id")
+  applyKey String @unique @map("apply_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  createdMappings Json @map("created_mappings") @db.JsonB
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+
+  @@map("teaching_plans")
+}
+
 model Course {
+  startDate   DateTime? @map("start_date") @db.Date
+  endDate     DateTime? @map("end_date") @db.Date
+  weekCount   Int? @map("week_count")
+  teachingPlan TeachingPlan?
   id          BigInt       @id @default(autoincrement())
   ownerId     BigInt       @map("owner_id")
   courseCode  String       @unique @map("course_code") @db.VarChar(50)
@@ -269,6 +304,7 @@ model Enrollment {
 }
 
 model Module {
+  plannedWeek Int? @map("planned_week")
   id         BigInt   @id @default(autoincrement())
   courseId   BigInt   @map("course_id")
   title      String   @db.VarChar(255)

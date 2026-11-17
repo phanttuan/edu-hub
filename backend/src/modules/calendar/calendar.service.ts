@@ -111,6 +111,7 @@ export class CalendarService {
   private async assertTeacherOwnsActiveCourse(
     courseId: bigint,
     viewer: CalendarViewer,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     // Quản trị viên chỉ được xem nội dung khóa học (kể cả sự kiện khóa học)
     if (viewer.role !== UserRole.TEACHER) {
@@ -119,7 +120,7 @@ export class CalendarService {
       );
     }
 
-    const course = await this.prisma.course.findUnique({
+    const course = await db.course.findUnique({
       where: { id: courseId },
       select: {
         id: true,
@@ -267,6 +268,7 @@ export class CalendarService {
     courseId: bigint,
     linkedType: LinkedActivityType | null | undefined,
     linkedId: string | null | undefined,
+    db: Prisma.TransactionClient = this.prisma,
   ): Promise<{ linkedLessonId: bigint | null; linkedAssignmentId: bigint | null; linkedQuizId: bigint | null }> {
     const none = { linkedLessonId: null, linkedAssignmentId: null, linkedQuizId: null };
     if (!linkedType && !linkedId) return none;
@@ -277,7 +279,7 @@ export class CalendarService {
     const notInCourse = () =>
       new BadRequestException('Hoạt động liên quan không thuộc khóa học của sự kiện');
     if (linkedType === 'LESSON') {
-      const lesson = await this.prisma.lesson.findUnique({
+      const lesson = await db.lesson.findUnique({
         where: { id },
         select: { module: { select: { courseId: true } } },
       });
@@ -285,11 +287,11 @@ export class CalendarService {
       return { ...none, linkedLessonId: id };
     }
     if (linkedType === 'ASSIGNMENT') {
-      const a = await this.prisma.assignment.findUnique({ where: { id }, select: { courseId: true } });
+      const a = await db.assignment.findUnique({ where: { id }, select: { courseId: true } });
       if (!a || a.courseId !== courseId) throw notInCourse();
       return { ...none, linkedAssignmentId: id };
     }
-    const q = await this.prisma.quiz.findUnique({ where: { id }, select: { courseId: true } });
+    const q = await db.quiz.findUnique({ where: { id }, select: { courseId: true } });
     if (!q || q.courseId !== courseId) throw notInCourse();
     return { ...none, linkedQuizId: id };
   }
@@ -392,7 +394,9 @@ export class CalendarService {
   /**
    * Tạo mới sự kiện COURSE (Jira 135) hoặc PERSONAL (Jira 138)
    */
-  async createEvent(viewer: CalendarViewer, dto: CreateCalendarEventDto) {
+  async createEvent(viewer: CalendarViewer, dto: CreateCalendarEventDto, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    if (transaction && dto.scope !== CalendarEventScope.COURSE) throw new BadRequestException('Lộ trình chỉ tạo lịch khóa học');
     const { startAt, endAt } = this.resolveTimeRange({
       startAt: dto.startAt,
       endAt: dto.endAt,
@@ -412,11 +416,11 @@ export class CalendarService {
         );
       }
       courseId = BigInt(dto.courseId);
-      await this.assertTeacherOwnsActiveCourse(courseId, viewer);
+      await this.assertTeacherOwnsActiveCourse(courseId, viewer, db);
       // Sự kiện của khóa học luôn có tagCourseId = null và itemType = EVENT
       tagCourseId = null;
       itemType = CalendarItemType.EVENT;
-      links = await this.resolveLinkedActivity(courseId, dto.linkedType, dto.linkedId);
+      links = await this.resolveLinkedActivity(courseId, dto.linkedType, dto.linkedId, db);
     } else {
       if (dto.linkedType || dto.linkedId) {
         throw new BadRequestException('Chỉ sự kiện khóa học mới gắn được hoạt động liên quan');
@@ -431,7 +435,7 @@ export class CalendarService {
       }
     }
 
-    const created = await this.prisma.calendarEvent.create({
+    const created = await db.calendarEvent.create({
       data: {
         title: dto.title.trim(),
         description: dto.description ?? null,
@@ -452,7 +456,7 @@ export class CalendarService {
     });
 
     // Sự kiện của khóa học → báo cho sinh viên; sự kiện cá nhân thì không
-    if (created.scope === CalendarEventScope.COURSE && created.courseId !== null) {
+    if (!transaction && created.scope === CalendarEventScope.COURSE && created.courseId !== null) {
       await this.notifications?.notifyCourseStudents(
         created.courseId,
         NotificationMessages.courseEventCreated(created),

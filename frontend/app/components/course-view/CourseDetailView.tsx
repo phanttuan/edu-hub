@@ -70,6 +70,7 @@ import { LESSON_TYPE_META, fileTypeLabel, formatFileSize } from "@/lib/lesson-ty
 import { formatDateTime, formatScore, submissionStateLabel, type SubmissionStateTone } from "@/lib/assignment-utils";
 import CourseShell, { coursePathOf, useCourseContent, useCurrentUser } from "./CourseShell";
 import CourseHero, { type HeroStatusTone } from "./CourseHero";
+import { TeachingPlanLink } from "./TeachingPlanView";
 import CourseSkeleton from "./CourseSkeleton";
 import CourseGradebookTab from "./CourseGradebookTab";
 import StudentGradesView from "./StudentGradesView";
@@ -1354,6 +1355,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
           brandTag="Khóa học"
           status={COURSE_STATUS[course.status]}
         />
+        {isCourseOwner && <TeachingPlanLink courseId={courseId} />}
 
         {isAdminViewer && !isArchived && (
           <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-[13.5px] text-slate-700">

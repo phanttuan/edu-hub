@@ -72,18 +72,19 @@ export class QuizService {
   // =========================================================================
 
   /** Tạo đề kiểm tra DRAFT; chỉ tạo GradeItem khi bật chấm điểm. */
-  async create(teacherId: bigint, courseId: bigint, dto: CreateQuizDto) {
-    await assertCourseWritable(this.prisma, courseId, { creating: true });
+  async create(teacherId: bigint, courseId: bigint, dto: CreateQuizDto, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    await assertCourseWritable(db, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
     this.assertValidDateRange(openAt, dueAt);
 
     const moduleId = BigInt(dto.moduleId);
-    await this.assertModuleInCourse(moduleId, courseId);
+    await this.assertModuleInCourse(moduleId, courseId, db);
 
     const scoringEnabled = dto.scoringEnabled ?? true;
 
-    return this.prisma.$transaction(async (tx) => {
+    const createDraft = async (tx: Prisma.TransactionClient) => {
       const quiz = await tx.quiz.create({
         data: {
           courseId,
@@ -121,7 +122,8 @@ export class QuizService {
         quizQuestions: [],
         gradeItem: gradeItemId !== undefined ? { id: gradeItemId } : null,
       });
-    });
+    };
+    return transaction ? createDraft(transaction) : this.prisma.$transaction(createDraft);
   }
 
   /**
@@ -150,7 +152,7 @@ export class QuizService {
       const quizzes = await this.prisma.quiz.findMany({
         where,
         // Quiz không có orderIndex: giữ thứ tự tạo (cũ → mới) theo trình tự nội dung.
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         include: {
           gradeItem: { select: { id: true } },
           quizQuestions: { select: { maxScore: true } },
@@ -186,7 +188,7 @@ export class QuizService {
       this.prisma.quiz.findMany({
         where,
         // Quiz không có orderIndex: giữ thứ tự tạo (cũ → mới) theo trình tự nội dung.
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         include: {
           gradeItem: { select: { id: true } },
           quizQuestions: { select: { maxScore: true } },
@@ -734,8 +736,8 @@ export class QuizService {
     }
   }
 
-  private async assertModuleInCourse(moduleId: bigint, courseId: bigint) {
-    const module = await this.prisma.module.findUnique({
+  private async assertModuleInCourse(moduleId: bigint, courseId: bigint, db: Prisma.TransactionClient = this.prisma) {
+    const module = await db.module.findUnique({
       where: { id: moduleId },
       select: { courseId: true },
     });

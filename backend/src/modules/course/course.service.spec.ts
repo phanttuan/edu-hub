@@ -54,6 +54,13 @@ describe('CourseService', () => {
     service = new CourseService(prisma as unknown as PrismaService);
   });
 
+  it('serializes teaching dates as date-only and preserves nullable legacy dates', async () => {
+    prisma.course.findUnique.mockResolvedValue({ id: 1n, startDate: new Date('2028-02-26'), endDate: new Date('2028-03-03'), weekCount: 1 });
+    expect(await service.findOne(1n)).toMatchObject({ startDate: '2028-02-26', endDate: '2028-03-03', weekCount: 1 });
+    prisma.course.findUnique.mockResolvedValue({ id: 1n, startDate: null, endDate: null, weekCount: null });
+    expect(await service.findOne(1n)).toMatchObject({ startDate: null, endDate: null, weekCount: null });
+  });
+
   describe('create', () => {
     it('should create a new course with auto-generated courseCode and ACTIVE status', async () => {
       const teacherId = 10n;
