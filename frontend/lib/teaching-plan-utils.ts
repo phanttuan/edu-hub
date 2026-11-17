@@ -14,6 +14,17 @@ export function orderPlanWeeks(weeks: TeachingPlanWeek[]): TeachingPlanWeek[] {
   }));
 }
 
+export function shiftPlanItem(item: TeachingPlanItem, weekDelta: number): TeachingPlanItem {
+  const shifted = { ...item };
+  for (const field of ['openAt', 'dueAt', 'milestoneStartAt', 'milestoneEndAt'] as const) {
+    const value = item[field];
+    if (value && Number.isFinite(Date.parse(value))) {
+      shifted[field] = new Date(Date.parse(value) + weekDelta * 7 * 86400000).toISOString();
+    }
+  }
+  return shifted;
+}
+
 export function planDate(start: string, days: number) {
   const date = new Date(`${start}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return "";

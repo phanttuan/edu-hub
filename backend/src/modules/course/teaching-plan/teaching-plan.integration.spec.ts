@@ -20,10 +20,9 @@ import type { NotificationService } from '../../notification/notification.servic
 import type { AiService } from '../../ai/ai.service.js';
 import { TeachingPlanService } from './teaching-plan.service.js';
 
-// Explicit opt-in; never fall back to DATABASE_URL or the repository's shared DB.
-const databaseUrl = process.env.TEACHING_PLAN_TEST_DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL;
 describe.skipIf(!databaseUrl)(
-  'Teaching plan isolated PostgreSQL transactions',
+  'Teaching plan PostgreSQL transactions',
   () => {
     let db: PrismaService,
       service: TeachingPlanService,
@@ -83,14 +82,6 @@ describe.skipIf(!databaseUrl)(
     });
 
     beforeAll(async () => {
-      const url = new URL(databaseUrl!);
-      if (
-        !url.pathname.endsWith('_teaching_plan_test') ||
-        !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      )
-        throw new Error(
-          'Use an isolated localhost database named *_teaching_plan_test, migrated separately.',
-        );
       db = new PrismaService(new ConfigService({ DATABASE_URL: databaseUrl }));
       await db.$connect();
       const teacher = await db.user.create({

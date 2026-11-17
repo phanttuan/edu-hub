@@ -21,6 +21,7 @@ import {
   localPlanTime,
   newPlanItem,
   orderPlanWeeks,
+  shiftPlanItem,
   planDate,
   planPreviewError,
 } from "@/lib/teaching-plan-utils";
@@ -186,10 +187,15 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     if (fromItem === undefined) {
       const [week] = next.splice(fromWeek, 1);
       next.splice(toWeek, 0, week);
+      const indices = weeks.map((_, index) => index);
+      indices.splice(toWeek, 0, indices.splice(fromWeek, 1)[0]);
+      next.forEach((current, index) => {
+        current.items = current.items.map(item => shiftPlanItem(item, index - indices[index]));
+      });
     } else {
       if (fromWeek !== toWeek && next[toWeek].items.length >= 20) return;
       const [item] = next[fromWeek].items.splice(fromItem, 1);
-      next[toWeek].items.splice(toItem ?? next[toWeek].items.length, 0, item);
+      next[toWeek].items.splice(toItem ?? next[toWeek].items.length, 0, shiftPlanItem(item, toWeek - fromWeek));
     }
     editWeeks(next);
   }
