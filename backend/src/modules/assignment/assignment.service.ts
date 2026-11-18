@@ -431,9 +431,10 @@ export class AssignmentService {
   /**
    * Xuất bản bài tập (DRAFT -> PUBLISHED)
    */
-  async publish(courseId: bigint, assignmentId: bigint) {
-    await assertCourseWritable(this.prisma, courseId);
-    const existing = await this.prisma.assignment.findUnique({
+  async publish(courseId: bigint, assignmentId: bigint, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    await assertCourseWritable(db, courseId);
+    const existing = await db.assignment.findUnique({
       where: { id: assignmentId },
     });
 
@@ -453,7 +454,7 @@ export class AssignmentService {
       );
     }
 
-    const updated = await this.prisma.assignment.update({
+    const updated = await db.assignment.update({
       where: { id: assignmentId },
       data: {
         status: ActivityStatus.PUBLISHED,
@@ -462,7 +463,7 @@ export class AssignmentService {
     });
 
     // FR-EDU-102: báo cho sinh viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
-    await this.notifications?.notifyCourseStudents(
+    if (!transaction) await this.notifications?.notifyCourseStudents(
       courseId,
       NotificationMessages.assignmentPublished(updated),
     );

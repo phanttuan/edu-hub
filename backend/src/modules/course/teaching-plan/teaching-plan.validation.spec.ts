@@ -1,173 +1,289 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays,
-  calendarDate,
   validatePlanInput,
-  validatePlanWeeks,
-  weekBounds,
+  validateSuggestionInput,
+  validatePlanModules,
 } from './teaching-plan.validation.js';
-
 const input = () =>
   validatePlanInput({
-    subjectName: ' Toán ',
-    startDate: '2028-02-26',
-    weekCount: 1,
-    sessionsPerWeek: 2,
+    subjectName: ' Math ',
+    learningObjectives: ' Solve problems ',
+    mainTopics: ' Algebra\nGeometry ',
+    syllabus: ' Outline ',
+    moduleCount: 1,
   });
 const lesson = () => ({
-  clientKey: 'lesson-1',
+  clientKey: 'one',
   kind: 'LESSON',
-  title: 'Bài học',
+  title: 'Lesson',
   summary: '',
-  sessionNumber: 1,
+  lessonType: 'PAGE',
+  content: '<p>Content</p>',
+  status: 'DRAFT',
 });
-const weeks = () => [
-  { title: 'Tuần 1', isReviewWeek: false, items: [lesson()] },
+const modules = (item: unknown = lesson()) => [
+  { title: 'Module', items: [item] },
 ];
-
-describe('Teaching plan validation', () => {
-  it('rejects 24:00 and caps items per week and per plan', () => {
-    const quiz = {
-      ...lesson(),
-      kind: 'QUIZ',
-      scoringEnabled: true,
-      openAt: '2028-02-26T24:00:00+07:00',
-      dueAt: '2028-03-03T23:59:00+07:00',
-    };
+describe('Module plan validation', () => {
+  it('requires bounded textual objectives and topics for new plans and trims them', () => {
+    expect(input()).toMatchObject({
+      learningObjectives: 'Solve problems',
+      mainTopics: 'Algebra\nGeometry',
+    });
+    for (const field of ['learningObjectives', 'mainTopics']) {
+      for (const value of [
+        undefined,
+        null,
+        '',
+        ' \n ',
+        123,
+        ['Topic'],
+        'a'.repeat(2001),
+        'Bad\u0000input',
+      ]) {
+        expect(() =>
+          validatePlanInput({ ...input(), [field]: value }),
+        ).toThrow();
+      }
+      expect(
+        validatePlanInput({ ...input(), [field]: 'a'.repeat(2000) })[
+          field as 'learningObjectives' | 'mainTopics'
+        ],
+      ).toHaveLength(2000);
+    }
+  });
+  it('rejects weak AI outlines and control characters while retaining educational text', () => {
+    for (const syllabus of [
+      'abc',
+      ' '.repeat(60),
+      'a'.repeat(60),
+      '1234567890'.repeat(6),
+    ]) {
+      expect(() => validateSuggestionInput({ ...input(), syllabus })).toThrow();
+    }
+    const syllabus =
+      'Mục tiêu: hiểu mạng máy tính.\nChủ đề: TCP/IP, định tuyến và thực hành cấu hình mạng.';
+    expect(validateSuggestionInput({ ...input(), syllabus }).syllabus).toBe(
+      syllabus,
+    );
     expect(() =>
-      validatePlanWeeks([{ ...weeks()[0], items: [quiz] }], input(), false),
-    ).toThrow();
-    const many = (count: number, prefix: string) =>
-      Array.from({ length: count }, (_, i) => ({
-        ...lesson(),
-        clientKey: `${prefix}-${i}`,
-      }));
-    expect(() =>
-      validatePlanWeeks(
-        [{ ...weeks()[0], items: many(21, 'a') }],
-        input(),
-        false,
-      ),
-    ).toThrow();
-    expect(() =>
-      validatePlanWeeks(
-        Array.from({ length: 11 }, (_, i) => ({
-          ...weeks()[0],
-          items: many(20, String(i)),
-        })),
-        { ...input(), weekCount: 11 },
-        false,
-      ),
+      validatePlanInput({ ...input(), syllabus: `${syllabus}\u0000` }),
     ).toThrow();
   });
-  it('normalizes input and handles leap years with UTC+7 boundaries', () => {
-    expect(input().subjectName).toBe('Toán');
-    expect(addDays('2028-02-26', 6)).toBe('2028-03-03');
-    expect(new Date(weekBounds('2028-02-26', 0).start).toISOString()).toBe(
-      '2028-02-25T17:00:00.000Z',
+  it('stores the same sanitized lesson fields and normalized URL as the existing editor', () => {
+    const result = validatePlanModules(
+      modules({ ...lesson(), content: '<p>Safe</p><script>alert(1)</script>' }),
+      input(),
+      true,
     );
-    expect(validatePlanWeeks(weeks(), input(), false)).toEqual(weeks());
+    expect(result[0].items[0].content).toBe('<p>Safe</p>');
+    expect(
+      validatePlanModules(
+        modules({ ...lesson(), lessonType: 'URL', externalUrl: 'example.com' }),
+        input(),
+        true,
+      )[0].items[0].externalUrl,
+    ).toBe('https://example.com/');
+  });
+  it('requires an outline and accepts 1–30 modules without calendar fields', () => {
+    expect(input()).toMatchObject({
+      subjectName: 'Math',
+      syllabus: 'Outline',
+      moduleCount: 1,
+    });
+    for (const patch of [
+      { syllabus: '' },
+      { syllabus: '   ' },
+      { moduleCount: 0 },
+      { moduleCount: 31 },
+      { moduleCount: '2' },
+      { startDate: '2028-01-01' },
+      { weekCount: 2 },
+      { sessionsPerWeek: 2 },
+    ])
+      expect(() => validatePlanInput({ ...input(), ...patch })).toThrow();
+  });
+  it('keeps suggestions incomplete but requires activity times even for drafts at apply', () => {
+    const assignment = {
+      clientKey: 'a',
+      kind: 'ASSIGNMENT',
+      title: 'Assignment',
+      summary: '',
+      status: 'DRAFT',
+      maxScore: 10,
+    };
+    expect(
+      validatePlanModules(modules(assignment), input(), false)[0].items[0],
+    ).not.toHaveProperty('openAt');
+    expect(() =>
+      validatePlanModules(modules(assignment), input(), true),
+    ).toThrow();
+    expect(
+      validatePlanModules(
+        modules({
+          ...assignment,
+          openAt: '2028-02-26T09:00:00+07:00',
+          dueAt: '2028-04-10T09:00:00+07:00',
+        }),
+        input(),
+        true,
+      )[0].items[0].openAt,
+    ).toBe('2028-02-26T02:00:00.000Z');
   });
   it.each([
-    '0000-01-01',
-    '2027-02-29',
-    '2028-02-30',
-    '2028-13-01',
-    '2028-2-01',
-    'invalid',
-  ])('rejects invalid date %s', (date) => {
-    expect(() => calendarDate(date)).toThrow();
-  });
-  it.each([
-    { weekCount: 0 },
-    { weekCount: 31 },
-    { sessionsPerWeek: 8 },
-    { sessionsPerWeek: '2' },
-    { subjectName: '' },
-    { status: 'PUBLISHED' },
-  ])('rejects invalid input %j', (change) => {
-    expect(() => validatePlanInput({ ...input(), ...change })).toThrow();
-  });
-  it('rejects missing weeks, empty weeks, duplicate keys and out-of-range sessions', () => {
-    expect(() => validatePlanWeeks([], input(), false)).toThrow();
+    '2028-02-30T09:00:00+07:00',
+    '2028-02-26T24:00:00+07:00',
+    '2028-02-26T10:60:00+07:00',
+    '2028-02-26T09:00:00',
+  ])('rejects invalid timestamp %s', (openAt) => {
     expect(() =>
-      validatePlanWeeks([{ ...weeks()[0], items: [] }], input(), false),
-    ).toThrow();
-    expect(() =>
-      validatePlanWeeks(
-        [{ ...weeks()[0], items: [lesson(), lesson()] }],
+      validatePlanModules(
+        modules({
+          clientKey: 'a',
+          kind: 'ASSIGNMENT',
+          title: 'Assignment',
+          summary: '',
+          status: 'DRAFT',
+          maxScore: 10,
+          openAt,
+          dueAt: '2028-04-01T00:00:00Z',
+        }),
         input(),
-        false,
-      ),
-    ).toThrow();
-    expect(() =>
-      validatePlanWeeks(
-        [{ ...weeks()[0], items: [{ ...lesson(), sessionNumber: 3 }] }],
-        input(),
-        false,
+        true,
       ),
     ).toThrow();
   });
-  it('requires explicit valid milestone times only when calendar is requested', () => {
+  it('rejects equal/reversed deadlines, unsafe scores and publishing an empty quiz', () => {
     const quiz = {
-      ...lesson(),
+      clientKey: 'q',
       kind: 'QUIZ',
+      title: 'Quiz',
+      summary: '',
+      status: 'DRAFT',
       scoringEnabled: true,
-      openAt: '2028-02-26T00:00:00+07:00',
-      dueAt: '2028-03-03T23:59:00+07:00',
+      openAt: '2028-02-26T09:00:00+07:00',
+      dueAt: '2028-02-26T10:00:00+07:00',
     };
-    const data = [{ ...weeks()[0], items: [quiz] }];
-    expect(validatePlanWeeks(data, input(), false)[0].items[0].openAt).toBe(
-      '2028-02-25T17:00:00.000Z',
-    );
-    expect(() => validatePlanWeeks(data, input(), true)).toThrow();
+    expect(
+      validatePlanModules(modules(quiz), input(), true)[0].items[0].status,
+    ).toBe('DRAFT');
     expect(() =>
-      validatePlanWeeks(
-        [{ ...data[0], items: [{ ...quiz, dueAt: quiz.openAt }] }],
+      validatePlanModules(
+        modules({ ...quiz, status: 'PUBLISHED' }),
         input(),
-        false,
+        true,
       ),
     ).toThrow();
     expect(() =>
-      validatePlanWeeks(
+      validatePlanModules(
+        modules({ ...quiz, dueAt: quiz.openAt }),
+        input(),
+        true,
+      ),
+    ).toThrow();
+    const { scoringEnabled: _scoringEnabled, ...base } = quiz;
+    for (const maxScore of [0, 1001, 1.001, NaN])
+      expect(() =>
+        validatePlanModules(
+          modules({ ...base, kind: 'ASSIGNMENT', maxScore }),
+          input(),
+          true,
+        ),
+      ).toThrow();
+  });
+  it('reuses lesson validation for PAGE/LABEL/URL and requires file selections', () => {
+    for (const lessonType of ['PAGE', 'LABEL'])
+      expect(() =>
+        validatePlanModules(
+          modules({ ...lesson(), lessonType, content: '<p></p>' }),
+          input(),
+          true,
+        ),
+      ).toThrow();
+    expect(() =>
+      validatePlanModules(
+        modules({
+          ...lesson(),
+          lessonType: 'URL',
+          externalUrl: 'javascript:alert(1)',
+        }),
+        input(),
+        true,
+      ),
+    ).toThrow();
+    expect(
+      validatePlanModules(
+        modules({ ...lesson(), lessonType: 'URL', externalUrl: 'example.com' }),
+        input(),
+        true,
+      )[0].items[0].lessonType,
+    ).toBe('URL');
+    for (const lessonType of ['FILE', 'FOLDER']) {
+      expect(() =>
+        validatePlanModules(
+          modules({ ...lesson(), lessonType }),
+          input(),
+          true,
+        ),
+      ).toThrow();
+      expect(
+        validatePlanModules(
+          modules({ ...lesson(), lessonType, fileTokens: ['signed-token'] }),
+          input(),
+          true,
+        )[0].items[0].fileTokens,
+      ).toEqual(['signed-token']);
+    }
+    expect(() =>
+      validatePlanModules(
+        modules({ ...lesson(), lessonType: 'FILE', fileTokens: ['a', 'b'] }),
+        input(),
+        true,
+      ),
+    ).toThrow();
+  });
+  it('rejects duplicate keys, wrong counts, old fields and total/per-module limits', () => {
+    expect(() => validatePlanModules([], input(), true)).toThrow();
+    expect(() =>
+      validatePlanModules(
+        [{ title: 'Module', items: [lesson(), lesson()] }],
+        input(),
+        true,
+      ),
+    ).toThrow();
+    expect(() =>
+      validatePlanModules(
+        modules({ ...lesson(), sessionNumber: 1 }),
+        input(),
+        true,
+      ),
+    ).toThrow();
+    expect(() =>
+      validatePlanModules(
         [
           {
-            ...data[0],
-            items: [{ ...quiz, dueAt: '2028-03-04T00:00:00+07:00' }],
+            title: 'Module',
+            items: Array.from({ length: 21 }, (_, i) => ({
+              ...lesson(),
+              clientKey: String(i),
+            })),
           },
         ],
         input(),
-        false,
+        true,
       ),
     ).toThrow();
-  });
-  it('rejects untrusted publication fields and uses the existing maximum score', () => {
     expect(() =>
-      validatePlanWeeks(
-        [{ ...weeks()[0], items: [{ ...lesson(), status: 'PUBLISHED' }] }],
-        input(),
-        false,
-      ),
-    ).toThrow();
-    const assignment = {
-      ...lesson(),
-      kind: 'ASSIGNMENT',
-      maxScore: 1000,
-      openAt: '2028-02-26T00:00:00+07:00',
-      dueAt: '2028-03-03T23:59:00+07:00',
-    };
-    expect(
-      validatePlanWeeks(
-        [{ ...weeks()[0], items: [assignment] }],
-        input(),
-        false,
-      )[0].items[0].maxScore,
-    ).toBe(1000);
-    expect(() =>
-      validatePlanWeeks(
-        [{ ...weeks()[0], items: [{ ...assignment, maxScore: 1.001 }] }],
-        input(),
-        false,
+      validatePlanModules(
+        Array.from({ length: 11 }, (_, m) => ({
+          title: 'Module',
+          items: Array.from({ length: 20 }, (_, i) => ({
+            ...lesson(),
+            clientKey: `${m}-${i}`,
+          })),
+        })),
+        { ...input(), moduleCount: 11 },
+        true,
       ),
     ).toThrow();
   });

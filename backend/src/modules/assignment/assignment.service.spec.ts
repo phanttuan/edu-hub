@@ -512,6 +512,14 @@ describe('AssignmentService', () => {
   });
 
   describe('publish', () => {
+    it('uses a supplied transaction and defers publication notifications', async () => {
+      const notifications={notifyCourseStudents:vi.fn()};
+      const tx={course:{findUnique:vi.fn().mockResolvedValue({status:'ACTIVE'})},assignment:{findUnique:vi.fn().mockResolvedValue(baseAssignment),update:vi.fn().mockResolvedValue({...baseAssignment,status:'PUBLISHED'})}};
+      const withNotifications=new AssignmentService(prisma as unknown as PrismaService,notifications as unknown as NotificationService);
+      await withNotifications.publish(courseId,assignmentId,tx as unknown as Prisma.TransactionClient);
+      expect(tx.assignment.update).toHaveBeenCalledWith(expect.objectContaining({data:{status:'PUBLISHED',publishedAt:expect.any(Date)}}));
+      expect(prisma.assignment.update).not.toHaveBeenCalled();expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+    });
     it('should publish DRAFT assignment when dueAt > openAt', async () => {
       prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
       const publishedAt = new Date();

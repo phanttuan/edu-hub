@@ -1,296 +1,275 @@
 import { BadRequestException } from '@nestjs/common';
 import { SCORE_MAX } from '../../../common/constants/score.js';
+import { buildLessonFields } from '../../learning-content/utils/lesson-fields.js';
+import type { LessonType } from '../../../generated/prisma/enums.js';
 
 export interface TeachingPlanInput {
   subjectName: string;
   description: string;
   audience: string;
   syllabus: string;
-  startDate: string;
-  weekCount: number;
-  sessionsPerWeek: number;
+  learningObjectives: string;
+  mainTopics: string;
+  moduleCount: number;
 }
-
 export interface TeachingPlanItem {
   clientKey: string;
   kind: 'LESSON' | 'ASSIGNMENT' | 'QUIZ';
   title: string;
   summary: string;
-  sessionNumber: number;
+  status: 'DRAFT' | 'PUBLISHED';
+  lessonType?: LessonType;
+  content?: string;
+  externalUrl?: string;
+  fileTokens?: string[];
   maxScore?: number;
   scoringEnabled?: boolean;
   openAt?: string;
   dueAt?: string;
-  milestoneStartAt?: string;
-  milestoneEndAt?: string;
 }
-
-export interface TeachingPlanWeek {
+export interface TeachingPlanModule {
   title: string;
-  isReviewWeek: boolean;
   items: TeachingPlanItem[];
 }
-
-function invalid(field: string): never {
-  throw new BadRequestException(`Lộ trình không hợp lệ: ${field}`);
+function invalid(label: string): never {
+  throw new BadRequestException(`Cấu trúc khóa học không hợp lệ: ${label}`);
 }
-
 export function planRecord(
-  value: unknown,
+  raw: unknown,
   fields: string[],
   label: string,
 ): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    invalid(label);
-  const result = value as Record<string, unknown>;
-  if (Object.keys(result).some((key) => !fields.includes(key))) invalid(label);
-  return result;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) invalid(label);
+  const value = raw as Record<string, unknown>;
+  if (Object.keys(value).some((key) => !fields.includes(key))) invalid(label);
+  return value;
 }
-
 function text(
-  value: unknown,
+  raw: unknown,
   max: number,
   label: string,
   required = false,
 ): string {
-  if (value === undefined && !required) return '';
+  if (raw === undefined && !required) return '';
   if (
-    typeof value !== 'string' ||
-    value.length > max ||
-    (required && !value.trim())
+    typeof raw !== 'string' ||
+    raw.length > max ||
+    (required && !raw.trim()) ||
+    // eslint-disable-next-line no-control-regex -- Reject non-printable input while allowing tabs and line breaks.
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(raw)
   )
     invalid(label);
-  return value.trim();
+  return raw.trim();
 }
-
 function integer(
-  value: unknown,
+  raw: unknown,
   min: number,
   max: number,
   label: string,
 ): number {
   if (
-    typeof value !== 'number' ||
-    !Number.isInteger(value) ||
-    value < min ||
-    value > max
+    typeof raw !== 'number' ||
+    !Number.isInteger(raw) ||
+    raw < min ||
+    raw > max
   )
     invalid(label);
-  return value;
+  return raw;
 }
-
-function boolean(value: unknown, label: string): boolean {
-  if (typeof value !== 'boolean') invalid(label);
-  return value;
-}
-
-export function calendarDate(value: unknown): string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-    invalid('ngày bắt đầu');
-  const date = new Date(`${value}T00:00:00.000Z`);
-  if (
-    value.startsWith('0000-') ||
-    !Number.isFinite(date.getTime()) ||
-    date.toISOString().slice(0, 10) !== value
-  )
-    invalid('ngày bắt đầu');
-  return value;
-}
-
-export function addDays(date: string, days: number): string {
-  const result = new Date(`${calendarDate(date)}T00:00:00.000Z`);
-  result.setUTCDate(result.getUTCDate() + days);
-  const formatted = result.toISOString().slice(0, 10);
-  return calendarDate(formatted);
-}
-
-export function weekBounds(startDate: string, index: number) {
-  return {
-    start: new Date(
-      `${addDays(startDate, index * 7)}T00:00:00+07:00`,
-    ).getTime(),
-    end: new Date(
-      `${addDays(startDate, (index + 1) * 7)}T00:00:00+07:00`,
-    ).getTime(),
-  };
-}
-
 export function validatePlanInput(raw: unknown): TeachingPlanInput {
-  const value = planRecord(
+  const v = planRecord(
     raw,
     [
       'subjectName',
       'description',
       'audience',
       'syllabus',
-      'startDate',
-      'weekCount',
-      'sessionsPerWeek',
+      'learningObjectives',
+      'mainTopics',
+      'moduleCount',
     ],
     'thông tin môn học',
   );
-  const input = {
-    subjectName: text(value.subjectName, 255, 'tên môn', true),
-    description: text(value.description, 2000, 'mô tả'),
-    audience: text(value.audience, 500, 'đối tượng'),
-    syllabus: text(value.syllabus, 12000, 'đề cương'),
-    startDate: calendarDate(value.startDate),
-    weekCount: integer(value.weekCount, 1, 30, 'số tuần'),
-    sessionsPerWeek: integer(value.sessionsPerWeek, 1, 7, 'số buổi'),
+  return {
+    subjectName: text(v.subjectName, 255, 'tên môn', true),
+    description: text(v.description, 2000, 'mô tả'),
+    audience: text(v.audience, 500, 'đối tượng'),
+    syllabus: text(v.syllabus, 12000, 'đề cương bắt buộc', true),
+    learningObjectives: text(
+      v.learningObjectives,
+      2000,
+      'mục tiêu học tập bắt buộc',
+      true,
+    ),
+    mainTopics: text(v.mainTopics, 2000, 'chủ đề chính bắt buộc', true),
+    moduleCount: integer(v.moduleCount, 1, 30, 'số module'),
   };
-  addDays(input.startDate, input.weekCount * 7);
+}
+
+export function validateSuggestionInput(raw: unknown): TeachingPlanInput {
+  const input = validatePlanInput(raw);
+  const compact = input.syllabus.replace(/\s/gu, '');
+  const letters = input.syllabus.match(/\p{L}/gu) ?? [];
+  if (
+    compact.length < 40 ||
+    letters.length < 20 ||
+    /^(.)\1+$/su.test(compact)
+  ) {
+    invalid(
+      'đề cương gửi AI cần ít nhất 40 ký tự không tính khoảng trắng và mô tả rõ nội dung môn học',
+    );
+  }
   return input;
 }
-
-function instant(
-  value: unknown,
-  start: number,
-  end: number,
-  label: string,
-): string {
+function instant(raw: unknown, label: string) {
   if (
-    typeof value !== 'string' ||
+    typeof raw !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(
-      value,
+      raw,
     )
   )
     invalid(label);
-  calendarDate(value.slice(0, 10));
+  const day = new Date(`${raw.slice(0, 10)}T00:00:00Z`);
   if (
-    Number(value.slice(11, 13)) > 23 ||
-    Number(value.slice(14, 16)) > 59 ||
-    (value[16] === ':' && Number(value.slice(17, 19)) > 59)
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== raw.slice(0, 10) ||
+    raw.startsWith('0000-') ||
+    Number(raw.slice(11, 13)) > 23 ||
+    Number(raw.slice(14, 16)) > 59 ||
+    (raw[16] === ':' && Number(raw.slice(17, 19)) > 59) ||
+    !Number.isFinite(Date.parse(raw))
   )
     invalid(label);
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp) || timestamp < start || timestamp >= end)
-    invalid(label);
-  return new Date(timestamp).toISOString();
+  return new Date(raw).toISOString();
 }
-
-export function validatePlanWeeks(
+export function validatePlanModules(
   raw: unknown,
   input: TeachingPlanInput,
-  createCalendarEvents: boolean,
-): TeachingPlanWeek[] {
-  if (!Array.isArray(raw) || raw.length !== input.weekCount)
-    invalid('số tuần không khớp');
+  applying: boolean,
+): TeachingPlanModule[] {
+  if (!Array.isArray(raw) || raw.length !== input.moduleCount)
+    invalid('số module không khớp');
   const keys = new Set<string>();
   let total = 0;
-  return raw.map((rawWeek, index) => {
-    const week = planRecord(
-      rawWeek,
-      ['title', 'isReviewWeek', 'items'],
-      'tuần',
-    );
-    if (
-      !Array.isArray(week.items) ||
-      week.items.length < 1 ||
-      week.items.length > 20
-    )
-      invalid('số nội dung mỗi tuần');
-    total += week.items.length;
-    if (total > 200) invalid('tối đa 200 nội dung');
-    const bounds = weekBounds(input.startDate, index);
+  return raw.map((rawModule) => {
+    const m = planRecord(rawModule, ['title', 'items'], 'module');
+    if (!Array.isArray(m.items) || !m.items.length || m.items.length > 20)
+      invalid('mỗi module cần 1–20 mục');
+    total += m.items.length;
+    if (total > 200) invalid('tối đa 200 mục');
     return {
-      title: text(week.title, 255, 'tên chủ đề', true),
-      isReviewWeek: boolean(week.isReviewWeek, 'tuần ôn tập'),
-      items: week.items.map((rawItem) => {
-        const value = planRecord(
+      title: text(m.title, 255, 'tên module', true),
+      items: m.items.map((rawItem) => {
+        const v = planRecord(
           rawItem,
           [
             'clientKey',
             'kind',
             'title',
             'summary',
-            'sessionNumber',
+            'status',
+            'lessonType',
+            'content',
+            'externalUrl',
+            'fileTokens',
             'maxScore',
             'scoringEnabled',
             'openAt',
             'dueAt',
-            'milestoneStartAt',
-            'milestoneEndAt',
           ],
-          'nội dung',
+          'mục',
         );
-        const clientKey = text(value.clientKey, 100, 'mã nội dung', true);
-        if (!/^[a-zA-Z0-9_-]+$/.test(clientKey) || keys.has(clientKey))
-          invalid('mã nội dung trùng hoặc sai');
-        keys.add(clientKey);
-        if (!['LESSON', 'ASSIGNMENT', 'QUIZ'].includes(String(value.kind)))
-          invalid('loại nội dung');
+        const key = text(v.clientKey, 100, 'mã mục', true);
+        if (!/^[a-zA-Z0-9_-]+$/.test(key) || keys.has(key))
+          invalid('mã mục trùng hoặc sai');
+        keys.add(key);
+        if (!['LESSON', 'ASSIGNMENT', 'QUIZ'].includes(String(v.kind)))
+          invalid('loại mục');
+        if (!['DRAFT', 'PUBLISHED'].includes(String(v.status)))
+          invalid('trạng thái');
         const item: TeachingPlanItem = {
-          clientKey,
-          kind: value.kind as TeachingPlanItem['kind'],
-          title: text(value.title, 255, 'tiêu đề', true),
-          summary: text(value.summary, 2000, 'tóm tắt'),
-          sessionNumber: integer(
-            value.sessionNumber,
-            1,
-            input.sessionsPerWeek,
-            'buổi',
-          ),
+          clientKey: key,
+          kind: v.kind as TeachingPlanItem['kind'],
+          title: text(v.title, 255, 'tiêu đề', true),
+          summary: text(v.summary, 2000, 'tóm tắt'),
+          status: v.status as TeachingPlanItem['status'],
         };
-        if (item.kind !== 'LESSON') {
-          item.openAt = instant(
-            value.openAt,
-            bounds.start,
-            bounds.end,
-            'thời gian mở',
-          );
-          item.dueAt = instant(value.dueAt, bounds.start, bounds.end, 'hạn');
-          if (item.openAt >= item.dueAt) invalid('hạn phải sau thời gian mở');
-        } else if (
-          [
-            'openAt',
-            'dueAt',
-            'maxScore',
-            'scoringEnabled',
-            'milestoneStartAt',
-            'milestoneEndAt',
-          ].some((key) => value[key] !== undefined)
-        )
-          invalid('trường không áp dụng cho bài học');
-        if (item.kind === 'ASSIGNMENT') {
-          const score = value.maxScore;
+        if (item.kind === 'LESSON') {
           if (
-            typeof score !== 'number' ||
-            !Number.isFinite(score) ||
-            score < 0.01 ||
-            score > SCORE_MAX ||
-            Math.abs(score * 100 - Math.round(score * 100)) > 1e-8
-          )
-            invalid('điểm tối đa');
-          item.maxScore = score;
-          if (
-            ['scoringEnabled', 'milestoneStartAt', 'milestoneEndAt'].some(
-              (key) => value[key] !== undefined,
+            !['PAGE', 'FILE', 'FOLDER', 'URL', 'LABEL'].includes(
+              String(v.lessonType),
             )
           )
-            invalid('trường không áp dụng cho bài tập');
-        }
-        if (item.kind === 'QUIZ') {
-          if (value.maxScore !== undefined) invalid('đề chưa có câu hỏi');
-          item.scoringEnabled = boolean(value.scoringEnabled, 'tính điểm');
+            invalid('loại học liệu');
           if (
-            createCalendarEvents ||
-            value.milestoneStartAt !== undefined ||
-            value.milestoneEndAt !== undefined
-          ) {
-            item.milestoneStartAt = instant(
-              value.milestoneStartAt,
-              bounds.start,
-              bounds.end,
-              'bắt đầu mốc kiểm tra',
-            );
-            item.milestoneEndAt = instant(
-              value.milestoneEndAt,
-              bounds.start,
-              bounds.end,
-              'kết thúc mốc kiểm tra',
-            );
-            if (item.milestoneStartAt >= item.milestoneEndAt)
-              invalid('kết thúc mốc phải sau bắt đầu');
+            ['openAt', 'dueAt', 'maxScore', 'scoringEnabled'].some(
+              (k) => v[k] !== undefined,
+            )
+          )
+            invalid('trường không áp dụng cho học liệu');
+          item.lessonType = v.lessonType as LessonType;
+          item.content = text(v.content, 200000, 'nội dung');
+          item.externalUrl = text(v.externalUrl, 2048, 'URL');
+          if (v.fileTokens !== undefined) {
+            if (
+              !Array.isArray(v.fileTokens) ||
+              v.fileTokens.length > 50 ||
+              v.fileTokens.some(
+                (t) => typeof t !== 'string' || t.length > 4096,
+              ) ||
+              new Set(v.fileTokens).size !== v.fileTokens.length
+            )
+              invalid('tệp');
+            item.fileTokens = v.fileTokens as string[];
+          }
+          const fileType =
+            item.lessonType === 'FILE' || item.lessonType === 'FOLDER';
+          if (!fileType && item.fileTokens?.length)
+            invalid('loại học liệu không nhận tệp');
+          if (applying) {
+            const fields = buildLessonFields(item.lessonType, {
+              title: item.title,
+              content: item.content,
+              externalUrl: item.externalUrl,
+            });
+            item.content = fields.content;
+            item.externalUrl = fields.externalUrl ?? '';
+            if (
+              fileType &&
+              (!item.fileTokens?.length ||
+                (item.lessonType === 'FILE' && item.fileTokens.length !== 1))
+            )
+              invalid('chọn tệp bắt buộc');
+          }
+        } else {
+          if (
+            ['lessonType', 'content', 'externalUrl', 'fileTokens'].some(
+              (k) => v[k] !== undefined,
+            )
+          )
+            invalid('trường không áp dụng cho hoạt động');
+          if (applying || v.openAt !== undefined || v.dueAt !== undefined) {
+            item.openAt = instant(v.openAt, 'thời gian mở bắt buộc');
+            item.dueAt = instant(v.dueAt, 'hạn bắt buộc');
+            if (item.openAt >= item.dueAt) invalid('hạn phải sau thời gian mở');
+          }
+          if (item.kind === 'ASSIGNMENT') {
+            const score = v.maxScore;
+            if (
+              typeof score !== 'number' ||
+              !Number.isFinite(score) ||
+              score < 0.01 ||
+              score > SCORE_MAX ||
+              Math.abs(score * 100 - Math.round(score * 100)) > 1e-8
+            )
+              invalid('điểm tối đa');
+            item.maxScore = score;
+            if (v.scoringEnabled !== undefined) invalid('trường chấm điểm');
+          } else {
+            if (v.maxScore !== undefined || item.status !== 'DRAFT')
+              invalid('đề chưa có câu hỏi chỉ được tạo nháp');
+            if (typeof v.scoringEnabled !== 'boolean') invalid('tính điểm');
+            item.scoringEnabled = v.scoringEnabled;
           }
         }
         return item;

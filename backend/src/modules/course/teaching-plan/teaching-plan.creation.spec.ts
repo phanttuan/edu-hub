@@ -10,16 +10,14 @@ describe('Teaching plan creation helpers use only the supplied transaction', () 
     const notifications: any = { notifyCourseStudents: vi.fn() };
     const cache: any = { delByPrefix: vi.fn() };
     const create = (id: bigint) =>
-      vi
-        .fn()
-        .mockImplementation(({ data }) => ({
-          ...data,
-          id,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          course: null,
-          tagCourse: null,
-        }));
+      vi.fn().mockImplementation(({ data }) => ({
+        ...data,
+        id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        course: null,
+        tagCourse: null,
+      }));
     const tx: any = {
       course: {
         findUnique: vi

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { GeminiAiProvider } from './gemini-ai.provider.js';
 import { AI_RESPONSE_MAX_BYTES, type AiProviderRequest } from './ai-provider.interface.js';
 
@@ -9,6 +10,15 @@ const request = (): AiProviderRequest => ({
 const body = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":true}' }] } }], usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 4, thoughtsTokenCount: 2 }, modelVersion: 'test-version' };
 
 describe('GeminiAiProvider', () => {
+  it('classifies schema rejection without exposing upstream text or secrets', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { message: 'Schema has too many states; secret upstream data' } }, { status: 400 }));
+      await expect(new GeminiAiProvider('secret-key', fetcher).generate(request())).rejects.toMatchObject({ kind: 'unavailable', retryable: false });
+      expect(warn).toHaveBeenCalledWith('GEMINI_REQUEST_FAILED httpStatus=400 reason=SCHEMA_TOO_COMPLEX');
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+    } finally { warn.mockRestore(); }
+  });
   it('sends REST JSON schema/auth headers and maps usage including thinking tokens', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
     const result = await new GeminiAiProvider('secret-key', fetcher).generate(request());
@@ -25,10 +35,13 @@ describe('GeminiAiProvider', () => {
   });
 
   it.each([400, 401, 403, 429, 500, 503])('maps HTTP %i without exposing response body', async (status) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('secret upstream body', { status, headers: { 'Retry-After': '2' } }));
     await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({
       kind: 'unavailable', retryable: status === 429 || status >= 500, retryAfterMs: 2000, message: 'unavailable',
     });
+    expect(warn).toHaveBeenCalledWith(`GEMINI_REQUEST_FAILED httpStatus=${status} reason=UNKNOWN`);
+    warn.mockRestore();
   });
 
   it('honors date Retry-After and maps network errors', async () => {

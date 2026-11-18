@@ -58,6 +58,7 @@ export interface AttachmentUploadResult {
 }
 
 interface RichTextEditorProps {
+  onUploadStateChange?: (uploading: boolean) => void;
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
@@ -359,6 +360,7 @@ function readToolbarState(e: Editor) {
 }
 
 export default function RichTextEditor({
+  onUploadStateChange,
   value,
   onChange,
   placeholder = "Nhập nội dung...",
@@ -376,6 +378,11 @@ export default function RichTextEditor({
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const uploadRef = useRef(onUploadImage);
   const uploadAttachmentRef = useRef(onUploadAttachment);
+  const uploadStateRef = useRef(onUploadStateChange);
+  const activeUploads = useRef(0);
+  useEffect(() => { uploadStateRef.current = onUploadStateChange; }, [onUploadStateChange]);
+  const beginUpload = () => { if (activeUploads.current++ === 0) uploadStateRef.current?.(true); };
+  const endUpload = () => { if (--activeUploads.current === 0) uploadStateRef.current?.(false); };
   const editorRef = useRef<Editor | null>(null);
   useEffect(() => {
     uploadRef.current = onUploadImage;
@@ -389,6 +396,7 @@ export default function RichTextEditor({
     if (!file || !uploadAttachmentRef.current || !editorRef.current) return;
     e.target.value = "";
     setUploadingAttachment(true);
+    beginUpload();
     setUploadError("");
     try {
       const res = await uploadAttachmentRef.current(file);
@@ -399,6 +407,7 @@ export default function RichTextEditor({
       setUploadError((err as Error)?.message || "Tải tệp đính kèm thất bại");
     } finally {
       setUploadingAttachment(false);
+      endUpload();
     }
   };
 
@@ -406,6 +415,7 @@ export default function RichTextEditor({
     const upload = uploadRef.current;
     if (!upload) return;
     setUploading(true);
+    beginUpload();
     setUploadError("");
     try {
       for (const file of files) {
@@ -418,6 +428,7 @@ export default function RichTextEditor({
       setUploadError((err as Error)?.message || "Tải ảnh lên thất bại");
     } finally {
       setUploading(false);
+      endUpload();
     }
   };
 

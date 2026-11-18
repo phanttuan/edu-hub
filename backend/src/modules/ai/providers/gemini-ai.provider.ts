@@ -2,6 +2,7 @@ import {
   AI_RESPONSE_MAX_BYTES, AiProviderError,
   type AiProvider, type AiProviderRequest, type AiProviderResponse, type AiUsage,
 } from './ai-provider.interface.js';
+import { Logger } from '@nestjs/common';
 
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -40,6 +41,7 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 export class GeminiAiProvider implements AiProvider {
+  private readonly logger = new Logger(GeminiAiProvider.name);
   constructor(private readonly apiKey: string, private readonly transport: typeof fetch = fetch) {}
 
   async generate(request: AiProviderRequest): Promise<AiProviderResponse> {
@@ -60,7 +62,18 @@ export class GeminiAiProvider implements AiProvider {
         },
       );
       if (!response.ok) {
-        await response.body?.cancel();
+        // Only classify upstream text; never log its body, prompt or credentials.
+        let reason = 'UNKNOWN';
+        try {
+          const error = object(object(await readJson(response)).error);
+          const message = typeof error.message === 'string' ? error.message : '';
+          if (/schema|constraint|states|nesting/i.test(message)) reason = /complex|states|nesting|too (many|large)/i.test(message) ? 'SCHEMA_TOO_COMPLEX' : 'SCHEMA_INVALID';
+          else if (/unknown name|unknown field|not supported|unsupported/i.test(message)) reason = 'UNSUPPORTED_FIELD_OR_OPTION';
+          else if (/api.?key|credential|permission|billing|location|region/i.test(message)) reason = 'KEY_OR_PROJECT_RESTRICTION';
+          else if (/quota|resource.exhausted|rate.limit/i.test(message)) reason = 'UPSTREAM_QUOTA';
+          else if (/token|generation.config|candidate/i.test(message)) reason = 'GENERATION_CONFIG_INVALID';
+        } catch { /* Error bodies may be empty or non-JSON. */ }
+        this.logger.warn(`GEMINI_REQUEST_FAILED httpStatus=${response.status} reason=${reason}`);
         throw new AiProviderError('unavailable', response.status === 429 || response.status >= 500, retryAfter(response.headers.get('retry-after')));
       }
       const raw = object(await readJson(response));

@@ -1,133 +1,113 @@
 import type {
-  TeachingPlanInput,
   TeachingPlanItem,
-  TeachingPlanWeek,
+  TeachingPlanModule,
+  TeachingPlanInput,
 } from "./types/teaching-plan";
-
-export function orderPlanWeeks(weeks: TeachingPlanWeek[]): TeachingPlanWeek[] {
-  return weeks.map((week) => ({
-    ...week,
+export function orderPlanModules(modules: TeachingPlanModule[]) {
+  return modules.map((m) => ({
+    ...m,
     items: [
-      ...week.items.filter((item) => item.kind !== "QUIZ"),
-      ...week.items.filter((item) => item.kind === "QUIZ"),
+      ...m.items.filter((i) => i.kind !== "QUIZ"),
+      ...m.items.filter((i) => i.kind === "QUIZ"),
     ],
   }));
 }
-
-export function shiftPlanItem(item: TeachingPlanItem, weekDelta: number): TeachingPlanItem {
-  const shifted = { ...item };
-  for (const field of ['openAt', 'dueAt', 'milestoneStartAt', 'milestoneEndAt'] as const) {
-    const value = item[field];
-    if (value && Number.isFinite(Date.parse(value))) {
-      shifted[field] = new Date(Date.parse(value) + weekDelta * 7 * 86400000).toISOString();
-    }
-  }
-  return shifted;
-}
-
-export function planDate(start: string, days: number) {
-  const date = new Date(`${start}T00:00:00Z`);
-  if (!Number.isFinite(date.getTime())) return "";
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 export function localPlanTime(iso?: string) {
-  if (!iso || !Number.isFinite(Date.parse(iso))) return "";
-  return new Date(Date.parse(iso) + 7 * 3600000).toISOString().slice(0, 16);
+  return iso && Number.isFinite(Date.parse(iso))
+    ? new Date(Date.parse(iso) + 7 * 3600000).toISOString().slice(0, 16)
+    : "";
 }
 export function newPlanItem(
-  input: TeachingPlanInput,
-  week: number,
   kind: TeachingPlanItem["kind"] = "LESSON",
 ): TeachingPlanItem {
   return {
     clientKey: crypto.randomUUID(),
     kind,
-    title:
-      kind === "LESSON"
-        ? `Bài học tuần ${week + 1}`
-        : kind === "QUIZ"
-          ? "Kiểm tra"
-          : "Bài tập",
+    title: "",
     summary: "",
-    sessionNumber: 1,
-    ...(kind !== "LESSON"
-      ? {
-          openAt: `${planDate(input.startDate, week * 7)}T00:00:00+07:00`,
-          dueAt: `${planDate(input.startDate, week * 7 + 6)}T23:59:00+07:00`,
-        }
-      : {}),
-    ...(kind === "ASSIGNMENT"
-      ? { maxScore: 10 }
-      : kind === "QUIZ"
-        ? { scoringEnabled: true }
-        : {}),
+    status: "DRAFT",
+    ...(kind === "LESSON"
+      ? { lessonType: "PAGE", content: "" }
+      : kind === "ASSIGNMENT"
+        ? { maxScore: 10 }
+        : { scoringEnabled: true }),
   };
 }
 export function planPreviewError(
   input: TeachingPlanInput,
-  weeks: TeachingPlanWeek[],
-  calendar: boolean,
-): string {
+  modules: TeachingPlanModule[],
+) {
   if (
     !input.subjectName.trim() ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.startDate) ||
-    planDate(input.startDate, 0) !== input.startDate
+    !input.syllabus.trim() ||
+    !input.learningObjectives.trim() ||
+    !input.mainTopics.trim()
   )
-    return "Nhập tên môn và ngày bắt đầu hợp lệ.";
+    return "Tên môn, mục tiêu học tập, chủ đề chính và đề cương là bắt buộc.";
   if (
-    !Number.isInteger(input.weekCount) ||
-    input.weekCount < 1 ||
-    input.weekCount > 30 ||
-    !Number.isInteger(input.sessionsPerWeek) ||
-    input.sessionsPerWeek < 1 ||
-    input.sessionsPerWeek > 7
+    !Number.isInteger(input.moduleCount) ||
+    input.moduleCount < 1 ||
+    input.moduleCount > 30 ||
+    modules.length !== input.moduleCount
   )
-    return "Chọn 1–30 tuần và 1–7 buổi mỗi tuần.";
+    return "Chọn 1–30 module, khớp bản xem trước.";
   if (
-    weeks.length !== input.weekCount ||
-    weeks.some(
-      (w) => !w.title.trim() || w.items.length < 1 || w.items.length > 20,
-    )
+    modules.some(
+      (m) => !m.title.trim() || !m.items.length || m.items.length > 20,
+    ) ||
+    modules.reduce((n, m) => n + m.items.length, 0) > 200
   )
-    return "Mỗi tuần cần tên chủ đề và 1–20 nội dung.";
-  if (weeks.reduce((n, w) => n + w.items.length, 0) > 200)
-    return "Lộ trình tối đa 200 nội dung.";
-  for (const [index, week] of weeks.entries()) {
-    const start = Date.parse(
-      `${planDate(input.startDate, index * 7)}T00:00:00+07:00`,
-    );
-    const end = Date.parse(
-      `${planDate(input.startDate, (index + 1) * 7)}T00:00:00+07:00`,
-    );
-    const range = (a?: string, b?: string) =>
-      !!a &&
-      !!b &&
-      Date.parse(a) >= start &&
-      Date.parse(b) < end &&
-      Date.parse(a) < Date.parse(b);
-    for (const item of week.items) {
-      if (
-        !item.title.trim() ||
-        !Number.isInteger(item.sessionNumber) ||
-        item.sessionNumber < 1 ||
-        item.sessionNumber > input.sessionsPerWeek
-      )
-        return `Tuần ${index + 1}: kiểm tra tiêu đề và số buổi.`;
-      if (item.kind !== "LESSON" && !range(item.openAt, item.dueAt))
-        return `Tuần ${index + 1}: thời gian mở/hạn phải nằm trong tuần, hạn sau thời gian mở. Hãy xác nhận lại ngày nếu vừa chuyển tuần.`;
-      if (
-        item.kind === "QUIZ" &&
-        calendar &&
-        !range(item.milestoneStartAt, item.milestoneEndAt)
-      )
-        return `Tuần ${index + 1}: chọn giờ bắt đầu/kết thúc mốc kiểm tra trong tuần (UTC+7).`;
-      if (
-        item.kind === "ASSIGNMENT" &&
-        (!item.maxScore || item.maxScore < 0.01 || item.maxScore > 1000)
-      )
-        return "Điểm bài tập phải từ 0.01 đến 1000.";
+    return "Mỗi module cần tên và 1–20 mục; tối đa 200 mục.";
+  for (const m of modules)
+    for (const i of m.items) {
+      if (!i.title.trim()) return "Nhập tiêu đề cho tất cả các mục.";
+      if (i.kind === "LESSON") {
+        if (
+          (i.lessonType === "PAGE" || i.lessonType === "LABEL") &&
+          !i.content
+            ?.replace(/<[^>]*>/g, "")
+            .replace(/&nbsp;/g, " ")
+            .trim() &&
+          !/<(img|iframe|table|hr)\b/i.test(i.content ?? "")
+        )
+          return "Hoàn thiện nội dung Trang / Văn bản và phương tiện.";
+        if (i.lessonType === "URL" && !i.externalUrl?.trim())
+          return "Nhập URL cho liên kết.";
+        if (i.lessonType === "URL" && i.externalUrl) {
+          try {
+            const url = new URL(
+              /^[a-z][a-z\d+.-]*:/i.test(i.externalUrl)
+                ? i.externalUrl
+                : `https://${i.externalUrl}`,
+            );
+            if (!["http:", "https:"].includes(url.protocol))
+              return "URL chỉ hỗ trợ http hoặc https.";
+          } catch {
+            return "Nhập URL hợp lệ cho liên kết.";
+          }
+        }
+        if (
+          (i.lessonType === "FILE" || i.lessonType === "FOLDER") &&
+          !i.fileTokens?.length
+        )
+          return "Tải tệp cho học liệu Tệp / Thư mục.";
+      } else {
+        if (
+          !i.openAt ||
+          !i.dueAt ||
+          !Number.isFinite(Date.parse(i.openAt)) ||
+          !Number.isFinite(Date.parse(i.dueAt)) ||
+          Date.parse(i.openAt) >= Date.parse(i.dueAt)
+        )
+          return "Nhập thời gian mở và hạn hợp lệ cho tất cả bài tập / kiểm tra.";
+        if (i.kind === "QUIZ" && i.status !== "DRAFT")
+          return "Đề kiểm tra chưa có câu hỏi chỉ được tạo nháp.";
+        if (
+          i.kind === "ASSIGNMENT" &&
+          (!i.maxScore || i.maxScore < 0.01 || i.maxScore > 1000)
+        )
+          return "Điểm tối đa từ 0.01 đến 1000.";
+      }
     }
-  }
   return "";
 }

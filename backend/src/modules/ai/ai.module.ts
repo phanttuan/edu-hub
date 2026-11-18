@@ -37,6 +37,6 @@ import { AiException } from './ai.errors.js';
     },
     AiService,
   ],
-  exports: [AiService],
+  exports: [AiService, AI_CONFIG],
 })
 export class AiModule {}

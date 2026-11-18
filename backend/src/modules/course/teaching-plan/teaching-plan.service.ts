@@ -3,37 +3,40 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Inject,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, createHmac } from 'node:crypto';
+import { Cron } from '@nestjs/schedule';
 import { Prisma, type TeachingPlan } from '../../../generated/prisma/client.js';
 import {
-  CalendarEventScope,
   CourseStatus,
   LessonStatus,
-  LessonType,
   UserRole,
 } from '../../../generated/prisma/enums.js';
 import { PrismaService } from '../../../database/prisma.service.js';
+import { AI_CONFIG, type AiConfig } from '../../../config/ai.config.js';
+import { CacheService } from '../../../common/redis/cache.service.js';
 import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { AiService } from '../../ai/ai.service.js';
 import { AssignmentService } from '../../assignment/assignment.service.js';
 import { QuizService } from '../../quiz/quiz.service.js';
 import { LearningContentService } from '../../learning-content/learning-content.service.js';
-import { CalendarService } from '../../calendar/calendar.service.js';
+import { ResourceUploadService } from '../../resource/resource-upload.service.js';
+import { CloudinaryService } from '../../resource/cloudinary.service.js';
 import { NotificationService } from '../../notification/notification.service.js';
 import { NotificationMessages } from '../../notification/notification-messages.js';
 import { sanitizeRichHtml } from '../../learning-content/utils/html-sanitizer.js';
 import {
-  addDays,
   planRecord,
   validatePlanInput,
-  validatePlanWeeks,
+  validateSuggestionInput,
+  validatePlanModules,
   type TeachingPlanInput,
-  type TeachingPlanWeek,
+  type TeachingPlanModule,
 } from './teaching-plan.validation.js';
 import { teachingPlanOperation } from './teaching-plan.operation.js';
 
@@ -42,19 +45,18 @@ interface Mapping {
   kind: 'MODULE' | 'LESSON' | 'ASSIGNMENT' | 'QUIZ';
   id: string;
   moduleId: string;
-  week: number;
-  eventId?: string;
+  moduleIndex: number;
+  published?: boolean;
 }
 interface Provenance {
   requestId: string;
   proposalToken: string;
   input: TeachingPlanInput;
-  proposal: TeachingPlanWeek[];
+  proposal: TeachingPlanModule[];
 }
 interface ApplyPayload {
   input: TeachingPlanInput;
-  weeks: TeachingPlanWeek[];
-  createCalendarEvents: boolean;
+  modules: TeachingPlanModule[];
   applyKey: string;
   provenance?: Provenance;
 }
@@ -62,6 +64,7 @@ const json = (value: unknown): Prisma.InputJsonValue =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const hash = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const SUGGESTION_TTL_MS = 30 * 60 * 1000;
 const dateOnly = (date: Date | null) =>
   date?.toISOString().slice(0, 10) ?? null;
 const safeHtml = (value: string) =>
@@ -80,9 +83,32 @@ export class TeachingPlanService {
     private readonly learning: LearningContentService,
     private readonly assignments: AssignmentService,
     private readonly quizzes: QuizService,
-    private readonly calendar: CalendarService,
+    private readonly uploads: ResourceUploadService,
+    private readonly cloudinary: CloudinaryService,
     private readonly notifications: NotificationService,
+    private readonly cache: CacheService,
+    @Inject(AI_CONFIG) private readonly aiConfig: AiConfig,
   ) {}
+
+  @Cron('0 * * * *', { waitForCompletion: true })
+  async cleanupStagedFiles() {
+    try {
+      const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const files = await this.prisma.teachingPlanFile.findMany({
+        where: { createdAt: { lt: cutoff } },
+        select: { id: true, storageKey: true },
+        take: 100,
+      });
+      for (const file of files) {
+        const removed = await this.prisma.teachingPlanFile.deleteMany({
+          where: { id: file.id, createdAt: { lt: cutoff } },
+        });
+        if (removed.count) await this.cloudinary.destroy(file.storageKey);
+      }
+    } catch {
+      this.logger.warn('TEACHING_PLAN_STAGED_CLEANUP_FAILED');
+    }
+  }
 
   private async course(
     userId: bigint,
@@ -104,8 +130,13 @@ export class TeachingPlanService {
       .digest('hex');
   }
 
-  async suggest(userId: bigint, courseId: bigint, raw: unknown) {
-    const input = validatePlanInput(raw);
+  async suggest(
+    userId: bigint,
+    courseId: bigint,
+    raw: unknown,
+    refresh = false,
+  ) {
+    const input = validateSuggestionInput(raw);
     const course = await this.course(userId, courseId);
     if (course.status !== CourseStatus.ACTIVE)
       throw new BadRequestException(
@@ -113,38 +144,202 @@ export class TeachingPlanService {
       );
     if (await this.prisma.teachingPlan.findUnique({ where: { courseId } }))
       throw new ConflictException('Khóa học đã có lộ trình gốc');
-    const result = await this.ai.generateStructured({
-      userId,
+    const operation = teachingPlanOperation(input);
+    const { provider, model, maxInputChars, maxOutputTokens } = this.aiConfig;
+    const key = `teaching-plan:suggest:${hash([
+      String(userId),
+      String(courseId),
+      operation.promptVersion,
+      provider,
+      model,
+      maxInputChars,
+      maxOutputTokens,
       input,
-      operation: teachingPlanOperation(input),
-      source: { courseId: String(courseId) },
-    });
+    ])}`;
+    // shortcut: simultaneous cache misses may generate separately; add a lock if this becomes frequent.
+    const cached =
+      refresh || provider === 'disabled'
+        ? undefined
+        : await this.cache.get<{
+            requestId: string;
+            data: TeachingPlanModule[];
+          }>(key);
+    const result =
+      cached ??
+      (await this.ai.generateStructured({
+        userId,
+        input,
+        operation,
+        source: { courseId: String(courseId) },
+      }));
+    if (!Array.isArray(result.data))
+      throw new BadRequestException(
+        'Đề cương chưa phù hợp để lập kế hoạch. Hãy bổ sung mục tiêu, chủ đề và nội dung cần học.',
+      );
+    const proposal = validatePlanModules(result.data, input, false);
     const proposalToken = await this.jwt.signAsync(
       {
         purpose: 'teaching-plan-proposal:v1',
         userId: String(userId),
         courseId: String(courseId),
         requestId: result.requestId,
-        hash: hash({ input, proposal: result.data }),
+        hash: hash({ input, proposal }),
       },
       { secret: this.proposalSecret(), algorithm: 'HS256', expiresIn: '24h' },
     );
+    if (!cached && provider !== 'disabled') {
+      await this.cache.set(
+        key,
+        { requestId: result.requestId, data: proposal },
+        SUGGESTION_TTL_MS,
+      );
+    }
     return {
       input,
-      proposal: result.data,
+      proposal,
       requestId: result.requestId,
       proposalToken,
     };
   }
 
+  async stageFile(
+    userId: bigint,
+    courseId: bigint,
+    clientKey: string,
+    files: Express.Multer.File[],
+  ) {
+    const course = await this.course(userId, courseId);
+    await assertCourseWritable(this.prisma, courseId, { creating: true });
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(clientKey))
+      throw new BadRequestException('Mã mục không hợp lệ');
+    if (await this.prisma.teachingPlan.findUnique({ where: { courseId } }))
+      throw new ConflictException('Khóa học đã có kế hoạch');
+    const uploaded = await this.uploads.prepareLessonFiles(
+      files,
+      `classroom-hub/teaching-plan/${course.id}/${userId}`,
+    );
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const result = [];
+        for (const file of uploaded) {
+          const resource = await tx.teachingPlanFile.create({
+            data: {
+              courseId,
+              userId,
+              clientKey,
+              fileName: file.fileName,
+              storageKey: file.storageKey,
+              fileSizeBytes: BigInt(file.size),
+              mimeType: file.mimeType,
+            },
+          });
+          const token = await this.jwt.signAsync(
+            {
+              purpose: 'teaching-plan-file:v1',
+              userId: String(userId),
+              courseId: String(courseId),
+              clientKey,
+              resourceId: String(resource.id),
+            },
+            {
+              secret: this.proposalSecret(),
+              algorithm: 'HS256',
+              expiresIn: '24h',
+            },
+          );
+          result.push({ token, fileName: file.fileName });
+        }
+        return result;
+      });
+    } catch (error) {
+      await this.cloudinary.destroyMany(uploaded.map((f) => f.storageKey));
+      throw error;
+    }
+  }
+
+  private async fileClaims(
+    token: string,
+    userId: bigint,
+    courseId: bigint,
+    clientKey?: string,
+    allowExpired = false,
+  ) {
+    try {
+      const c = await this.jwt.verifyAsync(token, {
+        secret: this.proposalSecret(),
+        algorithms: ['HS256'],
+        ignoreExpiration: allowExpired,
+      });
+      if (
+        c.purpose !== 'teaching-plan-file:v1' ||
+        c.userId !== String(userId) ||
+        c.courseId !== String(courseId) ||
+        (clientKey !== undefined && c.clientKey !== clientKey) ||
+        typeof c.resourceId !== 'string' ||
+        !/^[1-9]\d{0,18}$/.test(c.resourceId)
+      )
+        throw new Error();
+      return BigInt(c.resourceId);
+    } catch {
+      throw new BadRequestException(
+        'Tệp chờ không hợp lệ hoặc hết hạn. Vui lòng tải lại tệp.',
+      );
+    }
+  }
+
+  private async attachFile(
+    token: string,
+    userId: bigint,
+    courseId: bigint,
+    clientKey: string,
+    lessonId: bigint,
+    tx: Prisma.TransactionClient,
+  ) {
+    const id = await this.fileClaims(token, userId, courseId, clientKey);
+    const file = await tx.teachingPlanFile.findFirst({
+      where: { id, userId, courseId, clientKey },
+    });
+    if (!file)
+      throw new ConflictException('Tệp không còn trong vùng chờ. Hãy tải lại.');
+    const result = await tx.teachingPlanFile.deleteMany({
+      where: { id, userId, courseId, clientKey },
+    });
+    if (result.count !== 1)
+      throw new ConflictException('Tệp đã được sử dụng. Hãy tải lại.');
+    await tx.resource.create({
+      data: {
+        parentType: 'LESSON',
+        lessonId,
+        uploadedBy: userId,
+        fileName: file.fileName,
+        storageKey: file.storageKey,
+        fileSizeBytes: file.fileSizeBytes,
+        mimeType: file.mimeType,
+      },
+    });
+  }
+
+  async deleteStagedFile(userId: bigint, courseId: bigint, token: string) {
+    await this.course(userId, courseId);
+    const id = await this.fileClaims(token, userId, courseId, undefined, true);
+    const file = await this.prisma.teachingPlanFile.findFirst({
+      where: { id, userId, courseId },
+    });
+    if (file) {
+      const removed = await this.prisma.teachingPlanFile.deleteMany({
+        where: { id, userId, courseId },
+      });
+      if (removed.count) await this.cloudinary.destroy(file.storageKey);
+    }
+    return { message: 'Đã gỡ tệp chờ' };
+  }
+
   private payload(raw: unknown): ApplyPayload {
     const data = planRecord(
       raw,
-      ['input', 'weeks', 'createCalendarEvents', 'applyKey', 'provenance'],
+      ['input', 'modules', 'applyKey', 'provenance'],
       'yêu cầu áp dụng',
     );
-    if (typeof data.createCalendarEvents !== 'boolean')
-      throw new BadRequestException('Tùy chọn tạo lịch không hợp lệ');
     if (
       typeof data.applyKey !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -153,11 +348,7 @@ export class TeachingPlanService {
     )
       throw new BadRequestException('Mã áp dụng không hợp lệ');
     const input = validatePlanInput(data.input);
-    const weeks = validatePlanWeeks(
-      data.weeks,
-      input,
-      data.createCalendarEvents,
-    );
+    const modules = validatePlanModules(data.modules, input, true);
     let provenance: Provenance | undefined;
     if (data.provenance !== undefined) {
       const source = planRecord(
@@ -178,13 +369,12 @@ export class TeachingPlanService {
         requestId: source.requestId,
         proposalToken: source.proposalToken,
         input: sourceInput,
-        proposal: validatePlanWeeks(source.proposal, sourceInput, false),
+        proposal: validatePlanModules(source.proposal, sourceInput, false),
       };
     }
     return {
       input,
-      weeks,
-      createCalendarEvents: data.createCalendarEvents,
+      modules,
       applyKey: data.applyKey.toLowerCase(),
       provenance,
     };
@@ -229,11 +419,10 @@ export class TeachingPlanService {
 
   async apply(userId: bigint, courseId: bigint, raw: unknown) {
     const payload = this.payload(raw);
-    const { input, weeks, createCalendarEvents, provenance } = payload;
+    const { input, modules, provenance } = payload;
     const payloadHash = hash({
       input,
-      weeks,
-      createCalendarEvents,
+      modules,
       provenance: provenance
         ? {
             requestId: provenance.requestId,
@@ -248,7 +437,7 @@ export class TeachingPlanService {
         const result = await this.prisma.$transaction(
           async (tx) => {
             await tx.$queryRaw`SELECT id FROM courses WHERE id = ${courseId} FOR UPDATE`;
-            const course = await this.course(userId, courseId, tx);
+            await this.course(userId, courseId, tx);
             const existing = await tx.teachingPlan.findUnique({
               where: { courseId },
             });
@@ -265,19 +454,8 @@ export class TeachingPlanService {
             await assertCourseWritable(tx, courseId, { creating: true });
             if (provenance)
               await this.verifyProvenance(provenance, userId, courseId, tx);
-            const endDate = addDays(input.startDate, input.weekCount * 7 - 1);
-            if (
-              (course.startDate &&
-                dateOnly(course.startDate) !== input.startDate) ||
-              (course.endDate && dateOnly(course.endDate) !== endDate) ||
-              (course.weekCount !== null &&
-                course.weekCount !== input.weekCount)
-            )
-              throw new ConflictException(
-                'Ngày học đã thay đổi. Hãy tải lại thông tin khóa học.',
-              );
             const mappings: Mapping[] = [];
-            for (const [index, week] of weeks.entries()) {
+            for (const [index, week] of modules.entries()) {
               const module = await this.learning.createModule(
                 userId,
                 UserRole.TEACHER,
@@ -285,16 +463,12 @@ export class TeachingPlanService {
                 { title: week.title },
                 tx,
               );
-              await tx.module.update({
-                where: { id: module.id },
-                data: { plannedWeek: index + 1 },
-              });
               mappings.push({
-                clientKey: `week-${index + 1}`,
+                clientKey: `module-${index + 1}`,
                 kind: 'MODULE',
                 id: String(module.id),
                 moduleId: String(module.id),
-                week: index + 1,
+                moduleIndex: index + 1,
               });
               // Đề có nhóm hiển thị riêng; giữ thứ tự lesson/assignment như preview.
               for (const item of week.items) {
@@ -305,14 +479,30 @@ export class TeachingPlanService {
                     UserRole.TEACHER,
                     module.id,
                     {
-                      type: LessonType.PAGE,
+                      type: item.lessonType!,
                       title: item.title,
-                      content: safeHtml(item.summary || item.title),
+                      content: item.content,
+                      description: safeHtml(item.summary),
+                      externalUrl: item.externalUrl,
                       status: LessonStatus.DRAFT,
                     },
                     tx,
                   );
                   id = String(lesson.id);
+                  for (const token of item.fileTokens ?? [])
+                    await this.attachFile(
+                      token,
+                      userId,
+                      courseId,
+                      item.clientKey,
+                      lesson.id,
+                      tx,
+                    );
+                  if (item.status === 'PUBLISHED')
+                    await tx.lesson.update({
+                      where: { id: lesson.id },
+                      data: { status: 'PUBLISHED', publishedAt: new Date() },
+                    });
                 } else if (item.kind === 'ASSIGNMENT') {
                   const assignment = await this.assignments.create(
                     userId,
@@ -328,6 +518,8 @@ export class TeachingPlanService {
                     tx,
                   );
                   id = String(assignment.id);
+                  if (item.status === 'PUBLISHED')
+                    await this.assignments.publish(courseId, BigInt(id), tx);
                 } else {
                   const quiz = await this.quizzes.create(
                     userId,
@@ -349,53 +541,31 @@ export class TeachingPlanService {
                   kind: item.kind,
                   id,
                   moduleId: String(module.id),
-                  week: index + 1,
+                  moduleIndex: index + 1,
                 };
-                if (createCalendarEvents && item.kind === 'QUIZ') {
-                  const event = await this.calendar.createEvent(
-                    { id: userId, role: UserRole.TEACHER },
-                    {
-                      title: item.title,
-                      scope: CalendarEventScope.COURSE,
-                      courseId: String(courseId),
-                      startAt: item.milestoneStartAt!,
-                      endAt: item.milestoneEndAt!,
-                      linkedType: 'QUIZ',
-                      linkedId: id,
-                    },
-                    tx,
-                  );
-                  mapping.eventId = String(event.id);
-                }
+                mapping.published = item.status === 'PUBLISHED';
                 mappings.push(mapping);
               }
             }
-            await tx.course.update({
-              where: { id: courseId },
-              data: {
-                startDate: new Date(`${input.startDate}T00:00:00Z`),
-                endDate: new Date(`${endDate}T00:00:00Z`),
-                weekCount: input.weekCount,
-              },
-            });
             const plan = await tx.teachingPlan.create({
               data: {
                 courseId,
                 createdBy: userId,
-                startDate: new Date(`${input.startDate}T00:00:00Z`),
-                endDate: new Date(`${endDate}T00:00:00Z`),
-                weekCount: input.weekCount,
-                sessionsPerWeek: input.sessionsPerWeek,
+                moduleCount: input.moduleCount,
                 inputSnapshot: json(input),
                 appliedSnapshot: json({
-                  version: 1,
-                  weeks,
-                  createCalendarEvents,
+                  version: 2,
+                  modules: modules.map((m) => ({
+                    ...m,
+                    items: m.items.map(
+                      ({ fileTokens: _fileTokens, ...item }) => item,
+                    ),
+                  })),
                 }),
                 proposedSnapshot: provenance
                   ? json({
                       input: provenance.input,
-                      weeks: provenance.proposal,
+                      modules: provenance.proposal,
                     })
                   : Prisma.DbNull,
                 origin: provenance ? 'AI' : 'MANUAL',
@@ -435,18 +605,33 @@ export class TeachingPlanService {
     }
     try {
       const mappings = plan.createdMappings as unknown as Mapping[];
-      const ids = mappings.flatMap((m) =>
-        m.eventId ? [BigInt(m.eventId)] : [],
-      );
-      if (ids.length) {
-        const events = await this.prisma.calendarEvent.findMany({
-          where: { id: { in: ids }, courseId: plan.courseId },
-        });
-        for (const event of events)
-          await this.notifications.notifyCourseStudents(
-            plan.courseId,
-            NotificationMessages.courseEventCreated(event),
-          );
+      for (const mapping of mappings.filter((m) => m.published)) {
+        if (mapping.kind === 'LESSON') {
+          const lesson = await this.prisma.lesson.findFirst({
+            where: {
+              id: BigInt(mapping.id),
+              module: { courseId: plan.courseId },
+            },
+            include: { module: { select: { title: true } } },
+          });
+          if (lesson?.status === 'PUBLISHED' && lesson.type !== 'LABEL')
+            await this.notifications.notifyCourseStudents(
+              plan.courseId,
+              NotificationMessages.lessonPublished({
+                ...lesson,
+                moduleTitle: lesson.module.title,
+              }),
+            );
+        } else if (mapping.kind === 'ASSIGNMENT') {
+          const assignment = await this.prisma.assignment.findFirst({
+            where: { id: BigInt(mapping.id), courseId: plan.courseId },
+          });
+          if (assignment?.status === 'PUBLISHED')
+            await this.notifications.notifyCourseStudents(
+              plan.courseId,
+              NotificationMessages.assignmentPublished(assignment),
+            );
+        }
       }
     } catch {
       this.logger.warn(`TEACHING_PLAN_NOTIFICATION_FAILED planId=${plan.id}`);
@@ -459,14 +644,29 @@ export class TeachingPlanService {
       courseId: String(plan.courseId),
       applyKey: plan.applyKey,
       createdAt: plan.createdAt.toISOString(),
-      startDate: dateOnly(plan.startDate),
-      endDate: dateOnly(plan.endDate),
-      weekCount: plan.weekCount,
-      sessionsPerWeek: plan.sessionsPerWeek,
-      input: plan.inputSnapshot,
-      snapshot: plan.appliedSnapshot,
+      moduleCount: plan.moduleCount ?? plan.weekCount,
+      legacy: (plan.appliedSnapshot as { version?: number }).version !== 2,
+      input: {
+        learningObjectives: '',
+        mainTopics: '',
+        ...(plan.inputSnapshot as object),
+        moduleCount: plan.moduleCount ?? plan.weekCount,
+      },
+      snapshot:
+        (plan.appliedSnapshot as { version?: number }).version === 2
+          ? plan.appliedSnapshot
+          : {
+              version: 2,
+              modules: (
+                plan.appliedSnapshot as unknown as {
+                  weeks: TeachingPlanModule[];
+                }
+              ).weeks,
+            },
       origin: plan.origin,
-      mappings: plan.createdMappings,
+      mappings: (
+        plan.createdMappings as unknown as (Mapping & { week?: number })[]
+      ).map((m) => ({ ...m, moduleIndex: m.moduleIndex ?? m.week })),
     };
   }
 
@@ -487,7 +687,7 @@ export class TeachingPlanService {
     const mappings = plan.createdMappings as unknown as Mapping[];
     const ids = (kind: Mapping['kind']) =>
       mappings.filter((m) => m.kind === kind).map((m) => BigInt(m.id));
-    const [modules, lessons, assignments, quizzes, events] = await Promise.all([
+    const [modules, lessons, assignments, quizzes] = await Promise.all([
       this.prisma.module.findMany({
         where: { courseId, id: { in: ids('MODULE') } },
         select: { id: true },
@@ -504,15 +704,6 @@ export class TeachingPlanService {
         where: { courseId, id: { in: ids('QUIZ') } },
         select: { id: true },
       }),
-      this.prisma.calendarEvent.findMany({
-        where: {
-          courseId,
-          id: {
-            in: mappings.flatMap((m) => (m.eventId ? [BigInt(m.eventId)] : [])),
-          },
-        },
-        select: { id: true },
-      }),
     ]);
     const present = {
       MODULE: new Set(modules.map((m) => String(m.id))),
@@ -520,7 +711,6 @@ export class TeachingPlanService {
       ASSIGNMENT: new Set(assignments.map((m) => String(m.id))),
       QUIZ: new Set(quizzes.map((m) => String(m.id))),
     };
-    const eventIds = new Set(events.map((event) => String(event.id)));
     return {
       course: context,
       plan: {
@@ -528,7 +718,7 @@ export class TeachingPlanService {
         mappings: mappings.map((m) => ({
           ...m,
           exists: present[m.kind].has(m.id),
-          eventExists: m.eventId ? eventIds.has(m.eventId) : undefined,
+          moduleIndex: m.moduleIndex ?? (m as Mapping & { week?: number }).week,
         })),
       },
     };

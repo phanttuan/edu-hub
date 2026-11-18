@@ -237,10 +237,11 @@ model TeachingPlan {
   courseId BigInt @unique @map("course_id")
   createdBy BigInt @map("created_by")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  startDate DateTime @map("start_date") @db.Date
-  endDate DateTime @map("end_date") @db.Date
-  weekCount Int @map("week_count")
-  sessionsPerWeek Int @map("sessions_per_week")
+  startDate DateTime? @map("start_date") @db.Date
+  endDate DateTime? @map("end_date") @db.Date
+  weekCount Int? @map("week_count")
+  sessionsPerWeek Int? @map("sessions_per_week")
+  moduleCount Int? @map("module_count")
   inputSnapshot Json @map("input_snapshot") @db.JsonB
   proposedSnapshot Json? @map("proposed_snapshot") @db.JsonB
   appliedSnapshot Json @map("applied_snapshot") @db.JsonB
@@ -254,6 +255,21 @@ model TeachingPlan {
   aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
 
   @@map("teaching_plans")
+}
+
+model TeachingPlanFile {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  userId BigInt @map("user_id")
+  clientKey String @map("client_key") @db.VarChar(100)
+  fileName String @map("file_name") @db.VarChar(255)
+  storageKey String @unique @map("storage_key") @db.VarChar(500)
+  fileSizeBytes BigInt @map("file_size_bytes")
+  mimeType String @map("mime_type") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("teaching_plan_files")
 }
 
 model Course {
