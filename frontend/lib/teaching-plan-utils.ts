@@ -99,7 +99,7 @@ export function planPreviewError(
     !input.learningObjectives.trim() ||
     !input.mainTopics.trim()
   )
-    return "Tên môn, mục tiêu học tập, chủ đề chính và đề cương là bắt buộc.";
+    return "Tên môn, mục tiêu học tập, nội dung chính và đề cương là bắt buộc.";
   if (
     !Number.isInteger(input.moduleCount) ||
     input.moduleCount < 1 ||
@@ -128,7 +128,7 @@ export function planPreviewError(
         )
           return "Hoàn thiện nội dung Trang / Văn bản và phương tiện.";
         if (i.lessonType === "URL" && !i.externalUrl?.trim())
-          return "Nhập URL cho liên kết.";
+          return "Nhập địa chỉ cho liên kết.";
         if (i.lessonType === "URL" && i.externalUrl) {
           try {
             const url = new URL(
@@ -137,9 +137,9 @@ export function planPreviewError(
                 : `https://${i.externalUrl}`,
             );
             if (!["http:", "https:"].includes(url.protocol))
-              return "URL chỉ hỗ trợ http hoặc https.";
+              return "Liên kết phải bắt đầu bằng http hoặc https.";
           } catch {
-            return "Nhập URL hợp lệ cho liên kết.";
+            return "Liên kết không hợp lệ.";
           }
         }
         if (
@@ -162,7 +162,7 @@ export function planPreviewError(
           i.kind === "ASSIGNMENT" &&
           (!i.maxScore || i.maxScore < 0.01 || i.maxScore > 1000)
         )
-          return "Điểm tối đa từ 0.01 đến 1000.";
+          return "Điểm tối đa phải từ 0,01 đến 1000.";
       }
     }
   return "";

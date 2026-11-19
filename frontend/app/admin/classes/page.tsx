@@ -206,7 +206,7 @@ function Content({
                       <thead>
                         <tr className="border-b text-slate-500">
                           <th className="p-3">Khóa học</th>
-                          <th className="p-3">Giáo viên / Sinh viên</th>
+                          <th className="p-3">Giáo viên / Học viên</th>
                           <th className="p-3">Trạng thái</th>
                           <th className="p-3 text-right">Thao tác</th>
                         </tr>
@@ -226,7 +226,7 @@ function Content({
                             <td className="p-3">
                               {item.owner?.fullName}
                               <p className="text-slate-500">
-                                {item._count?.enrollments ?? 0} sinh viên
+                                {item._count?.enrollments ?? 0} học viên
                               </p>
                             </td>
                             <td className="p-3">
@@ -337,7 +337,7 @@ function Content({
                   </div>
                   <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
                     <Users className="h-4 w-4 text-indigo-500" />
-                    <strong>{detail._count?.enrollments ?? 0}</strong> sinh viên
+                    <strong>{detail._count?.enrollments ?? 0}</strong> học viên
                     đang tham gia
                   </div>
                 </div>

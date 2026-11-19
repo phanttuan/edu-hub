@@ -20,7 +20,7 @@ import { LearningAnalysisService } from './learning-analysis/learning-analysis.s
 import { LearningFollowUpService } from './learning-analysis/learning-follow-up.service.js';
 
 @Module({
-  // QuizAttemptModule: chốt lượt làm bài dở khi gỡ sinh viên khỏi khóa học
+  // QuizAttemptModule: chốt lượt làm bài dở khi gỡ học viên khỏi khóa học
   imports: [
     DatabaseModule,
     JwtModule.register({}),

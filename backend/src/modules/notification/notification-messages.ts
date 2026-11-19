@@ -20,7 +20,7 @@ const plain = (html: string | null | undefined) => (html ? htmlToPlainText(html)
 
 /**
  * Nội dung thông báo cho từng sự kiện nghiệp vụ.
- * Tiêu đề nêu việc gì xảy ra; nội dung ưu tiên thông tin sinh viên cần hành động (hạn nộp, giờ mở…).
+ * Tiêu đề nêu việc gì xảy ra; nội dung ưu tiên thông tin học viên cần hành động (hạn nộp, giờ mở…).
  */
 export const NotificationMessages = {
   assignmentPublished(a: { id: bigint; title: string; dueAt: Date; description?: string | null }): CourseNotification {
@@ -103,8 +103,8 @@ export const NotificationMessages = {
   },
 
   /**
-   * Điểm vừa được chấm / sửa — gửi riêng cho sinh viên đó.
-   * Điểm hiện ra cho sinh viên ngay khi giáo viên lưu nên thông báo cũng gửi ngay.
+   * Điểm vừa được chấm / sửa — gửi riêng cho học viên đó.
+   * Điểm hiện ra cho học viên ngay khi giáo viên lưu nên thông báo cũng gửi ngay.
    */
   gradePosted(g: {
     gradeHistoryId: bigint;

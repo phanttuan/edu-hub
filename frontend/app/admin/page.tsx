@@ -102,7 +102,7 @@ export default function AdminDashboardPage() {
           href="/admin/users"
           loading={loading}
         />
-        <StatTile icon={UserPlus} tone="emerald" value={format(s?.students)} label="Sinh viên" loading={loading} />
+        <StatTile icon={UserPlus} tone="emerald" value={format(s?.students)} label="Học viên" loading={loading} />
         <StatTile icon={UserCheck} tone="violet" value={format(s?.teachers)} label="Giáo viên" loading={loading} />
         <StatTile
           icon={GraduationCap}
@@ -121,7 +121,7 @@ export default function AdminDashboardPage() {
           <PanelState loading={loading} error={error} empty={false} emptyTitle="" onRetry={reload} />
           {!loading && !error && s && (
             <ul className="divide-y divide-slate-100">
-              <ShareRow label="Sinh viên" value={s.students} total={s.users} tone="emerald" />
+              <ShareRow label="Học viên" value={s.students} total={s.users} tone="emerald" />
               <ShareRow label="Giáo viên" value={s.teachers} total={s.users} tone="violet" />
               <ShareRow label="Quản trị viên" value={s.admins} total={s.users} tone="blue" />
               <ShareRow label="Tài khoản đang bị khóa" value={s.lockedUsers} total={s.users} tone="rose" />
@@ -134,7 +134,7 @@ export default function AdminDashboardPage() {
           {!loading && !error && s && (
             <ul className="divide-y divide-slate-100">
               <ShareRow label="Đang hoạt động" value={s.activeCourses} total={s.courses} tone="emerald" />
-              <ShareRow label="Ngừng nhận sinh viên" value={s.closedCourses} total={s.courses} tone="amber" />
+              <ShareRow label="Ngừng nhận học viên" value={s.closedCourses} total={s.courses} tone="amber" />
               <ShareRow label="Đã lưu trữ" value={s.archivedCourses} total={s.courses} tone="slate" />
             </ul>
           )}

@@ -27,7 +27,12 @@ export class AiQuestionController {
       message:
         (result.discarded
           ? `Đã sinh ${result.drafts.length} câu hỏi chờ duyệt (bỏ ${result.discarded} câu không hợp lệ hoặc trùng)`
-          : `Đã sinh ${result.drafts.length} câu hỏi chờ duyệt`) + (result.partial ? '. AI đang bận nên chưa soạn đủ số câu yêu cầu.' : ''),
+          : `Đã sinh ${result.drafts.length} câu hỏi chờ duyệt`) +
+        (result.partialReason === 'RATE_LIMITED'
+          ? '. Bạn đã dùng hết lượt AI trong phút này nên chưa soạn đủ số câu yêu cầu.'
+          : result.partial
+            ? '. AI đang bận nên chưa soạn đủ số câu yêu cầu.'
+            : ''),
       data: result,
     };
   }

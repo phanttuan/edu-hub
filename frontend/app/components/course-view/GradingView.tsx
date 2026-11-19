@@ -229,7 +229,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
       title: "Bỏ chấm bài nộp này?",
       message: (
         <>
-          Điểm và nhận xét của <b>{submission.student.fullName}</b> sẽ bị xóa; sinh viên có thể chỉnh sửa bài nộp lại nếu còn hạn.
+          Điểm và nhận xét của <b>{submission.student.fullName}</b> sẽ bị xóa; học viên có thể chỉnh sửa bài nộp lại nếu còn hạn.
         </>
       ),
       confirmText: "Bỏ chấm",
@@ -241,7 +241,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
       const s = await ungradeSubmission(courseId, assignmentId, submission.id);
       applySubmission(s);
       setList((l) => (l ? { ...l, rows: l.rows.map((r) => (r.submission?.id === s.id ? { ...r, submission: s } : r)) } : l));
-      toast.success("Đã bỏ chấm", "Điểm và nhận xét đã xóa; sinh viên có thể nộp lại khi còn hạn.");
+      toast.success("Đã bỏ chấm", "Điểm và nhận xét đã xóa; học viên có thể nộp lại khi còn hạn.");
     } catch (err) {
       toast.error("Không thể bỏ chấm", (err as Error)?.message || "Vui lòng thử lại.");
     } finally {
@@ -312,7 +312,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
           </div>
         ) : (
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
-            {/* ===================== Bài nộp của sinh viên ===================== */}
+            {/* ===================== Bài nộp của học viên ===================== */}
             <div className="min-w-0 space-y-5">
               <Card>
                 <div className="flex flex-wrap items-center gap-3 px-5 py-4">
@@ -350,7 +350,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                   {submission.content ? (
                     <RichContent html={submission.content} className="px-6 py-5 !text-[15px] !leading-[1.75]" />
                   ) : (
-                    <p className="px-5 py-6 text-[13.5px] italic text-slate-400">Sinh viên không nộp bài làm văn bản.</p>
+                    <p className="px-5 py-6 text-[13.5px] italic text-slate-400">Học viên không nộp bài làm văn bản.</p>
                   )}
                 </Card>
               )}
@@ -378,7 +378,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                   }
                 >
                   {!file ? (
-                    <p className="px-5 py-6 text-[13.5px] italic text-slate-400">Sinh viên không đính kèm tệp.</p>
+                    <p className="px-5 py-6 text-[13.5px] italic text-slate-400">Học viên không đính kèm tệp.</p>
                   ) : (
                     <>
                       <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
@@ -510,7 +510,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                         }}
                         onUploadImage={(f) => uploadContentImage(courseId, f)}
                         onUploadAttachment={(f) => uploadContentAttachment(courseId, f)}
-                        placeholder="Nhận xét cho sinh viên: điểm mạnh, lỗi cần sửa, gợi ý cải thiện..."
+                        placeholder="Nhận xét cho học viên: điểm mạnh, lỗi cần sửa, gợi ý cải thiện..."
                         minHeight={220}
                         compact
                       />
@@ -563,7 +563,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                 )}
               </Card>
 
-              <Card title="Sinh viên đã nộp" icon={Users}>
+              <Card title="Học viên đã nộp" icon={Users}>
                 <ul className="max-h-[40vh] divide-y divide-slate-100 overflow-y-auto">
                   {submitted.map((s, i) => (
                     <li key={s.id}>

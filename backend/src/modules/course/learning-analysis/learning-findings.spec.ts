@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildFinding,
   hasEnoughEvidence,
+  isClassWide,
   rankFindings,
   skillScores,
   type Evidence,
@@ -143,5 +144,25 @@ describe('learning findings', () => {
     expect(reviewQuestionOperation('MULTIPLE').validateOutput(draft)).toEqual(
       draft,
     );
+  });
+});
+
+describe('isClassWide', () => {
+  const rows = (values: number[]) =>
+    values.map((value, i) => ({ memberId: String(i + 1), activityId: 'quiz-1', at: '2026-11-10T00:00:00.000Z', value, questions: 2 }));
+  const skill = { kind: 'skill' as const, threshold: 2 / 3, skillId: '9' };
+
+  it('treats a gap shared by most learners as a class-level issue, not individual support', () => {
+    // 8/10 học viên cùng hụt → xử lý cho cả lớp
+    const shared = buildFinding('skill-1-9', 'HTML ngữ nghĩa', '1', skill, rows([0, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 1, 1]), 10);
+    expect(isClassWide(shared)).toBe(true);
+    // 3/10 học viên hụt → hỗ trợ riêng từng người
+    const some = buildFinding('skill-1-9', 'HTML ngữ nghĩa', '1', skill, rows([0, 0.5, 0.5, 1, 1, 1, 1, 1, 1, 1]), 10);
+    expect(isClassWide(some)).toBe(false);
+  });
+
+  it('never treats overdue work as class-wide: each learner still has to submit', () => {
+    const overdue = buildFinding('submission-1', 'Quá hạn', '1', { kind: 'submission', threshold: 1 }, rows([0, 0, 0]), 3);
+    expect(isClassWide(overdue)).toBe(false);
   });
 });

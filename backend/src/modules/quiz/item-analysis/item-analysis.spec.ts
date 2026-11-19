@@ -182,6 +182,7 @@ describe('ItemAnalysisService', () => {
         }),
       },
       quizAttempt: { findMany: vi.fn().mockResolvedValue(attempts) },
+      course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
       quizItemAdvice: {
         findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({ createdAt: new Date('2026-11-19T00:00:00Z') }),
@@ -197,11 +198,22 @@ describe('ItemAnalysisService', () => {
     s = setup([dbAttempt(1, true), dbAttempt(2, false), dbAttempt(3, false), dbAttempt(4, false), dbAttempt(5, false)]);
   });
 
+  it('does not ask the AI for advice in an archived course', async () => {
+    s.prisma.course.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+    await expect(s.service.advise(2n, 4n, 9n)).rejects.toBeInstanceOf(BadRequestException);
+    expect(s.ai.generateStructured).not.toHaveBeenCalled();
+  });
+
   it('uses only the first submitted attempt of each student', async () => {
     await s.service.get(2n, 4n);
     expect(s.prisma.quizAttempt.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { quizId: 4n, status: 'GRADED' },
+        // Chỉ học viên còn trong lớp — khớp cách đếm của Tình hình học tập
+        where: {
+          quizId: 4n,
+          status: 'GRADED',
+          student: { enrollments: { some: { courseId: 2n, status: 'ACTIVE' } } },
+        },
         orderBy: [{ studentId: 'asc' }, { attemptNumber: 'asc' }],
         distinct: ['studentId'],
       }),

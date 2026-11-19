@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { Loader2, Sparkles } from "lucide-react";
 import { apiFetchRaw } from "@/lib/api/http-client";
 import { createQuestionBankQuestion } from "@/lib/api/quiz-api";
 
@@ -14,7 +15,9 @@ type Draft = {
   objectiveId?: string | null;
   choices: { content: string; isCorrect: boolean }[];
 };
-const button = "rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50";
+const button = "inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50";
+/** Nút gọi AI: cùng kiểu với mọi nút AI khác trong hệ thống */
+const aiButton = "inline-flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-3 py-2 text-sm font-semibold text-white hover:bg-[#0c599e] disabled:opacity-50";
 const input = "min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 
 export async function requestLearning<T>(courseId: string, path: string, method: "GET" | "POST" | "PUT" = "GET", body?: object) {
@@ -62,8 +65,10 @@ export function QuizSkill({ courseId, questionId, skill, catalog, onSaved }: {
       <input className={input} aria-label="Tên kỹ năng" placeholder="Chọn hoặc nhập tên kỹ năng"
         list={list} maxLength={120} value={label} onChange={(event) => setLabel(event.target.value)} />
       <datalist id={list}>{catalog.map((name) => <option key={name} value={name} />)}</datalist>
-      <button type="button" className={button} disabled={busy} onClick={() => void apply(true)}>Gợi ý nhãn</button>
-      <button type="button" className={button} disabled={busy || !label.trim()} onClick={() => void apply(false)}>Duyệt nhãn</button>
+      <button type="button" className={aiButton} disabled={busy} onClick={() => void apply(true)}>
+        <Sparkles className="h-4 w-4" aria-hidden /> Gợi ý kỹ năng
+      </button>
+      <button type="button" className={button} disabled={busy || !label.trim()} onClick={() => void apply(false)}>Lưu kỹ năng</button>
     </div>
     {message && <p role="status" className="mt-2">{message}</p>}
   </details>;
@@ -114,7 +119,7 @@ export function QuizMeasurementDraft({ courseId, quizId, groupId, onSaved }: {
       </select>
       <button type="button" className={button} disabled={busy || !source} onClick={() => void run(async () => {
         setDraft(await requestLearning<Draft>(courseId, `questions/${source}/measurement-draft`, "POST"));
-      })}>{busy ? "Đang xử lý…" : "Tạo gợi ý bằng AI"}</button>
+      })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}{busy ? "Đang soạn câu hỏi…" : "Gợi ý câu hỏi bằng AI"}</button>
       {draft && <div className="grid gap-2">
         <label className="grid gap-1">Nội dung câu hỏi
           <textarea className={input} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} />

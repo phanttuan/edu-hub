@@ -82,7 +82,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
       expect(res.endAt.toISOString()).toBe('2026-10-28T09:00:00.000Z');
     });
 
-    it('sự kiện khóa học → báo EVENT_NEW cho sinh viên; sự kiện cá nhân thì không', async () => {
+    it('sự kiện khóa học → báo EVENT_NEW cho học viên; sự kiện cá nhân thì không', async () => {
       const notifications = { notifyCourseStudents: vi.fn().mockResolvedValue(2) };
       const withNotifications = new CalendarService(prisma, notifications as unknown as NotificationService);
       prisma.course.findUnique.mockResolvedValue({ id: 1n, ownerId: 10n, status: CourseStatus.ACTIVE });
@@ -124,7 +124,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
       expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
     });
 
-    it('getEvent: sinh viên đang học xem được sự kiện khóa học; người ngoài / lịch cá nhân người khác → 404', async () => {
+    it('getEvent: học viên đang học xem được sự kiện khóa học; người ngoài / lịch cá nhân người khác → 404', async () => {
       const base = {
         id: 100n,
         courseId: 1n,
@@ -164,7 +164,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
       prisma.calendarEvent.findUnique.mockResolvedValue({ ...base, scope: CalendarEventScope.PERSONAL, courseId: null, course: null, createdBy: 50n });
       await expect(service.getEvent(otherStudent, 100n)).rejects.toThrow(NotFoundException);
 
-      // Khóa đã lưu trữ: lịch sinh viên không hiện sự kiện → mở theo id cũng 404 cho khớp; giáo viên vẫn xem được
+      // Khóa đã lưu trữ: lịch học viên không hiện sự kiện → mở theo id cũng 404 cho khớp; giáo viên vẫn xem được
       prisma.calendarEvent.findUnique.mockResolvedValue({ ...base, course: { ...base.course, status: CourseStatus.ARCHIVED } });
       prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.ACTIVE });
       await expect(service.getEvent(studentMember, 100n)).rejects.toThrow(NotFoundException);
@@ -232,7 +232,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         });
       });
 
-      it('lịch cá nhân → sự kiện khóa học: báo cho sinh viên khóa đó', async () => {
+      it('lịch cá nhân → sự kiện khóa học: báo cho học viên khóa đó', async () => {
         prisma.calendarEvent.findUnique.mockResolvedValue({ ...base, scope: CalendarEventScope.PERSONAL, courseId: null, course: null });
         await svc.updateEvent(teacherOwner, 300n, { scope: CalendarEventScope.COURSE, courseId: '1' });
         expect(notifications.retract).not.toHaveBeenCalled();
@@ -253,7 +253,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
       });
 
-      it('xóa sự kiện khóa học → thu hồi thông báo đã gửi cho sinh viên', async () => {
+      it('xóa sự kiện khóa học → thu hồi thông báo đã gửi cho học viên', async () => {
         prisma.calendarEvent.findUnique.mockResolvedValue(base);
         await svc.deleteEvent(teacherOwner, 300n);
         expect(prisma.calendarEvent.delete).toHaveBeenCalledWith({ where: { id: 300n } });

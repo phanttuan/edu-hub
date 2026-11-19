@@ -12,6 +12,7 @@ function setup() {
   };
   const db = {
     courseLearningAnalysis: cache,
+    course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn({ courseLearningAnalysis: cache }),
   };

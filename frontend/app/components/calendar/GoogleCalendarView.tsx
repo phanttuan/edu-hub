@@ -81,7 +81,7 @@ function occurrenceTimeLabel(o: Occurrence): string {
   return timeLabel(o.evt);
 }
 
-/** Sinh viên đã hoàn thành hoạt động của hạn nộp (đã nộp bài / đã có lượt làm đề) */
+/** Học viên đã hoàn thành hoạt động của hạn nộp (đã nộp bài / đã có lượt làm đề) */
 function isDone(evt: CalendarEventDto): boolean {
   const my = evt.activity?.my;
   if (!my) return false;
@@ -90,7 +90,7 @@ function isDone(evt: CalendarEventDto): boolean {
 }
 
 /**
- * Việc người xem còn phải làm: việc cần làm chưa xong, hoặc hạn nộp còn mở mà sinh viên chưa nộp / chưa làm.
+ * Việc người xem còn phải làm: việc cần làm chưa xong, hoặc hạn nộp còn mở mà học viên chưa nộp / chưa làm.
  * Giáo viên không có tình trạng cá nhân (activity.my) nên hạn nộp không tính là việc của giáo viên.
  */
 function isPendingWork(evt: CalendarEventDto): boolean {
@@ -99,7 +99,7 @@ function isPendingWork(evt: CalendarEventDto): boolean {
   return Boolean(evt.activity?.my) && !isDone(evt);
 }
 
-/** Nhãn tình trạng ngắn cho sinh viên (hiện cạnh hạn nộp ở mốc thời gian / danh sách ngày) */
+/** Nhãn tình trạng ngắn cho học viên (hiện cạnh hạn nộp ở mốc thời gian / danh sách ngày) */
 function doneLabel(evt: CalendarEventDto): string | null {
   const my = evt.activity?.my;
   if (!my) return null;
@@ -228,7 +228,7 @@ export default function GoogleCalendarView({
         if (evt.itemType === "TASK" && evt.isCompleted) return false;
         const start = new Date(evt.startAt).getTime();
         if (range === "OVERDUE") {
-          // Quá hạn: hạn nộp / hạn kiểm tra còn mở mà sinh viên CHƯA nộp / chưa làm, và việc cần làm chưa xong đã qua giờ
+          // Quá hạn: hạn nộp / hạn kiểm tra còn mở mà học viên CHƯA nộp / chưa làm, và việc cần làm chưa xong đã qua giờ
           const isDeadline = evt.sourceType !== "MANUAL";
           if (isDeadline && (evt.sourceStatus === "CLOSED" || isDone(evt))) return false;
           return (isDeadline || evt.itemType === "TASK") && start < timelineNow;

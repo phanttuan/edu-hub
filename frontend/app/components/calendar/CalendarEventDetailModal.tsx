@@ -178,7 +178,7 @@ export default function CalendarEventDetailModal({
   };
 
   // Nhãn tình trạng của người xem với hoạt động nguồn
-  // Tô đỏ hạn chót chỉ khi sinh viên thật sự trễ: đã qua hạn mà chưa nộp / chưa làm (đã chấm, đã nộp → bình thường)
+  // Tô đỏ hạn chót chỉ khi học viên thật sự trễ: đã qua hạn mà chưa nộp / chưa làm (đã chấm, đã nộp → bình thường)
   const my = act?.my;
   const pendingOverdue =
     isPastDue && !isClosed && Boolean(my) && (kind === "ASSIGNMENT" ? my?.state === "NOT_SUBMITTED" : my?.state !== "ATTEMPTED");
@@ -328,7 +328,7 @@ export default function CalendarEventDetailModal({
                   <span className="font-semibold text-slate-800">{linked.title}</span>
                 )}
                 {linked.status === "DRAFT" && (
-                  <span className="ml-1.5 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">Nháp — sinh viên chưa thấy</span>
+                  <span className="ml-1.5 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">Nháp — học viên chưa thấy</span>
                 )}
               </InfoLine>
             )}
@@ -355,7 +355,7 @@ export default function CalendarEventDetailModal({
           {act?.stats && (
             <div className="mt-3 rounded-xl border border-slate-200 px-3.5 py-3">
               <div className="flex items-center justify-between text-[12.5px]">
-                <span className="font-semibold text-slate-600">{kind === "ASSIGNMENT" ? "Sinh viên đã nộp bài" : "Sinh viên đã làm bài"}</span>
+                <span className="font-semibold text-slate-600">{kind === "ASSIGNMENT" ? "Học viên đã nộp bài" : "Học viên đã làm bài"}</span>
                 <span className="font-bold tabular-nums text-slate-800">
                   {act.stats.done}/{act.stats.total}
                 </span>

@@ -13,7 +13,7 @@ import type { CourseDto } from "@/lib/types/course";
 import type { AiGenerationMode, AiQuestionDraftDto, QuestionSetDto, QuestionTypeKey } from "@/lib/types/quiz";
 
 /** Khớp với backend: bài ngắn hơn không đủ ý để hỏi */
-export const LESSON_MIN_CHARS = 200;
+const LESSON_MIN_CHARS = 200;
 /** Số câu mỗi lần sinh — khớp giới hạn của máy chủ: đủ dùng cho một bài, không quá nhiều để duyệt hay gây tốn lượt AI */
 const COUNT_MIN = 1;
 const COUNT_MAX = 20;
@@ -88,7 +88,7 @@ export function AiGenerateModal({
   initialCourseId?: string;
   initialLessonId?: string;
   onClose: () => void;
-  onGenerated: (result: { created: number; requested: number; partial: boolean }) => void;
+  onGenerated: (result: { created: number; requested: number; partial: boolean; rateLimited: boolean }) => void;
 }) {
   const [courses, setCourses] = useState<CourseDto[] | null>(null);
   const [courseId, setCourseId] = useState(initialCourseId ?? "");
@@ -188,7 +188,7 @@ export function AiGenerateModal({
     setError("");
     try {
       const result = await generateAiQuestions(lesson.id, { count, mode });
-      onGenerated({ created: result.drafts.length, requested: count, partial: !!result.partial });
+      onGenerated({ created: result.drafts.length, requested: count, partial: !!result.partial, rateLimited: result.partialReason === "RATE_LIMITED" });
     } catch (err) {
       setError(errorText(err, "AI chưa sinh được câu hỏi. Vui lòng thử lại."));
     } finally {
@@ -205,7 +205,7 @@ export function AiGenerateModal({
           AI soạn câu hỏi từ nội dung bài học hoặc tệp PDF, Word của bài. Câu hỏi chỉ vào ngân hàng sau khi bạn duyệt.
         </p>
 
-        {loadError && <p className="text-[13px] text-rose-600">{loadError}</p>}
+        {loadError && <p role="alert" className="text-[13px] text-rose-600">{loadError}</p>}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
@@ -318,7 +318,7 @@ export function AiGenerateModal({
             </span>
           </div>
         )}
-        {error && !generating && <p className="text-[13px] text-rose-600">{error}</p>}
+        {error && !generating && <p role="alert" className="text-[13px] text-rose-600">{error}</p>}
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <button
@@ -694,7 +694,7 @@ function DraftCard({
         </label>
       )}
 
-      {(error || problem) && <p className="mt-2.5 text-[12.5px] font-medium text-rose-600">{error || problem}</p>}
+      {(error || problem) && <p role="alert" className="mt-2.5 text-[12.5px] font-medium text-rose-600">{error || problem}</p>}
 
       <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
         {edit ? (

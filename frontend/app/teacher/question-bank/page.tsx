@@ -429,7 +429,7 @@ export default function QuestionBankPage() {
 
           <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-[12px] leading-relaxed text-slate-500">
             Xóa bộ chỉ bỏ phân loại, không xóa câu hỏi. Câu hỏi đã dùng trong đề kiểm tra
-            đã xuất bản luôn giữ snapshot tại thời điểm thêm vào đề.
+            đã xuất bản luôn giữ nguyên nội dung tại thời điểm thêm vào đề.
           </p>
         </aside>
 
@@ -611,7 +611,7 @@ export default function QuestionBankPage() {
           initialCourseId={generator.courseId}
           initialLessonId={generator.lessonId}
           onClose={() => setGenerator(null)}
-          onGenerated={({ created, requested, partial }) => {
+          onGenerated={({ created, requested, partial, rateLimited }) => {
             setGenerator(null);
             setSelectedKey("ai-pending");
             setDraftsLoading(true);
@@ -620,7 +620,9 @@ export default function QuestionBankPage() {
             showToast(
               created >= requested
                 ? `Đã soạn ${created} câu hỏi chờ duyệt.`
-                : partial
+                : rateLimited
+                  ? `Bạn đã dùng hết lượt AI trong phút này nên mới soạn được ${created}/${requested} câu. Hãy thử sinh thêm sau ít phút.`
+                  : partial
                   ? `AI đang bận nên mới soạn được ${created}/${requested} câu. Bạn có thể sinh thêm sau.`
                   : `Đã soạn ${created}/${requested} câu — nội dung bài chưa đủ để có thêm câu khác nhau.`,
             );
@@ -735,7 +737,7 @@ export default function QuestionBankPage() {
         <div className="space-y-4">
           <p className="text-[13.5px] leading-relaxed text-slate-600">
             Câu hỏi sẽ bị ẩn khỏi ngân hàng và không thể chọn cho đề kiểm tra mới. Đề kiểm tra đã
-            dùng câu hỏi này vẫn giữ nguyên nội dung snapshot.
+            dùng câu hỏi này vẫn giữ nguyên nội dung đã thêm vào đề.
           </p>
           {deleteQuestionTarget && (
             <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700">
@@ -917,7 +919,7 @@ function QuestionFormModal({
     }
     const score = Number(defaultScore);
     if (!Number.isFinite(score) || score < 0.01) {
-      setFormError("Điểm mặc định phải là số lớn hơn hoặc bằng 0.01.");
+      setFormError("Điểm mặc định phải từ 0,01 trở lên.");
       return;
     }
 

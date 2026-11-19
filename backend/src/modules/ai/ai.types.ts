@@ -20,8 +20,9 @@ export interface AiOperation<TInput, TOutput> {
   render(input: TInput): AiPrompt;
   validateOutput(value: unknown): TOutput;
   /**
-   * Thời gian tối thiểu dành cho một model trước khi chuyển sang model dự phòng, cho thao tác có đầu ra dài
-   * (vd. sinh 20 câu hỏi). Bỏ trống thì dùng AI_ATTEMPT_TIMEOUT_MS. Không vượt được hạn chót chung AI_TIMEOUT_MS.
+   * Thời gian tối thiểu dành cho một model trước khi chuyển sang model dự phòng — đặt theo độ dài đầu ra thật
+   * đo được (vd. 10 câu hỏi ~1.100 token mất 11–23 giây). Bỏ trống thì dùng AI_ATTEMPT_TIMEOUT_MS.
+   * Hạn chót chung tự nới để sau ngân sách này vẫn còn thời gian cho một model dự phòng (tối đa 90 giây).
    */
   attemptTimeoutMs?: number;
   /**

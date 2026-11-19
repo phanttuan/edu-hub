@@ -269,6 +269,19 @@ export class LearningFollowUpService {
 
   async approveSkill(courseId: bigint, questionId: bigint, name: string) {
     await assertCourseWritable(this.db, courseId);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.approveSkillOnce(courseId, questionId, name);
+      } catch (error) {
+        // Hai lần duyệt cùng lúc trong cùng khóa (giao dịch Serializable) → thử lại, quá số lần thì báo xung đột
+        const conflict = error instanceof Prisma.PrismaClientKnownRequestError && ['P2034', 'P2002'].includes(error.code);
+        if (!conflict) throw error;
+        if (attempt >= 2) throw new ConflictException('Dữ liệu vừa thay đổi. Vui lòng thử lại.');
+      }
+    }
+  }
+
+  private async approveSkillOnce(courseId: bigint, questionId: bigint, name: string) {
     const cleaned = name.trim().replace(/\s+/g, ' ').normalize('NFC');
     await this.db.$transaction(
       async (tx) => {

@@ -384,7 +384,7 @@ function RegisterFormContent() {
       `Tài khoản ${fullName} đã sẵn sàng bắt đầu hành trình.`,
       {
         icon: "register",
-        badge: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
+        badge: role === "TEACHER" ? "Giáo viên" : "Học viên",
       },
     );
     router.push(role === "TEACHER" ? "/teacher" : "/student");
@@ -459,7 +459,7 @@ function RegisterFormContent() {
                 </div>
               )}
 
-              {/* Chọn vai trò (Giáo viên / Sinh viên) */}
+              {/* Chọn vai trò (Giáo viên / Học viên) */}
               <div className="mb-3.5 sm:mb-4">
                 <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
                   <button
@@ -482,7 +482,7 @@ function RegisterFormContent() {
                       }`}
                   >
                     <BookOpenCheck className="w-4 h-4 shrink-0" />
-                    <span>Sinh viên</span>
+                    <span>Học viên</span>
                   </button>
                 </div>
               </div>
@@ -889,7 +889,7 @@ function RegisterFormContent() {
                 <p className="mt-1">
                   với vai trò{" "}
                   <span className="font-semibold text-blue-600">
-                    {role === "TEACHER" ? "Giáo viên" : "Sinh viên"}
+                    {role === "TEACHER" ? "Giáo viên" : "Học viên"}
                   </span>{" "}
                   đã được kích hoạt thành công trên hệ thống.
                 </p>

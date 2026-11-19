@@ -22,7 +22,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 
 const base = (courseId: string, assignmentId: string) => `/courses/${courseId}/assignments/${assignmentId}`;
 
-/** Bài nộp của chính sinh viên + cửa sổ nộp + quy tắc tệp */
+/** Bài nộp của chính học viên + cửa sổ nộp + quy tắc tệp */
 export async function fetchMySubmission(courseId: string, assignmentId: string): Promise<MySubmissionResponse> {
   const res = await apiFetch<ApiEnvelope<MySubmissionResponse>>(`${base(courseId, assignmentId)}/submission`, {
     skipAuthRedirect: true,
@@ -125,7 +125,7 @@ export async function downloadAllSubmissions(courseId: string, assignmentId: str
   return total;
 }
 
-/** Giáo viên: danh sách bài nộp theo từng sinh viên */
+/** Giáo viên: danh sách bài nộp theo từng học viên */
 export async function fetchAssignmentSubmissions(
   courseId: string,
   assignmentId: string,

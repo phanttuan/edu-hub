@@ -44,7 +44,7 @@ export const NOTIFICATION_TYPE_ORDER: NotificationType[] = [
 ];
 
 /**
- * Câu chữ theo vai trò. Sinh viên nhận thông báo khi giáo viên đăng nội dung / chấm điểm;
+ * Câu chữ theo vai trò. Học viên nhận thông báo khi giáo viên đăng nội dung / chấm điểm;
  * hiện chưa có nghiệp vụ nào gửi thông báo cho giáo viên nên câu chữ không hứa hẹn loại thông báo cụ thể.
  */
 export const NOTIFICATION_COPY: Record<NotificationAudience, { subtitle: string; empty: string }> = {

@@ -62,7 +62,7 @@ export class AnnouncementService {
     courseId: bigint,
     write = false,
   ) {
-    // Đọc: giáo viên phụ trách, sinh viên đang tham gia, quản trị viên (chỉ xem). Ghi: chỉ giáo viên phụ trách.
+    // Đọc: giáo viên phụ trách, học viên đang tham gia, quản trị viên (chỉ xem). Ghi: chỉ giáo viên phụ trách.
     const canRead =
       viewer.role === UserRole.STUDENT || viewer.role === UserRole.ADMIN;
     if (viewer.role !== UserRole.TEACHER && (write || !canRead)) {
@@ -225,7 +225,7 @@ export class AnnouncementService {
       data: { status: AnnouncementStatus.CANCELLED },
       include: includeAuthor,
     });
-    // Thông báo lớp đã hủy → thu hồi thông báo đã gửi để sinh viên không còn đọc nội dung cũ
+    // Thông báo lớp đã hủy → thu hồi thông báo đã gửi để học viên không còn đọc nội dung cũ
     await this.notifications?.retractEvent?.(buildAnnouncementEventKey(id));
     return cancelled;
   }

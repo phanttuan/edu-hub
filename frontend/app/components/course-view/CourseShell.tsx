@@ -28,9 +28,9 @@ type IndexItem = {
   iconClass: string;
   order: number;
   hidden: boolean;
-  /** Sinh viên: đã hoàn thành / đã nộp / đã làm */
+  /** Học viên: đã hoàn thành / đã nộp / đã làm */
   done: boolean;
-  /** Sinh viên: đang làm dở (đề kiểm tra) */
+  /** Học viên: đang làm dở (đề kiểm tra) */
   inProgress?: boolean;
 };
 
@@ -131,8 +131,8 @@ export function useCurrentUser(role: CourseRole) {
     () =>
       cachedCourseUser ?? {
         id: role === "TEACHER" ? "gv-001" : "st-001",
-        fullName: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
-        role: role === "TEACHER" ? "Giáo viên" : "Sinh viên",
+        fullName: role === "TEACHER" ? "Giáo viên" : "Học viên",
+        role: role === "TEACHER" ? "Giáo viên" : "Học viên",
         avatarUrl: fallbackAvatar,
       }
   );
@@ -141,7 +141,7 @@ export function useCurrentUser(role: CourseRole) {
   }, [currentUser]);
 
   useEffect(() => {
-    const roleLabel = (r?: string) => (r === "TEACHER" ? "Giáo viên" : r === "ADMIN" ? "Quản trị viên" : "Sinh viên");
+    const roleLabel = (r?: string) => (r === "TEACHER" ? "Giáo viên" : r === "ADMIN" ? "Quản trị viên" : "Học viên");
     fetchUserProfile()
       .then((data) => {
         if (data) {

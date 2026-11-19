@@ -287,6 +287,10 @@ export class AiQuestionService {
       ),
     );
     const done = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    const rejected = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
+    const rateLimited = rejected.find(
+      (reason): reason is AiException => reason instanceof AiException && reason.code === 'AI_RATE_LIMITED',
+    );
     if (!done.length) {
       // Mọi lượt đều lỗi → báo lỗi có ích nhất cho giáo viên (hết lượt dùng AI đứng trước lỗi chung)
       const reasons = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
@@ -330,8 +334,9 @@ export class AiQuestionService {
       requested: dto.count,
       // Câu bị loại: sai cấu trúc (lọc trong thao tác AI) + trùng câu đã có / trùng giữa các lượt
       discarded,
-      // Có lượt gọi AI không thành công (vd. AI quá tải) → giáo viên nhận ít câu hơn số đã yêu cầu
+      // Có lượt gọi AI không thành công → giáo viên nhận ít câu hơn số đã yêu cầu; nêu đúng lý do
       partial: done.length < batches.length,
+      partialReason: done.length < batches.length ? (rateLimited ? ('RATE_LIMITED' as const) : ('UNAVAILABLE' as const)) : null,
     };
   }
 

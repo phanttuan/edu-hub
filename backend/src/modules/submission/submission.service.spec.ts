@@ -123,7 +123,7 @@ describe('SubmissionService', () => {
       resource: { create: vi.fn(), delete: vi.fn() },
       enrollment: {
         findMany: vi.fn().mockResolvedValue([]),
-        // Mặc định sinh viên đang tham gia khóa học
+        // Mặc định học viên đang tham gia khóa học
         findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }),
       },
       gradeItem: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 5n }) },
@@ -203,7 +203,7 @@ describe('SubmissionService', () => {
       expect(res.submission).toMatchObject({ score: '8.50', feedback: '<p>Khá tốt</p>', gradedAt: now });
     });
 
-    it('sinh viên không xem được bài tập nháp', async () => {
+    it('học viên không xem được bài tập nháp', async () => {
       prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, status: ActivityStatus.DRAFT });
       await expect(service.getMySubmission(courseId, assignmentId, studentId)).rejects.toThrow(ForbiddenException);
     });
@@ -374,9 +374,9 @@ describe('SubmissionService', () => {
       prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
     });
 
-    it('không chấm bài của sinh viên đã bị gỡ khỏi khóa học', async () => {
+    it('không chấm bài của học viên đã bị gỡ khỏi khóa học', async () => {
       prisma.enrollment.findUnique.mockResolvedValueOnce({ status: 'REMOVED' });
-      await expect(service.grade(courseId, assignmentId, 900n, 10n, gradeInput)).rejects.toThrow(/khôi phục sinh viên/);
+      await expect(service.grade(courseId, assignmentId, 900n, 10n, gradeInput)).rejects.toThrow(/khôi phục học viên/);
       expect(prisma.grade.upsert).not.toHaveBeenCalled();
     });
 
@@ -401,7 +401,7 @@ describe('SubmissionService', () => {
       });
     });
 
-    it('chấm xong → báo GRADE_POSTED riêng cho sinh viên, khóa sự kiện theo bản ghi lịch sử', async () => {
+    it('chấm xong → báo GRADE_POSTED riêng cho học viên, khóa sự kiện theo bản ghi lịch sử', async () => {
       const notifications = { createMany: vi.fn().mockResolvedValue(1) };
       const withNotifications = new SubmissionService(
         prisma as unknown as PrismaService,
@@ -425,7 +425,7 @@ describe('SubmissionService', () => {
       expect(arg.message).toContain('Nhận xét: Tốt lắm');
     });
 
-    it('lưu lại y nguyên điểm + nhận xét → không báo lại cho sinh viên (BR-EDU-211)', async () => {
+    it('lưu lại y nguyên điểm + nhận xét → không báo lại cho học viên (BR-EDU-211)', async () => {
       const notifications = { createMany: vi.fn().mockResolvedValue(1) };
       const withNotifications = new SubmissionService(
         prisma as unknown as PrismaService,
@@ -489,7 +489,7 @@ describe('SubmissionService', () => {
       await expect(service.ungrade(courseId, assignmentId, 900n)).rejects.toThrow(ConflictException);
     });
 
-    it('bỏ chấm → thu hồi thông báo "Đã có điểm" của đúng sinh viên cho bài tập này', async () => {
+    it('bỏ chấm → thu hồi thông báo "Đã có điểm" của đúng học viên cho bài tập này', async () => {
       const notifications = { retract: vi.fn().mockResolvedValue(1) };
       const withNotifications = new SubmissionService(
         prisma as unknown as PrismaService,
@@ -513,7 +513,7 @@ describe('SubmissionService', () => {
   });
 
   describe('listForTeacher', () => {
-    it('liệt kê theo sinh viên đang tham gia, đếm đã nộp / nộp trễ / chưa nộp', async () => {
+    it('liệt kê theo học viên đang tham gia, đếm đã nộp / nộp trễ / chưa nộp', async () => {
       const s2 = { id: 21n, fullName: 'Lê Hoàng Nam', email: 's2@x.vn', avatarUrl: null };
       const s3 = { id: 22n, fullName: 'Võ Thanh Hà', email: 's3@x.vn', avatarUrl: null };
       prisma.enrollment.findMany.mockResolvedValue([{ student }, { student: s2 }, { student: s3 }]);
@@ -550,7 +550,7 @@ describe('SubmissionService', () => {
       prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, title: 'Bài tập 1' });
     });
 
-    it('NB-1: chỉ lấy bài nộp của sinh viên đang tham gia khóa học', async () => {
+    it('NB-1: chỉ lấy bài nộp của học viên đang tham gia khóa học', async () => {
       const { archive, total } = await service.buildSubmissionsArchive(courseId, assignmentId);
       await collectEntries(archive);
 

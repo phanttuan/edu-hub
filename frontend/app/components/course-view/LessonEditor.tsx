@@ -96,7 +96,7 @@ const ASSIGNMENT_ITEM: ChooserItem = {
   category: "activity",
   label: "Bài tập",
   summary:
-    "Giao bài, nhận bài nộp của sinh viên dưới dạng tệp hoặc trực tuyến, chấm điểm và gửi phản hồi.",
+    "Giao bài, nhận bài nộp của học viên dưới dạng tệp hoặc trực tuyến, chấm điểm và gửi phản hồi.",
   icon: ClipboardList,
   iconClass: "bg-pink-50 text-pink-600",
 };
@@ -156,7 +156,7 @@ const TYPE_TIPS: Record<EditorActivityType, string[]> = {
   FOLDER: [
     "Gom nhiều tệp cùng chủ đề (slide, bài tập, tài liệu đọc thêm) vào một thư mục.",
     '"Ngay trên trang khóa học" hiển thị danh sách tệp ngay dưới tên thư mục.',
-    "Sinh viên có thể tải từng tệp hoặc tải tất cả.",
+    "Học viên có thể tải từng tệp hoặc tải tất cả.",
   ],
   URL: [
     "Dán đầy đủ đường dẫn, có thể bỏ https:// — hệ thống tự bổ sung.",
@@ -171,9 +171,9 @@ const TYPE_TIPS: Record<EditorActivityType, string[]> = {
   ASSIGNMENT: [
     "Hạn nộp bài phải sau thời gian mở bài tập.",
     "Điểm tối đa mặc định là 10. Điểm này sẽ tự động được đưa vào Sổ điểm (Gradebook) của khóa học.",
-    "Chọn hình thức nộp: bài làm văn bản, tệp đính kèm hoặc cả hai. Mỗi sinh viên nộp tối đa 1 tệp — nhiều tệp thì nén .zip.",
+    "Chọn hình thức nộp: bài làm văn bản, tệp đính kèm hoặc cả hai. Mỗi học viên nộp tối đa 1 tệp — nhiều tệp thì nén .zip.",
     "Bật “Cho phép nộp bài sau hạn” nếu muốn nhận bài trễ; bài nộp sau hạn luôn được đánh dấu “Nộp trễ”.",
-    "Chọn 'Lưu bản nháp' nếu bài tập chưa sẵn sàng hiển thị cho sinh viên.",
+    "Chọn 'Lưu bản nháp' nếu bài tập chưa sẵn sàng hiển thị cho học viên.",
     "Bài tập đã xuất bản vẫn chỉnh sửa được (gia hạn, bật nộp trễ, đổi hình thức nộp…); chỉ bài tập đã đóng mới bị khóa.",
   ],
   QUIZ: [
@@ -292,7 +292,7 @@ export default function LessonEditor({
   const [allowTextSubmission, setAllowTextSubmission] = useState(true);
   const [allowFileSubmission, setAllowFileSubmission] = useState(true);
   const [allowLateSubmission, setAllowLateSubmission] = useState(false);
-  // Trạng thái bài tập đang chỉnh sửa — bài đã xuất bản thì nhắc rằng thay đổi có hiệu lực ngay với sinh viên
+  // Trạng thái bài tập đang chỉnh sửa — bài đã xuất bản thì nhắc rằng thay đổi có hiệu lực ngay với học viên
   const [assignmentStatus, setAssignmentStatus] = useState<"DRAFT" | "PUBLISHED" | "CLOSED" | null>(null);
 
   // Trường riêng cho Đề kiểm tra
@@ -648,14 +648,14 @@ export default function LessonEditor({
     try {
       if (assignmentId) {
         await updateAssignment(courseId, assignmentId, payload);
-        toast.success("Đã cập nhật bài tập", "Thay đổi có hiệu lực ngay với sinh viên trong khóa học.");
+        toast.success("Đã cập nhật bài tập", "Thay đổi có hiệu lực ngay với học viên trong khóa học.");
       } else {
         const created = await createAssignment(courseId, payload);
         if (mode === "course") {
           await publishAssignment(courseId, created.id);
-          toast.success("Đã tạo và xuất bản bài tập", "Sinh viên có thể xem và nộp bài khi đến thời gian mở.");
+          toast.success("Đã tạo và xuất bản bài tập", "Học viên có thể xem và nộp bài khi đến thời gian mở.");
         } else {
-          toast.success("Đã lưu bản nháp bài tập", "Bài tập đang ẩn với sinh viên cho đến khi bạn xuất bản.");
+          toast.success("Đã lưu bản nháp bài tập", "Bài tập đang ẩn với học viên cho đến khi bạn xuất bản.");
         }
       }
       setDirty(false);
@@ -669,7 +669,7 @@ export default function LessonEditor({
 
   /**
    * course: lưu theo "Khả năng hiển thị" rồi quay về khóa học.
-   * draft : lưu ở trạng thái ẩn với sinh viên rồi quay về khóa học.
+   * draft : lưu ở trạng thái ẩn với học viên rồi quay về khóa học.
    */
   const toggleBankQuestion = (question: QuestionBankQuestionDto) => {
     const alreadyChosen = chosenQuestions.find((q) => q.questionId === question.id);
@@ -920,7 +920,7 @@ export default function LessonEditor({
         await publishQuiz(courseId, savedQuizId);
         toast.success("Đã tạo và xuất bản đề kiểm tra", "Tổng điểm đã được chốt vào sổ điểm.");
       } else {
-        toast.success("Đã lưu bản nháp đề kiểm tra", "Đề đang ẩn với sinh viên cho đến khi bạn xuất bản.");
+        toast.success("Đã lưu bản nháp đề kiểm tra", "Đề đang ẩn với học viên cho đến khi bạn xuất bản.");
       }
 
       setDirty(false);
@@ -941,7 +941,7 @@ export default function LessonEditor({
         tone: "warning",
         icon: EyeOff,
         title: "Chuyển mục này về bản nháp?",
-        message: "Mục đang hiển thị với sinh viên. Lưu bản nháp sẽ ẩn mục khỏi sinh viên cho đến khi bạn công bố lại.",
+        message: "Mục đang hiển thị với học viên. Lưu bản nháp sẽ ẩn mục khỏi học viên cho đến khi bạn công bố lại.",
         confirmText: "Lưu bản nháp",
         cancelText: "Giữ hiển thị",
       });
@@ -952,7 +952,7 @@ export default function LessonEditor({
     setSubmitError("");
 
     const targetStatus: LessonPayload["status"] = mode === "draft" ? "DRAFT" : visible ? "PUBLISHED" : "DRAFT";
-    // Tạo mới kèm tệp: tạo ở trạng thái DRAFT → tải tệp → mới công bố, để sinh viên không thấy bài FILE trống
+    // Tạo mới kèm tệp: tạo ở trạng thái DRAFT → tải tệp → mới công bố, để học viên không thấy bài FILE trống
     const publishAfterUpload = !(isEdit && lessonId) && pendingFiles.length > 0 && targetStatus === "PUBLISHED";
     const payload: LessonPayload = {
       title: title.trim(),
@@ -988,7 +988,7 @@ export default function LessonEditor({
       setDirty(false);
 
       if (mode === "draft") {
-        toast.success("Đã lưu bản nháp", "Mục đang ẩn với sinh viên cho đến khi bạn công bố.");
+        toast.success("Đã lưu bản nháp", "Mục đang ẩn với học viên cho đến khi bạn công bố.");
       }
       router.push(`${coursePath}#module-section-${targetModuleId}`);
     } catch (err) {
@@ -1162,8 +1162,8 @@ export default function LessonEditor({
                   <div className="flex items-start gap-3 border-b border-sky-200 bg-sky-50 px-6 py-3.5 text-[13.5px] text-sky-900">
                     <Eye className="mt-0.5 h-4.5 w-4.5 shrink-0 text-sky-600" />
                     <span>
-                      Bài tập <b>đã xuất bản</b> — thay đổi có hiệu lực ngay với sinh viên. Bài đã nộp được giữ nguyên; nếu tắt một
-                      hình thức nộp, sinh viên sẽ không gửi thêm theo hình thức đó.
+                      Bài tập <b>đã xuất bản</b> — thay đổi có hiệu lực ngay với học viên. Bài đã nộp được giữ nguyên; nếu tắt một
+                      hình thức nộp, học viên sẽ không gửi thêm theo hình thức đó.
                     </span>
                   </div>
                 )}
@@ -1256,7 +1256,7 @@ export default function LessonEditor({
                             errors.openAt ? "border-red-400" : "border-slate-300"
                           }`}
                         />
-                        <span className="mt-1.5 block text-[12.5px] text-slate-500">Sinh viên bắt đầu nộp bài từ thời điểm này</span>
+                        <span className="mt-1.5 block text-[12.5px] text-slate-500">Học viên bắt đầu nộp bài từ thời điểm này</span>
                       </label>
                       <label className="block">
                         <span className="text-[13px] font-medium text-slate-600">Hạn nộp</span>
@@ -1272,7 +1272,7 @@ export default function LessonEditor({
                             errors.dueAt ? "border-red-400" : "border-slate-300"
                           }`}
                         />
-                        <span className="mt-1.5 block text-[12.5px] text-slate-500">Hạn cuối cùng để sinh viên nộp bài</span>
+                        <span className="mt-1.5 block text-[12.5px] text-slate-500">Hạn cuối cùng để học viên nộp bài</span>
                       </label>
                     </div>
                   </Field>
@@ -1298,7 +1298,7 @@ export default function LessonEditor({
                           markDirty();
                         }}
                         label="Bài làm văn bản"
-                        hint="Sinh viên soạn câu trả lời ngay trên trình soạn thảo (có đầy đủ công cụ định dạng)."
+                        hint="Học viên soạn câu trả lời ngay trên trình soạn thảo (có đầy đủ công cụ định dạng)."
                       />
                       <Checkbox
                         checked={allowFileSubmission}
@@ -1308,7 +1308,7 @@ export default function LessonEditor({
                           markDirty();
                         }}
                         label="Tệp đính kèm"
-                        hint="Sinh viên đính kèm 1 tệp bài làm (nhiều tệp thì nén thành .zip). Hệ thống chặn tệp thực thi và giới hạn dung lượng."
+                        hint="Học viên đính kèm 1 tệp bài làm (nhiều tệp thì nén thành .zip). Hệ thống chặn tệp thực thi và giới hạn dung lượng."
                       />
                     </div>
                   </Field>
@@ -1321,7 +1321,7 @@ export default function LessonEditor({
                         markDirty();
                       }}
                       label="Cho phép nộp bài sau hạn"
-                      hint="Không bật: sau hạn nộp sinh viên không thể nộp hay sửa bài. Bật: vẫn nhận bài nhưng đánh dấu rõ “Nộp trễ” ở cả hai phía."
+                      hint="Không bật: sau hạn nộp học viên không thể nộp hay sửa bài. Bật: vẫn nhận bài nhưng đánh dấu rõ “Nộp trễ” ở cả hai phía."
                     />
                   </Field>
                 </Fieldset>
@@ -1384,7 +1384,7 @@ export default function LessonEditor({
                     <span>
                       Đề <b>đã xuất bản</b> — bạn vẫn sửa được thời gian, số lượt, cách tính điểm, trộn đề, hiện đáp án.
                       Câu hỏi, điểm từng câu và chấm điểm vào sổ đã được chốt (muốn đổi đề phải tạo đề mới). Đổi cách tính điểm
-                      sẽ tính lại điểm sổ của các sinh viên đã làm.
+                      sẽ tính lại điểm sổ của các học viên đã làm.
                     </span>
                   </div>
                 )}
@@ -1488,7 +1488,7 @@ export default function LessonEditor({
                               }`}
                             />
                             <span className="mt-1.5 block text-[12.5px] text-slate-500">
-                              Sinh viên bắt đầu làm bài từ thời điểm này
+                              Học viên bắt đầu làm bài từ thời điểm này
                             </span>
                           </label>
                           <label className="block">
@@ -1507,7 +1507,7 @@ export default function LessonEditor({
                               }`}
                             />
                             <span className="mt-1.5 block text-[12.5px] text-slate-500">
-                              Sau thời điểm này sinh viên không thể bắt đầu làm bài
+                              Sau thời điểm này học viên không thể bắt đầu làm bài
                             </span>
                           </label>
                         </div>
@@ -1516,7 +1516,7 @@ export default function LessonEditor({
                       <Field
                         label="Thời lượng làm bài"
                         error={errors.duration}
-                        hint="Tính bằng phút. Để trống nếu sinh viên làm bài không giới hạn thời gian."
+                        hint="Tính bằng phút. Để trống nếu học viên làm bài không giới hạn thời gian."
                       >
                         <input
                           type="number"
@@ -1560,7 +1560,7 @@ export default function LessonEditor({
                         <Field
                           label="Cách tính điểm"
                           required
-                          hint="Áp dụng khi sinh viên làm nhiều lượt. Đổi sau khi xuất bản sẽ tính lại điểm sổ của sinh viên đã làm."
+                          hint="Áp dụng khi học viên làm nhiều lượt. Đổi sau khi xuất bản sẽ tính lại điểm sổ của học viên đã làm."
                         >
                           <div className="grid gap-2 sm:grid-cols-3">
                             {ATTEMPT_GRADING_OPTIONS.map((opt) => {
@@ -1644,8 +1644,8 @@ export default function LessonEditor({
                               markDirty();
                             }}
                             disabled={quizLocked}
-                            label="Cho sinh viên xem đáp án sau khi nộp"
-                            hint="Hiển thị đáp án đúng và điểm từng câu sau khi sinh viên nộp bài. Nếu đề cho làm nhiều lượt, đáp án chỉ mở sau lượt cuối hoặc khi đề đóng."
+                            label="Cho học viên xem đáp án sau khi nộp"
+                            hint="Hiển thị đáp án đúng và điểm từng câu sau khi học viên nộp bài. Nếu đề cho làm nhiều lượt, đáp án chỉ mở sau lượt cuối hoặc khi đề đóng."
                           />
                         </div>
                       </Field>
@@ -2080,7 +2080,7 @@ export default function LessonEditor({
                       onClick={() => void handleSaveQuiz(quizEditDraft ? "course" : "draft")}
                       title={
                         quizEditDraft
-                          ? "Xuất bản đề để sinh viên có thể làm bài"
+                          ? "Xuất bản đề để học viên có thể làm bài"
                           : "Lưu ở trạng thái bản nháp (DRAFT) rồi quay lại khóa học"
                       }
                       className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
@@ -2364,7 +2364,7 @@ export default function LessonEditor({
                   <Fieldset title="Giao diện" defaultOpen={false}>
                     <Field
                       label="Hiển thị"
-                      hint="Cách sinh viên mở tài nguyên. 'Tự động' chọn cách phù hợp theo loại tệp / trang."
+                      hint="Cách học viên mở tài nguyên. 'Tự động' chọn cách phù hợp theo loại tệp / trang."
                     >
                       <select
                         value={settings.display ?? "AUTO"}
@@ -2422,8 +2422,8 @@ export default function LessonEditor({
                       }}
                       className={selectClass}
                     >
-                      <option value="show">Hiện với sinh viên</option>
-                      <option value="hide">Ẩn với sinh viên</option>
+                      <option value="show">Hiện với học viên</option>
+                      <option value="hide">Ẩn với học viên</option>
                     </select>
                   </Field>
                   {!isEdit && course && (
@@ -2462,7 +2462,7 @@ export default function LessonEditor({
                     type="button"
                     disabled={!!saving}
                     onClick={() => handleSave("draft")}
-                    title="Lưu ở trạng thái ẩn với sinh viên rồi quay lại khóa học"
+                    title="Lưu ở trạng thái ẩn với học viên rồi quay lại khóa học"
                     className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                   >
                     {saving === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FilePen className="h-4 w-4" />}
@@ -2528,8 +2528,8 @@ export default function LessonEditor({
                         : quizEditPublished
                           ? "Cập nhật cấu hình đề đã xuất bản; câu hỏi và tổng điểm giữ nguyên."
                           : isEdit
-                            ? "Cập nhật đề nháp. Xuất bản để sinh viên có thể làm bài và chốt điểm vào sổ điểm."
-                            : "Lưu đề vào khóa học. Sinh viên có thể làm bài khi đến thời gian mở."}
+                            ? "Cập nhật đề nháp. Xuất bản để học viên có thể làm bài và chốt điểm vào sổ điểm."
+                            : "Lưu đề vào khóa học. Học viên có thể làm bài khi đến thời gian mở."}
                     </p>
                     <button
                       type="button"
@@ -2567,7 +2567,7 @@ export default function LessonEditor({
                     <p className="text-[12.5px] text-slate-500">
                       {isEdit
                         ? "Cập nhật bài tập trong chủ đề đã chọn."
-                        : "Lưu bài tập vào khóa học. Sinh viên có thể nộp bài khi đến thời gian mở."}
+                        : "Lưu bài tập vào khóa học. Học viên có thể nộp bài khi đến thời gian mở."}
                     </p>
                     <button
                       type="button"
@@ -2594,8 +2594,8 @@ export default function LessonEditor({
                   <>
                     <p className="text-[12.5px] text-slate-500">
                       {visible
-                        ? "Lưu và quay lại: sinh viên thấy mục này ngay sau khi lưu."
-                        : "Mục này đang ẩn với sinh viên."}
+                        ? "Lưu và quay lại: học viên thấy mục này ngay sau khi lưu."
+                        : "Mục này đang ẩn với học viên."}
                     </p>
                     <button
                       type="button"
@@ -2617,7 +2617,7 @@ export default function LessonEditor({
                     </button>
                     <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-400">
                       <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      Bản nháp được lưu ở trạng thái ẩn với sinh viên, có thể công bố sau.
+                      Bản nháp được lưu ở trạng thái ẩn với học viên, có thể công bố sau.
                     </p>
                   </>
                 )}

@@ -37,7 +37,7 @@ export default function ProblemSection() {
             {/* Description: Căn đều 2 bên (text-justify), giới hạn độ rộng ngang chữ 'nên' của tiêu đề */}
             <ScrollReveal variant="fade-up" delay={240} duration={1000}>
               <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed text-justify max-w-[395px] min-[1440px]:max-w-[410px]!">
-                Giáo viên và sinh viên thường phải sử dụng nhiều công cụ khác
+                Giáo viên và học viên thường phải sử dụng nhiều công cụ khác
                 nhau để quản lý khóa học, tài liệu, bài tập, điểm số và lịch
                 học. Điều này gây tốn thời gian và dễ bỏ sót thông tin quan
                 trọng.

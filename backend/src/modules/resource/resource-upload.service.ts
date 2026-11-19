@@ -485,7 +485,7 @@ export class ResourceUploadService {
 
   /**
    * Sinh signed URL tải tệp đính kèm nội dung (thời hạn 10 phút) sau khi kiểm tra quyền.
-   * Quyền truy cập: Admin, Giáo viên phụ trách khóa học, hoặc Sinh viên có Enrollment ACTIVE.
+   * Quyền truy cập: Admin, Giáo viên phụ trách khóa học, hoặc Học viên có Enrollment ACTIVE.
    */
   async generateContentAttachmentUrl(
     user: UserContext,

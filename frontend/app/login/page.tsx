@@ -139,7 +139,7 @@ function LoginFormContent() {
         roleLabel = "Quản trị viên";
       } else if (user?.role === "STUDENT") {
         targetPath = "/student";
-        roleLabel = "Sinh viên";
+        roleLabel = "Học viên";
       } else if (user?.role === "TEACHER") {
         targetPath = "/teacher";
         roleLabel = "Giáo viên";

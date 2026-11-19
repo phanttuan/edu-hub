@@ -271,7 +271,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
     switch (lesson.type) {
       // ---------- TRANG: khung đọc rộng + mục lục ----------
       case "PAGE": {
-        // Panel "Thông tin" (loại / thời gian đọc / cập nhật) là metadata thừa với sinh viên → chỉ hiện cho giáo viên.
+        // Panel "Thông tin" (loại / thời gian đọc / cập nhật) là metadata thừa với học viên → chỉ hiện cho giáo viên.
         const showPageAside = role === "TEACHER" || (page && page.headings.length > 0);
         return (
           <div className={showPageAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
@@ -330,7 +330,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         const showSize = settings.showSize !== false;
         const showType = settings.showType !== false;
         // Panel "Thông tin tệp" là metadata quản trị → chỉ hiện cho giáo viên.
-        // Phía sinh viên: ẩn panel, dung lượng file hiện gọn cạnh nút Tải xuống ở khu vực chính.
+        // Phía học viên: ẩn panel, dung lượng file hiện gọn cạnh nút Tải xuống ở khu vực chính.
         const showFileAside = role === "TEACHER" || !!descriptionCard;
         return (
           <div className={showFileAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "space-y-5"}>
@@ -595,7 +595,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
               brandTag={meta.label}
               status={
                 role === "TEACHER"
-                  ? { caption: "Hiển thị với sinh viên", label: hidden ? "Đang ẩn" : "Đang hiển thị", tone: hidden ? "slate" : "emerald" }
+                  ? { caption: "Hiển thị với học viên", label: hidden ? "Đang ẩn" : "Đang hiển thị", tone: hidden ? "slate" : "emerald" }
                   : { caption: "Tiến độ của bạn", label: isCompleted ? "Đã hoàn thành" : "Chưa hoàn thành", tone: isCompleted ? "emerald" : "amber" }
               }
               actions={heroActions}

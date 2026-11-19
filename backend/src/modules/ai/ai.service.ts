@@ -15,8 +15,24 @@ export const AI_THROTTLE = Symbol('AI_THROTTLE');
 const SOURCE_KEYS = ['courseId', 'lessonId', 'quizId', 'quizQuestionId', 'moduleId'];
 /** Model vừa hết quota / quá tải được tạm bỏ qua trong khoảng này (khi bên cung cấp không nói thời gian chờ) */
 const MODEL_COOLDOWN_MS = 60_000;
-/** Model trả lời quá ngân sách thời gian bị tạm bỏ qua lâu hơn một chút: model chậm thường chậm liên tục */
-const SLOW_MODEL_COOLDOWN_MS = 5 * 60_000;
+/**
+ * Model trả lời quá ngân sách thời gian bị tạm bỏ qua một lúc. Không để lâu: model chậm do cao điểm thường
+ * hồi phục sau ít phút, và nếu nó là model tốt nhất thì bỏ qua quá lâu làm mọi yêu cầu sau dồn vào model dự phòng.
+ */
+const SLOW_MODEL_COOLDOWN_MS = 60_000;
+/**
+ * Model báo lỗi vĩnh viễn với khóa API này (403 không có quyền, 404 không tồn tại / không mở cho khóa) được bỏ qua
+ * lâu: gọi lại mỗi lần chỉ tốn một lượt và vài trăm ms trước khi tới model dùng được.
+ */
+const UNUSABLE_MODEL_COOLDOWN_MS = 30 * 60_000;
+/** Chờ trước khi thử lại model vừa báo quá tải tạm thời */
+const OVERLOAD_RETRY_MS = 1_000;
+/** Thời gian dành sẵn cho model dự phòng khi model đầu dùng hết ngân sách của nó */
+const FALLBACK_RESERVE_MS = 15_000;
+/** Trần cứng cho một yêu cầu AI, kể cả khi thao tác xin ngân sách lớn */
+export const MAX_REQUEST_MS = 90_000;
+/** Thời gian lâu nhất một yêu cầu AI có thể chạy — dùng cho khóa xử lý và việc dọn log treo */
+export const aiRequestCeilingMs = (config: Pick<AiConfig, 'timeoutMs'>) => Math.max(config.timeoutMs, MAX_REQUEST_MS);
 
 function sourceMetadata(source?: AiSource): Record<string, string> | undefined {
   if (source === undefined) return undefined;
@@ -97,12 +113,20 @@ export class AiService {
     }
 
     const log = await this.createLog({ ...logBase, source, status: 'STARTED' });
-    const controller = new AbortController();
-    const deadline = Date.now() + this.config.timeoutMs;
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-    let attemptCount = 0;
     // Chuỗi model theo thứ tự ưu tiên; model đang tạm nghỉ đứng sau cùng thay vì bị bỏ hẳn
     const models = this.modelChain();
+    // Thao tác có đầu ra dài được xin thêm thời gian cho mỗi model: không vì trả lời dài mà bị coi là model chậm
+    const perModelMs = Math.max(this.config.attemptTimeoutMs, operation.attemptTimeoutMs ?? 0);
+    // Thao tác tự xin ngân sách lớn → hạn chót chung đủ cho model đầu dùng trọn ngân sách đó mà vẫn còn chỗ
+    // cho một model dự phòng. Thao tác không xin thì giữ đúng AI_TIMEOUT_MS.
+    const requestedMs = operation.attemptTimeoutMs
+      ? operation.attemptTimeoutMs + (models.length > 1 ? FALLBACK_RESERVE_MS : 0)
+      : 0;
+    const totalMs = Math.min(MAX_REQUEST_MS, Math.max(this.config.timeoutMs, requestedMs));
+    const controller = new AbortController();
+    const deadline = Date.now() + totalMs;
+    const timer = setTimeout(() => controller.abort(), totalMs);
+    let attemptCount = 0;
     let modelIndex = 0;
     let attemptsOnModel = 0;
     /** Model của lần gọi gần nhất đã thực sự gửi đi — ghi vào log (không phải model định chuyển sang) */
@@ -132,8 +156,6 @@ export class AiService {
         const attempt = new AbortController();
         const forwardAbort = () => attempt.abort();
         controller.signal.addEventListener('abort', forwardAbort, { once: true });
-        // Thao tác có đầu ra dài được xin thêm thời gian cho mỗi model: không vì trả lời dài mà bị coi là model chậm
-        const perModelMs = Math.max(this.config.attemptTimeoutMs, operation.attemptTimeoutMs ?? 0);
         const budgetMs = hasNext ? Math.min(perModelMs, deadline - Date.now()) : deadline - Date.now();
         const attemptTimer = setTimeout(() => attempt.abort(), Math.max(1, budgetMs));
         let result;
@@ -163,8 +185,22 @@ export class AiService {
           if (error.kind === 'invalid_output') throw new AiException('AI_INVALID_OUTPUT');
           // Bị bộ lọc an toàn chặn: model khác cũng sẽ chặn nội dung này → báo ngay, không tốn thêm lượt
           if (error.kind === 'blocked') throw new AiException('AI_CONTENT_BLOCKED');
-          // Hết quota / quá tải / model không dùng được → chuyển ngay sang model kế tiếp thay vì thử lại model cũ
+          // Quá tải tạm thời (5xx, "high demand") ở lần đầu trên model này: thường hết sau một giây — thử lại chính
+          // model đó thay vì cho nó nghỉ và dồn sang model dự phòng (đo thực tế: ~1/8 lần gọi gặp 503 lẻ tẻ)
+          if (
+            error.retryable && (error.httpStatus ?? 0) >= 500 && attemptsOnModel === 1 &&
+            deadline - Date.now() > OVERLOAD_RETRY_MS + 5_000
+          ) {
+            this.logger.warn(`AI_MODEL_OVERLOADED requestId=${log.id} model=${model} retry=same`);
+            await delay(OVERLOAD_RETRY_MS, undefined, { signal: controller.signal });
+            continue;
+          }
+          // Hết quota / vẫn quá tải / model không dùng được → chuyển ngay sang model kế tiếp thay vì thử lại model cũ
           if (error.retryable) this.coolDown(model, error.retryAfterMs);
+          else if (error.httpStatus === 403 || error.httpStatus === 404) {
+            this.logger.warn(`AI_MODEL_UNUSABLE requestId=${log.id} model=${model} httpStatus=${error.httpStatus}`);
+            this.coolDown(model, UNUSABLE_MODEL_COOLDOWN_MS);
+          }
           if (modelIndex < models.length - 1) {
             this.logger.warn(`AI_MODEL_FALLBACK requestId=${log.id} from=${model} to=${models[modelIndex + 1]}`);
             modelIndex++;

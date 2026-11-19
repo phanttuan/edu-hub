@@ -216,7 +216,7 @@ export function GoogleAuthButton({
       }
 
       let targetPath = '/student';
-      let roleLabel = 'Sinh viên';
+      let roleLabel = 'Học viên';
 
       if (user?.role === 'ADMIN') {
         targetPath = '/admin';
@@ -499,12 +499,12 @@ export function GoogleAuthButton({
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Tạo khóa học, đăng tài liệu, giao bài tập và chấm điểm sinh viên.
+                    Tạo khóa học, đăng tài liệu, giao bài tập và chấm điểm học viên.
                   </p>
                 </div>
               </button>
 
-              {/* Thẻ Sinh viên */}
+              {/* Thẻ Học viên */}
               <button
                 type="button"
                 onClick={() => setSelectedRole('STUDENT')}
@@ -526,7 +526,7 @@ export function GoogleAuthButton({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">
-                      Sinh viên
+                      Học viên
                     </span>
                     {selectedRole === 'STUDENT' && (
                       <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />

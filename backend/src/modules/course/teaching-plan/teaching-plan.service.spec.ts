@@ -7,6 +7,7 @@ import { TeachingPlanService } from './teaching-plan.service.js';
 import { teachingPlanOperation } from './teaching-plan.operation.js';
 import { validatePlanInput } from './teaching-plan.validation.js';
 import { CacheService } from '../../../common/redis/cache.service.js';
+import { AiException } from '../../ai/ai.errors.js';
 import { readAiConfig, type AiConfig } from '../../../config/ai.config.js';
 const input = validatePlanInput({
   subjectName: 'Math',
@@ -235,6 +236,10 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
       '5',
     );
     expect(ai.generateStructured).toHaveBeenCalledTimes(3);
+  });
+  it('asks the teacher to shorten the syllabus when the AI input is too long', async () => {
+    ai.generateStructured.mockRejectedValueOnce(new AiException('AI_INPUT_INVALID'));
+    await expect(service.suggest(1n, 2n, input, true)).rejects.toThrow('rút gọn đề cương');
   });
   it('creates typed lessons atomically without rewriting course dates or plannedWeek', async () => {
     const result = await service.apply(1n, 2n, payload());

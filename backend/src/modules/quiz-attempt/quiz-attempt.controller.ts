@@ -28,14 +28,14 @@ function parseId(raw: string, label: string): bigint {
 
 /**
  * Lượt làm bài trắc nghiệm.
- * CourseMemberGuard: sinh viên phải có Enrollment ACTIVE; giáo viên phải phụ trách khóa học; admin toàn quyền.
+ * CourseMemberGuard: học viên phải có Enrollment ACTIVE; giáo viên phải phụ trách khóa học; admin toàn quyền.
  */
 @UseGuards(JwtAuthGuard, RolesGuard, CourseMemberGuard)
 @Controller('courses/:courseId/quizzes/:quizId')
 export class QuizAttemptController {
   constructor(private readonly attempts: QuizAttemptService) {}
 
-  /** Các lượt của chính sinh viên + cửa sổ làm bài (khai báo trước :attemptId) */
+  /** Các lượt của chính học viên + cửa sổ làm bài (khai báo trước :attemptId) */
   @Get('attempts/me')
   @Roles(UserRole.STUDENT)
   async myAttempts(@Req() req: RequestWithCourseContext, @Param('quizId') quizIdParam: string) {
@@ -43,7 +43,7 @@ export class QuizAttemptController {
     return { message: 'Lấy lượt làm bài thành công', data };
   }
 
-  /** Bảng lượt làm bài theo sinh viên (giáo viên phụ trách / admin) */
+  /** Bảng lượt làm bài theo học viên (giáo viên phụ trách / admin) */
   @Get('attempts')
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
   async listAttempts(@Req() req: RequestWithCourseContext, @Param('quizId') quizIdParam: string) {

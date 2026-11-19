@@ -129,7 +129,7 @@ export class QuizService {
   /**
    * Danh sách đề kiểm tra theo khóa học.
    * - Giáo viên/Admin: thấy cả DRAFT + thống kê lượt làm bài.
-   * - Sinh viên: chỉ thấy PUBLISHED/CLOSED và không có danh sách câu hỏi/đáp án.
+   * - Học viên: chỉ thấy PUBLISHED/CLOSED và không có danh sách câu hỏi/đáp án.
    */
   async findAll(
     courseId: bigint,
@@ -156,7 +156,7 @@ export class QuizService {
         include: {
           gradeItem: { select: { id: true } },
           quizQuestions: { select: { maxScore: true } },
-          // Lượt làm của chính sinh viên → badge trạng thái trên trang khóa học
+          // Lượt làm của chính học viên → badge trạng thái trên trang khóa học
           attempts: {
             where: { studentId: viewer.id },
             select: { id: true, status: true, totalScore: true, attemptNumber: true },
@@ -202,7 +202,7 @@ export class QuizService {
     ]);
 
     return quizzes.map(({ attempts, ...quiz }) => {
-      // Đếm số SINH VIÊN đã nộp ít nhất một lượt (đề nhiều lượt: một người làm 3 lượt vẫn tính 1)
+      // Đếm số HỌC VIÊN đã nộp ít nhất một lượt (đề nhiều lượt: một người làm 3 lượt vẫn tính 1)
       const submitted = new Set(
         attempts
           .filter((attempt) => attempt.status !== AttemptStatus.IN_PROGRESS)
@@ -217,7 +217,7 @@ export class QuizService {
 
   /**
    * Chi tiết đề kiểm tra.
-   * Bảo mật: sinh viên không bao giờ nhận mảng `questions` (chứa đáp án đúng).
+   * Bảo mật: học viên không bao giờ nhận mảng `questions` (chứa đáp án đúng).
    */
   async findOne(courseId: bigint, quizId: bigint, viewer: QuizViewer) {
     const quiz = await this.prisma.quiz.findFirst({
@@ -235,7 +235,7 @@ export class QuizService {
     if (viewer.role === UserRole.STUDENT) {
       if (quiz.status === ActivityStatus.DRAFT) {
         throw new ForbiddenException(
-          'Sinh viên không có quyền xem đề kiểm tra đang ở trạng thái nháp',
+          'Học viên không có quyền xem đề kiểm tra đang ở trạng thái nháp',
         );
       }
       return this.formatQuiz(quiz, quiz);
@@ -363,7 +363,7 @@ export class QuizService {
       return this.formatQuiz(updated);
     });
 
-    // Đổi cách tính điểm nhiều lượt khi đã có lượt làm → tính lại điểm sổ của mọi sinh viên
+    // Đổi cách tính điểm nhiều lượt khi đã có lượt làm → tính lại điểm sổ của mọi học viên
     if (gradingChanged && existing.status !== ActivityStatus.DRAFT) {
       await this.gradeSync?.resyncQuizGrades(quizId);
     }
@@ -410,7 +410,7 @@ export class QuizService {
     }
 
     this.assertValidDateRange(existing.openAt, existing.dueAt);
-    // Đề đã quá hạn đóng mà vẫn xuất bản → sinh viên không bao giờ làm được; yêu cầu gia hạn trước
+    // Đề đã quá hạn đóng mà vẫn xuất bản → học viên không bao giờ làm được; yêu cầu gia hạn trước
     if (existing.dueAt.getTime() <= Date.now()) {
       throw new BadRequestException(
         'Hạn đóng đề kiểm tra đã qua, hãy gia hạn (dueAt) trước khi xuất bản',
@@ -454,7 +454,7 @@ export class QuizService {
       });
     });
 
-    // FR-EDU-102: báo cho sinh viên sau khi transaction đã commit (chỉ lần xuất bản đầu tiên)
+    // FR-EDU-102: báo cho học viên sau khi transaction đã commit (chỉ lần xuất bản đầu tiên)
     await this.notifications?.notifyCourseStudents(courseId, NotificationMessages.quizPublished(existing));
     return published;
   }
@@ -485,7 +485,7 @@ export class QuizService {
       include: { gradeItem: { select: { id: true } } },
     });
 
-    // Đóng đề → chốt ngay mọi lượt đang làm dở (chấm với đáp án đã lưu), sinh viên không tiếp tục được nữa
+    // Đóng đề → chốt ngay mọi lượt đang làm dở (chấm với đáp án đã lưu), học viên không tiếp tục được nữa
     await this.attempts?.finalizeOpenAttempts(quizId);
 
     return this.formatQuiz(updated, {
@@ -916,7 +916,7 @@ export class QuizService {
     };
   }
 
-  /** Tóm tắt lượt làm của sinh viên gắn kèm đề (chi tiết lấy ở QuizAttemptService) */
+  /** Tóm tắt lượt làm của học viên gắn kèm đề (chi tiết lấy ở QuizAttemptService) */
   private summarizeMyAttempts(
     attempts: Array<{ id: bigint; status: AttemptStatus; totalScore: ScoreValue; attemptNumber: number }>,
     attemptGrading: AttemptGradingMethod,

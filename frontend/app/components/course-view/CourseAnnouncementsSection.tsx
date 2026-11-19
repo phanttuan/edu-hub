@@ -127,7 +127,7 @@ export default function CourseAnnouncementsSection({
     if (
       !(await confirm({
         title: "Hủy thông báo?",
-        message: `Thông báo “${announcement.title}” sẽ không còn hiển thị cho sinh viên.`,
+        message: `Thông báo “${announcement.title}” sẽ không còn hiển thị cho học viên.`,
         confirmText: "Hủy thông báo",
         tone: "danger",
       }))

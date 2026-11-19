@@ -328,7 +328,7 @@ describe('QuizService', () => {
       expect(JSON.stringify(result)).not.toContain('isCorrect');
       expect(result.questionCount).toBe(1);
       expect(result.totalMaxScore).toBe('2.50');
-      // Không truy vấn snapshot câu hỏi cho sinh viên
+      // Không truy vấn snapshot câu hỏi cho học viên
       expect(prisma.quizQuestion.findMany).not.toHaveBeenCalled();
     });
 
@@ -956,7 +956,7 @@ describe('QuizService', () => {
             { maxScore: new Prisma.Decimal(5) },
             { maxScore: new Prisma.Decimal(5) },
           ],
-          // Sinh viên 20 làm 2 lượt (1 đã nộp, 1 đang làm), sinh viên 21 nộp 1 lượt → 2 sinh viên đã làm
+          // Học viên 20 làm 2 lượt (1 đã nộp, 1 đang làm), học viên 21 nộp 1 lượt → 2 học viên đã làm
           attempts: [
             { studentId: studentId, status: AttemptStatus.SUBMITTED },
             { studentId: studentId, status: AttemptStatus.GRADED },
@@ -983,7 +983,7 @@ describe('QuizService', () => {
       expect(prisma.enrollment.count).toHaveBeenCalledWith({
         where: { courseId, status: 'ACTIVE' },
       });
-      // Đếm sinh viên (distinct) đã nộp / sĩ số ACTIVE — không phải số lượt
+      // Đếm học viên (distinct) đã nộp / sĩ số ACTIVE — không phải số lượt
       expect(result[0]?.attemptStats).toEqual({ submitted: 2, total: 30 });
       expect(result[0]?.totalMaxScore).toBe('10.00');
       expect(result[0]?.questionCount).toBe(2);

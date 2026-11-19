@@ -41,7 +41,7 @@ function TodoBadge({ item, now }: { item: StudentTodoItem; now: Date }) {
 }
 
 /**
- * Trang tổng quan của sinh viên (FR-117–126): việc cần làm là trọng tâm — bài tập chưa nộp, đề kiểm tra
+ * Trang tổng quan của học viên (FR-117–126): việc cần làm là trọng tâm — bài tập chưa nộp, đề kiểm tra
  * chưa làm theo hạn gần nhất — kèm điểm mới có, lịch sắp tới và thông báo. Toàn bộ là dữ liệu thật.
  */
 export default function StudentDashboardPage() {

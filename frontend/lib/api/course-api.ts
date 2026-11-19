@@ -68,7 +68,7 @@ export async function fetchCourseMembers(courseId: string): Promise<CourseMember
   return unwrap(res);
 }
 
-/** Gỡ sinh viên khỏi khóa học (CH-91) — chỉ dành cho chủ sở hữu khóa học */
+/** Gỡ học viên khỏi khóa học (CH-91) — chỉ dành cho chủ sở hữu khóa học */
 export async function removeCourseMember(
   courseId: string,
   userId: string,
@@ -82,7 +82,7 @@ export async function removeCourseMember(
   return unwrap(res);
 }
 
-/** Khôi phục sinh viên đã bị gỡ (sinh viên bị gỡ không tự tham gia lại bằng mã mời được) */
+/** Khôi phục học viên đã bị gỡ (học viên bị gỡ không tự tham gia lại bằng mã mời được) */
 export async function restoreCourseMember(
   courseId: string,
   userId: string,

@@ -31,7 +31,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 // (Tạo / sửa / đổi trạng thái môn học dùng course-api.ts)
 // =========================================================================
 
-/** Tiến độ mọi lớp sinh viên đang học trong một request (thay cho gọi /content từng lớp) */
+/** Tiến độ mọi lớp học viên đang học trong một request (thay cho gọi /content từng lớp) */
 export async function fetchMyCourseProgress(): Promise<CourseProgressSummaryDto[]> {
   const res = await apiFetch<ApiEnvelope<CourseProgressSummaryDto[]> | CourseProgressSummaryDto[]>('/me/course-progress');
   return unwrap(res);
@@ -81,7 +81,7 @@ export async function saveModuleObjectives(
 export async function suggestModuleObjectives(courseId: string, moduleId: string): Promise<ObjectiveSuggestionsDto> {
   const res = await apiFetch<ApiEnvelope<ObjectiveSuggestionsDto> | ObjectiveSuggestionsDto>(
     `/courses/${courseId}/modules/${moduleId}/objectives/suggest`,
-    { method: 'POST' },
+    { method: 'POST', skipAuthRedirect: true },
   );
   return unwrap(res);
 }

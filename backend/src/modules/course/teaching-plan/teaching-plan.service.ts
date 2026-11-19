@@ -22,6 +22,7 @@ import { AI_CONFIG, type AiConfig } from '../../../config/ai.config.js';
 import { CacheService } from '../../../common/redis/cache.service.js';
 import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { AiService } from '../../ai/ai.service.js';
+import { AiException } from '../../ai/ai.errors.js';
 import { AssignmentService } from '../../assignment/assignment.service.js';
 import { QuizService } from '../../quiz/quiz.service.js';
 import { LearningContentService } from '../../learning-content/learning-content.service.js';
@@ -178,7 +179,16 @@ export class TeachingPlanService {
           if (this.suggesting.get(key) === call) this.suggesting.delete(key);
         });
       }
-      result = await pending;
+      try {
+        result = await pending;
+      } catch (error) {
+        if (error instanceof AiException && error.code === 'AI_INPUT_INVALID') {
+          throw new BadRequestException(
+            'Nội dung gửi AI quá dài. Hãy rút gọn đề cương (hoặc mục tiêu, nội dung chính) rồi thử lại.',
+          );
+        }
+        throw error;
+      }
     }
     if (!Array.isArray(result.data))
       throw new BadRequestException(

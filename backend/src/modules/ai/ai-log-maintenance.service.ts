@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AI_CONFIG, type AiConfig } from '../../config/ai.config.js';
+import { aiRequestCeilingMs } from './ai.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
 
 /** Bản ghi STARTED quá hạn chót này coi như tiến trình đã dừng giữa chừng (máy chủ khởi động lại / sập) */
@@ -26,7 +27,7 @@ export class AiLogMaintenanceService {
   async run(now = new Date()) {
     try {
       const abandoned = await this.prisma.aiRequestLog.updateMany({
-        where: { status: 'STARTED', createdAt: { lt: new Date(now.getTime() - this.config.timeoutMs - ABANDONED_PADDING_MS) } },
+        where: { status: 'STARTED', createdAt: { lt: new Date(now.getTime() - aiRequestCeilingMs(this.config) - ABANDONED_PADDING_MS) } },
         data: { status: 'FAILED', errorCode: 'AI_ABANDONED', finishedAt: now },
       });
       let removed = 0;

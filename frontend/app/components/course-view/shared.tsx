@@ -65,7 +65,7 @@ export function StatTile({ label, value, tone }: { label: string; value: React.R
   );
 }
 
-/** Số dòng mỗi trang cho bảng theo sinh viên */
+/** Số dòng mỗi trang cho bảng theo học viên */
 export const PAGE_SIZE = 10;
 
 function pageNumbers(current: number, count: number): (number | "…")[] {
@@ -86,7 +86,7 @@ export function Pagination({
   from,
   to,
   total,
-  unit = "sinh viên",
+  unit = "học viên",
   onChange,
 }: {
   page: number;

@@ -126,7 +126,7 @@ export interface CourseContentDto {
   progressPercent?: number;
 }
 
-/** Tiến độ tổng hợp một lớp sinh viên đang học — GET /me/course-progress */
+/** Tiến độ tổng hợp một lớp học viên đang học — GET /me/course-progress */
 export interface CourseProgressSummaryDto {
   id: string;
   courseCode: string;

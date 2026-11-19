@@ -21,7 +21,7 @@ export interface DashboardEvent {
   course: DashboardCourseRef | null;
 }
 
-/** Sinh viên: bài tập chưa nộp / đề kiểm tra chưa làm */
+/** Học viên: bài tập chưa nộp / đề kiểm tra chưa làm */
 export interface StudentTodoItem {
   kind: DashboardActivityKind;
   id: string;

@@ -6,7 +6,7 @@ import {
   quizParticipation,
   summarizeScores,
 } from './learning-analysis.js';
-import { learningAnalysisOperation } from './learning-analysis.operation.js';
+import { fitSentences, learningAnalysisOperation } from './learning-analysis.operation.js';
 import type { LearningSnapshot } from './learning-analysis.snapshot.js';
 
 const snapshot: LearningSnapshot = {
@@ -86,7 +86,7 @@ describe('learning analysis', () => {
     // Schema đi kèm prompt của chính lần gọi này
     const schema = JSON.stringify(prompt.outputSchema);
     expect(schema).toContain('"evidenceId":{"type":"string","enum":["score-8"]}');
-    expect(prompt.system).toContain('700 ký tự');
+    expect(prompt.system).toContain('dưới 600 ký tự');
     const item = {
       evidenceId: 'score-8', finding: 'Điểm kiểm tra còn thấp.',
       reason: 'Nhiều học viên cần ôn tập.', action: 'Ôn lại phần địa chỉ mạng.',
@@ -94,5 +94,21 @@ describe('learning analysis', () => {
     };
     expect(operation.validateOutput({ summary: 'Tình hình lớp học', priorities: [item] }).priorities).toEqual([item]);
     expect(() => operation.validateOutput({ summary: 'Tình hình lớp học', priorities: [{ ...item, evidenceId: 'quiz-17' }] })).toThrow();
+  });
+});
+
+describe('fitSentences', () => {
+  const sentence = 'Lớp có nhiều học viên chưa đạt ở chủ đề HTML ngữ nghĩa. ';
+  it('trims an over-long AI text at the last sentence that fits instead of rejecting the whole answer', () => {
+    const long = sentence.repeat(15).trim();
+    const fitted = fitSentences(long) as string;
+    expect(fitted.length).toBeLessThanOrEqual(700);
+    expect(fitted.endsWith('.')).toBe(true);
+    expect(long.startsWith(fitted)).toBe(true);
+  });
+  it('keeps short text and leaves one unbroken over-long sentence for the validator to reject', () => {
+    expect(fitSentences('  Lớp   ổn định. ')).toBe('Lớp ổn định.');
+    const runOn = 'Học viên ' + 'cần ôn lại '.repeat(80);
+    expect((fitSentences(runOn) as string).length).toBeGreaterThan(700);
   });
 });

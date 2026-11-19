@@ -368,7 +368,7 @@ export async function fetchQuizAnalysis(courseId: string, quizId: string): Promi
 export async function requestQuizAdvice(courseId: string, quizId: string): Promise<ItemAdvice> {
   const res = await apiFetch<ApiEnvelope<ItemAdvice> | ItemAdvice>(
     `/courses/${courseId}/quizzes/${quizId}/analysis/advice`,
-    { method: 'POST' },
+    { method: 'POST', skipAuthRedirect: true },
   );
   return unwrap(res);
 }
@@ -421,7 +421,7 @@ export async function rejectAiQuestion(draftId: string): Promise<{ id: string }>
 
 const attemptsBase = (courseId: string, quizId: string) => `/courses/${courseId}/quizzes/${quizId}/attempts`;
 
-/** Sinh viên: các lượt của tôi + cửa sổ làm bài + điểm ghi sổ */
+/** Học viên: các lượt của tôi + cửa sổ làm bài + điểm ghi sổ */
 export async function fetchMyQuizAttempts(courseId: string, quizId: string): Promise<MyQuizAttemptsResponse> {
   const res = await apiFetch<ApiEnvelope<MyQuizAttemptsResponse>>(`${attemptsBase(courseId, quizId)}/me`, {
     skipAuthRedirect: true,
@@ -430,7 +430,7 @@ export async function fetchMyQuizAttempts(courseId: string, quizId: string): Pro
   return unwrap(res);
 }
 
-/** Sinh viên: bắt đầu lượt mới (hoặc nhận lại lượt đang dở) */
+/** Học viên: bắt đầu lượt mới (hoặc nhận lại lượt đang dở) */
 export async function startQuizAttempt(courseId: string, quizId: string): Promise<AttemptInProgressDto> {
   const res = await apiFetch<ApiEnvelope<AttemptInProgressDto>>(attemptsBase(courseId, quizId), {
     method: 'POST',
@@ -439,7 +439,7 @@ export async function startQuizAttempt(courseId: string, quizId: string): Promis
   return unwrap(res);
 }
 
-/** Sinh viên: lượt đang làm (tiếp tục) hoặc kết quả nếu đã nộp */
+/** Học viên: lượt đang làm (tiếp tục) hoặc kết quả nếu đã nộp */
 export async function fetchQuizAttempt(courseId: string, quizId: string, attemptId: string): Promise<AttemptGetResponse> {
   const res = await apiFetch<ApiEnvelope<AttemptGetResponse>>(`${attemptsBase(courseId, quizId)}/${attemptId}`, {
     skipAuthRedirect: true,
@@ -447,7 +447,7 @@ export async function fetchQuizAttempt(courseId: string, quizId: string, attempt
   return unwrap(res);
 }
 
-/** Sinh viên: lưu nháp đáp án. `answeredAt` = thời điểm chọn (đã bù lệch giờ máy chủ) — máy chủ chỉ nhận nếu trước hạn */
+/** Học viên: lưu nháp đáp án. `answeredAt` = thời điểm chọn (đã bù lệch giờ máy chủ) — máy chủ chỉ nhận nếu trước hạn */
 export async function saveQuizAnswers(
   courseId: string,
   quizId: string,
@@ -466,7 +466,7 @@ export async function saveQuizAnswers(
   return unwrap(res);
 }
 
-/** Sinh viên: nộp bài — chốt lượt, máy chủ chấm những đáp án đã lưu nháp (phải lưu xong trước khi gọi) */
+/** Học viên: nộp bài — chốt lượt, máy chủ chấm những đáp án đã lưu nháp (phải lưu xong trước khi gọi) */
 export async function submitQuizAttempt(courseId: string, quizId: string, attemptId: string): Promise<AttemptResultDto> {
   const res = await apiFetch<ApiEnvelope<AttemptResultDto>>(`${attemptsBase(courseId, quizId)}/${attemptId}/submit`, {
     method: 'POST',
@@ -476,7 +476,7 @@ export async function submitQuizAttempt(courseId: string, quizId: string, attemp
   return unwrap(res);
 }
 
-/** Kết quả một lượt — sinh viên (chủ lượt) hoặc giáo viên */
+/** Kết quả một lượt — học viên (chủ lượt) hoặc giáo viên */
 export async function fetchQuizAttemptResult(courseId: string, quizId: string, attemptId: string): Promise<AttemptResultDto> {
   const res = await apiFetch<ApiEnvelope<AttemptResultDto>>(`${attemptsBase(courseId, quizId)}/${attemptId}/result`, {
     skipAuthRedirect: true,
@@ -484,7 +484,7 @@ export async function fetchQuizAttemptResult(courseId: string, quizId: string, a
   return unwrap(res);
 }
 
-/** Giáo viên: bảng lượt làm bài theo sinh viên */
+/** Giáo viên: bảng lượt làm bài theo học viên */
 export async function fetchQuizAttempts(courseId: string, quizId: string): Promise<TeacherAttemptListResponse> {
   const res = await apiFetch<ApiEnvelope<TeacherAttemptListResponse>>(attemptsBase(courseId, quizId), {
     skipAuthRedirect: true,

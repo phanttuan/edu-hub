@@ -114,7 +114,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
   const solid = forceSolid || scrolled || mobileMenuOpen;
 
   // Xác định vai trò & đường dẫn dashboard tương ứng
-  let roleLabel = "Sinh viên";
+  let roleLabel = "Học viên";
   let dashboardHref = "/student";
   let profileHref: string | null = "/student/profile";
 

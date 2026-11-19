@@ -235,6 +235,35 @@ describe('model fallback chain', () => {
       expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'middle-model']);
     });
 
+    it('retries the same model once after a momentary overload (5xx) instead of benching it', async () => {
+      const overloaded = new AiProviderError('unavailable', true, undefined, undefined, undefined, 503);
+      const s = setup(chain, new MockAiProvider([overloaded, success, success]));
+      await expect(s.service.generateStructured(s.request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+      // Lần sau vẫn dùng model chính: không bị cho nghỉ vì một lần 503 lẻ
+      await s.service.generateStructured(s.request);
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'strong-model', 'strong-model']);
+    });
+
+    it('moves on when the model is still overloaded after the retry, or out of quota (429)', async () => {
+      const overloaded = () => new AiProviderError('unavailable', true, undefined, undefined, undefined, 503);
+      const s = setup(chain, new MockAiProvider([overloaded(), overloaded(), success]));
+      await s.service.generateStructured(s.request);
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'strong-model', 'middle-model']);
+
+      const quota = setup(chain, new MockAiProvider([new AiProviderError('unavailable', true, undefined, undefined, undefined, 429), success]));
+      await quota.service.generateStructured(quota.request);
+      expect(quota.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'middle-model']);
+    });
+
+    it('keeps a model that is not available for this API key (404/403) aside for later requests', async () => {
+      const missing = new AiProviderError('unavailable', false, undefined, undefined, undefined, 404);
+      const s = setup(chain, new MockAiProvider([missing, success, success]));
+      await s.service.generateStructured(s.request);
+      await s.service.generateStructured(s.request);
+      // Lần sau đi thẳng tới model dùng được, không gọi lại model không tồn tại
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'middle-model', 'middle-model']);
+    });
+
     it('also moves on after a permanent error (model not available for this key)', async () => {
       const s = setup(chain, new MockAiProvider([new AiProviderError('unavailable', false), new AiProviderError('unavailable', false), success]));
       await expect(s.service.generateStructured(s.request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
@@ -278,6 +307,18 @@ describe('model fallback chain', () => {
       await expect(s.service.generateStructured(request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
       // Model đầu trả lời sau 200ms: quá ngân sách mặc định 50ms nhưng trong ngân sách thao tác xin → không chuyển model
       expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['first-model']);
+    });
+
+    it('extends the overall deadline so a long-output operation still has time for a fallback model', async () => {
+      // Hạn chót chung 100ms, nhưng thao tác xin 300ms cho mỗi model: model đầu chậm quá 300ms vẫn còn thời gian
+      // cho model dự phòng thay vì báo hết giờ
+      const s = setup(
+        { AI_MODEL: 'first-model', AI_FALLBACK_MODELS: 'second-model', AI_TIMEOUT_MS: 100, AI_ATTEMPT_TIMEOUT_MS: 50 },
+        new MockAiProvider([{ delayMs: 5_000, response: success }, { delayMs: 50, response: success }]),
+      );
+      const request = { ...s.request, operation: { ...s.request.operation, attemptTimeoutMs: 300 } };
+      await expect(s.service.generateStructured(request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['first-model', 'second-model']);
     });
 
     it('skips a model that just ran out of quota on the next request', async () => {

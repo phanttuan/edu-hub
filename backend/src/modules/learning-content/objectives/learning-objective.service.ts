@@ -50,8 +50,9 @@ export class LearningObjectiveService {
     // Mã gợi ý AI chỉ được nhận khi đúng là lần gợi ý mục tiêu thành công của chính giáo viên này
     const aiRequestIds = [...new Set(items.flatMap((item) => (item.aiRequestId ? [BigInt(item.aiRequestId)] : [])))];
     if (aiRequestIds.length) {
+      // Mã gợi ý phải là lần gợi ý cho đúng chủ đề này
       const found = await this.prisma.aiRequestLog.count({
-        where: { id: { in: aiRequestIds }, userId, feature: 'GV_2', status: 'SUCCESS' },
+        where: { id: { in: aiRequestIds }, userId, feature: 'GV_2', status: 'SUCCESS', source: { path: ['moduleId'], equals: moduleId.toString() } },
       });
       if (found !== aiRequestIds.length) throw new BadRequestException('Mã gợi ý AI không hợp lệ');
     }
@@ -60,6 +61,8 @@ export class LearningObjectiveService {
     if (new Set(keptIds).size !== keptIds.length) throw new BadRequestException('Danh sách mục tiêu bị lặp mã');
 
     const saved = await this.prisma.$transaction(async (tx) => {
+      // Khóa hàng chủ đề: hai lần lưu cùng lúc chạy lần lượt, không sinh mục tiêu trùng / vượt giới hạn
+      await tx.$queryRaw`SELECT id FROM modules WHERE id = ${moduleId} FOR UPDATE`;
       // Mục tiêu đang có được cập nhật tại chỗ (giữ mã → câu hỏi đã gắn vẫn còn liên kết);
       // mục không còn trong danh sách bị xóa, câu hỏi gắn với nó trở về "chưa gắn mục tiêu".
       const current = await tx.learningObjective.findMany({ where: { moduleId }, select: { id: true } });

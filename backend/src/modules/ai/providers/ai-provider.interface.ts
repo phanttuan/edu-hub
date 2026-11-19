@@ -27,5 +27,7 @@ export class AiProviderError extends Error {
     readonly retryAfterMs?: number,
     readonly usage?: AiUsage,
     readonly resolvedModel?: string,
+    /** Mã HTTP của nhà cung cấp (nếu có): 5xx là quá tải tạm thời, 429 là hết quota */
+    readonly httpStatus?: number,
   ) { super(kind); }
 }

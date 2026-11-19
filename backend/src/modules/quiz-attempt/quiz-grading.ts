@@ -23,7 +23,7 @@ export interface QuestionSnapshot {
   choices: SnapshotChoice[];
 }
 
-/** Snapshot gửi cho sinh viên — không bao giờ chứa `isCorrect` hay lời giải thích đáp án */
+/** Snapshot gửi cho học viên — không bao giờ chứa `isCorrect` hay lời giải thích đáp án */
 export type StudentSnapshot = Omit<QuestionSnapshot, 'choices' | 'skill' | 'explanation'> & {
   choices: Omit<SnapshotChoice, 'isCorrect'>[];
 };
@@ -50,7 +50,7 @@ export function parseSnapshot(raw: unknown): QuestionSnapshot {
   };
 }
 
-/** Bỏ `isCorrect` và lời giải thích (lộ đáp án) khỏi snapshot trước khi trả cho sinh viên */
+/** Bỏ `isCorrect` và lời giải thích (lộ đáp án) khỏi snapshot trước khi trả cho học viên */
 export function toStudentSnapshot({ skill: _skill, explanation: _explanation, ...snapshot }: QuestionSnapshot): StudentSnapshot {
   return {
     ...snapshot,

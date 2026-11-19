@@ -2,6 +2,7 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import {
   buildFinding,
   hasEnoughEvidence,
+  isClassWide,
   rankFindings,
   skillScores,
   type Evidence,
@@ -476,6 +477,7 @@ export async function readLearningSnapshot(
   const eligibleFindings = findings.filter((finding) => finding.affected > 0 && hasEnoughEvidence(finding, totalStudents));
   const reasons = new Map<string, string[]>();
   for (const finding of eligibleFindings) {
+    if (isClassWide(finding)) continue;
     for (const { id } of finding.members) {
       const titles = reasons.get(id) ?? [];
       titles.push(finding.title);
@@ -489,13 +491,15 @@ export async function readLearningSnapshot(
     ? supportCount * 3 >= totalStudents && eligibleFindings.some(({ repeated }) => repeated > 0)
       ? 'SERIOUS'
       : 'ATTENTION'
+    // Không ai cần hỗ trợ riêng nhưng cả lớp cùng hụt một phần → vẫn cần chú ý ở cấp lớp
+    : eligibleFindings.some(isClassWide) ? 'ATTENTION'
     : hasGrades ? 'OK' : 'UNKNOWN';
   return {
     totalStudents,
     participated: classParticipants.size,
     hasEvidence: classParticipants.size > 0 || hasGrades,
     modules: sections,
-    findings: rankFindings(eligibleFindings),
+    findings: rankFindings(eligibleFindings).map((finding) => ({ ...finding, classWide: isClassWide(finding) })),
     health,
     // Tín hiệu có thật nhưng chưa đủ căn cứ (ít câu cùng kỹ năng / quá ít học viên có điểm): chỉ hiện ở
     // "Chưa đủ dữ liệu để kết luận", không đưa vào ưu tiên, sức khỏe lớp hay prompt AI

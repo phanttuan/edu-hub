@@ -158,6 +158,15 @@ describe('AiQuestionService', () => {
         const result = await s.service.generate(teacherId, lessonId, { count: 15, mode: 'SINGLE' });
         expect(result.drafts).toHaveLength(8);
         expect(result.partial).toBe(true);
+        expect(result.partialReason).toBe('UNAVAILABLE');
+      });
+
+      it('says the teacher ran out of AI quota when the second call was rate limited', async () => {
+        s.ai.generateStructured
+          .mockResolvedValueOnce({ data: { questions: batch('Phần đầu', 8), discarded: 0 }, requestId: '92' })
+          .mockRejectedValueOnce(new AiException('AI_RATE_LIMITED', 30));
+        const result = await s.service.generate(teacherId, lessonId, { count: 15, mode: 'SINGLE' });
+        expect(result).toMatchObject({ partial: true, partialReason: 'RATE_LIMITED' });
       });
 
       it('reports the rate limit when every call fails', async () => {
@@ -442,10 +451,10 @@ describe('generateQuestionsOperation', () => {
   it('allows up to 20 questions per request, split into AI calls of at most 10', () => {
     expect(GENERATE_MAX).toBe(20);
     expect([1, 10, 11, 15, 20].map(generationBatches)).toEqual([[1], [10], [6, 5], [8, 7], [10, 10]]);
-    // Mỗi lượt được thêm thời gian theo số câu, không vượt 20 giây
-    expect(generateQuestionsOperation('SINGLE', 5).attemptTimeoutMs).toBe(8_000);
-    expect(generateQuestionsOperation('SINGLE', 10).attemptTimeoutMs).toBe(15_500);
-    expect(generationBudgetMs(1_000)).toBe(20_000);
+    // Mỗi lượt được thêm thời gian theo số câu (10 câu đo được 11–23 giây), không vượt 35 giây
+    expect(generateQuestionsOperation('SINGLE', 5).attemptTimeoutMs).toBe(20_000);
+    expect(generateQuestionsOperation('SINGLE', 10).attemptTimeoutMs).toBe(30_000);
+    expect(generationBudgetMs(1_000)).toBe(35_000);
 
     const op = generateQuestionsOperation('SINGLE', 10);
     const base = { lessonTitle: 'Mảng', content: 'x'.repeat(60), mode: 'SINGLE' as const, existing: [] };

@@ -49,8 +49,8 @@ export function readAiConfig(env: Record<string, unknown>): AiConfig {
   };
   return {
     provider: provider as AiConfig['provider'], apiKey, model, models,
-    timeoutMs: integer('AI_TIMEOUT_MS', 30_000, 1, 30_000),
-    attemptTimeoutMs: integer('AI_ATTEMPT_TIMEOUT_MS', 8_000, 1, 30_000),
+    timeoutMs: integer('AI_TIMEOUT_MS', 45_000, 1, 90_000),
+    attemptTimeoutMs: integer('AI_ATTEMPT_TIMEOUT_MS', 15_000, 1, 60_000),
     maxRetries: integer('AI_MAX_RETRIES', 1, 0, 2),
     rateLimit: integer('AI_RATE_LIMIT', 5, 1, 100_000),
     rateTtlMs: integer('AI_RATE_TTL_MS', 60_000, 1, 86_400_000),

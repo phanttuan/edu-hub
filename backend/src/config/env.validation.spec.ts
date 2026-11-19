@@ -4,7 +4,7 @@ import { readAiConfig } from './ai.config.js';
 
 describe('AI config', () => {
   it('is disabled by default and never requires an API key', () => {
-    expect(readAiConfig({})).toMatchObject({ provider: 'disabled', timeoutMs: 30000, maxRetries: 1, rateLimit: 5 });
+    expect(readAiConfig({})).toMatchObject({ provider: 'disabled', timeoutMs: 45000, attemptTimeoutMs: 15000, maxRetries: 1, rateLimit: 5 });
   });
   it.each(['AI_TIMEOUT_MS', 'AI_MAX_RETRIES', 'AI_RATE_LIMIT', 'AI_RATE_TTL_MS', 'AI_MAX_INPUT_CHARS', 'AI_MAX_OUTPUT_TOKENS'])('rejects non-integer %s without echoing it', (key) => {
     for (const value of ['10ms', '1.5', '', '-1', 'secret-value']) {
@@ -13,7 +13,7 @@ describe('AI config', () => {
     }
   });
   it('enforces upper limits and disallows mock in production', () => {
-    expect(() => readAiConfig({ AI_TIMEOUT_MS: 30001 })).toThrow('AI_TIMEOUT_MS');
+    expect(() => readAiConfig({ AI_TIMEOUT_MS: 90001 })).toThrow('AI_TIMEOUT_MS');
     expect(() => readAiConfig({ AI_MAX_RETRIES: 3 })).toThrow('AI_MAX_RETRIES');
     expect(() => readAiConfig({ NODE_ENV: 'production', AI_PROVIDER: 'mock' })).toThrow('production');
   });

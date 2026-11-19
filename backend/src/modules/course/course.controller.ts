@@ -64,7 +64,7 @@ export class CourseController {
   }
 
   /**
-   * Tham gia môn học bằng mã mời (Sinh viên)
+   * Tham gia môn học bằng mã mời (Học viên)
    * Giới hạn Rate Limit 10 lần / phút để chống brute-force quét mã.
    */
   @Post('join')
@@ -87,7 +87,7 @@ export class CourseController {
   /**
    * Xem danh sách môn học theo vai trò
    * - Giáo viên: xem các môn mình phụ trách
-   * - Sinh viên: xem các môn mình đang tham gia (ACTIVE)
+   * - Học viên: xem các môn mình đang tham gia (ACTIVE)
    * - Quản trị viên: xem tất cả các môn
    */
   @Get()
@@ -133,7 +133,7 @@ export class CourseController {
   }
 
   /**
-   * Lấy danh sách thành viên lớp học (giảng viên phụ trách + sinh viên đang tham gia)
+   * Lấy danh sách thành viên lớp học (giảng viên phụ trách + học viên đang tham gia)
    */
   @Get(':courseId/members')
   @UseGuards(CourseMemberGuard)
@@ -182,7 +182,7 @@ export class CourseController {
   }
 
   /**
-   * Gỡ sinh viên khỏi khóa học
+   * Gỡ học viên khỏi khóa học
    * Chỉ Giáo viên sở hữu môn học mới có quyền thực hiện.
    */
   @Delete(':courseId/members/:userId')
@@ -202,7 +202,7 @@ export class CourseController {
   }
 
   /**
-   * Khôi phục sinh viên đã bị gỡ (sinh viên bị gỡ không tự tham gia lại bằng mã mời được).
+   * Khôi phục học viên đã bị gỡ (học viên bị gỡ không tự tham gia lại bằng mã mời được).
    * Chỉ giáo viên chủ khóa học (quản trị viên chỉ có quyền xem trong khóa học nên không gọi được).
    */
   @Post(':courseId/members/:userId/restore')

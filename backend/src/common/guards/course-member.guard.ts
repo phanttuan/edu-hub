@@ -54,12 +54,12 @@ export class CourseMemberGuard implements CanActivate {
       throw new ForbiddenException('Bạn không phải là giáo viên phụ trách khóa học này');
     }
 
-    // 3. Chỉ sinh viên mới tiếp tục kiểm tra enrollment
+    // 3. Chỉ học viên mới tiếp tục kiểm tra enrollment
     if (user.role !== UserRole.STUDENT) {
       throw new ForbiddenException('Bạn không có quyền truy cập vào khóa học này');
     }
 
-    // Kiểm tra tư cách tham gia của sinh viên
+    // Kiểm tra tư cách tham gia của học viên
     const enrollment = await this.prisma.enrollment.findUnique({
       where: {
         uk_enrollments_course_student: {

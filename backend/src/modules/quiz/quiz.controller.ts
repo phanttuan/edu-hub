@@ -78,7 +78,7 @@ export class QuizController {
     return { message: 'Lấy danh sách đề kiểm tra thành công', data };
   }
 
-  /** Chi tiết đề kiểm tra (sinh viên không nhận mảng câu hỏi/đáp án) */
+  /** Chi tiết đề kiểm tra (học viên không nhận mảng câu hỏi/đáp án) */
   @Get(':quizId')
   @UseGuards(CourseMemberGuard)
   async getQuizDetail(

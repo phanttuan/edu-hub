@@ -1,7 +1,7 @@
 /**
  * Làm sạch HTML bảng tính do `XLSX.utils.sheet_to_html` sinh ra trước khi đưa vào `dangerouslySetInnerHTML`.
  *
- * Tệp Excel là dữ liệu do người dùng tải lên (bài nộp của sinh viên, tài liệu của giáo viên) và thư viện
+ * Tệp Excel là dữ liệu do người dùng tải lên (bài nộp của học viên, tài liệu của giáo viên) và thư viện
  * xlsx KHÔNG lọc nội dung: liên kết trong ô giữ nguyên scheme (`javascript:...`) và phần "rich text" của ô
  * (`cell.h`) được chèn thẳng vào HTML. Mở xem trước một tệp như vậy sẽ chạy script trong phiên đăng nhập
  * của người xem (giáo viên đang chấm bài) → XSS lưu trữ.

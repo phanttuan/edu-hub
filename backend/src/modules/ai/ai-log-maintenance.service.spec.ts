@@ -16,7 +16,7 @@ describe('AiLogMaintenanceService', () => {
     const s = setup({ AI_TIMEOUT_MS: 30_000, AI_LOG_RETENTION_DAYS: 30 });
     await expect(s.service.run(now)).resolves.toEqual({ abandoned: 2, removed: 7 });
     expect(s.log.updateMany).toHaveBeenCalledWith({
-      where: { status: 'STARTED', createdAt: { lt: new Date(now.getTime() - 30_000 - 5 * 60_000) } },
+      where: { status: 'STARTED', createdAt: { lt: new Date(now.getTime() - 90_000 - 5 * 60_000) } },
       data: { status: 'FAILED', errorCode: 'AI_ABANDONED', finishedAt: now },
     });
     expect(s.log.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: new Date('2026-10-20T10:00:00.000Z') } } });

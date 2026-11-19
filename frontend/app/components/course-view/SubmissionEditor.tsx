@@ -48,7 +48,7 @@ const TIPS = [
   "Sau khi nộp vẫn có thể chỉnh sửa hoặc loại bỏ bài nộp cho tới hạn nộp (hoặc muộn hơn nếu giáo viên cho phép nộp trễ).",
 ];
 
-/** Trang nộp bài / chỉnh sửa bài nộp của sinh viên (bố cục giống trang soạn thảo của giáo viên) */
+/** Trang nộp bài / chỉnh sửa bài nộp của học viên (bố cục giống trang soạn thảo của giáo viên) */
 export default function SubmissionEditor({ courseId, assignmentId }: SubmissionEditorProps) {
   const router = useRouter();
   const confirm = useConfirm();

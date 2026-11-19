@@ -21,8 +21,8 @@ function buildCourseActions(
   return [
     { label: "Vào khóa học", icon: Eye, onClick: () => h.open(course) },
     { label: "Chỉnh sửa", icon: Pencil, onClick: () => h.edit(course), hidden: archived },
-    { label: "Ngừng nhận sinh viên", icon: Lock, onClick: () => h.changeStatus(course, "CLOSED"), hidden: course.status !== "ACTIVE" },
-    { label: "Nhận sinh viên trở lại", icon: RotateCcw, onClick: () => h.changeStatus(course, "ACTIVE"), hidden: course.status !== "CLOSED" },
+    { label: "Ngừng nhận học viên", icon: Lock, onClick: () => h.changeStatus(course, "CLOSED"), hidden: course.status !== "ACTIVE" },
+    { label: "Nhận học viên trở lại", icon: RotateCcw, onClick: () => h.changeStatus(course, "ACTIVE"), hidden: course.status !== "CLOSED" },
     { label: "Lưu trữ", icon: Archive, tone: "warning", onClick: () => h.changeStatus(course, "ARCHIVED"), hidden: archived },
     { label: "Khôi phục khóa học", icon: RotateCcw, tone: "success", onClick: () => h.changeStatus(course, "ACTIVE"), hidden: !archived },
   ];
@@ -30,7 +30,7 @@ function buildCourseActions(
 
 /**
  * Thao tác của giáo viên với khóa học — dùng chung cho trang "Khóa học" và trang tổng quan để menu 3 chấm
- * trên thẻ khóa học giống hệt nhau ở mọi nơi: vào khóa học, chỉnh sửa, ngừng / nhận sinh viên, lưu trữ, khôi phục.
+ * trên thẻ khóa học giống hệt nhau ở mọi nơi: vào khóa học, chỉnh sửa, ngừng / nhận học viên, lưu trữ, khôi phục.
  *  - `actionsFor(course)`: các mục cho KebabMenu;
  *  - `openCreate()`: mở hộp thoại tạo khóa học mới;
  *  - `modal`: hộp thoại tạo / sửa, đặt một lần trong trang.
@@ -107,21 +107,21 @@ export function useCourseActions({
       CLOSED: {
         tone: "warning",
         icon: Lock,
-        title: "Ngừng nhận sinh viên mới?",
+        title: "Ngừng nhận học viên mới?",
         message: (
           <>
-            {name} sẽ ngừng nhận sinh viên mới tham gia bằng mã. Sinh viên hiện tại vẫn học và xem nội dung bình thường.
+            {name} sẽ ngừng nhận học viên mới tham gia bằng mã. Học viên hiện tại vẫn học và xem nội dung bình thường.
           </>
         ),
-        confirmText: "Ngừng nhận sinh viên",
-        done: "Đã ngừng nhận sinh viên mới",
+        confirmText: "Ngừng nhận học viên",
+        done: "Đã ngừng nhận học viên mới",
       },
       ARCHIVED: {
         tone: "warning",
         title: "Lưu trữ khóa học?",
         message: (
           <>
-            {name} sẽ chuyển sang chế độ chỉ đọc: không chỉnh sửa được nội dung, không nhận sinh viên mới. Toàn bộ nội
+            {name} sẽ chuyển sang chế độ chỉ đọc: không chỉnh sửa được nội dung, không nhận học viên mới. Toàn bộ nội
             dung, bài nộp và điểm số vẫn được giữ nguyên, có thể khôi phục bất cứ lúc nào.
           </>
         ),
@@ -134,17 +134,17 @@ export function useCourseActions({
               tone: "primary",
               icon: RotateCcw,
               title: "Khôi phục khóa học?",
-              message: <>{name} sẽ hoạt động trở lại: chỉnh sửa được nội dung và nhận sinh viên tham gia bằng mã.</>,
+              message: <>{name} sẽ hoạt động trở lại: chỉnh sửa được nội dung và nhận học viên tham gia bằng mã.</>,
               confirmText: "Khôi phục",
               done: "Đã khôi phục khóa học",
             }
           : {
               tone: "primary",
               icon: RotateCcw,
-              title: "Nhận sinh viên trở lại?",
-              message: <>Sinh viên có thể tham gia lại {name} bằng mã khóa học.</>,
-              confirmText: "Nhận sinh viên",
-              done: "Sinh viên đã có thể tham gia bằng mã khóa học",
+              title: "Nhận học viên trở lại?",
+              message: <>Học viên có thể tham gia lại {name} bằng mã khóa học.</>,
+              confirmText: "Nhận học viên",
+              done: "Học viên đã có thể tham gia bằng mã khóa học",
             },
     };
     const { done, ...dialog } = dialogs[target];

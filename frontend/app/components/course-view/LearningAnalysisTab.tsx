@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight, BarChart3, BookOpen, ChevronDown, ClipboardList,
-  Layers, ListChecks, RefreshCw, Sparkles, Users,
+  Layers, ListChecks, Sparkles, Users,
 } from "lucide-react";
 import { ApiError, apiFetchRaw } from "@/lib/api/http-client";
 import LearningMembers, { type LearningMember } from "./LearningMembers";
@@ -228,37 +228,37 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
                 </time>}
               </p>
               <h2 className="text-xl font-bold tracking-tight text-slate-950">
-                {report.findings[0] ? `${report.findings[0].title} · ${report.findings[0].affected} học viên` : health.reason}
+                {report.findings[0] ? `${report.findings[0].title} · ${report.findings[0].affected} học viên${report.findings[0].classWide ? " (gần cả lớp)" : ""}` : health.reason}
               </h2>
             </>}
             {!report && <h2 className="text-xl font-bold text-slate-950">Tình hình học tập của lớp</h2>}
           </div>
           <button type="button" className={`${button} border-transparent bg-[#0f6cbf] text-white enabled:hover:bg-[#0c599e]`}
             onClick={() => void refresh()} disabled={busy || report?.processing || (!report && !error)}>
-            <RefreshCw size={16} aria-hidden="true" /> Cập nhật &amp; phân tích
+            <Sparkles size={16} aria-hidden="true" /> Cập nhật &amp; phân tích
           </button>
         </div>
         {observations.length > 0 && (
-          <section className="mx-3 mt-4 overflow-hidden rounded-xl border border-indigo-200 bg-white sm:mx-5">
-            <h3 className="flex items-center gap-2.5 bg-indigo-50/80 px-4 py-3 text-sm font-semibold text-indigo-950">
-              <Sparkles size={17} aria-hidden="true" className="text-indigo-700" /> Nhận xét của AI
+          <section className="mx-3 mt-4 overflow-hidden rounded-xl border border-blue-100 bg-white sm:mx-5">
+            <h3 className="flex items-center gap-2.5 bg-blue-50/60 px-4 py-3 text-sm font-semibold text-slate-900">
+              <Sparkles size={17} aria-hidden="true" className="text-[#0f6cbf]" /> Nhận xét của AI
             </h3>
             <ul className="space-y-2.5 px-4 py-4 text-sm leading-relaxed text-slate-700 sm:px-5">
               {observations.map((observation, index) => (
                 <li key={index} className="flex items-baseline gap-2.5">
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-indigo-400" />
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#0f6cbf]/60" />
                   <span className="min-w-0"><LearningAiText text={observation} modules={modules} /></span>
                 </li>
               ))}
             </ul>
             {otherSuggestions.length > 0 && (
-              <div className="grid gap-3 border-t border-indigo-100 bg-indigo-50/40 p-4 md:grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
+              <div className="grid gap-3 border-t border-blue-100 bg-blue-50/40 p-4 md:grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
                 {otherSuggestions.map((suggestion) => (
-                  <article key={suggestion.evidenceId} className="min-w-0 space-y-2 rounded-lg border border-indigo-100 bg-white p-3 text-sm leading-relaxed text-slate-700">
-                    {evidence.has(suggestion.evidenceId) && <p className="text-xs font-medium text-indigo-700">
+                  <article key={suggestion.evidenceId} className="min-w-0 space-y-2 rounded-lg border border-blue-100 bg-white p-3 text-sm leading-relaxed text-slate-700">
+                    {evidence.has(suggestion.evidenceId) && <p className="text-xs font-medium text-[#0f6cbf]">
                       {evidence.get(suggestion.evidenceId)?.title}
                     </p>}
-                    <h4 className="font-semibold text-indigo-950"><LearningAiText text={suggestion.finding} modules={modules} /></h4>
+                    <h4 className="font-semibold text-slate-900"><LearningAiText text={suggestion.finding} modules={modules} /></h4>
                     <p><LearningAiText text={suggestion.reason} modules={modules} /></p>
                     <p><strong>Việc nên làm</strong> · <LearningAiText text={suggestion.action} modules={modules} /></p>
                     <p><strong>Cách theo dõi</strong> · <LearningAiText text={suggestion.measure} modules={modules} /></p>
@@ -380,11 +380,11 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
                                 <div className="space-y-1 border-t border-slate-100 pt-2">
                                   <p className="font-semibold">{activity.kind === "quiz" ? "Đối chiếu theo lượt đầu" : "Đối chiếu theo điểm sổ"}</p>
                                   {activity.overlap.lowWithoutCompletion !== null && <p>
-                                    Chưa hoàn thành học liệu nào trong module · {activity.overlap.lowWithoutCompletion}/{activity.overlap.low} học viên dưới 50%
+                                    Chưa hoàn thành học liệu nào trong chủ đề · {activity.overlap.lowWithoutCompletion}/{activity.overlap.low} học viên dưới 50%
                                     {activity.overlap.other > 0 && ` · ${activity.overlap.otherWithoutCompletion}/${activity.overlap.other} học viên đạt từ 50%`}
                                   </p>}
                                   {activity.overlap.lowMissingAssignment !== null && <p>
-                                    Thiếu ít nhất một bài tập quá hạn trong module · {activity.overlap.lowMissingAssignment}/{activity.overlap.low} học viên dưới 50%
+                                    Thiếu ít nhất một bài tập quá hạn trong chủ đề · {activity.overlap.lowMissingAssignment}/{activity.overlap.low} học viên dưới 50%
                                     {activity.overlap.other > 0 && ` · ${activity.overlap.otherMissingAssignment}/${activity.overlap.other} học viên đạt từ 50%`}
                                   </p>}
                                 </div>

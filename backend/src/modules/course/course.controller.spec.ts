@@ -222,7 +222,7 @@ describe('CourseController', () => {
       } as RequestWithCourseContext;
 
       service.removeMember = vi.fn().mockResolvedValue({
-        message: 'Đã gỡ sinh viên khỏi khóa học',
+        message: 'Đã gỡ học viên khỏi khóa học',
         data: { id: 100n },
       });
 
@@ -230,7 +230,7 @@ describe('CourseController', () => {
 
       expect(service.removeMember).toHaveBeenCalledWith(10n, 1n, 20n);
       expect(result).toEqual({
-        message: 'Đã gỡ sinh viên khỏi khóa học',
+        message: 'Đã gỡ học viên khỏi khóa học',
         data: { id: 100n },
       });
     });

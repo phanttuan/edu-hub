@@ -18,6 +18,7 @@ function setup() {
       update: vi.fn().mockResolvedValue({}),
       findMany: vi.fn().mockResolvedValue([]),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: moduleId }]),
   };
   const prisma = {
     module: {
@@ -51,6 +52,8 @@ describe('LearningObjectiveService', () => {
         { content: 'Áp dụng vòng lặp để duyệt mảng', bloomLevel: 'APPLY' },
       ]);
       expect(s.tx.learningObjective.deleteMany).toHaveBeenCalledWith({ where: { moduleId, id: { notIn: [] } } });
+      // Khóa hàng chủ đề trước khi ghi để hai lần lưu đồng thời không chồng lên nhau
+      expect(s.tx.$queryRaw).toHaveBeenCalledTimes(1);
       expect(s.tx.learningObjective.create.mock.calls.map((call) => call[0].data)).toEqual([
         expect.objectContaining({ content: 'Trình bày cách khai báo mảng', orderIndex: 0, aiRequestId: null, createdBy: teacherId }),
         expect.objectContaining({ content: 'Áp dụng vòng lặp để duyệt mảng', orderIndex: 1, bloomLevel: 'APPLY' }),
@@ -104,7 +107,13 @@ describe('LearningObjectiveService', () => {
         s.service.save(courseId, moduleId, teacherId, [{ content: 'Trình bày cách khai báo mảng', bloomLevel: 'REMEMBER', aiRequestId: '77' }]),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(s.prisma.aiRequestLog.count).toHaveBeenCalledWith({
-        where: { id: { in: [77n] }, userId: teacherId, feature: 'GV_2', status: 'SUCCESS' },
+        where: {
+          id: { in: [77n] },
+          userId: teacherId,
+          feature: 'GV_2',
+          status: 'SUCCESS',
+          source: { path: ['moduleId'], equals: moduleId.toString() },
+        },
       });
 
       s.prisma.aiRequestLog.count.mockResolvedValue(1);
@@ -180,7 +189,7 @@ describe('suggestObjectivesOperation', () => {
     const { system } = op.render({ courseName: 'A', moduleTitle: 'B', lessons: [{ title: 'Bài 1', excerpt: 'x' }], existing: [] });
     expect(system).toContain('Sau khi học xong chủ đề này, học viên có thể');
     expect(system).toContain('KHÔNG viết thành nhiệm vụ');
-    expect(op.promptVersion).toBe('learning-objectives.v2');
+    expect(op.promptVersion).toBe('learning-objectives.v4');
   });
 
   it('keeps AI suggestions within the 200-character limit given in the prompt', () => {

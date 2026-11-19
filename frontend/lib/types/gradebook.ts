@@ -80,7 +80,7 @@ export interface UpdateGradeConfigPayload {
 // Sửa điểm thủ công + lịch sử điểm (giáo viên)
 // ---------------------------------------------------------------------------
 
-/** Một ô điểm đầy đủ (kèm nhận xét) — trả về sau khi sửa điểm hoặc trong lịch sử / trang sinh viên */
+/** Một ô điểm đầy đủ (kèm nhận xét) — trả về sau khi sửa điểm hoặc trong lịch sử / trang học viên */
 export interface GradeCellDto {
   score: string;
   scoreOn10: string;
@@ -129,7 +129,7 @@ export interface GradeHistoryResponse {
 export type GradebookExportFormat = 'csv' | 'xlsx';
 
 // ---------------------------------------------------------------------------
-// Sinh viên xem điểm của mình
+// Học viên xem điểm của mình
 // ---------------------------------------------------------------------------
 
 export interface MyCourseGradeItemDto extends GradebookItemDto {
@@ -137,7 +137,7 @@ export interface MyCourseGradeItemDto extends GradebookItemDto {
   classAverage: string | null;
   /** Trung bình lớp quy đổi thang 10 */
   classAverageOn10: string | null;
-  /** Ẩn khi lớp có quá ít sinh viên có điểm (tránh suy ra điểm bạn cùng lớp) */
+  /** Ẩn khi lớp có quá ít học viên có điểm (tránh suy ra điểm bạn cùng lớp) */
   classAverageHidden: boolean;
   grade: GradeCellDto | null;
   history: GradeHistoryEntryDto[];

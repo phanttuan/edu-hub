@@ -138,6 +138,18 @@ export function hasEnoughEvidence(finding: LearningFinding, totalStudents: numbe
   return finding.eligible >= Math.max(MIN_FINDING_SAMPLE, Math.ceil(totalStudents * MIN_FINDING_SHARE));
 }
 
+/**
+ * Phát hiện về kết quả mà phần lớn học viên có dữ liệu cùng gặp (≥ 60%) là tín hiệu ở cấp lớp: nên dạy lại,
+ * xem lại câu hỏi/đáp án — không phải từng học viên cần hỗ trợ riêng. Vẫn được xếp ưu tiên và gửi AI như cũ,
+ * nhưng không gắn cờ "Cần hỗ trợ" cho từng người (tránh "19/20 học viên cần hỗ trợ" khi cả lớp cùng sai một câu).
+ * Quá hạn chưa nộp là việc của từng người nên không bao giờ là "cả lớp".
+ */
+export const CLASS_WIDE_SHARE = 0.6;
+
+export function isClassWide(finding: LearningFinding) {
+  return finding.criterion.kind !== 'submission' && finding.eligible > 0 && finding.affected >= finding.eligible * CLASS_WIDE_SHARE;
+}
+
 export function rankFindings(findings: LearningFinding[]) {
   const candidates = findings.filter((finding) => finding.affected > 0);
   const ranked = candidates.filter(

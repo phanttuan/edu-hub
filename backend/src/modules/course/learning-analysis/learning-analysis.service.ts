@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AI_CONFIG, type AiConfig } from '../../../config/ai.config.js';
 import { PrismaService } from '../../../database/prisma.service.js';
-import { AiService } from '../../ai/ai.service.js';
+import { AiService, aiRequestCeilingMs } from '../../ai/ai.service.js';
+import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import {
   learningAnalysisOperation,
   type LearningInterpretation,
@@ -80,6 +81,8 @@ export class LearningAnalysisService {
   }
 
   async interpret(courseId: bigint, userId: bigint) {
+    // Khóa đã lưu trữ: vẫn xem được số liệu nhưng không gọi AI diễn giải mới
+    await assertCourseWritable(this.db, courseId);
     const current = await this.get(courseId);
     if (
       !current.snapshot.hasEvidence ||
@@ -91,7 +94,7 @@ export class LearningAnalysisService {
     const { fingerprint } = current;
     const now = new Date();
     const claimToken = randomUUID();
-    const claimUntil = new Date(now.getTime() + this.config.timeoutMs + 60_000);
+    const claimUntil = new Date(now.getTime() + aiRequestCeilingMs(this.config) + 60_000);
     const claimed = await this.db.$transaction(async (tx) => {
       await tx.courseLearningAnalysis.createMany({
         data: { courseId, fingerprint },

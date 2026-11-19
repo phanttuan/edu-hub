@@ -4,7 +4,7 @@ export type QuestionTypeKey = 'SINGLE' | 'MULTIPLE';
 export type AttemptGradingMethod = 'HIGHEST' | 'LATEST' | 'AVERAGE';
 export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'GRADED';
 
-/** Tóm tắt lượt làm của chính sinh viên gắn kèm đề (danh sách trên trang khóa học) */
+/** Tóm tắt lượt làm của chính học viên gắn kèm đề (danh sách trên trang khóa học) */
 export interface QuizMyAttemptsDto {
   count: number;
   inProgressAttemptId: string | null;
@@ -22,7 +22,7 @@ export interface QuizSnapshotChoice {
   orderIndex: number;
 }
 
-/** Snapshot câu hỏi tại thời điểm thêm vào đề — giáo viên thấy đáp án đúng, sinh viên không nhận trường này */
+/** Snapshot câu hỏi tại thời điểm thêm vào đề — giáo viên thấy đáp án đúng, học viên không nhận trường này */
 export interface QuizQuestionSnapshot {
   questionId: string;
   questionKey?: string;
@@ -51,7 +51,7 @@ export interface QuizAttemptStatsDto {
 
 /**
  * Đề kiểm tra trả về từ /courses/:courseId/quizzes.
- * `questions` chỉ xuất hiện với giáo viên — sinh viên không bao giờ nhận mảng này.
+ * `questions` chỉ xuất hiện với giáo viên — học viên không bao giờ nhận mảng này.
  */
 export interface QuizDto {
   id: string;
@@ -124,7 +124,7 @@ export interface MyQuizAttemptsResponse {
   serverTime: string;
 }
 
-/** Câu hỏi trong lượt — snapshot gửi cho sinh viên KHÔNG có isCorrect */
+/** Câu hỏi trong lượt — snapshot gửi cho học viên KHÔNG có isCorrect */
 export interface AttemptQuestionDto {
   id: string;
   orderIndex: number;
@@ -173,7 +173,7 @@ export interface AttemptResultDto {
   correctCount: number;
   questionCount: number;
   answersRevealed: boolean;
-  /** Đề cho xem đáp án nhưng sinh viên còn lượt làm — đáp án hiện sau lượt cuối hoặc khi đề đóng */
+  /** Đề cho xem đáp án nhưng học viên còn lượt làm — đáp án hiện sau lượt cuối hoặc khi đề đóng */
   answersPending?: boolean;
   questions: AttemptResultQuestionDto[];
   /** Chỉ có khi giáo viên xem */
@@ -378,4 +378,6 @@ export interface GenerateAiQuestionsResult {
   discarded: number;
   /** Một phần yêu cầu không thành công (AI bận) nên số câu nhận được ít hơn số đã yêu cầu */
   partial?: boolean;
+  /** Lý do thiếu câu: hết lượt AI trong phút này hoặc AI bận */
+  partialReason?: "RATE_LIMITED" | "UNAVAILABLE" | null;
 }

@@ -184,12 +184,12 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
                         ? "Hơi lâu hơn thường lệ, vui lòng chờ thêm chút…"
                         : "Đang đọc số liệu các câu cần xem lại…"
                       : data.advice?.stale
-                        ? "Đã có thêm bài nộp kể từ lần trước — nên cập nhật lời khuyên."
+                        ? "Số liệu đã thay đổi kể từ lần trước — nên cập nhật lời khuyên."
                         : data.flagged > data.adviceLimit
                           ? `AI giải thích ${data.adviceLimit} câu đáng chú ý nhất. Bạn quyết định có sửa đề hay không.`
-                          : "AI giải thích nguyên nhân có thể có. Bạn quyết định có sửa đề hay không."}
+                          : "AI giải thích nguyên nhân có thể có của các câu cần xem lại."}
                   </p>
-                  {adviceError && !advising && <p className="mt-1 text-[12.5px] font-medium text-rose-600">{adviceError}</p>}
+                  {adviceError && !advising && <p role="alert" className="mt-1 text-[12.5px] font-medium text-rose-600">{adviceError}</p>}
                 </div>
                 {/* Lời khuyên còn đúng với số liệu hiện tại thì không cần xin lại (máy chủ cũng sẽ trả bản đã lưu) */}
                 {(!data.advice || data.advice.stale || advising) && (
@@ -230,6 +230,17 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
                   </div>
                 )}
               </div>
+
+              <details className="border-b border-slate-100 px-5 py-2.5 text-[12.5px] text-slate-600">
+                <summary className="cursor-pointer font-medium text-[#0f6cbf]">Cách đọc số liệu</summary>
+                <ul className="mt-2 space-y-1 leading-relaxed">
+                  <li><b>Làm đúng</b>: tỉ lệ học viên làm đúng ở lượt đầu tiên.</li>
+                  <li><b>Độ phân biệt</b> (−1 đến 1): càng cao càng tách rõ học viên khá và yếu; dưới 0 thường do đáp án hoặc cách hỏi có vấn đề.</li>
+                  {(Object.keys(FLAG_META) as ItemFlag[]).map((flag) => (
+                    <li key={flag}><b>{FLAG_META[flag].label}</b>: {FLAG_META[flag].hint}.</li>
+                  ))}
+                </ul>
+              </details>
 
               {data.flagged === 0 && (
                 <p className="flex items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-5 py-3 text-[13px] font-medium text-emerald-800">

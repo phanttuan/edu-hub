@@ -58,7 +58,7 @@ function formatDate(dateStr?: string) {
 }
 
 function roleLabel(role?: string) {
-  return role === "TEACHER" ? "Giáo viên" : role === "ADMIN" ? "Quản trị viên" : "Sinh viên";
+  return role === "TEACHER" ? "Giáo viên" : role === "ADMIN" ? "Quản trị viên" : "Học viên";
 }
 
 /** Hồ sơ đã lưu ở localStorage từ lần đăng nhập / lần tải trước — chỉ dùng khi đủ trường thật */
@@ -302,7 +302,7 @@ export default function TeacherProfilePage() {
     <TeacherShell
       activeId="profile"
       userProfile={user ?? undefined}
-      searchPlaceholder="Tìm kiếm sinh viên, khóa học, bài tập, kiểm tra..."
+      searchPlaceholder="Tìm kiếm học viên, khóa học, bài tập, kiểm tra..."
       searchValue={topSearch}
       onSearchChange={setTopSearch}
     >

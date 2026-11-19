@@ -248,22 +248,24 @@ export class QuestionBankService {
         return this.formatQuestion(existing);
       }
 
+      // Một giao dịch: câu hỏi trong ngân hàng và lời giải thích trong các đề nháp luôn khớp nhau
+      const updated = await this.prisma.$transaction(async (tx) => {
       // Đề còn ở dạng nháp chưa chốt gì → cập nhật luôn lời giải thích trong đề để học viên đọc bản mới nhất
       if (explanationChanged) {
-        const draftUses = await this.prisma.quizQuestion.findMany({
+        const draftUses = await tx.quizQuestion.findMany({
           where: { questionId: existing.id, quiz: { status: 'DRAFT' } },
           select: { id: true, questionSnapshot: true },
         });
         for (const row of draftUses) {
           const { explanation: _old, ...snapshot } = (row.questionSnapshot ?? {}) as Record<string, Prisma.JsonValue>;
-          await this.prisma.quizQuestion.update({
+          await tx.quizQuestion.update({
             where: { id: row.id },
             data: { questionSnapshot: { ...snapshot, ...(nextExplanation ? { explanation: nextExplanation } : {}) } as Prisma.InputJsonObject },
           });
         }
       }
 
-      const updated = await this.prisma.questionBank.update({
+      return tx.questionBank.update({
         where: { id: existing.id },
         data: {
           ...(setChanged
@@ -283,6 +285,7 @@ export class QuestionBankService {
             : {}),
         },
         include: this.questionInclude(),
+      });
       });
 
       return this.formatQuestion(updated);
@@ -370,14 +373,16 @@ export class QuestionBankService {
       // để giáo viên đang soạn đề thấy đúng nội dung vừa sửa. Đề PUBLISHED/CLOSED giữ nguyên bản cũ.
       const draftUses = await tx.quizQuestion.findMany({
         where: { questionId: existing.id, quiz: { status: ActivityStatus.DRAFT } },
-        select: { id: true },
+        select: { id: true, questionSnapshot: true },
       });
       if (draftUses.length) {
-        const snapshot = this.buildSnapshot(next);
+        const snapshot = this.buildSnapshot(next) as Prisma.InputJsonObject;
         for (const row of draftUses) {
+          // Nhãn kỹ năng thuộc về câu trong đề (giáo viên duyệt ở từng đề), không thuộc câu trong ngân hàng
+          const skill = (row.questionSnapshot as { skill?: Prisma.JsonValue } | null)?.skill;
           await tx.quizQuestion.update({
             where: { id: row.id },
-            data: { questionId: next.id, questionSnapshot: snapshot },
+            data: { questionId: next.id, questionSnapshot: skill ? { ...snapshot, skill } : snapshot },
           });
         }
       }

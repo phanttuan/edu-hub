@@ -5,7 +5,7 @@ import { Award, Bell, Eye } from "lucide-react";
 import KebabMenu from "@/components/ui/KebabMenu";
 
 /**
- * Menu 3 chấm trên thẻ khóa học của sinh viên — dùng chung cho trang "Khóa học" và trang tổng quan:
+ * Menu 3 chấm trên thẻ khóa học của học viên — dùng chung cho trang "Khóa học" và trang tổng quan:
  * vào học, xem điểm số, xem thông báo của khóa học.
  */
 export default function StudentCourseMenu({ courseId, courseName }: { courseId: string; courseName: string }) {

@@ -174,7 +174,7 @@ describe('LearningContentService', () => {
       ],
     };
 
-    it('trả về nội dung kèm tiến độ cho sinh viên đã ghi danh', async () => {
+    it('trả về nội dung kèm tiến độ cho học viên đã ghi danh', async () => {
       prisma.course.findUnique
         .mockResolvedValueOnce({ ownerId: teacherId })
         .mockResolvedValueOnce(courseWithModules);
@@ -215,7 +215,7 @@ describe('LearningContentService', () => {
       expect(result.progressPercent).toBe(100);
     });
 
-    it('chỉ lấy bài học PUBLISHED khi là sinh viên', async () => {
+    it('chỉ lấy bài học PUBLISHED khi là học viên', async () => {
       prisma.course.findUnique
         .mockResolvedValueOnce({ ownerId: teacherId })
         .mockResolvedValueOnce(courseWithModules);
@@ -227,7 +227,7 @@ describe('LearningContentService', () => {
       expect(query.select.modules.include.lessons.where).toEqual({ status: LessonStatus.PUBLISHED });
     });
 
-    it('chặn sinh viên đã bị xóa khỏi khóa học', async () => {
+    it('chặn học viên đã bị xóa khỏi khóa học', async () => {
       prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
       prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.REMOVED });
 
@@ -302,7 +302,7 @@ describe('LearningContentService', () => {
       expect(cloudinary.destroyMany).toHaveBeenCalledWith(['raw:classroom-hub/lessons/1/2/a.pdf']);
     });
 
-    it('không cho xóa topic còn bài nộp / lượt làm bài (tránh mất điểm sinh viên do xóa dây chuyền)', async () => {
+    it('không cho xóa topic còn bài nộp / lượt làm bài (tránh mất điểm học viên do xóa dây chuyền)', async () => {
       prisma.module.findUnique.mockResolvedValue({ courseId, isDefault: false });
       prisma.submission.count.mockResolvedValue(3);
 
@@ -513,7 +513,7 @@ describe('LearningContentService', () => {
       }));
     });
 
-    it('nháp → xuất bản: báo cho sinh viên của khóa học', async () => {
+    it('nháp → xuất bản: báo cho học viên của khóa học', async () => {
       prisma.lesson.findUnique.mockResolvedValue(draftLesson);
       await service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { status: LessonStatus.PUBLISHED });
 
@@ -611,7 +611,7 @@ describe('LearningContentService', () => {
       expect(result.isCompleted).toBe(true);
     });
 
-    /** Sinh viên đang tham gia khóa học — các kiểm tra trạng thái bài học chỉ chạy sau khi qua bước này */
+    /** Học viên đang tham gia khóa học — các kiểm tra trạng thái bài học chỉ chạy sau khi qua bước này */
     const asActiveMember = () => {
       prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
       prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.ACTIVE });

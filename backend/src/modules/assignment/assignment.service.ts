@@ -124,7 +124,7 @@ export class AssignmentService {
   /**
    * Lấy danh sách bài tập trong khóa học
    * - Giáo viên / Admin: xem tất cả, hỗ trợ lọc theo ?status= và ?moduleId=
-   * - Sinh viên: chỉ thấy bài tập PUBLISHED hoặc CLOSED, kèm mySubmission
+   * - Học viên: chỉ thấy bài tập PUBLISHED hoặc CLOSED, kèm mySubmission
    */
   async findAll(
     courseId: bigint,
@@ -157,7 +157,7 @@ export class AssignmentService {
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
       });
 
-      // Một truy vấn cho toàn bộ bài nộp của sinh viên trong khóa học (tránh N+1)
+      // Một truy vấn cho toàn bộ bài nộp của học viên trong khóa học (tránh N+1)
       const submissions = await this.prisma.submission.findMany({
         where: {
           studentId: viewer.id,
@@ -194,7 +194,7 @@ export class AssignmentService {
       orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
       include: {
         submissions: {
-          // Chỉ đếm sinh viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
+          // Chỉ đếm học viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
           where: {
             student: {
               enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } },
@@ -239,7 +239,7 @@ export class AssignmentService {
     if (viewer.role === UserRole.STUDENT) {
       if (assignment.status === ActivityStatus.DRAFT) {
         throw new ForbiddenException(
-          'Sinh viên không có quyền xem bài tập đang ở trạng thái nháp',
+          'Học viên không có quyền xem bài tập đang ở trạng thái nháp',
         );
       }
 
@@ -392,7 +392,7 @@ export class AssignmentService {
         }
 
         if (dueAtChanged && newDueAt) {
-          // Chỉ gỡ cờ trễ (có lợi cho sinh viên); cờ "đúng hạn" đã chốt lúc nộp thì giữ nguyên
+          // Chỉ gỡ cờ trễ (có lợi cho học viên); cờ "đúng hạn" đã chốt lúc nộp thì giữ nguyên
           await tx.submission.updateMany({
             where: { assignmentId, submittedAt: { lte: newDueAt }, isLate: true },
             data: { isLate: false },
@@ -462,7 +462,7 @@ export class AssignmentService {
       },
     });
 
-    // FR-EDU-102: báo cho sinh viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
+    // FR-EDU-102: báo cho học viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
     if (!transaction) await this.notifications?.notifyCourseStudents(
       courseId,
       NotificationMessages.assignmentPublished(updated),
@@ -573,7 +573,7 @@ export interface MySubmissionSummary {
   submittedAt: Date;
 }
 
-/** Tóm tắt bài nộp của sinh viên gắn kèm bài tập (chi tiết lấy ở SubmissionService) */
+/** Tóm tắt bài nộp của học viên gắn kèm bài tập (chi tiết lấy ở SubmissionService) */
 function toMySubmission(
   submission?: { id: bigint; status: SubmissionStatus; isLate: boolean; submittedAt: Date } | null,
 ): MySubmissionSummary | null {
@@ -595,7 +595,7 @@ function normalizeDescription(description: string | null | undefined): string | 
 
 /**
  * Tùy chọn nộp bài: mặc định cho phép bài làm văn bản + tệp đính kèm, không cho nộp trễ.
- * Phải còn ít nhất một hình thức nộp, nếu không sinh viên không thể nộp bài.
+ * Phải còn ít nhất một hình thức nộp, nếu không học viên không thể nộp bài.
  */
 function resolveSubmissionOptions(dto: {
   allowLateSubmission?: boolean;

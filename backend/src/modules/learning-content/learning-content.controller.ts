@@ -36,7 +36,7 @@ export class LearningContentController {
   // (Tạo / sửa / đổi trạng thái môn học nằm ở CourseController: /courses)
   // =========================================================================
 
-  /** Tiến độ tổng hợp các lớp sinh viên đang học (một request cho cả danh sách) */
+  /** Tiến độ tổng hợp các lớp học viên đang học (một request cho cả danh sách) */
   @Get('me/course-progress')
   @UseGuards(RolesGuard)
   @Roles(UserRole.STUDENT)

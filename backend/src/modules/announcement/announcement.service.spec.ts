@@ -175,7 +175,7 @@ describe('AnnouncementService', () => {
     expect(notifications.createMany).not.toHaveBeenCalled();
   });
 
-  it('hủy thông báo lớp → thu hồi thông báo đã gửi cho sinh viên', async () => {
+  it('hủy thông báo lớp → thu hồi thông báo đã gửi cho học viên', async () => {
     await service.cancel(owner, 1n, 100n);
     expect(notifications.retractEvent).toHaveBeenCalledWith(buildAnnouncementEventKey(100n));
   });

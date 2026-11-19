@@ -90,7 +90,7 @@ const ITEM_KIND_RANK: Record<ModuleItem["kind"], number> = {
   quiz: 2,
 };
 
-/** Màu badge trạng thái nộp bài của sinh viên trên dòng bài tập */
+/** Màu badge trạng thái nộp bài của học viên trên dòng bài tập */
 const SUBMISSION_BADGE: Record<SubmissionStateTone, string> = {
   neutral: "border-slate-200 bg-slate-100 text-slate-600",
   success: "border-emerald-200 bg-emerald-50 text-emerald-700",
@@ -101,7 +101,7 @@ const SUBMISSION_BADGE: Record<SubmissionStateTone, string> = {
 
 const COURSE_STATUS: Record<string, { caption: string; label: string; tone: HeroStatusTone }> = {
   ACTIVE: { caption: "Trạng thái khóa học", label: "Đang mở", tone: "emerald" },
-  CLOSED: { caption: "Trạng thái khóa học", label: "Ngừng nhận sinh viên", tone: "amber" },
+  CLOSED: { caption: "Trạng thái khóa học", label: "Ngừng nhận học viên", tone: "amber" },
   ARCHIVED: { caption: "Trạng thái khóa học", label: "Đã lưu trữ", tone: "slate" },
 };
 
@@ -189,7 +189,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     (CourseMemberDto & { roleLabel: string }) | null
   >(null);
 
-  // Gỡ sinh viên khỏi khóa học
+  // Gỡ học viên khỏi khóa học
   const [removingStudent, setRemovingStudent] = useState<CourseMemberDto | null>(null);
   const [removingLoading, setRemovingLoading] = useState(false);
 
@@ -236,7 +236,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       showToast(res.message || `Đã gỡ ${removingStudent.fullName} khỏi khóa học`);
       setRemovingStudent(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Gỡ sinh viên thất bại");
+      showToast(err instanceof Error ? err.message : "Gỡ học viên thất bại");
     } finally {
       setRemovingLoading(false);
     }
@@ -261,7 +261,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       );
       showToast(res.message || `Đã khôi phục ${student.fullName} vào khóa học`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Khôi phục sinh viên thất bại");
+      showToast(err instanceof Error ? err.message : "Khôi phục học viên thất bại");
     } finally {
       setRestoringId(null);
     }
@@ -478,7 +478,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       message: (
         <>
           <strong className="text-slate-800">{course?.name}</strong> sẽ hoạt động trở lại: chỉnh sửa được nội dung và nhận
-          sinh viên tham gia bằng mã.
+          học viên tham gia bằng mã.
         </>
       ),
       confirmText: "Khôi phục",
@@ -504,7 +504,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       message: (
         <>
           <strong className="text-slate-800">{lesson.title}</strong> và các tệp đính kèm sẽ bị xóa vĩnh viễn, tiến độ
-          học của sinh viên với mục này cũng mất.
+          học của học viên với mục này cũng mất.
         </>
       ),
       confirmText: "Xóa",
@@ -523,7 +523,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     const nextStatus = lesson.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED";
     try {
       await updateLesson(lesson.id, { status: nextStatus });
-      showToast(nextStatus === "PUBLISHED" ? "Đã hiện với sinh viên" : "Đã ẩn với sinh viên");
+      showToast(nextStatus === "PUBLISHED" ? "Đã hiện với học viên" : "Đã ẩn với học viên");
       await reloadData();
     } catch (err) {
       showToast((err as Error)?.message || "Không thể thay đổi trạng thái hiển thị");
@@ -900,7 +900,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               {/* Như Moodle: chỉ đánh dấu mục đang ẩn; đổi Hiện / Ẩn trong menu ⋮ */}
               {hidden && (
                 <span className="inline-flex select-none items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600">
-                  <EyeOff className="h-3.5 w-3.5" /> Ẩn với sinh viên
+                  <EyeOff className="h-3.5 w-3.5" /> Ẩn với học viên
                 </span>
               )}
 
@@ -910,7 +910,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                     { label: "Xem", icon: Eye, onClick: () => router.push(viewHref), hidden: lesson.type === "LABEL" },
                     { label: "Chỉnh sửa", icon: Pencil, onClick: () => router.push(editHref) },
                     {
-                      label: hidden ? "Hiện với sinh viên" : "Ẩn với sinh viên",
+                      label: hidden ? "Hiện với học viên" : "Ẩn với học viên",
                       icon: hidden ? Eye : EyeOff,
                       onClick: () => handleTogglePublish(lesson),
                     },
@@ -932,7 +932,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     const editHref = `/teacher/content/courses/${courseId}/lessons/new?section=${assignment.moduleId}&type=ASSIGNMENT&assignmentId=${assignment.id}`;
     const viewHref = `${coursePath}/assignments/${assignment.id}`;
     const isPastDue = new Date(assignment.dueAt).getTime() < openedAt;
-    // Trạng thái nộp bài của sinh viên / số bài nộp của giáo viên — hiện ngay trên trang khóa học
+    // Trạng thái nộp bài của học viên / số bài nộp của giáo viên — hiện ngay trên trang khóa học
     const studentState = role === "STUDENT" ? submissionStateLabel(assignment.mySubmission, { isPastDue }) : null;
     const stats = assignment.submissionStats;
 
@@ -1080,7 +1080,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     const hidden = quiz.status === "DRAFT";
     const canDrag = role === "TEACHER" && editMode && !isSearching;
     const editHref = `/teacher/content/courses/${courseId}/lessons/new?section=${quiz.moduleId}&type=QUIZ&quizId=${quiz.id}`;
-    // Trang đề kiểm tra: sinh viên xem lượt làm / bắt đầu làm; giáo viên xem bảng kết quả
+    // Trang đề kiểm tra: học viên xem lượt làm / bắt đầu làm; giáo viên xem bảng kết quả
     const viewHref = `${coursePath}/quizzes/${quiz.id}`;
     const isPastDue = new Date(quiz.dueAt).getTime() < openedAt;
     const attempts = quiz.attemptStats;
@@ -1137,13 +1137,13 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 Đã đóng
               </span>
             )}
-            {/* attemptStats đếm số sinh viên đã làm (distinct) trên sĩ số, không phải số lượt */}
+            {/* attemptStats đếm số học viên đã làm (distinct) trên sĩ số, không phải số lượt */}
             {role === "TEACHER" && attempts && (
               <span
                 className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600"
-                title={`${attempts.submitted} trên ${attempts.total} sinh viên đã làm bài`}
+                title={`${attempts.submitted} trên ${attempts.total} học viên đã làm bài`}
               >
-                {attempts.submitted}/{attempts.total} sinh viên đã làm
+                {attempts.submitted}/{attempts.total} học viên đã làm
               </span>
             )}
           </div>
@@ -1623,7 +1623,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <div>
                 <h3 className="text-base font-bold text-slate-900">Danh sách thành viên khóa học</h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Danh sách giáo viên và sinh viên tham gia khóa học. Bấm vào thành viên để xem thông tin chi tiết.
+                  Danh sách giáo viên và học viên tham gia khóa học. Bấm vào thành viên để xem thông tin chi tiết.
                 </p>
               </div>
               {members && (
@@ -1715,13 +1715,13 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                         </tr>
                       )}
 
-                      {/* Sinh viên */}
+                      {/* Học viên */}
                       {members?.students.map((s) => (
                         <tr key={s.id} className="hover:bg-slate-50/70 transition">
                           <td className="px-4 py-3">
                             <button
                               type="button"
-                              onClick={() => setViewingMember({ ...s, roleLabel: "Sinh viên" })}
+                              onClick={() => setViewingMember({ ...s, roleLabel: "Học viên" })}
                               className="flex items-center gap-3 text-left group cursor-pointer"
                             >
                               <div className="h-9 w-9 shrink-0 rounded-full bg-slate-200 overflow-hidden ring-1 ring-slate-200/80">
@@ -1744,7 +1744,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                           </td>
                           <td className="px-4 py-3">
                             <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                              Sinh viên
+                              Học viên
                             </span>
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-500">
@@ -1771,7 +1771,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                         </tr>
                       ))}
 
-                      {/* Sinh viên đã bị gỡ — chỉ chủ khóa học thấy, có thể khôi phục */}
+                      {/* Học viên đã bị gỡ — chỉ chủ khóa học thấy, có thể khôi phục */}
                       {isCourseOwner && (members?.removedStudents?.length ?? 0) > 0 && (
                         <>
                           <tr>
@@ -1801,7 +1801,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                               </td>
                               <td className="px-4 py-3">
                                 <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">
-                                  Sinh viên
+                                  Học viên
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-xs text-slate-500">
@@ -1865,7 +1865,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
           <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
             <h3 className="text-base font-bold text-slate-900">Khung năng lực học phần</h3>
             <p className="mt-1 text-xs text-slate-500">
-              Chuẩn đầu ra và các tiêu chí đánh giá năng lực của sinh viên.
+              Chuẩn đầu ra và các tiêu chí đánh giá năng lực của học viên.
             </p>
           </div>
         )}
@@ -1985,7 +1985,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 </div>
 
                 <div className="mt-4 space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 text-sm text-slate-600">
-                  {/* Email bạn học được ẩn với sinh viên (chỉ chủ khóa / admin thấy) */}
+                  {/* Email bạn học được ẩn với học viên (chỉ chủ khóa / admin thấy) */}
                   {viewingMember.email && (
                     <div className="flex items-center gap-2.5">
                       <Mail className="h-4 w-4 text-slate-400 shrink-0" />
@@ -2022,7 +2022,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
           document.body,
         )}
 
-      {/* Dialog xác nhận gỡ sinh viên khỏi khóa học */}
+      {/* Dialog xác nhận gỡ học viên khỏi khóa học */}
       {removingStudent &&
         createPortal(
           <div
@@ -2043,7 +2043,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               </div>
               <div className="flex-1">
                 <h3 className="text-base font-bold text-slate-900">
-                  Gỡ sinh viên khỏi khóa học?
+                  Gỡ học viên khỏi khóa học?
                 </h3>
                 <p className="mt-1 text-sm text-slate-600">
                   Bạn có chắc chắn muốn gỡ{" "}
@@ -2060,7 +2060,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 </p>
 
                 <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs leading-relaxed text-amber-800">
-                  ⚠️ <strong>Lưu ý:</strong> Toàn bộ bài nộp và điểm số trước đó sẽ được giữ lại. Sinh viên không thể tự tham gia lại bằng mã khóa học; bạn có thể khôi phục trong mục “Đã gỡ” ở tab Thành viên.
+                  ⚠️ <strong>Lưu ý:</strong> Toàn bộ bài nộp và điểm số trước đó sẽ được giữ lại. Học viên không thể tự tham gia lại bằng mã khóa học; bạn có thể khôi phục trong mục “Đã gỡ” ở tab Thành viên.
                 </div>
               </div>
             </div>
@@ -2088,7 +2088,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 ) : (
                   <>
                     <UserX className="h-3.5 w-3.5" />
-                    Gỡ sinh viên
+                    Gỡ học viên
                   </>
                 )}
               </button>

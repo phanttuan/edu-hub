@@ -80,7 +80,7 @@ export class GeminiAiProvider implements AiProvider {
           else if (/token|generation.config|candidate/i.test(message)) reason = 'GENERATION_CONFIG_INVALID';
         } catch { /* Error bodies may be empty or non-JSON. */ }
         this.logger.warn(`GEMINI_REQUEST_FAILED httpStatus=${response.status} reason=${reason}`);
-        throw new AiProviderError('unavailable', response.status === 429 || response.status >= 500, retryAfter(response.headers.get('retry-after')));
+        throw new AiProviderError('unavailable', response.status === 429 || response.status >= 500, retryAfter(response.headers.get('retry-after')), undefined, undefined, response.status);
       }
       const raw = object(await readJson(response));
       const metadata = object(raw.usageMetadata);

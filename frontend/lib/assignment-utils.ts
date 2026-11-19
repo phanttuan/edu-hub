@@ -54,7 +54,7 @@ export function timeRemainingLabel(dueAt: string, submission: SubmissionDto | nu
 
 export type SubmissionStateTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
 
-/** Nhãn trạng thái nộp bài hiển thị cho sinh viên và giáo viên */
+/** Nhãn trạng thái nộp bài hiển thị cho học viên và giáo viên */
 export function submissionStateLabel(
   submission: Pick<SubmissionDto, 'status' | 'isLate'> | null | undefined,
   window?: Pick<SubmissionWindowDto, 'isPastDue'> | null,

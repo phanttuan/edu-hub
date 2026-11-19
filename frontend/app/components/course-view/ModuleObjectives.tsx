@@ -98,9 +98,14 @@ export default function ModuleObjectives({
           initial={objectives}
           onClose={() => setOpen(false)}
           onSaved={async () => {
-            setOpen(false);
-            notify("Đã lưu mục tiêu học tập");
-            await onSaved();
+            // Tải lại nội dung khóa học TRƯỚC khi đóng: nếu đóng trước, mở lại ngay sẽ nhận danh sách cũ
+            // và lần lưu sau âm thầm xóa mục tiêu vừa thêm
+            try {
+              await onSaved();
+            } finally {
+              setOpen(false);
+              notify("Đã lưu mục tiêu học tập");
+            }
           }}
         />
       )}
@@ -339,9 +344,10 @@ function ObjectivesEditor({
                 const rowError = showErrors ? rowErrors[index] : "";
                 return (
                   <li key={d.key}>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                     <span className="w-5 shrink-0 text-right text-[13px] font-semibold tabular-nums text-slate-400">{index + 1}.</span>
                       <textarea
+                        style={{ flexBasis: "calc(100% - 28px)" }}
                         aria-label={`Nội dung mục tiêu ${index + 1}`}
                         value={d.content}
                         onChange={(e) => update(d.key, { content: e.target.value })}
@@ -401,7 +407,7 @@ function ObjectivesEditor({
       <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-4">
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           disabled={saving}
           className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
         >

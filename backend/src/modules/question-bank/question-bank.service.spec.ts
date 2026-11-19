@@ -306,6 +306,8 @@ describe('QuestionBankService', () => {
         where: { id: 5n },
         data: { questionSnapshot: { content: 'Câu hỏi mẫu?', explanation: 'Mới' } },
       });
+      // Đề nháp và câu trong ngân hàng được ghi trong cùng một giao dịch
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
     it('gắn / đổi / bỏ mục tiêu học tập tại chỗ, chỉ nhận mục tiêu thuộc khóa học của giáo viên', async () => {
@@ -541,6 +543,41 @@ describe('QuestionBankService', () => {
         },
       });
       expect(result).toMatchObject({ id: '901', version: 2, usageCount: 1 });
+    });
+
+    it('làm mới snapshot đề nháp nhưng giữ nhãn kỹ năng giáo viên đã duyệt cho câu trong đề', async () => {
+      prisma.questionBank.findFirst.mockResolvedValue({ ...baseQuestion, _count: { quizQuestions: 2 } });
+      prisma.questionBank.aggregate.mockResolvedValue({ _max: { version: 1 } });
+      prisma.questionBank.update.mockResolvedValue({ ...baseQuestion, status: QuestionStatus.RETIRED });
+      prisma.questionBank.create.mockResolvedValue({
+        ...baseQuestion,
+        id: 901n,
+        content: 'Nội dung mới',
+        version: 2,
+        choices: [
+          { id: 11n, content: 'Mới A', isCorrect: true, orderIndex: 1 },
+          { id: 12n, content: 'Mới B', isCorrect: false, orderIndex: 2 },
+        ],
+        _count: { quizQuestions: 0 },
+      });
+      const skill = { id: '9', name: 'Mảng' };
+      prisma.quizQuestion.findMany.mockResolvedValue([
+        { id: 5000n, questionSnapshot: { content: 'Cũ', skill } },
+        { id: 5001n, questionSnapshot: { content: 'Cũ' } },
+      ]);
+
+      await service.update(teacherId, questionId, {
+        content: 'Nội dung mới',
+        choices: [
+          { content: 'Mới A', isCorrect: true },
+          { content: 'Mới B', isCorrect: false },
+        ],
+      });
+
+      const [withSkill, withoutSkill] = prisma.quizQuestion.update.mock.calls.map((call) => call[0]);
+      expect(withSkill.data.questionSnapshot).toMatchObject({ content: 'Nội dung mới', skill });
+      expect(withoutSkill.data.questionSnapshot).toMatchObject({ content: 'Nội dung mới' });
+      expect(withoutSkill.data.questionSnapshot).not.toHaveProperty('skill');
     });
 
     it('sửa câu đã dùng kèm đổi bộ → version mới mang setId mới', async () => {

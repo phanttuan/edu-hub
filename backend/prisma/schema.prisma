@@ -94,7 +94,7 @@ enum QuestionStatus {
   RETIRED
 }
 
-/// Cách tính điểm vào sổ khi sinh viên được làm nhiều lượt
+/// Cách tính điểm vào sổ khi học viên được làm nhiều lượt
 enum AttemptGradingMethod {
   HIGHEST
   LATEST

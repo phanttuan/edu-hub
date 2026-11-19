@@ -1,4 +1,5 @@
 import type { AiOperation } from '../../ai/ai.types.js';
+import { LEARNER_TERM_RULE } from '../../ai/ai-text.js';
 
 export type GenerationMode = 'SINGLE' | 'MULTIPLE' | 'MIXED';
 
@@ -20,7 +21,8 @@ export const GENERATE_MAX = 20;
  */
 export const GENERATE_BATCH_MAX = 10;
 /** Thời gian dành cho một model theo số câu của lượt: mỗi câu vượt quá 5 câu đầu được thêm 1,5 giây, tối đa 20 giây */
-export const generationBudgetMs = (count: number) => Math.min(20_000, 8_000 + Math.max(0, count - 5) * 1_500);
+/** ~110 token/câu, model trả ~50–100 token/giây: 10 câu thường mất 11–23 giây */
+export const generationBudgetMs = (count: number) => Math.min(35_000, 10_000 + count * 2_000);
 /** Chia số câu yêu cầu thành các lượt gọi AI đều nhau, mỗi lượt không quá GENERATE_BATCH_MAX câu */
 export function generationBatches(count: number): number[] {
   const parts = Math.ceil(count / GENERATE_BATCH_MAX);
@@ -102,7 +104,7 @@ export function generateQuestionsOperation(
   const types = mode === 'MIXED' ? ['SINGLE', 'MULTIPLE'] : [mode];
   return {
     feature: 'AI_1',
-    promptVersion: 'lesson-questions.v1',
+    promptVersion: 'lesson-questions.v2',
     attemptTimeoutMs: generationBudgetMs(count),
     // Đủ đa dạng để các câu không na ná nhau, vẫn bám sát nội dung bài
     temperature: 0.7,
@@ -169,6 +171,7 @@ export function generateQuestionsOperation(
           'Ưu tiên câu hỏi kiểm tra hiểu và vận dụng, không chỉ nhắc lại nguyên văn câu chữ trong bài.',
           'Mỗi câu có phần giải thích ngắn vì sao đáp án đúng, dựa trên nội dung bài.',
           'Không lặp lại các câu đã có trong danh sách existing.',
+          LEARNER_TERM_RULE,
           ...(input.focus
             ? [
                 input.focus === 'FIRST_HALF'

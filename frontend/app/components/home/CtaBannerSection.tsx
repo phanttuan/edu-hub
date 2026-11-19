@@ -26,11 +26,11 @@ export default function CtaBannerSection() {
         <div className="absolute inset-0 bg-radial from-white/75 via-white/25 to-transparent pointer-events-none" />
       </div>
 
-      {/* 2. Content Container - Cân đối theo bố cục ảnh mẫu: Sinh viên bên trái, nội dung ở giữa, chữ viết tay bên phải */}
+      {/* 2. Content Container - Cân đối theo bố cục ảnh mẫu: Học viên bên trái, nội dung ở giữa, chữ viết tay bên phải */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 w-full relative z-10 py-10 sm:py-12 lg:py-14">
         <div className="flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-4">
           
-          {/* Spacer cột trái (để lộ rõ hình nhân vật sinh viên đeo balo trong ảnh nền) */}
+          {/* Spacer cột trái (để lộ rõ hình nhân vật học viên đeo balo trong ảnh nền) */}
           <div className="hidden lg:block lg:w-[280px] xl:w-[320px] shrink-0 pointer-events-none" />
 
           {/* Cột giữa: Tiêu đề, mô tả và 2 nút hành động (Đã bỏ badge bo góc phía trên theo yêu cầu) */}

@@ -42,7 +42,7 @@ interface QuizAttemptResultProps {
   backHref: string;
 }
 
-/** Kết quả một lượt: sinh viên xem lại bài của mình; giáo viên xem bài của sinh viên (luôn thấy đáp án đúng) */
+/** Kết quả một lượt: học viên xem lại bài của mình; giáo viên xem bài của học viên (luôn thấy đáp án đúng) */
 export default function QuizAttemptResult({ courseId, quizId, attemptId, role, backHref }: QuizAttemptResultProps) {
   const coursePath = coursePathOf(role, courseId);
   const quizPath = `${coursePath}/quizzes/${quizId}`;
@@ -67,7 +67,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
       window.setTimeout(scroll, 50);
     } else scroll();
   };
-  // Sinh viên: cửa sổ làm bài để hiện nút "Làm lại" ngay trên trang kết quả khi còn lượt
+  // Học viên: cửa sổ làm bài để hiện nút "Làm lại" ngay trên trang kết quả khi còn lượt
   const [window_, setWindow] = useState<AttemptWindowDto | null>(null);
   const [maxAttempts, setMaxAttempts] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
@@ -170,8 +170,8 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                   </p>
                   <p className="mt-1 max-w-md text-[13.5px] text-slate-500">
                     {result.answersPending
-                      ? "Bạn vẫn còn lượt làm bài, nên lúc này chỉ hiển thị điểm số và số câu đúng. Đáp án và chi tiết từng câu sẽ mở khi bạn dùng hết số lượt hoặc khi đề đóng."
-                      : "Giáo viên không cho xem lại đáp án của đề này, nên chỉ hiển thị điểm số và số câu đúng. Câu hỏi và lựa chọn bạn đã chọn không được hiển thị."}
+                      ? "Đáp án và lời giải sẽ mở khi bạn dùng hết số lượt hoặc khi đề đóng."
+                      : "Giáo viên không cho xem lại đáp án của đề này."}
                   </p>
                 </div>
               )}
@@ -353,7 +353,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                 )}
               </Card>
               {result.student && (
-                <Card title="Sinh viên" icon={CheckSquare}>
+                <Card title="Học viên" icon={CheckSquare}>
                   <div className="flex items-center gap-3 px-5 py-4">
                     {/* eslint-disable-next-line @next/next/no-img-element -- avatar từ Cloudinary / ảnh tĩnh */}
                     <img src={result.student.avatarUrl || "/images/student.webp"} alt="" className="h-10 w-10 rounded-full object-cover ring-1 ring-slate-200" />

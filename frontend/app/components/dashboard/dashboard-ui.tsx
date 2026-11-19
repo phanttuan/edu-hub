@@ -15,7 +15,7 @@ import type { DashboardActivityKind, DashboardEvent } from "@/lib/api/dashboard-
 import { eventTimeLabel } from "@/lib/dashboard/use-dashboard";
 
 /**
- * Bộ thành phần dùng chung cho trang tổng quan của cả 3 vai trò (sinh viên / giáo viên / quản trị):
+ * Bộ thành phần dùng chung cho trang tổng quan của cả 3 vai trò (học viên / giáo viên / quản trị):
  * cùng một kiểu thẻ số liệu, khung khối, dòng danh sách và trạng thái tải / lỗi / trống,
  * để ba trang nhìn như một sản phẩm.
  */

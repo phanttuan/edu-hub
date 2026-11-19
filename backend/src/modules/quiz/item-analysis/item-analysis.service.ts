@@ -3,7 +3,8 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AttemptStatus } from '../../../generated/prisma/enums.js';
 import { AiService } from '../../ai/ai.service.js';
-import { ADVICE_MAX_QUESTIONS, itemAdviceOperation } from './item-advice.operation.js';
+import { assertCourseWritable } from '../../../common/utils/course-writable.js';
+import { ADVICE_MAX_QUESTIONS, ADVICE_PROMPT_VERSION, itemAdviceOperation } from './item-advice.operation.js';
 import {
   analyzeItems,
   MIN_ATTEMPTS_FOR_DISCRIMINATION,
@@ -53,7 +54,8 @@ function toQuestion(row: { id: bigint; orderIndex: number; questionSnapshot: unk
 /** Dấu vân tay số liệu: số liệu đổi (có thêm lượt làm, đề đổi câu) thì lời khuyên cũ được đánh dấu là cũ */
 function statsHash(stats: ItemStat[], attempts: number) {
   const basis = stats.map((s) => [s.quizQuestionId, s.answered, s.correct, s.discrimination, s.choices.map((c) => [c.id, c.count])]);
-  return createHash('sha256').update(JSON.stringify([attempts, basis])).digest('hex');
+  // Kèm phiên bản lời nhắc: cải tiến cách AI viết lời khuyên thì lời khuyên cũ được báo là cần cập nhật
+  return createHash('sha256').update(JSON.stringify([ADVICE_PROMPT_VERSION, attempts, basis])).digest('hex');
 }
 
 /**
@@ -85,7 +87,11 @@ export class ItemAnalysisService {
     // Lượt đầu tiên đã nộp của mỗi học viên (sắp theo học viên rồi số lượt → distinct lấy lượt nhỏ nhất)
     const attempts = await this.prisma.quizAttempt.findMany({
       // Lượt nộp được chấm ngay trong cùng giao dịch nên lượt đã hoàn tất luôn ở trạng thái GRADED
-      where: { quizId, status: AttemptStatus.GRADED },
+      where: {
+        quizId,
+        status: AttemptStatus.GRADED,
+        student: { enrollments: { some: { courseId, status: 'ACTIVE' } } },
+      },
       orderBy: [{ studentId: 'asc' }, { attemptNumber: 'asc' }],
       distinct: ['studentId'],
       select: {
@@ -162,6 +168,8 @@ export class ItemAnalysisService {
   }
 
   private async adviseOnce(courseId: bigint, quizId: bigint, userId: bigint) {
+    // Khóa đã lưu trữ chỉ xem được số liệu, không xin thêm lời khuyên (không tốn lượt AI, không ghi dữ liệu)
+    await assertCourseWritable(this.prisma, courseId);
     const { quiz, firstAttempts, sufficient, stats } = await this.compute(courseId, quizId);
     if (!sufficient) {
       throw new BadRequestException(

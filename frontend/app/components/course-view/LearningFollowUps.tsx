@@ -18,6 +18,8 @@ export interface LearningFinding {
   evidenceIds: string[];
   members: { id: string; value: number }[];
   criterion: { kind: "score" | "skill" | "submission"; threshold: number };
+  /** Phần lớn học viên có dữ liệu cùng gặp → xử lý ở cấp lớp, không tính vào "Cần hỗ trợ" */
+  classWide?: boolean;
 }
 
 type Group = {
@@ -166,19 +168,25 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                 <div className="flex items-start gap-3">
                   <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-50 font-semibold text-blue-800">{index + 1}</span>
                   <div className="min-w-0">
-                    <h4 className="leading-snug font-bold text-slate-950">{finding.title}</h4>
+                    <h4 className="flex flex-wrap items-center gap-2 leading-snug font-bold text-slate-950">
+                      {finding.title}
+                      {finding.classWide && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Cả lớp</span>}
+                    </h4>
                     <p className="mt-1 text-xs text-slate-600">
                       {finding.affected}/{finding.eligible} học viên · {finding.assessments} hoạt động
                       {finding.repeated > 0 && ` · ${finding.repeated} gặp lại vấn đề`}
                     </p>
+                    {finding.classWide && <p className="mt-1 text-xs text-slate-600">
+                      Gần cả lớp cùng gặp, nên xử lý chung cho lớp (giảng lại, xem lại câu hỏi và đáp án); không tính vào số học viên cần hỗ trợ riêng.
+                    </p>}
                     {scoreBasis.length > 0 && <ul aria-label="Nguồn điểm" className="mt-2 flex flex-wrap gap-1.5">
                       {scoreBasis.map((label) => <li key={label} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{label}</li>)}
                     </ul>}
                   </div>
                 </div>
-                {suggestion && <div className="space-y-1.5 rounded-lg border border-indigo-100 bg-indigo-50/40 px-3 py-3 text-slate-800">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900">
-                    <Sparkles size={15} aria-hidden="true" /> AI gợi ý
+                {suggestion && <div className="space-y-1.5 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-3 text-slate-800">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                    <Sparkles size={15} aria-hidden="true" className="text-[#0f6cbf]" /> AI gợi ý
                   </p>
                   <p className="leading-relaxed"><LearningAiText text={suggestion.action} modules={modules} /></p>
                 </div>}
@@ -297,6 +305,11 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                       {options.length > 0 && <select aria-label="Chọn bài kiểm tra lại" className={`${input} max-w-full`}
                         value={group.quizId ?? ""} disabled={busy} onChange={(event) => {
                           const selectedQuiz = event.target.value;
+                          const hasResults = group.quizId && group.members.some(({ status }) => status !== "MISSING");
+                          if (hasResults && !window.confirm("Nhóm đã có kết quả với đề hiện tại. Đổi sang đề khác thì kết quả được tính lại theo đề mới. Tiếp tục?")) {
+                            event.target.value = group.quizId ?? "";
+                            return;
+                          }
                           if (selectedQuiz) void run(async () => {
                             await request(courseId, `follow-ups/${group.id}/quiz`, "PUT", { quizId: selectedQuiz });
                             await refresh();

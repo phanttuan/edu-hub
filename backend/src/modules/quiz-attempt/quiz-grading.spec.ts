@@ -73,7 +73,7 @@ describe('snapshot helpers', () => {
     expect(out.choices.every((c) => !('isCorrect' in c))).toBe(true);
     expect(JSON.stringify(out)).not.toContain('isCorrect');
   });
-  it('lời giải thích đi theo snapshot nhưng không bao giờ tới sinh viên đang làm bài', () => {
+  it('lời giải thích đi theo snapshot nhưng không bao giờ tới học viên đang làm bài', () => {
     const parsed = parseSnapshot({ ...single, explanation: 'Vì A là đáp án đúng theo bài học.' });
     expect(parsed.explanation).toBe('Vì A là đáp án đúng theo bài học.');
     expect(toStudentSnapshot(parsed)).not.toHaveProperty('explanation');

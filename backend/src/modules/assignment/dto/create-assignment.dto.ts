@@ -15,17 +15,17 @@ import { Transform } from 'class-transformer';
 import { ASSIGNMENT_DESCRIPTION_MAX_LENGTH } from '../../../common/constants/feedback.js';
 
 export class CreateAssignmentDto {
-  /** Cho phép sinh viên nộp sau hạn (bài nộp được đánh dấu "Nộp trễ") */
+  /** Cho phép học viên nộp sau hạn (bài nộp được đánh dấu "Nộp trễ") */
   @IsOptional()
   @IsBoolean({ message: 'Tùy chọn cho phép nộp trễ phải là true/false' })
   allowLateSubmission?: boolean;
 
-  /** Cho phép sinh viên trả lời bằng trình soạn thảo (bài làm văn bản) */
+  /** Cho phép học viên trả lời bằng trình soạn thảo (bài làm văn bản) */
   @IsOptional()
   @IsBoolean({ message: 'Tùy chọn bài làm văn bản phải là true/false' })
   allowTextSubmission?: boolean;
 
-  /** Cho phép sinh viên đính kèm tệp */
+  /** Cho phép học viên đính kèm tệp */
   @IsOptional()
   @IsBoolean({ message: 'Tùy chọn đính kèm tệp phải là true/false' })
   allowFileSubmission?: boolean;

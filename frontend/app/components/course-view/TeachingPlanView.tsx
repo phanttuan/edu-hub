@@ -10,6 +10,7 @@ import {
   Clock3,
   GripVertical,
   Layers3,
+  Loader2,
   Plus,
   Route,
   Sparkles,
@@ -117,6 +118,25 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
   /** Ngày bắt đầu tuần 1 do giáo viên chọn (khóa học đã có ngày bắt đầu thì dùng ngày đó) */
   const [provenance, setProvenance] = useState<TeachingPlanProvenance>();
   const [busy, setBusy] = useState(false);
+  /** Đang chờ AI gợi ý (khác với đang áp dụng / tải tệp) — để hiện trạng thái chờ ngay tại nút AI */
+  const [aiWaiting, setAiWaiting] = useState(false);
+  const [aiSlow, setAiSlow] = useState(false);
+  useEffect(() => {
+    if (!(aiWaiting && busy)) return;
+    const timer = window.setTimeout(() => setAiSlow(true), 7000);
+    return () => {
+      window.clearTimeout(timer);
+      setAiSlow(false);
+    };
+  }, [aiWaiting, busy]);
+  const suggestWithAi = async (refresh = false) => {
+    setAiWaiting(true);
+    try {
+      await propose(true, refresh);
+    } finally {
+      setAiWaiting(false);
+    }
+  };
   const inFlight = useRef(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -337,7 +357,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       );
     } catch (err) {
       if (alive.current)
-        setError(`${message(err)} Bạn vẫn có thể lập thủ công.`);
+        setError(`${message(err)} Bạn vẫn có thể bấm “Tự lên khung” để lập thủ công.`);
     } finally {
       inFlight.current = false;
       if (alive.current) setBusy(false);
@@ -474,7 +494,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       course={course}
       courseId={courseId}
       role="TEACHER"
-      backHref="/teacher/content"
+      backHref="/teacher/content/courses"
       beforeNavigate={leave}
     >
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-4 sm:px-6 lg:px-8">
@@ -515,7 +535,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
             ? "Xem lại kế hoạch đã áp dụng và mở từng mục để xem nội dung hiện tại."
             : "Dán đề cương để AI gợi ý khung khóa học, hoặc tự lên khung. Mọi thứ đều chỉnh được trước khi áp dụng."}
         </p>
-        {error && (
+        {error && (!modules.length || !!plan) && (
           <p
             role="alert"
             className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
@@ -533,7 +553,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
             Tải lại
           </button>
         )}
-        {busy && (
+        {busy && !aiWaiting && !modules.length && (
           <p role="status" className="text-sm text-[#0f6cbf]">
             Đang xử lý, vui lòng chờ…
           </p>
@@ -571,6 +591,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
+                readOnly={modules.length > 0}
+                title={modules.length > 0 ? "Thêm hoặc xóa chủ đề ngay trong bản xem trước" : undefined}
                 value={
                   Number.isFinite(input.moduleCount) ? input.moduleCount : ""
                 }
@@ -608,7 +630,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 required
                 rows={4}
                 maxLength={2000}
-                placeholder="Học xong, sinh viên làm được gì? Ví dụ: giải thích TCP/IP, cấu hình mạng LAN và phân tích lỗi kết nối."
+                placeholder="Học xong, học viên làm được gì? Ví dụ: giải thích TCP/IP, cấu hình mạng LAN và phân tích lỗi kết nối."
                 value={input.learningObjectives}
                 onChange={(e) =>
                   changeInput({ learningObjectives: e.target.value })
@@ -652,22 +674,19 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               </span>
             </label>
             <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-5 sm:col-span-2">
-              <button className={primary} onClick={() => void propose(true)}>
-                <Sparkles className="h-4 w-4" />
-                Gợi ý bằng AI
+              <button className={primary} disabled={busy} onClick={() => void suggestWithAi(modules.length > 0)}>
+                {aiWaiting && busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {aiWaiting && busy ? "Đang gợi ý…" : modules.length > 0 ? "Gợi ý lại bằng AI" : "Gợi ý bằng AI"}
               </button>
-              {modules.length > 0 && (
-                <button
-                  className={button}
-                  onClick={() => void propose(true, true)}
-                >
-                  Tạo gợi ý mới
-                </button>
-              )}
-              <button className={button} onClick={() => void propose(false)}>
+              <button className={button} disabled={busy} onClick={() => void propose(false)}>
                 <Plus className="h-4 w-4" />
                 Tự lên khung
               </button>
+              {aiWaiting && busy && (
+                <p role="status" className="basis-full text-sm text-slate-600">
+                  {aiSlow ? "Hơi lâu hơn thường lệ, vui lòng chờ thêm chút…" : "AI đang đọc đề cương và lập khung khóa học…"}
+                </p>
+              )}
             </div>
           </fieldset>
         )}
@@ -1023,7 +1042,22 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                 </label>
                                 <button
                                   className={button}
-                                  onClick={() => {
+                                  disabled={locked}
+                                  onClick={async () => {
+                                    const staged = files[item.clientKey] ?? [];
+                                    const hasWork =
+                                      staged.length > 0 ||
+                                      !!item.content?.replace(/<[^>]*>/g, "").trim() ||
+                                      !!item.externalUrl?.trim();
+                                    if (
+                                      hasWork &&
+                                      !(await confirm({
+                                        title: "Xóa mục này?",
+                                        message: `Mục “${item.title || "chưa có tiêu đề"}” và nội dung, tệp đã tải của mục sẽ bị bỏ khỏi bản xem trước.`,
+                                        tone: "warning",
+                                      }))
+                                    )
+                                      return;
                                     edit(
                                       modules.map((v, i) =>
                                         i === mi
@@ -1038,6 +1072,15 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                           : v,
                                       ),
                                     );
+                                    if (staged.length) {
+                                      setFiles((all) => {
+                                        const next = { ...all };
+                                        delete next[item.clientKey];
+                                        return next;
+                                      });
+                                      // Tệp chờ không còn dùng → gỡ ngay (máy chủ cũng tự dọn sau 24 giờ nếu lỗi)
+                                      void Promise.allSettled(staged.map((file) => deletePlanFile(courseId, file.token)));
+                                    }
                                   }}
                                 >
                                   Xóa mục
@@ -1140,7 +1183,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                     {error}
                   </p>
                 )}
-                {busy && (
+                {busy && !aiWaiting && (
                   <p role="status" className="text-sm text-[#0f6cbf]">
                     Đang xử lý, vui lòng chờ…
                   </p>
@@ -1251,7 +1294,7 @@ function PlanItemEditor({
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4">
           <h2 id="plan-item-title" className="text-lg font-bold">
-            Hoàn thiện {kinds[item.kind].toLowerCase()}
+            Hoàn thiện {item.kind === "QUIZ" ? "bài kiểm tra" : kinds[item.kind].toLowerCase()}
           </h2>
           <button
             className={button}
@@ -1457,8 +1500,8 @@ function PlanItemEditor({
                       Tính điểm vào sổ
                     </label>
                     <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-                      Đề kiểm tra chưa có câu hỏi sẽ được tạo nháp. Giáo viên
-                      thêm câu hỏi và xuất bản tại khóa học.
+                      Đề kiểm tra được tạo ở dạng nháp. Thêm câu hỏi và xuất
+                      bản đề ngay tại trang khóa học sau khi áp dụng.
                     </p>
                   </>
                 )}
@@ -1482,7 +1525,7 @@ function PlanItemEditor({
             </label>
             {item.status === "PUBLISHED" && (
               <p className="text-sm text-amber-800">
-                Nội dung sẽ hiển thị cho sinh viên và gửi thông báo sau khi áp
+                Nội dung sẽ hiển thị cho học viên và gửi thông báo sau khi áp
                 dụng. Bài tập vẫn tuân theo thời gian mở đã chọn.
               </p>
             )}

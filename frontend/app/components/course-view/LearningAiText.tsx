@@ -46,7 +46,7 @@ export default function LearningAiText({ text, modules }: { text: string; module
         </a>
       ) : part);
     } else {
-      parts.push(<strong key={index} className="whitespace-nowrap rounded bg-indigo-50 px-1 font-semibold text-indigo-900 tabular-nums">
+      parts.push(<strong key={index} className="whitespace-nowrap rounded bg-blue-50 px-1 font-semibold text-slate-900 tabular-nums">
         {part}
       </strong>);
     }

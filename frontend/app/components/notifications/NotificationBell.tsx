@@ -28,7 +28,7 @@ const LIVE_POPUP_MS = 6000;
 const MAX_LIVE_POPUPS = 3;
 
 /**
- * Chuông thông báo trên header (mọi trang của giáo viên / sinh viên):
+ * Chuông thông báo trên header (mọi trang của giáo viên / học viên):
  * - Huy hiệu số chưa đọc cập nhật realtime.
  * - Dropdown kiểu Facebook: tab Tất cả / Chưa đọc, đánh dấu tất cả đã đọc, bấm để tới nội dung gốc.
  * - Thông báo mới tới khi đang mở trang → hiện popup nhỏ ở góc dưới bên trái.

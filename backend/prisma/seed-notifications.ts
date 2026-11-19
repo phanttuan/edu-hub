@@ -1,5 +1,5 @@
 /**
- * Dữ liệu mẫu cho CH-146 (thông báo): thông báo lớp + thông báo của sinh viên, sinh ra từ chính dữ liệu môn học mẫu
+ * Dữ liệu mẫu cho CH-146 (thông báo): thông báo lớp + thông báo của học viên, sinh ra từ chính dữ liệu môn học mẫu
  * (bài tập, đề kiểm tra, học liệu, sự kiện, điểm) bằng đúng hàm soạn nội dung / khóa chống trùng của hệ thống thật.
  * Gọi sau khi seed xong các môn học (seed.ts). Thông báo / thông báo lớp có FK cascade theo khóa học
  * nên chạy lại seed (xóa môn mẫu) sẽ tự dọn bản cũ.
@@ -49,15 +49,15 @@ const SEED_ANNOUNCEMENTS: Record<string, { title: string; content: string; hours
     // đường link dài liền mạch, nhiều đoạn + danh sách + emoji
     {
       title:
-        'THÔNG BÁO QUAN TRỌNG: Điều chỉnh lịch học, lịch kiểm tra giữa kỳ và hạn nộp bài tập lớn của học phần do trùng lịch Hội thao sinh viên toàn Trường năm học 2026-2027',
+        'THÔNG BÁO QUAN TRỌNG: Điều chỉnh lịch học, lịch kiểm tra giữa kỳ và hạn nộp bài tập lớn của học phần do trùng lịch Hội thao học viên toàn Trường năm học 2026-2027',
       content:
         '<p>Chào các bạn 👋,</p>' +
-        '<p>Do Trường tổ chức <b>Hội thao sinh viên</b> từ ngày 16/11 đến hết ngày 22/11, lớp mình điều chỉnh lịch như sau:</p>' +
+        '<p>Do Trường tổ chức <b>Hội thao học viên</b> từ ngày 16/11 đến hết ngày 22/11, lớp mình điều chỉnh lịch như sau:</p>' +
         '<ul><li>Buổi học thứ Ba (17/11) chuyển sang <b>học trực tuyến qua Google Meet</b>, link đặt trong mục Chung.</li>' +
         '<li>Bài kiểm tra giữa kỳ dời sang <b>thứ Năm 26/11</b>, thời gian làm bài và hình thức giữ nguyên.</li>' +
         '<li>Hạn nộp Bài tập lớn số 2 gia hạn thêm <b>5 ngày</b>; các nhóm đã nộp có thể nộp lại bản cập nhật.</li></ul>' +
         '<p>Tài liệu ôn tập đã tải lên thư mục chung: https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_tai-lieu-on-tap-giua-ky-lap-trinh-web-nang-cao-hk1-2026-2027</p>' +
-        '<p>Bạn nào tham gia đội tuyển thi đấu cần xin phép vắng thì gửi email cho thầy kèm giấy xác nhận của Đoàn trường trước thứ Hai tuần sau để thầy sắp xếp bài kiểm tra bù. Mọi thắc mắc về điểm quá trình, các bạn nhắn trực tiếp trên hệ thống hoặc gặp thầy vào giờ tiếp sinh viên chiều thứ Tư tại phòng giảng viên.</p>',
+        '<p>Bạn nào tham gia đội tuyển thi đấu cần xin phép vắng thì gửi email cho thầy kèm giấy xác nhận của Đoàn trường trước thứ Hai tuần sau để thầy sắp xếp bài kiểm tra bù. Mọi thắc mắc về điểm quá trình, các bạn nhắn trực tiếp trên hệ thống hoặc gặp thầy vào giờ tiếp học viên chiều thứ Tư tại phòng giảng viên.</p>',
       hoursAgo: 0.5,
     },
     {
@@ -110,7 +110,7 @@ export async function seedNotifications(prisma: PrismaClient, courseCodes: strin
   let announcementCount = 0;
 
   for (const course of courses) {
-    // Cả sinh viên đã bị xóa khỏi lớp (REMOVED) cũng từng nhận thông báo → minh họa "Nội dung không còn khả dụng"
+    // Cả học viên đã bị xóa khỏi lớp (REMOVED) cũng từng nhận thông báo → minh họa "Nội dung không còn khả dụng"
     const students = course.enrollments.map((e) => e.studentId);
     if (students.length === 0) continue;
 
@@ -173,7 +173,7 @@ export async function seedNotifications(prisma: PrismaClient, courseCodes: strin
       forAll(NotificationMessages.courseEventCreated(e), twoDaysBefore.getTime() <= Date.now() ? twoDaysBefore : ago(8 * HOUR));
     }
 
-    // ---- Thông báo lớp (tạo bản ghi + thông báo cho sinh viên) ----
+    // ---- Thông báo lớp (tạo bản ghi + thông báo cho học viên) ----
     for (const a of SEED_ANNOUNCEMENTS[course.courseCode] ?? []) {
       const createdAt = ago(a.hoursAgo * HOUR);
       const content = sanitizeRichHtml(a.content);
@@ -202,7 +202,7 @@ export async function seedNotifications(prisma: PrismaClient, courseCodes: strin
       );
     }
 
-    // ---- Điểm giáo viên chấm / nhập tay: gửi riêng từng sinh viên, khóa theo bản ghi lịch sử điểm mới nhất ----
+    // ---- Điểm giáo viên chấm / nhập tay: gửi riêng từng học viên, khóa theo bản ghi lịch sử điểm mới nhất ----
     const grades = await prisma.grade.findMany({
       where: { gradingMethod: GradingMethod.MANUAL, gradeItem: { courseId: course.id } },
       select: {

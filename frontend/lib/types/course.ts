@@ -67,7 +67,7 @@ export interface CourseMemberDto {
 export interface CourseMembersResponse {
   owner: CourseMemberDto | null;
   students: CourseMemberDto[];
-  /** Sinh viên đã bị gỡ — chỉ trả cho chủ khóa học / admin để khôi phục */
+  /** Học viên đã bị gỡ — chỉ trả cho chủ khóa học / admin để khôi phục */
   removedStudents?: CourseMemberDto[];
 }
 
@@ -125,7 +125,7 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
   const coverGradient = gradients[hash % gradients.length];
   const coverEmoji = emojis[hash % emojis.length];
 
-  // CLOSED chỉ ngừng nhận sinh viên mới, vẫn học bình thường — chỉ ARCHIVED mới là "đã kết thúc"
+  // CLOSED chỉ ngừng nhận học viên mới, vẫn học bình thường — chỉ ARCHIVED mới là "đã kết thúc"
   const status: StudentClassStatus = dto.status === 'ARCHIVED' ? 'finished' : 'studying';
 
   return {

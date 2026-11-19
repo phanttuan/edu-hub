@@ -17,6 +17,8 @@ export function teachingPlanOperation(
     feature: 'GV_1',
     promptVersion: 'course-structure.v3',
     temperature: 0.5,
+    // Khung 6 chủ đề ~1.000 token, đo được 11–25 giây
+    attemptTimeoutMs: 35_000,
     // Nested size bounds can exceed Gemini's schema compiler limits; validate them locally.
     outputSchema: {
       type: 'object',

@@ -55,7 +55,7 @@ export class LessonResourceController {
   constructor(private readonly resourceService: ResourceService) {}
 
   /**
-   * Lấy danh sách tài liệu của bài học (đã lọc theo quyền sinh viên / giáo viên)
+   * Lấy danh sách tài liệu của bài học (đã lọc theo quyền học viên / giáo viên)
    */
   @Get(':lessonId/resources')
   async getLessonResources(

@@ -20,14 +20,14 @@ export default function TeacherTopbar({
   searchQuery,
   onSearchChange,
   onMenu,
-  placeholder = "Tìm kiếm khóa học, bài học, sinh viên...",
+  placeholder = "Tìm kiếm khóa học, bài học, học viên...",
   menuItems = DEFAULT_MENU,
   showLogo = false,
   logoHref = "/",
   actionRight,
 }: {
   profile: TeacherProfile;
-  /** Vai trò người xem — quyết định đường dẫn khi bấm thông báo (topbar dùng chung giáo viên / sinh viên) */
+  /** Vai trò người xem — quyết định đường dẫn khi bấm thông báo (topbar dùng chung giáo viên / học viên) */
   audience?: NotificationAudience;
   searchQuery: string;
   onSearchChange: (v: string) => void;

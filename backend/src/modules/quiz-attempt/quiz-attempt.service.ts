@@ -85,7 +85,7 @@ const studentSelect = { id: true, fullName: true, email: true, avatarUrl: true }
 const fmt = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? null : d.toFixed(2));
 
 /**
- * Lượt làm bài trắc nghiệm của sinh viên: bắt đầu (snapshot đề), lưu nháp từng câu, nộp + chấm tự động,
+ * Lượt làm bài trắc nghiệm của học viên: bắt đầu (snapshot đề), lưu nháp từng câu, nộp + chấm tự động,
  * xem kết quả; giáo viên xem bảng lượt làm bài. Mọi kiểm tra thời hạn và đáp án đúng đều ở máy chủ.
  */
 @Injectable()
@@ -184,7 +184,7 @@ export class QuizAttemptService {
   }
 
   /**
-   * Sinh viên được xem đáp án khi đề cho phép VÀ không còn làm lại được nữa: đã dùng hết số lượt, hoặc đề đã
+   * Học viên được xem đáp án khi đề cho phép VÀ không còn làm lại được nữa: đã dùng hết số lượt, hoặc đề đã
    * đóng / quá hạn / khóa học đã lưu trữ. Còn lượt làm mà lộ đáp án thì lượt sau chỉ là chép lại đáp án.
    * 'PENDING' = đề cho xem nhưng phải chờ tới khi hết lượt / đề đóng.
    */
@@ -231,9 +231,9 @@ export class QuizAttemptService {
       correctCount: questions.filter((q) => q.isCorrect).length,
       questionCount: questions.length,
       answersRevealed: revealAnswers,
-      // Đề cho xem đáp án nhưng sinh viên còn lượt làm → hiện sau lượt cuối hoặc khi đề đóng
+      // Đề cho xem đáp án nhưng học viên còn lượt làm → hiện sau lượt cuối hoặc khi đề đóng
       answersPending: visibility === 'PENDING',
-      // Giáo viên không cho xem đáp án → sinh viên chỉ nhận điểm; câu hỏi và lựa chọn không rời khỏi máy chủ
+      // Giáo viên không cho xem đáp án → học viên chỉ nhận điểm; câu hỏi và lựa chọn không rời khỏi máy chủ
       questions: revealAnswers ? questions : [],
     };
   }
@@ -275,7 +275,7 @@ export class QuizAttemptService {
     });
   }
 
-  /** Tự nộp lượt đã quá hạn khi sinh viên quay lại / giáo viên mở bảng / job định kỳ (QuizAttemptScheduler) */
+  /** Tự nộp lượt đã quá hạn khi học viên quay lại / giáo viên mở bảng / job định kỳ (QuizAttemptScheduler) */
   private async finalizeIfExpired(quiz: QuizRow, attempt: AttemptRow): Promise<AttemptRow> {
     if (attempt.status !== AttemptStatus.IN_PROGRESS) return attempt;
     const deadline = QuizAttemptService.attemptDeadline(quiz, attempt);
@@ -288,7 +288,7 @@ export class QuizAttemptService {
   }
 
   /**
-   * Sinh viên bị gỡ khỏi khóa học → chốt ngay mọi lượt đang dở của họ trong khóa (chấm với đáp án đã lưu)
+   * Học viên bị gỡ khỏi khóa học → chốt ngay mọi lượt đang dở của họ trong khóa (chấm với đáp án đã lưu)
    * để không còn lượt "treo" vô thời hạn; điểm vẫn được giữ như hồ sơ.
    */
   async finalizeStudentAttempts(courseId: bigint, studentId: bigint) {
@@ -308,7 +308,7 @@ export class QuizAttemptService {
 
   /**
    * Chốt mọi lượt dở của một đề đã quá hạn / đã đóng (gọi khi giáo viên đóng đề và trước khi lập bảng kết quả)
-   * để bảng của giáo viên không hiện "Đang làm" với lượt đã hết giờ mà sinh viên không quay lại.
+   * để bảng của giáo viên không hiện "Đang làm" với lượt đã hết giờ mà học viên không quay lại.
    */
   async finalizeOpenAttempts(quizId: bigint) {
     const quiz = await this.prisma.quiz.findUnique({ where: { id: quizId }, include: quizInclude });
@@ -369,14 +369,14 @@ export class QuizAttemptService {
   }
 
   // ===========================================================================
-  // SINH VIÊN
+  // HỌC VIÊN
   // ===========================================================================
 
   /** Trang đề kiểm tra: các lượt của tôi, cửa sổ làm bài, điểm ghi sổ theo chính sách */
   async getMyAttempts(courseId: bigint, quizId: bigint, studentId: bigint) {
     const quiz = await this.loadQuiz(courseId, quizId);
     if (quiz.status === ActivityStatus.DRAFT) {
-      throw new ForbiddenException('Sinh viên không có quyền xem đề kiểm tra đang ở trạng thái nháp');
+      throw new ForbiddenException('Học viên không có quyền xem đề kiểm tra đang ở trạng thái nháp');
     }
     let attempts = await this.prisma.quizAttempt.findMany({
       where: { quizId, studentId },
@@ -493,8 +493,8 @@ export class QuizAttemptService {
   }
 
   /**
-   * Lưu nháp đáp án (gọi mỗi khi sinh viên đổi lựa chọn).
-   * `answeredAt`: thời điểm sinh viên chọn (đã bù lệch giờ với máy chủ) — trong khoảng gia hạn kỹ thuật
+   * Lưu nháp đáp án (gọi mỗi khi học viên đổi lựa chọn).
+   * `answeredAt`: thời điểm học viên chọn (đã bù lệch giờ với máy chủ) — trong khoảng gia hạn kỹ thuật
    * sau hạn chót chỉ nhận đáp án đã chọn trước hạn; không bao giờ tin giá trị lớn hơn giờ máy chủ.
    */
   async saveAnswers(
@@ -569,7 +569,7 @@ export class QuizAttemptService {
     return this.formatResult(quiz, graded, await this.answerVisibility(quiz, studentId));
   }
 
-  /** Kết quả một lượt — sinh viên (chủ lượt) hoặc giáo viên phụ trách / admin (luôn thấy đáp án) */
+  /** Kết quả một lượt — học viên (chủ lượt) hoặc giáo viên phụ trách / admin (luôn thấy đáp án) */
   async getResult(courseId: bigint, quizId: bigint, attemptId: bigint, viewer: Viewer) {
     const quiz = await this.loadQuiz(courseId, quizId);
     let attempt = await this.loadAttempt(quizId, attemptId);
@@ -598,7 +598,7 @@ export class QuizAttemptService {
   // GIÁO VIÊN
   // ===========================================================================
 
-  /** Bảng lượt làm bài theo từng sinh viên đang tham gia khóa học */
+  /** Bảng lượt làm bài theo từng học viên đang tham gia khóa học */
   async listForTeacher(courseId: bigint, quizId: bigint) {
     const quiz = await this.loadQuiz(courseId, quizId);
     await this.finalizeOpenAttempts(quizId);
