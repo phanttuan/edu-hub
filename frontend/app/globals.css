@@ -48,6 +48,16 @@ section[id] {
   scrollbar-color: #60a5fa #e4edfb;
 }
 
+/* Bên trong popup / hộp thoại: vẫn cuộn bằng chuột, bàn phím, cảm ứng nhưng ẩn thanh cuộn cho gọn */
+[role="dialog"],
+[role="dialog"] *,
+[role="alertdialog"],
+[role="alertdialog"] *,
+[aria-modal="true"],
+[aria-modal="true"] * {
+  scrollbar-width: none;
+}
+
 .font-handwriting {
   font-family: var(--font-handwriting), "Dancing Script", cursive !important;
 }

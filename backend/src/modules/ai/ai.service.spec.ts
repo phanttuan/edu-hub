@@ -45,6 +45,45 @@ describe('AiService', () => {
     expect(JSON.stringify(s.log.update.mock.calls, (_, v) => typeof v === 'bigint' ? String(v) : v)).not.toContain('source-private');
   });
 
+  it('sends the schema built together with the prompt and the operation temperature', async () => {
+    const s = setup();
+    const dynamic = { type: 'object', properties: { title: { type: 'string', enum: ['Bài học'] } }, required: ['title'] };
+    const request = {
+      ...s.request,
+      operation: { ...operation, temperature: 0.4, render: (input: string) => ({ system: 'Return JSON', user: input, outputSchema: dynamic }) },
+    };
+    await s.service.generateStructured(request);
+    const sent = s.generate.mock.calls[0][0];
+    expect(sent.outputSchema).toBe(dynamic);
+    expect(sent.temperature).toBe(0.4);
+    // Schema không bị gửi lẫn vào phần prompt
+    expect(sent.prompt).toEqual({ system: 'Return JSON', user: 'source-private' });
+  });
+
+  it('rejects an out-of-range temperature before spending quota', async () => {
+    const s = setup();
+    await expect(s.service.generateStructured({ ...s.request, operation: { ...operation, temperature: 3 } })).rejects.toMatchObject({ code: 'AI_INPUT_INVALID' });
+    expect(s.count).not.toHaveBeenCalled();
+  });
+
+  it('reports content blocked by the safety filter without trying other models', async () => {
+    const s = setup(
+      { AI_MODEL: 'first-model', AI_FALLBACK_MODELS: 'second-model' },
+      new MockAiProvider([new AiProviderError('blocked'), success]),
+    );
+    await expect(s.service.generateStructured(s.request)).rejects.toMatchObject({ code: 'AI_CONTENT_BLOCKED' });
+    expect(s.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the user the quota and when it resets', async () => {
+    const s = setup({ AI_RATE_LIMIT: 2, AI_RATE_TTL_MS: 60_000 }, new MockAiProvider([success, success, success]));
+    await s.service.generateStructured(s.request);
+    await s.service.generateStructured(s.request);
+    const error = await s.service.generateStructured(s.request).catch((e) => e);
+    expect(error.code).toBe('AI_RATE_LIMITED');
+    expect(error.message).toMatch(/^Bạn đã dùng hết 2 lượt AI trong 1 phút\. Vui lòng thử lại sau \d+ giây\.$/);
+  });
+
   it.each(['bad json', 'null', '{"title":3}', '{"title":"ok","extra":true}', '```json\n{}\n```'])('rejects invalid output without retry: %s', async (text) => {
     const s = setup({}, new MockAiProvider([{ text }]));
     await expect(s.service.generateStructured(s.request)).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
@@ -187,4 +226,66 @@ describe('AiService', () => {
     expect(s.generate).toHaveBeenCalledTimes(1);
     expect(s.log.update).toHaveBeenCalledTimes(1);
   });
+describe('model fallback chain', () => {
+    const chain = { AI_MODEL: 'strong-model', AI_FALLBACK_MODELS: 'middle-model, light-model' };
+
+    it('switches to the next model immediately when the current one is out of quota', async () => {
+      const s = setup(chain, new MockAiProvider([new AiProviderError('unavailable', true), success]));
+      await expect(s.service.generateStructured(s.request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'middle-model']);
+    });
+
+    it('also moves on after a permanent error (model not available for this key)', async () => {
+      const s = setup(chain, new MockAiProvider([new AiProviderError('unavailable', false), new AiProviderError('unavailable', false), success]));
+      await expect(s.service.generateStructured(s.request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'middle-model', 'light-model']);
+    });
+
+    it('does not fall back on invalid output', async () => {
+      const s = setup(chain, new MockAiProvider([{ text: 'bad json' }, success]));
+      await expect(s.service.generateStructured(s.request)).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+      expect(s.generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails with AI_PROVIDER_UNAVAILABLE when every model in the chain is unavailable', async () => {
+      const s = setup({ ...chain, AI_MAX_RETRIES: 0 }, new MockAiProvider([new AiProviderError('unavailable', false)]));
+      await expect(s.service.generateStructured(s.request)).rejects.toMatchObject({ code: 'AI_PROVIDER_UNAVAILABLE' });
+      expect(s.generate).toHaveBeenCalledTimes(3);
+    });
+
+    it('abandons a model that is slower than its time budget and keeps it aside for later requests', async () => {
+      const s = setup(
+        { AI_MODEL: 'slow-model', AI_FALLBACK_MODELS: 'fast-model', AI_ATTEMPT_TIMEOUT_MS: 50 },
+        new MockAiProvider([{ delayMs: 5_000, response: success }, success, success]),
+      );
+      await expect(s.service.generateStructured(s.request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+      await s.service.generateStructured(s.request);
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['slow-model', 'fast-model', 'fast-model']);
+      expect(s.log.update.mock.calls[0][0].data).toMatchObject({ status: 'SUCCESS', attemptCount: 2 });
+    });
+
+    it('gives the last model the whole remaining time instead of the per-model budget', async () => {
+      const s = setup({ AI_MODEL: 'only-model', AI_ATTEMPT_TIMEOUT_MS: 50 }, new MockAiProvider([{ delayMs: 150, response: success }]));
+      await expect(s.service.generateStructured(s.request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+    });
+
+    it('lets a long-output operation ask for a larger per-model budget instead of being treated as slow', async () => {
+      const s = setup(
+        { AI_MODEL: 'first-model', AI_FALLBACK_MODELS: 'second-model', AI_ATTEMPT_TIMEOUT_MS: 50 },
+        new MockAiProvider([{ delayMs: 200, response: success }, success]),
+      );
+      const request = { ...s.request, operation: { ...s.request.operation, attemptTimeoutMs: 1_000 } };
+      await expect(s.service.generateStructured(request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
+      // Model đầu trả lời sau 200ms: quá ngân sách mặc định 50ms nhưng trong ngân sách thao tác xin → không chuyển model
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['first-model']);
+    });
+
+    it('skips a model that just ran out of quota on the next request', async () => {
+      const s = setup(chain, new MockAiProvider([new AiProviderError('unavailable', true), success, success]));
+      await s.service.generateStructured(s.request);
+      await s.service.generateStructured(s.request);
+      expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['strong-model', 'middle-model', 'middle-model']);
+    });
+  });
+
 });

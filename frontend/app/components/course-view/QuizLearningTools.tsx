@@ -5,7 +5,15 @@ import { apiFetchRaw } from "@/lib/api/http-client";
 import { createQuestionBankQuestion } from "@/lib/api/quiz-api";
 
 export type LearningQuiz = { id: string; title: string; status: string; moduleId: string; openAt: string; scoringEnabled: boolean; questions: { id: string; content: string; skill?: string }[] };
-type Draft = { content: string; explanation: string; kind: "SINGLE" | "MULTIPLE"; skill?: string; choices: { content: string; isCorrect: boolean }[] };
+type Draft = {
+  content: string;
+  explanation: string;
+  kind: "SINGLE" | "MULTIPLE";
+  skill?: string;
+  /** Mục tiêu học tập của câu gốc — câu mới đo cùng mục tiêu */
+  objectiveId?: string | null;
+  choices: { content: string; isCorrect: boolean }[];
+};
 const button = "rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50";
 const input = "min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 
@@ -122,12 +130,21 @@ export function QuizMeasurementDraft({ courseId, quizId, groupId, onSaved }: {
             onChange={(event) => setDraft({ ...draft, choices: draft.choices.map((item, position) =>
               position === index ? { ...item, content: event.target.value } : item) })} />
         </div>)}
-        <p>Lời giải để duyệt · {draft.explanation}</p>
+        <label className="grid gap-1">Lời giải (học viên đọc khi xem lại bài)
+          <textarea className={input} value={draft.explanation} maxLength={1500}
+            onChange={(event) => setDraft({ ...draft, explanation: event.target.value })} />
+        </label>
         {draft.skill && <p>Kỹ năng cần kiểm tra · {draft.skill}</p>}
         <button type="button" className={button}
           disabled={busy || !draft.content.trim() || draft.choices.some(({ content }) => !content.trim()) || !draft.choices.some(({ isCorrect }) => isCorrect)}
           onClick={() => void run(async () => {
-            const question = await createQuestionBankQuestion({ content: draft.content, questionType: draft.kind, choices: draft.choices });
+            const question = await createQuestionBankQuestion({
+              content: draft.content,
+              questionType: draft.kind,
+              choices: draft.choices,
+              ...(draft.explanation.trim() ? { explanation: draft.explanation.trim() } : {}),
+              ...(draft.objectiveId ? { objectiveId: draft.objectiveId } : {}),
+            });
             onSaved(question);
             setDraft(null);
             setNotice("Đã lưu vào ngân hàng. Chọn câu vừa lưu để thêm vào đề.");

@@ -9,6 +9,7 @@ export interface AiProviderRequest {
   outputSchema: Record<string, unknown>;
   model: string;
   maxOutputTokens: number;
+  temperature?: number;
   signal: AbortSignal;
 }
 export interface AiProviderResponse {
@@ -20,7 +21,8 @@ export interface AiProvider { generate(request: AiProviderRequest): Promise<AiPr
 
 export class AiProviderError extends Error {
   constructor(
-    readonly kind: 'unavailable' | 'invalid_output',
+    /** blocked: nội dung bị bộ lọc an toàn của nhà cung cấp chặn — đổi model hay thử lại cũng không giúp được */
+    readonly kind: 'unavailable' | 'invalid_output' | 'blocked',
     readonly retryable = false,
     readonly retryAfterMs?: number,
     readonly usage?: AiUsage,

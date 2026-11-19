@@ -74,6 +74,7 @@ import { TeachingPlanLink } from "./TeachingPlanView";
 import CourseSkeleton from "./CourseSkeleton";
 import CourseGradebookTab from "./CourseGradebookTab";
 import LearningAnalysisTab from "./LearningAnalysisTab";
+import ModuleObjectives from "./ModuleObjectives";
 import StudentGradesView from "./StudentGradesView";
 import CourseAnnouncementsSection from "./CourseAnnouncementsSection";
 
@@ -1582,6 +1583,15 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                       )}
                     </div>
 
+                    {expanded && (
+                      <ModuleObjectives
+                        courseId={courseId}
+                        module={m}
+                        canEdit={role === "TEACHER" && editMode && !isReadOnly}
+                        onSaved={reloadData}
+                        notify={showToast}
+                      />
+                    )}
                     {expanded && (
                       <div className="divide-y divide-slate-100 px-2 py-1">
                         {moduleItems(m).map((item, idx) =>

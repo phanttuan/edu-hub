@@ -34,6 +34,25 @@ describe('GeminiAiProvider', () => {
     });
   });
 
+  it('sends temperature only when the operation sets one', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
+    await new GeminiAiProvider('key', fetcher).generate({ ...request(), temperature: 0.4 });
+    expect(JSON.parse(fetcher.mock.calls[0][1]?.body as string).generationConfig.temperature).toBe(0.4);
+  });
+
+  it.each([
+    [{ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }, 'blocked', 'GEMINI_CONTENT_BLOCKED reason=SAFETY'],
+    [{ candidates: [{ finishReason: 'RECITATION', content: { parts: [] } }] }, 'blocked', 'GEMINI_CONTENT_BLOCKED reason=RECITATION'],
+    [{ promptFeedback: { blockReason: 'BLOCKLIST' }, candidates: [] }, 'blocked', 'GEMINI_CONTENT_BLOCKED reason=PROMPT_BLOCKLIST'],
+    [{ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"ok":' }] } }] }, 'invalid_output', 'GEMINI_UNUSABLE_OUTPUT finishReason=MAX_TOKENS candidates=1'],
+  ])('classifies why a response cannot be used %#', async (response, kind, log) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response));
+    await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({ kind });
+    expect(warn).toHaveBeenCalledWith(log);
+    warn.mockRestore();
+  });
+
   it.each([400, 401, 403, 429, 500, 503])('maps HTTP %i without exposing response body', async (status) => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('secret upstream body', { status, headers: { 'Retry-After': '2' } }));
@@ -52,14 +71,21 @@ describe('GeminiAiProvider', () => {
     await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({ kind: 'unavailable', retryable: true, message: 'unavailable' });
   });
 
-  it.each(['SAFETY', 'MAX_TOKENS', 'RECITATION'])('rejects finish reason %s but keeps reported usage', async (finishReason) => {
+  // Bị bộ lọc an toàn chặn được báo riêng (kind=blocked); bị cắt vì hết token vẫn là đầu ra không dùng được
+  it.each([['SAFETY', 'blocked'], ['MAX_TOKENS', 'invalid_output'], ['RECITATION', 'blocked']])('rejects finish reason %s as %s but keeps reported usage', async (finishReason, kind) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...body, candidates: [{ ...body.candidates[0], finishReason }] }));
-    await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({ kind: 'invalid_output', retryable: false, usage: { inputTokens: 8, outputTokens: 6 } });
+    await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({ kind, retryable: false, usage: { inputTokens: 8, outputTokens: 6 } });
   });
 
-  it.each([{ promptFeedback: { blockReason: 'SAFETY' } }, {}, { candidates: [{ finishReason: 'STOP', content: { parts: [{ functionCall: {} }] } }] }])('rejects refusal and malformed envelopes', async (response) => {
+  it.each([
+    [{ promptFeedback: { blockReason: 'SAFETY' } }, 'blocked'],
+    [{}, 'invalid_output'],
+    [{ candidates: [{ finishReason: 'STOP', content: { parts: [{ functionCall: {} }] } }] }, 'invalid_output'],
+  ])('rejects refusal and malformed envelopes %#', async (response, kind) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response));
-    await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({ kind: 'invalid_output' });
+    await expect(new GeminiAiProvider('key', fetcher).generate(request())).rejects.toMatchObject({ kind });
+    warn.mockRestore();
   });
 
   it('keeps unknown usage undefined and excludes thought text', async () => {

@@ -292,7 +292,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                     <h4 className="font-semibold text-slate-950">Bài kiểm tra lại</h4>
                     {linkedQuiz && <p className="font-medium text-slate-800">{linkedQuiz.title}</p>}
                     <p className="text-sm text-slate-700">Mục tiêu · {submission ? "Nộp bài kiểm tra lại" : `Đạt từ ${percent.format(group.criterion.threshold)}`}</p>
-                    {!options.length && <p className="text-sm text-slate-600">Chưa có đề phù hợp. Tạo một đề trong module này rồi quay lại để gắn vào nhóm.</p>}
+                    {!options.length && <p className="text-sm text-slate-600">Chưa có đề phù hợp. Tạo một đề trong chủ đề này rồi quay lại để gắn vào nhóm.</p>}
                     <div className="flex flex-wrap items-center gap-2">
                       {options.length > 0 && <select aria-label="Chọn bài kiểm tra lại" className={`${input} max-w-full`}
                         value={group.quizId ?? ""} disabled={busy} onChange={(event) => {

@@ -39,6 +39,7 @@ import {
   localPlanTime,
   newPlanItem,
   orderPlanModules,
+  planItemIssue,
   planPreviewError,
 } from "@/lib/teaching-plan-utils";
 import type {
@@ -113,6 +114,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     moduleCount: 4,
   });
   const [modules, setModules] = useState<TeachingPlanModule[]>([]);
+  /** Ngày bắt đầu tuần 1 do giáo viên chọn (khóa học đã có ngày bắt đầu thì dùng ngày đó) */
   const [provenance, setProvenance] = useState<TeachingPlanProvenance>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -223,6 +225,15 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       QUIZ: 0,
     });
   const validation = modules.length ? planPreviewError(input, modules) : "";
+  /** Các mục còn thiếu thông tin — hiện ngay trên từng dòng và liệt kê cạnh nút Áp dụng */
+  const itemIssues = plan
+    ? []
+    : modules.flatMap((m, mi) =>
+        m.items.flatMap((item) => {
+          const issue = planItemIssue(item);
+          return issue ? [{ key: item.clientKey, title: item.title.trim(), module: mi + 1, issue }] : [];
+        }),
+      );
   function edit(next: TeachingPlanModule[]) {
     setModules(orderPlanModules(next));
     setDirty(true);
@@ -273,7 +284,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       input.moduleCount > 30
     ) {
       setError(
-        "Nhập tên môn, mục tiêu học tập, chủ đề chính, đề cương và số module từ 1 đến 30.",
+        "Nhập tên môn, mục tiêu học tập, nội dung chính, đề cương và số chủ đề từ 1 đến 30.",
       );
       return;
     }
@@ -288,8 +299,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       !(await confirm({
         title: "Thay bản xem trước?",
         message: refresh
-          ? "AI sẽ tạo một gợi ý mới và tính thêm một lượt. Khi có kết quả, bản đang chỉnh sửa và các tệp chờ sẽ được thay."
-          : "Bản đang chỉnh sửa sẽ được thay. Các tệp đã tải cho bản cũ sẽ được gỡ khỏi vùng chờ.",
+          ? "AI sẽ tạo gợi ý mới. Bản đang chỉnh sửa và các tệp đã tải sẽ được thay."
+          : "Bản đang chỉnh sửa sẽ được thay và các tệp đã tải cho bản cũ sẽ bị gỡ.",
         tone: "warning",
       }))
     )
@@ -310,7 +321,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       } else {
         setModules(
           Array.from({ length: input.moduleCount }, (_, i) => ({
-            title: `Module ${i + 1}`,
+            title: `Chủ đề ${i + 1}`,
             items: [newPlanItem()],
           })),
         );
@@ -359,7 +370,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       !pending &&
       !(await confirm({
         title: "Tạo nội dung vào khóa học?",
-        message: `Thêm ${modules.length} module và ${Object.values(counts).reduce((a, b) => a + b, 0)} mục vào cuối khóa học. ${published} mục sẽ được xuất bản và gửi thông báo; các mục còn lại ở trạng thái nháp. Tên module hiển thị với sinh viên. Không tạo sự kiện lịch. Kế hoạch gốc chỉ lưu một lần.`,
+        message: `Thêm ${modules.length} chủ đề và ${Object.values(counts).reduce((a, b) => a + b, 0)} mục vào cuối khóa học. ${published} mục được xuất bản ngay và báo cho học viên, phần còn lại là bản nháp. Chỉ áp dụng được một lần.`,
         confirmText: "Áp dụng",
         tone: "primary",
       }))
@@ -481,7 +492,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
           stats={[
             {
               dot: "sky",
-              label: `${plan?.moduleCount ?? (Number.isFinite(input.moduleCount) ? input.moduleCount : "—")} module`,
+              label: `${plan?.moduleCount ?? (Number.isFinite(input.moduleCount) ? input.moduleCount : "—")} chủ đề`,
             },
             {
               dot: plan ? "emerald" : "amber",
@@ -502,7 +513,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
         <p className="text-sm text-slate-500">
           {plan
             ? "Xem lại kế hoạch đã áp dụng và mở từng mục để xem nội dung hiện tại."
-            : "Bắt đầu từ đề cương để nhận gợi ý của AI hoặc tự lên khung. Bạn có thể chỉnh từng mục trước khi thêm vào khóa học."}
+            : "Dán đề cương để AI gợi ý khung khóa học, hoặc tự lên khung. Mọi thứ đều chỉnh được trước khi áp dụng."}
         </p>
         {error && (
           <p
@@ -512,7 +523,11 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
             {error}
           </p>
         )}
-        {!context && !error && <p role="status">Đang tải…</p>}
+        {!context && !error && (
+          <p role="status" className="text-sm text-slate-500">
+            Đang tải…
+          </p>
+        )}
         {!context && error && (
           <button className={button} onClick={() => window.location.reload()}>
             Tải lại
@@ -524,7 +539,9 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
           </p>
         )}
         {context && !plan && context.course.status !== "ACTIVE" && (
-          <p>Khóa học không hoạt động, không thể tạo kế hoạch mới.</p>
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+            Khóa học đã đóng hoặc lưu trữ nên không thể tạo cấu trúc mới.
+          </p>
         )}
         {context && !plan && context.course.status === "ACTIVE" && (
           <fieldset
@@ -547,7 +564,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               />
             </label>
             <label className="text-sm font-medium">
-              Số module{required}
+              Số chủ đề{required}
               <input
                 className={control}
                 required
@@ -602,7 +619,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               </span>
             </label>
             <label className="text-sm font-medium">
-              Chủ đề chính{required}
+              Nội dung chính{required}
               <textarea
                 className={control}
                 required
@@ -615,7 +632,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 onChange={(e) => changeInput({ mainTopics: e.target.value })}
               />
               <span className="mt-1 block text-xs text-slate-500">
-                {input.mainTopics.length}/2.000 ký tự · Mỗi chủ đề một dòng.
+                {input.mainTopics.length}/2.000 ký tự · Mỗi nội dung một dòng.
               </span>
             </label>
             <label className="text-sm font-medium sm:col-span-2">
@@ -630,9 +647,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 onChange={(e) => changeInput({ syllabus: e.target.value })}
               />
               <span className="mt-1 block text-xs text-slate-500">
-                {input.syllabus.length}/12.000 ký tự · Gợi ý AI cần ít nhất 40
-                ký tự không tính khoảng trắng, có mục tiêu và nội dung học.
-                Không đưa thông tin cá nhân vào đề cương.
+                {input.syllabus.length}/12.000 ký tự · Không đưa thông tin cá
+                nhân vào đề cương.
               </span>
             </label>
             <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-5 sm:col-span-2">
@@ -683,7 +699,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               <h2 className="font-bold">Tổng quan kế hoạch</h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <StatTile
-                  label="Module"
+                  label="Chủ đề"
                   value={displayModules.length}
                   tone="slate"
                 />
@@ -741,7 +757,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 }}
               >
                 <legend className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-sm font-bold text-[#0f6cbf]">
-                  Module {mi + 1}
+                  Chủ đề {mi + 1}
                 </legend>
                 {plan ? (
                   <h3 className="font-bold">
@@ -763,7 +779,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         }}
                       >
                         <GripVertical className="h-4 w-4" />
-                        Kéo module
+                        Kéo chủ đề
                       </button>
                       <button
                         className={button}
@@ -782,17 +798,26 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                       <button
                         className={button}
                         disabled={modules.length <= 1 || locked}
-                        onClick={() => {
+                        onClick={async () => {
+                          if (
+                            m.items.length &&
+                            !(await confirm({
+                              title: "Xóa chủ đề này?",
+                              message: `Chủ đề “${m.title || `Chủ đề ${mi + 1}`}” và ${m.items.length} mục bên trong sẽ bị bỏ khỏi bản xem trước.`,
+                              tone: "warning",
+                            }))
+                          )
+                            return;
                           edit(modules.filter((_, i) => i !== mi));
                           changeInput({ moduleCount: modules.length - 1 });
                         }}
                       >
                         <Trash2 className="h-4 w-4" />
-                        Xóa module
+                        Xóa chủ đề
                       </button>
                     </div>
                     <label className="block text-sm font-medium">
-                      Tên module{required}
+                      Tên chủ đề{required}
                       <input
                         className={control}
                         required
@@ -810,8 +835,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   </>
                 )}
                 <div className="overflow-x-auto rounded-xl border border-slate-100">
-                  <table className="w-full min-w-[680px] text-left text-sm">
-                    <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <table className="w-full text-left text-sm max-md:block md:min-w-[680px]">
+                    <thead className="bg-slate-50 text-xs uppercase text-slate-500 max-md:hidden">
                       <tr>
                         <th className="p-3">Loại</th>
                         <th className="p-3">Nội dung</th>
@@ -819,8 +844,9 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         {!plan && <th className="p-3">Thao tác</th>}
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="max-md:block">
                       {m.items.map((item, ii) => {
+                        const issue = plan ? "" : planItemIssue(item);
                         const openTime = localPlanTime(item.openAt).replace(
                           "T",
                           " ",
@@ -838,7 +864,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         return (
                           <tr
                             key={item.clientKey}
-                            className="border-t border-slate-100 align-top"
+                            className="border-t border-slate-100 align-top max-md:block max-md:space-y-2 max-md:p-3 max-md:first:border-t-0"
                             onDragOver={(e) => e.preventDefault()}
                             onDrop={(e) => {
                               if (drag.current?.item === undefined) return;
@@ -850,7 +876,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                 move(from.module, from.item, mi, ii);
                             }}
                           >
-                            <td className="p-3">
+                            <td className="p-3 max-md:block max-md:p-0">
                               <span
                                 className={`inline-flex rounded-lg px-2 py-1 text-xs font-semibold ${item.kind === "LESSON" ? "bg-sky-50 text-sky-700" : item.kind === "ASSIGNMENT" ? "bg-pink-50 text-pink-700" : "bg-violet-50 text-violet-700"}`}
                               >
@@ -859,10 +885,16 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                   : kinds[item.kind]}
                               </span>
                             </td>
-                            <td className="max-w-md space-y-2 p-3">
-                              <p className="font-semibold">
+                            <td className="max-w-md space-y-2 p-3 max-md:block max-md:max-w-none max-md:p-0">
+                              <p className={item.title.trim() ? "font-semibold" : "font-medium text-amber-800"}>
                                 {item.title || "Chưa nhập tiêu đề"}
                               </p>
+                              {issue && !!item.title.trim() && (
+                                <p className="flex w-fit items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">
+                                  <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
+                                  {issue}
+                                </p>
+                              )}
                               <p className="whitespace-pre-wrap text-slate-500">
                                 {item.summary}
                               </p>
@@ -890,7 +922,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                 </button>
                               )}
                             </td>
-                            <td className="space-y-2 p-3">
+                            <td className="space-y-2 p-3 max-md:block max-md:p-0">
                               <span
                                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${published ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}
                               >
@@ -913,9 +945,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                       aria-hidden="true"
                                       className="size-3.5 shrink-0"
                                     />
-                                    {plan
-                                      ? "Chưa đặt lịch"
-                                      : "Cần đặt giờ mở và hạn"}
+                                    Chưa đặt lịch
                                   </p>
                                 ) : (
                                   <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs tabular-nums">
@@ -943,7 +973,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                 ))}
                             </td>
                             {!plan && (
-                              <td className="space-y-2 p-3">
+                              <td className="space-y-2 p-3 max-md:block max-md:p-0">
                                 <div className="flex gap-1">
                                   <button
                                     aria-label={`Đưa ${item.title} lên`}
@@ -976,7 +1006,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                   </button>
                                 </div>
                                 <label className="block text-xs">
-                                  Chuyển module
+                                  Chuyển chủ đề
                                   <select
                                     className={control}
                                     value={mi}
@@ -986,7 +1016,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                   >
                                     {modules.map((_, i) => (
                                       <option key={i} value={i}>
-                                        Module {i + 1}
+                                        Chủ đề {i + 1}
                                       </option>
                                     ))}
                                   </select>
@@ -1063,7 +1093,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                     edit([
                       ...modules,
                       {
-                        title: `Module ${modules.length + 1}`,
+                        title: `Chủ đề ${modules.length + 1}`,
                         items: [newPlanItem()],
                       },
                     ]);
@@ -1071,15 +1101,48 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   }}
                 >
                   <Plus className="h-4 w-4" />
-                  Thêm module
+                  Thêm chủ đề
                 </button>
-                <p className="text-sm text-slate-500">
-                  Điền các mục có dấu {required} trước khi áp dụng. Bạn có thể
-                  kéo thả để đổi thứ tự mà vẫn giữ lịch đã đặt.
-                </p>
-                {validation && (
-                  <p role="status" className="text-sm text-amber-700">
-                    {validation}
+                {itemIssues.length > 0 ? (
+                  <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                    <p className="text-sm font-semibold text-amber-900">
+                      Còn {itemIssues.length} mục cần bổ sung trước khi áp dụng
+                    </p>
+                    <ul className="mt-2 space-y-1">
+                      {itemIssues.slice(0, 5).map((it) => (
+                        <li key={it.key} className="flex flex-wrap items-center gap-x-2 text-sm text-amber-900">
+                          <button
+                            type="button"
+                            className="font-semibold text-[#0f6cbf] underline-offset-2 hover:underline"
+                            onClick={() => setEditing(it.key)}
+                          >
+                            {it.title || "Mục chưa có tiêu đề"}
+                          </button>
+                          <span className="text-amber-800">
+                            Chủ đề {it.module} · {it.issue}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {itemIssues.length > 5 && (
+                      <p className="mt-1 text-xs text-amber-800">và {itemIssues.length - 5} mục khác.</p>
+                    )}
+                  </div>
+                ) : (
+                  validation && (
+                    <p role="status" className="text-sm text-amber-700">
+                      {validation}
+                    </p>
+                  )
+                )}
+                {error && (
+                  <p role="alert" className="text-sm font-medium text-red-700">
+                    {error}
+                  </p>
+                )}
+                {busy && (
+                  <p role="status" className="text-sm text-[#0f6cbf]">
+                    Đang xử lý, vui lòng chờ…
                   </p>
                 )}
                 <button

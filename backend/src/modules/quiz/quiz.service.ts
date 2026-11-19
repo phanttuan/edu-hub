@@ -811,6 +811,7 @@ export class QuizService {
     content: string;
     questionType: string;
     defaultScore: ScoreValue;
+    explanation?: string | null;
     choices: Array<{ id: bigint; content: string; isCorrect: boolean; orderIndex: number }>;
   }): Prisma.InputJsonObject {
     return {
@@ -820,6 +821,8 @@ export class QuizService {
       content: question.content,
       questionType: question.questionType,
       defaultScore: formatScore(question.defaultScore),
+      // Giải thích đáp án đi kèm để học viên đọc khi xem lại bài (không bao giờ gửi lúc đang làm)
+      ...(question.explanation?.trim() ? { explanation: question.explanation.trim() } : {}),
       choices: question.choices.map((choice) => ({
         id: choice.id.toString(),
         content: choice.content,

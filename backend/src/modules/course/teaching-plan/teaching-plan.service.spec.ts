@@ -204,6 +204,19 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     await service.suggest(1n, 2n, input);
     expect(ai.generateStructured).toHaveBeenCalledTimes(5);
   });
+  it('shares one AI call between identical suggestion requests that overlap', async () => {
+    let release!: (value: unknown) => void;
+    ai.generateStructured.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const first = service.suggest(1n, 2n, input);
+    const second = service.suggest(1n, 2n, input);
+    await vi.waitFor(() => expect(ai.generateStructured).toHaveBeenCalledTimes(1));
+    release({ requestId: '5', data: modules });
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.requestId).toBe('5');
+    expect(b.requestId).toBe('5');
+    expect(ai.generateStructured).toHaveBeenCalledTimes(1);
+  });
+
   it('does not cache a refusal or replace a valid suggestion after a failed refresh', async () => {
     ai.generateStructured.mockResolvedValueOnce({
       requestId: '6',
@@ -277,6 +290,16 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
       data: { status: 'PUBLISHED', publishedAt: expect.any(Date) },
     });
     expect(assignments.publish).toHaveBeenCalledWith(2n, 22n, db);
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(2);
+
+    // Bấm "Thử áp dụng lại" với cùng mã áp dụng: không tạo gì mới nên không báo học viên lần nữa
+    const saved = await db.teachingPlan.create.mock.results[0].value;
+    db.teachingPlan.findUnique.mockResolvedValue(saved);
+    const again = await service.apply(1n, 2n, {
+      ...payload(),
+      modules: [{ title: 'Module', items: [{ ...lesson, status: 'PUBLISHED' }, assignment] }],
+    });
+    expect(again.replayed).toBe(true);
     expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(2);
   });
   it('rejects invalid activity before starting a transaction', async () => {

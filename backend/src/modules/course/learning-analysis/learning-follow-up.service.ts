@@ -8,6 +8,7 @@ import {
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AiService } from '../../ai/ai.service.js';
+import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { parseBigIntParam } from '../../../common/utils/parse-bigint-param.js';
 import { parseSnapshot } from '../../quiz-attempt/quiz-grading.js';
 import {
@@ -33,6 +34,8 @@ export class LearningFollowUpService {
   async create(courseId: bigint, dto: CreateLearningFollowUpDto) {
     return this.db.$transaction(
       async (tx) => {
+        // Khóa đã đóng / lưu trữ không còn dạy nên không lập nhóm theo dõi mới
+        await assertCourseWritable(tx, courseId, { creating: true });
         const now = new Date();
         const { findings } = await readLearningSnapshot(tx, courseId, now);
         const finding = findings.find(
@@ -59,7 +62,7 @@ export class LearningFollowUpService {
           select: { id: true },
         });
       },
-      { isolationLevel: 'RepeatableRead' },
+      { isolationLevel: 'RepeatableRead', timeout: 20_000 },
     );
   }
 
@@ -194,6 +197,7 @@ export class LearningFollowUpService {
 
   async link(courseId: bigint, groupId: bigint, quizIdText: string) {
     const quizId = parseBigIntParam(quizIdText, 'quizId');
+    await assertCourseWritable(this.db, courseId);
     const group = await this.db.learningFollowUp.findFirst({
       where: { id: groupId, courseId },
     });
@@ -254,6 +258,8 @@ export class LearningFollowUpService {
         questionSnapshot: true,
         quizId: true,
         quiz: { select: { status: true } },
+        // Mục tiêu học tập (thang Bloom) của câu trong ngân hàng — để câu đo lại giữ đúng mức nhận thức
+        question: { select: { objective: { select: { id: true, content: true, bloomLevel: true } } } },
       },
     });
     if (!question)
@@ -262,6 +268,7 @@ export class LearningFollowUpService {
   }
 
   async approveSkill(courseId: bigint, questionId: bigint, name: string) {
+    await assertCourseWritable(this.db, courseId);
     const cleaned = name.trim().replace(/\s+/g, ' ').normalize('NFC');
     await this.db.$transaction(
       async (tx) => {
@@ -304,6 +311,7 @@ export class LearningFollowUpService {
   }
 
   async suggestSkill(courseId: bigint, userId: bigint, questionId: bigint) {
+    await assertCourseWritable(this.db, courseId);
     const question = await this.question(courseId, questionId);
     if (question.quiz.status !== 'DRAFT')
       throw new ConflictException('Chọn câu hỏi trong đề nháp.');
@@ -326,8 +334,10 @@ export class LearningFollowUpService {
   }
 
   async draftQuestion(courseId: bigint, userId: bigint, questionId: bigint) {
+    await assertCourseWritable(this.db, courseId);
     const question = await this.question(courseId, questionId);
     const source = parseSnapshot(question.questionSnapshot);
+    const objective = question.question.objective;
     const { data } = await this.ai.generateStructured({
       userId,
       source: {
@@ -344,9 +354,11 @@ export class LearningFollowUpService {
           })),
         kind: source.questionType,
         skill: source.skill?.name ?? 'Cùng thao tác với câu gốc',
+        ...(objective ? { objective: objective.content, bloomLevel: objective.bloomLevel } : {}),
       },
       operation: reviewQuestionOperation(source.questionType),
     });
-    return { ...data, kind: source.questionType, skill: source.skill?.name };
+    // Câu mới đo cùng mục tiêu với câu gốc → giao diện lưu kèm mục tiêu đó vào ngân hàng
+    return { ...data, kind: source.questionType, skill: source.skill?.name, objectiveId: objective?.id.toString() ?? null };
   }
 }

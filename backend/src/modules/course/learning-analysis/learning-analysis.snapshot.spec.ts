@@ -54,6 +54,22 @@ describe('readLearningSnapshot', () => {
     expect(updated.members[2].missed).toHaveLength(1);
   });
 
+  it('counts missing work only among learners who joined before the deadline', async () => {
+    const late = { studentId: 4n, joinedAt: new Date('2026-11-19'), student: { fullName: 'Học viên vào sau hạn' } };
+    const report = await read([first], [...enrollments, late]);
+    const activity = report.modules[0].activities.find(({ kind }) => kind === 'assignment');
+    // 4 học viên, 2 đã nộp, 1 vào lớp sau hạn → chỉ 1 người thật sự thiếu bài (không phải 4 − 2 = 2)
+    expect(activity).toMatchObject({ participated: 2, missing: 1 });
+    expect(report.modules[0].activities.find(({ kind }) => kind === 'lesson')?.missing).toBeNull();
+  });
+
+  it('keeps a result finding based on a single learner out of the priorities', async () => {
+    const one = { ...first, gradeItem: { ...first.gradeItem, grades: [first.gradeItem.grades[0]] }, submissions: [{ studentId: 1n, isLate: false }, { studentId: 2n, isLate: false }, { studentId: 3n, isLate: false }] };
+    const report = await read([one]);
+    expect(report.findings.some(({ criterion }) => criterion.kind === 'score')).toBe(false);
+    expect(report.limitedFindings.some(({ key }) => key === 'score-8')).toBe(true);
+  });
+
   it('keeps empty and lesson-only classes in the insufficient-evidence state', async () => {
     expect((await read([], [])).health).toBe('UNKNOWN');
     const report = await read([]);

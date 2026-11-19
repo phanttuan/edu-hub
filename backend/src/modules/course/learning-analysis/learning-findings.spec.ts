@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFinding,
+  hasEnoughEvidence,
   rankFindings,
   skillScores,
   type Evidence,
@@ -20,6 +21,29 @@ const low = (memberId: string, activityId: string, day: number): Evidence => ({
 });
 
 describe('learning findings', () => {
+  it('needs at least 2 learners and 10% of the class before a result finding becomes a priority', () => {
+    const score = (eligible: number) =>
+      buildFinding('score-1', 'Chủ đề 1 · Kết quả dưới 50%', '1', { kind: 'score', threshold: 0.5 }, [low('a', 'quiz-1', 12)], eligible);
+    // Chỉ một học viên có điểm → chưa đủ kết luận
+    expect(hasEnoughEvidence(score(1), 20)).toBe(false);
+    expect(hasEnoughEvidence(score(2), 20)).toBe(true);
+    // Lớp 40 người cần ít nhất 4 người có điểm
+    expect(hasEnoughEvidence(score(3), 40)).toBe(false);
+    expect(hasEnoughEvidence(score(4), 40)).toBe(true);
+    // Quá hạn chưa nộp là sự kiện cụ thể — luôn đủ căn cứ
+    const overdue = buildFinding('submission-1', 'Quá hạn', '1', { kind: 'submission', threshold: 1 }, [{ ...low('a', 'assignment-1', 12), value: 0 }], 1);
+    expect(hasEnoughEvidence(overdue, 40)).toBe(true);
+  });
+
+  it('asks the review question to keep the source objective and Bloom level when there is one', () => {
+    const op = reviewQuestionOperation('SINGLE');
+    const source = { content: 'Câu gốc về mảng?', choices: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }], kind: 'SINGLE' as const, skill: 'Mảng' };
+    expect(() => op.validateInput({ ...source, objective: 'Vận dụng phương thức map', bloomLevel: 'APPLY' })).not.toThrow();
+    expect(() => op.validateInput({ ...source, bloomLevel: 'MASTER' })).toThrow();
+    expect(op.render(source).system).toContain('bloomLevel');
+    expect(JSON.parse(op.render({ ...source, bloomLevel: 'APPLY', objective: 'Vận dụng phương thức map' }).user)).toMatchObject({ bloomLevel: 'APPLY' });
+  });
+
   it('keeps the same affected people, supersedes older results and counts repeated evidence on separate days', () => {
     const finding = buildFinding(
       'broadcast',

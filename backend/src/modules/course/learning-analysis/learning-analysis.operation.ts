@@ -69,9 +69,10 @@ export function learningAnalysisOperation(
   return {
     feature: 'AI_3',
     promptVersion: ANALYSIS_PROMPT_VERSION,
-    get outputSchema() {
-      return outputSchema(allowedEvidenceIds);
-    },
+    // Schema thật được dựng trong render() theo danh sách mã của chính lần gọi (trả kèm prompt);
+    // giá trị này chỉ là mặc định khi chưa render.
+    outputSchema: outputSchema(['class']),
+    temperature: 0.4,
     validateInput: (snapshot) => {
       if (!snapshot.hasEvidence) throw new Error('Missing learning evidence');
     },
@@ -96,7 +97,7 @@ export function learningAnalysisOperation(
         const priority = (row: typeof a) =>
           (row.scores?.belowHalf ?? 0) +
           (row.phase === 'OVERDUE' || row.phase === 'CLOSED'
-            ? snapshot.totalStudents - row.participated
+            ? (row.missing ?? snapshot.totalStudents - row.participated)
             : 0);
         return relevant(b) - relevant(a) || priority(b) - priority(a);
       });
@@ -121,7 +122,7 @@ export function learningAnalysisOperation(
           break;
         }
       }
-      return { system, user: payload() };
+      return { system, user: payload(), outputSchema: outputSchema(allowedEvidenceIds) };
     },
     validateOutput: (raw) => {
       const value = raw as LearningInterpretation;

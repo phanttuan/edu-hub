@@ -55,6 +55,31 @@ export interface LessonDto {
   resources?: ResourceDto[];
 }
 
+/** Mức nhận thức theo thang Bloom (thấp → cao) */
+export type BloomLevel = 'REMEMBER' | 'UNDERSTAND' | 'APPLY' | 'ANALYZE' | 'EVALUATE' | 'CREATE';
+
+/** Mục tiêu học tập của một chủ đề (CH-166) */
+export interface LearningObjectiveDto {
+  id: string;
+  content: string;
+  bloomLevel: BloomLevel;
+  orderIndex: number;
+}
+
+/** Một mục tiêu gửi lên khi lưu; `aiRequestId` có khi mục tiêu lấy từ gợi ý AI */
+export interface LearningObjectiveInput {
+  /** Mã mục tiêu đang có — gửi lại để giữ liên kết với câu hỏi; bỏ trống với mục tiêu mới */
+  id?: string;
+  content: string;
+  bloomLevel: BloomLevel;
+  aiRequestId?: string;
+}
+
+export interface ObjectiveSuggestionsDto {
+  suggestions: { content: string; bloomLevel: BloomLevel }[];
+  requestId: string;
+}
+
 export interface ModuleDto {
   plannedWeek?: number | null;
   id: string;
@@ -67,6 +92,7 @@ export interface ModuleDto {
   updatedAt: string;
   lessons: LessonDto[];
   lessonCount?: number;
+  learningObjectives?: LearningObjectiveDto[];
 }
 
 export interface CourseOwnerSummaryDto {

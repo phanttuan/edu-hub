@@ -12,6 +12,7 @@ export default function LearningQuizReview({ courseId, review }: { courseId: str
   const [selected, setSelected] = useState("");
   const [retry, setRetry] = useState(0);
   const [response, setResponse] = useState<{ key: string; result?: AttemptResultDto; error?: string }>();
+  // Mặc định lượt gần nhất (xem tình trạng hiện tại); lượt đầu — căn cứ của số liệu phân tích — được đánh dấu để chọn
   const attemptId = review.attempts.find(({ id }) => id === selected)?.id
     ?? review.attempts[review.attempts.length - 1]?.id;
   const key = `${courseId}/${review.quizId}/${attemptId}/${retry}`;
@@ -42,7 +43,9 @@ export default function LearningQuizReview({ courseId, review }: { courseId: str
             Lượt đã chấm
             <select className="rounded-md border border-slate-300 bg-white px-2 py-1"
               value={attemptId} onChange={(event) => setSelected(event.target.value)}>
-              {review.attempts.map(({ id, number }) => <option key={id} value={id}>Lượt {number}</option>)}
+              {review.attempts.map(({ id, number }, index) => (
+                <option key={id} value={id}>Lượt {number}{index === 0 && review.attempts.length > 1 ? " (căn cứ phân tích)" : ""}</option>
+              ))}
             </select>
           </label>
           <Link className="font-medium text-blue-800 underline underline-offset-2"

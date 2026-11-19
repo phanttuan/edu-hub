@@ -124,6 +124,20 @@ export function buildFinding(
 
 export type LearningFinding = ReturnType<typeof buildFinding>;
 
+/**
+ * Mẫu tối thiểu để kết luận một phát hiện về kết quả học tập: ít nhất 2 học viên có dữ liệu và ít nhất 10% sĩ số.
+ * Dưới mức này, một học viên điểm thấp đủ biến cả chủ đề thành "ưu tiên" của lớp.
+ * Phát hiện quá hạn chưa nộp là sự kiện cụ thể nên không cần ngưỡng.
+ */
+export const MIN_FINDING_SAMPLE = 2;
+export const MIN_FINDING_SHARE = 0.1;
+
+export function hasEnoughEvidence(finding: LearningFinding, totalStudents: number) {
+  if (finding.criterion.kind === 'submission') return true;
+  if (finding.criterion.kind === 'skill' && finding.questions < 2) return false;
+  return finding.eligible >= Math.max(MIN_FINDING_SAMPLE, Math.ceil(totalStudents * MIN_FINDING_SHARE));
+}
+
 export function rankFindings(findings: LearningFinding[]) {
   const candidates = findings.filter((finding) => finding.affected > 0);
   const ranked = candidates.filter(

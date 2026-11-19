@@ -1,7 +1,16 @@
 export const AI_FEATURES = ['AI_1', 'AI_3', 'GV_1', 'GV_2'] as const;
 export type AiFeature = typeof AI_FEATURES[number];
 
-export interface AiPrompt { system: string; user: string }
+export interface AiPrompt {
+  system: string;
+  user: string;
+  /**
+   * Schema đầu ra dựng cùng lúc với prompt, cho thao tác có schema phụ thuộc dữ liệu đầu vào
+   * (vd. danh sách mã được phép trả về). Có thì dùng thay `outputSchema` của thao tác — schema gửi đi và
+   * bộ kiểm tra đầu ra luôn cùng nguồn, không phụ thuộc thứ tự gọi.
+   */
+  outputSchema?: Record<string, unknown>;
+}
 
 export interface AiOperation<TInput, TOutput> {
   feature: AiFeature;
@@ -10,6 +19,16 @@ export interface AiOperation<TInput, TOutput> {
   validateInput(input: TInput): void;
   render(input: TInput): AiPrompt;
   validateOutput(value: unknown): TOutput;
+  /**
+   * Thời gian tối thiểu dành cho một model trước khi chuyển sang model dự phòng, cho thao tác có đầu ra dài
+   * (vd. sinh 20 câu hỏi). Bỏ trống thì dùng AI_ATTEMPT_TIMEOUT_MS. Không vượt được hạn chót chung AI_TIMEOUT_MS.
+   */
+  attemptTimeoutMs?: number;
+  /**
+   * Độ ngẫu nhiên khi sinh (0–2). Bỏ trống thì dùng mặc định của model. Đặt vừa phải: dòng Gemini 3
+   * được khuyến nghị không hạ quá thấp vì có thể làm câu trả lời lặp.
+   */
+  temperature?: number;
 }
 
 export interface AiSource {

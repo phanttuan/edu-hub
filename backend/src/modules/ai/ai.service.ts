@@ -13,6 +13,10 @@ import {
 
 export const AI_THROTTLE = Symbol('AI_THROTTLE');
 const SOURCE_KEYS = ['courseId', 'lessonId', 'quizId', 'quizQuestionId', 'moduleId'];
+/** Model vừa hết quota / quá tải được tạm bỏ qua trong khoảng này (khi bên cung cấp không nói thời gian chờ) */
+const MODEL_COOLDOWN_MS = 60_000;
+/** Model trả lời quá ngân sách thời gian bị tạm bỏ qua lâu hơn một chút: model chậm thường chậm liên tục */
+const SLOW_MODEL_COOLDOWN_MS = 5 * 60_000;
 
 function sourceMetadata(source?: AiSource): Record<string, string> | undefined {
   if (source === undefined) return undefined;
@@ -30,6 +34,8 @@ function sourceMetadata(source?: AiSource): Record<string, string> | undefined {
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
+  /** Model đang tạm nghỉ → thời điểm được dùng lại (chỉ trong tiến trình này) */
+  private readonly cooldownUntil = new Map<string, number>();
 
   constructor(
     @Inject(AI_CONFIG) private readonly config: AiConfig,
@@ -56,10 +62,12 @@ export class AiService {
       source = sourceMetadata(request.source);
       operation.validateInput(request.input);
       prompt = operation.render(request.input);
-      schema = operation.outputSchema;
+      // Schema dựng cùng prompt (nếu có) được ưu tiên — không phụ thuộc thứ tự render / đọc schema
+      schema = prompt?.outputSchema ?? operation.outputSchema;
       if (!prompt || typeof prompt.system !== 'string' || typeof prompt.user !== 'string' ||
           !prompt.system.trim() || !prompt.user.trim() || !schema || Array.isArray(schema) || typeof schema !== 'object' ||
-          prompt.system.length + prompt.user.length + JSON.stringify(schema).length > this.config.maxInputChars) {
+          prompt.system.length + prompt.user.length + JSON.stringify(schema).length > this.config.maxInputChars ||
+          (operation.temperature !== undefined && !(operation.temperature >= 0 && operation.temperature <= 2))) {
         throw new AiException('AI_INPUT_INVALID');
       }
     } catch {
@@ -72,7 +80,15 @@ export class AiService {
     else {
       try {
         const count = await this.quota.increment(`ai:user:${userId}`, this.config.rateTtlMs, this.config.rateLimit, 0, 'ai');
-        if (count.totalHits > this.config.rateLimit) rejection = new AiException('AI_RATE_LIMITED', count.timeToExpire);
+        if (count.totalHits > this.config.rateLimit) {
+          // Nói rõ hạn mức để người dùng biết vì sao bị chặn và khi nào dùng lại được
+          const windowText = this.config.rateTtlMs % 60_000 === 0 ? `${this.config.rateTtlMs / 60_000} phút` : `${Math.ceil(this.config.rateTtlMs / 1000)} giây`;
+          rejection = new AiException(
+            'AI_RATE_LIMITED',
+            count.timeToExpire,
+            `Bạn đã dùng hết ${this.config.rateLimit} lượt AI trong ${windowText}. Vui lòng thử lại sau ${Math.max(1, count.timeToExpire)} giây.`,
+          );
+        }
       } catch { rejection = new AiException('AI_PROVIDER_UNAVAILABLE'); }
     }
     if (rejection) {
@@ -85,6 +101,12 @@ export class AiService {
     const deadline = Date.now() + this.config.timeoutMs;
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
     let attemptCount = 0;
+    // Chuỗi model theo thứ tự ưu tiên; model đang tạm nghỉ đứng sau cùng thay vì bị bỏ hẳn
+    const models = this.modelChain();
+    let modelIndex = 0;
+    let attemptsOnModel = 0;
+    /** Model của lần gọi gần nhất đã thực sự gửi đi — ghi vào log (không phải model định chuyển sang) */
+    let calledModel = models[0];
     let inputTokens: number | null = null;
     let outputTokens: number | null = null;
     let usageComplete = true;
@@ -101,21 +123,63 @@ export class AiService {
       for (;;) {
         if (Date.now() >= deadline) throw new AiException('AI_TIMEOUT');
         attemptCount++;
+        attemptsOnModel++;
+        const model = models[modelIndex];
+        calledModel = model;
+        const hasNext = modelIndex < models.length - 1;
+        // Ngân sách thời gian riêng cho model này khi còn model dự phòng phía sau: model chậm không được
+        // ăn hết hạn chót chung, người dùng không phải chờ. Model cuối dùng toàn bộ thời gian còn lại.
+        const attempt = new AbortController();
+        const forwardAbort = () => attempt.abort();
+        controller.signal.addEventListener('abort', forwardAbort, { once: true });
+        // Thao tác có đầu ra dài được xin thêm thời gian cho mỗi model: không vì trả lời dài mà bị coi là model chậm
+        const perModelMs = Math.max(this.config.attemptTimeoutMs, operation.attemptTimeoutMs ?? 0);
+        const budgetMs = hasNext ? Math.min(perModelMs, deadline - Date.now()) : deadline - Date.now();
+        const attemptTimer = setTimeout(() => attempt.abort(), Math.max(1, budgetMs));
         let result;
         try {
-          result = await this.provider.generate({ prompt, outputSchema: schema, model: this.config.model, maxOutputTokens: this.config.maxOutputTokens, signal: controller.signal });
+          result = await this.provider.generate({
+            prompt: { system: prompt.system, user: prompt.user },
+            outputSchema: schema,
+            model,
+            maxOutputTokens: this.config.maxOutputTokens,
+            temperature: operation.temperature,
+            signal: attempt.signal,
+          });
           trackUsage(result.usage, result.resolvedModel);
+          // Model vừa trả lời kịp → không còn lý do để tạm nghỉ
+          this.cooldownUntil.delete(model);
         } catch (error) {
           trackUsage(error instanceof AiProviderError ? error.usage : undefined, error instanceof AiProviderError ? error.resolvedModel : undefined);
           if (controller.signal.aborted || Date.now() >= deadline) throw new AiException('AI_TIMEOUT');
+          if (attempt.signal.aborted && hasNext) {
+            this.coolDown(model, SLOW_MODEL_COOLDOWN_MS);
+            this.logger.warn(`AI_MODEL_SLOW requestId=${log.id} model=${model} budgetMs=${budgetMs} to=${models[modelIndex + 1]}`);
+            modelIndex++;
+            attemptsOnModel = 0;
+            continue;
+          }
           if (!(error instanceof AiProviderError)) throw new AiException('AI_PROVIDER_UNAVAILABLE');
           if (error.kind === 'invalid_output') throw new AiException('AI_INVALID_OUTPUT');
+          // Bị bộ lọc an toàn chặn: model khác cũng sẽ chặn nội dung này → báo ngay, không tốn thêm lượt
+          if (error.kind === 'blocked') throw new AiException('AI_CONTENT_BLOCKED');
+          // Hết quota / quá tải / model không dùng được → chuyển ngay sang model kế tiếp thay vì thử lại model cũ
+          if (error.retryable) this.coolDown(model, error.retryAfterMs);
+          if (modelIndex < models.length - 1) {
+            this.logger.warn(`AI_MODEL_FALLBACK requestId=${log.id} from=${model} to=${models[modelIndex + 1]}`);
+            modelIndex++;
+            attemptsOnModel = 0;
+            continue;
+          }
           const waitMs = Math.max(500 * attemptCount, error.retryAfterMs ?? 0);
-          if (!error.retryable || attemptCount > this.config.maxRetries || waitMs >= deadline - Date.now()) {
+          if (!error.retryable || attemptsOnModel > this.config.maxRetries || waitMs >= deadline - Date.now()) {
             throw new AiException('AI_PROVIDER_UNAVAILABLE');
           }
           await delay(waitMs, undefined, { signal: controller.signal });
           continue;
+        } finally {
+          clearTimeout(attemptTimer);
+          controller.signal.removeEventListener('abort', forwardAbort);
         }
         if (controller.signal.aborted || Date.now() >= deadline) throw new AiException('AI_TIMEOUT');
         let outputStage = 'size';
@@ -144,6 +208,8 @@ export class AiService {
         where: { id: log.id },
         data: {
           status: failure ? 'FAILED' : 'SUCCESS', errorCode: failure?.code ?? null,
+          // Model thực sự được dùng ở lần thử cuối (khác model chính khi đã chuyển sang dự phòng)
+          ...(this.config.provider === 'mock' ? {} : { model: calledModel }),
           attemptCount, inputTokens, outputTokens, usageComplete, resolvedModel,
           finishedAt: new Date(), durationMs: Date.now() - startedAt,
         },
@@ -154,6 +220,24 @@ export class AiService {
     }
     if (failure) throw failure;
     return { data, requestId: log.id.toString() };
+  }
+
+  /**
+   * Thứ tự model cho một yêu cầu: model sẵn sàng theo thứ tự cấu hình; model đang tạm nghỉ xếp sau cùng,
+   * cái sắp hết thời gian nghỉ đứng trước (nhiều khả năng dùng lại được nhất khi mọi model cùng nghỉ).
+   */
+  private modelChain(): string[] {
+    const models = this.config.models.length ? this.config.models : [this.config.model];
+    const now = Date.now();
+    const until = (name: string) => this.cooldownUntil.get(name) ?? 0;
+    const ready = models.filter((name) => until(name) <= now);
+    const resting = models.filter((name) => until(name) > now).sort((a, b) => until(a) - until(b));
+    return [...ready, ...resting];
+  }
+
+  private coolDown(model: string, retryAfterMs?: number) {
+    const ms = Math.min(Math.max(retryAfterMs ?? MODEL_COOLDOWN_MS, 1_000), 3_600_000);
+    this.cooldownUntil.set(model, Date.now() + ms);
   }
 
   private async createLog(data: Prisma.AiRequestLogUncheckedCreateInput) {

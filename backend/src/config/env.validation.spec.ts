@@ -22,6 +22,8 @@ describe('AI config', () => {
     expect(() => readAiConfig({ AI_PROVIDER: 'gemini', AI_API_KEY: 'secret-value', AI_MODEL: '../invalid?key=x' })).toThrow('AI_MODEL');
     expect(() => validateEnvironment({ AI_PROVIDER: 'gemini', AI_API_KEY: 'secret-value' })).not.toThrow(/secret-value/);
     expect(readAiConfig({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test', AI_MODEL: 'test-model' })).toMatchObject({ provider: 'gemini', model: 'test-model' });
+    expect(readAiConfig({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test', AI_MODEL: 'a', AI_FALLBACK_MODELS: 'b, a, c' }).models).toEqual(['a', 'b', 'c']);
+    expect(() => readAiConfig({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test', AI_MODEL: 'a', AI_FALLBACK_MODELS: 'b, ../x' })).toThrow('AI_FALLBACK_MODELS');
   });
 });
 

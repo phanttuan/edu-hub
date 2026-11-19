@@ -26,6 +26,8 @@
     "db:sync": "node ../scripts/sync-deps.mjs && prisma migrate deploy && prisma generate && tsx prisma/seed.ts --if-changed",
     "db:reset": "prisma migrate reset --force && prisma generate && tsx prisma/seed.ts",
     "seed": "tsx prisma/seed.ts",
+    "seed:demo": "tsx prisma/seed-demo.ts",
+    "ai:eval": "tsx eval/ai-eval.ts",
     "postinstall": "prisma generate",
     "cleanup:content-images": "tsx scripts/cleanup-content-images.ts"
   },
@@ -55,6 +57,7 @@
     "google-auth-library": "^11.1.0",
     "helmet": "^8.3.0",
     "ioredis": "^5.11.1",
+    "mammoth": "^1.13.0",
     "multer": "^2.2.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
@@ -64,7 +67,8 @@
     "rxjs": "^7.8.1",
     "sanitize-html": "^2.18.0",
     "sharp": "^0.35.5",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "unpdf": "^2.2.1"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",

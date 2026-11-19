@@ -155,6 +155,8 @@ export interface AttemptResultQuestionDto extends AttemptQuestionDto {
   awardedScore: string;
   /** Chỉ có khi đề cho xem đáp án hoặc người xem là giáo viên */
   correctChoiceIds?: string[];
+  /** Giải thích vì sao đáp án đúng — công bố cùng lúc với đáp án (null nếu câu không có lời giải thích) */
+  explanation?: string | null;
 }
 
 /** Kết quả lượt đã nộp */
@@ -299,6 +301,18 @@ export interface QuestionBankQuestionDto {
   createdAt: string;
   updatedAt: string;
   choices: QuestionBankChoiceDto[];
+  /** Giải thích vì sao đáp án đúng (câu do AI sinh luôn có) */
+  explanation?: string | null;
+  /** Bài học nguồn của câu hỏi được sinh từ bài học */
+  sourceLesson?: { id: string; title: string } | null;
+  /** Mục tiêu học tập mà câu hỏi đo lường */
+  objective?: QuestionObjectiveDto | null;
+}
+
+export interface QuestionObjectiveDto {
+  id: string;
+  content: string;
+  bloomLevel: 'REMEMBER' | 'UNDERSTAND' | 'APPLY' | 'ANALYZE' | 'EVALUATE' | 'CREATE';
 }
 
 export interface CreateQuestionPayload {
@@ -306,6 +320,9 @@ export interface CreateQuestionPayload {
   questionType: QuestionTypeKey;
   defaultScore?: number;
   setId?: string;
+  explanation?: string;
+  /** Mục tiêu học tập mà câu hỏi đo lường */
+  objectiveId?: string;
   choices: Array<{ content: string; isCorrect: boolean }>;
 }
 
@@ -315,5 +332,50 @@ export interface UpdateQuestionPayload {
   defaultScore?: number;
   /** null = chuyển về "Chưa phân bộ" */
   setId?: string | null;
+  explanation?: string;
+  /** null = bỏ gắn mục tiêu */
+  objectiveId?: string | null;
   choices?: Array<{ content: string; isCorrect: boolean }>;
+}
+
+/** Một mục tiêu học tập có thể gắn với câu hỏi, kèm chủ đề và khóa học chứa nó */
+export interface QuestionObjectiveOptionDto extends QuestionObjectiveDto {
+  moduleId: string;
+  moduleTitle: string;
+  courseId: string;
+  courseCode: string;
+}
+
+/* =========================================================================
+ * SINH CÂU HỎI BẰNG AI TỪ BÀI HỌC (CH-157)
+ * ========================================================================= */
+
+/** SINGLE / MULTIPLE: mọi câu cùng loại; MIXED: AI trộn hai loại */
+export type AiGenerationMode = QuestionTypeKey | 'MIXED';
+export type AiDraftStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
+
+export interface AiQuestionDraftDto {
+  id: string;
+  status: AiDraftStatus;
+  edited: boolean;
+  questionType: QuestionTypeKey;
+  content: string;
+  choices: Array<{ content: string; isCorrect: boolean }>;
+  explanation: string;
+  questionId: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+  lesson: { id: string; title: string };
+  course: { id: string; courseCode: string; name: string };
+  /** Mục tiêu học tập của chủ đề chứa bài nguồn — để gắn câu hỏi với mục tiêu khi chấp nhận */
+  objectives: QuestionObjectiveDto[];
+}
+
+export interface GenerateAiQuestionsResult {
+  drafts: AiQuestionDraftDto[];
+  requested: number;
+  /** Câu AI trả về nhưng bị loại (sai cấu trúc hoặc trùng câu đã có) */
+  discarded: number;
+  /** Một phần yêu cầu không thành công (AI bận) nên số câu nhận được ít hơn số đã yêu cầu */
+  partial?: boolean;
 }

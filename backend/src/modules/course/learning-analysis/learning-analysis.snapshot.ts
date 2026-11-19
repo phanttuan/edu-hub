@@ -1,6 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import {
   buildFinding,
+  hasEnoughEvidence,
   rankFindings,
   skillScores,
   type Evidence,
@@ -25,6 +26,12 @@ export interface LearningActivity {
   title: string;
   phase: 'OPEN' | 'CLOSED' | 'OVERDUE' | null;
   participated: number;
+  /**
+   * Số học viên đủ điều kiện mà chưa nộp, chỉ tính khi bài đã quá hạn hoặc đã đóng (null khi còn mở / học liệu).
+   * Đủ điều kiện = vào lớp trước hạn (hoặc trước lúc tính nếu bài đóng sớm) — không lấy sĩ số trừ số đã nộp,
+   * để người vào lớp sau hạn không bị tính là thiếu bài.
+   */
+  missing: number | null;
   late: number;
   inProgress: number;
   awaitingGrade: number;
@@ -155,6 +162,14 @@ export async function readLearningSnapshot(
   const membersWithAnalysisScores = new Set<string>();
   let hasGrades = false;
   const findings: LearningFinding[] = [];
+  /** Số học viên đủ điều kiện chưa nộp một bài đã quá hạn / đã đóng (xem LearningActivity.missing) */
+  const missingAfterDeadline = (phase: LearningActivity['phase'], dueAt: Date, submitted: Set<bigint>) => {
+    if (phase !== 'OVERDUE' && phase !== 'CLOSED') return null;
+    const deadline = dueAt < now ? dueAt : now;
+    let count = 0;
+    for (const [id, member] of members) if (member.joinedAt <= deadline && !submitted.has(id)) count++;
+    return count;
+  };
   const sections = modules.map((module) => {
     const moduleId = module.id.toString();
     const scored: Evidence[] = [];
@@ -259,6 +274,7 @@ export async function readLearningSnapshot(
         kind: 'lesson',
         phase: null,
         participated: lesson.progresses.length,
+        missing: null,
         late: 0,
         inProgress: 0,
         awaitingGrade: 0,
@@ -281,6 +297,11 @@ export async function readLearningSnapshot(
         kind: 'assignment',
         phase: activityPhase(assignment.status, assignment.dueAt, now),
         participated: assignment.submissions.length,
+        missing: missingAfterDeadline(
+          activityPhase(assignment.status, assignment.dueAt, now),
+          assignment.dueAt,
+          new Set(assignment.submissions.map((row) => row.studentId)),
+        ),
         late: assignment.submissions.filter((row) => row.isLate).length,
         inProgress: 0,
         awaitingGrade: assignment.submissions.filter(
@@ -398,6 +419,7 @@ export async function readLearningSnapshot(
         kind: 'quiz',
         phase: activityPhase(quiz.status, quiz.dueAt, now),
         participated: submitted.size,
+        missing: missingAfterDeadline(activityPhase(quiz.status, quiz.dueAt, now), quiz.dueAt, submitted),
         late: 0,
         inProgress,
         awaitingGrade,
@@ -451,10 +473,7 @@ export async function readLearningSnapshot(
       activities,
     };
   });
-  const eligibleFindings = findings.filter(
-    (finding) => finding.affected > 0 &&
-      (finding.criterion.kind !== 'skill' || finding.questions >= 2),
-  );
+  const eligibleFindings = findings.filter((finding) => finding.affected > 0 && hasEnoughEvidence(finding, totalStudents));
   const reasons = new Map<string, string[]>();
   for (const finding of eligibleFindings) {
     for (const { id } of finding.members) {
@@ -478,13 +497,10 @@ export async function readLearningSnapshot(
     modules: sections,
     findings: rankFindings(eligibleFindings),
     health,
+    // Tín hiệu có thật nhưng chưa đủ căn cứ (ít câu cùng kỹ năng / quá ít học viên có điểm): chỉ hiện ở
+    // "Chưa đủ dữ liệu để kết luận", không đưa vào ưu tiên, sức khỏe lớp hay prompt AI
     limitedFindings: findings
-      .filter(
-        (finding) =>
-          finding.criterion.kind === 'skill' &&
-          finding.questions < 2 &&
-          finding.affected > 0,
-      )
+      .filter((finding) => finding.affected > 0 && !hasEnoughEvidence(finding, totalStudents))
       .map(({ key, title, evidenceIds }) => ({ key, title, evidenceIds })),
     members: [...members.values()].map((member) => ({
       id: member.id,

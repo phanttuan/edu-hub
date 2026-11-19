@@ -24,7 +24,8 @@ export class LearningAnalysisService {
     const { members, findings, limitedFindings, health, ...report } =
       await this.db.$transaction(
         (tx) => readLearningSnapshot(tx, courseId, new Date()),
-        { isolationLevel: 'RepeatableRead' },
+        // Lớp đông / nhiều đề: đọc toàn bộ lượt làm có thể vượt 5 giây mặc định của giao dịch
+        { isolationLevel: 'RepeatableRead', timeout: 20_000 },
       );
     const snapshot = {
       ...report,

@@ -323,6 +323,11 @@ export class LearningContentService {
         modules: {
           orderBy: { orderIndex: 'asc' },
           include: {
+            // Mục tiêu học tập của chủ đề (CH-166) — hiển thị cho cả giáo viên và học viên
+            learningObjectives: {
+              orderBy: { orderIndex: 'asc' },
+              select: { id: true, content: true, bloomLevel: true, orderIndex: true },
+            },
             lessons: {
               where: isStudent ? { status: LessonStatus.PUBLISHED } : undefined,
               orderBy: { orderIndex: 'asc' },

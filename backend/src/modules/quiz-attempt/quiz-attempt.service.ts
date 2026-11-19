@@ -213,6 +213,8 @@ export class QuizAttemptService {
         isCorrect: q.attemptAnswer?.isCorrect ?? false,
         awardedScore: fmt(q.attemptAnswer?.awardedScore) ?? '0.00',
         correctChoiceIds: revealAnswers ? snapshot.choices.filter((c) => c.isCorrect).map((c) => c.id) : undefined,
+        // Lời giải thích chỉ công bố cùng lúc với đáp án đúng (đề cho xem và học viên không còn lượt làm)
+        explanation: revealAnswers ? (snapshot.explanation ?? null) : undefined,
       };
     });
     const totalMax = attempt.attemptQuestions.reduce((s, q) => s.plus(q.maxScore), new Prisma.Decimal(0));

@@ -16,6 +16,7 @@ import {
   ListChecks,
   Loader2,
   Lock,
+  BarChart3,
   Pencil,
   Play,
   Repeat,
@@ -230,6 +231,11 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
         {quiz && quiz.status !== "CLOSED" && !isArchived && (
           <HeroButton variant="solid" href={`/teacher/content/courses/${courseId}/lessons/new?section=${quiz.moduleId}&type=QUIZ&quizId=${quiz.id}`}>
             <Pencil className="h-4 w-4" /> Chỉnh sửa
+          </HeroButton>
+        )}
+        {quiz && quiz.status !== "DRAFT" && (
+          <HeroButton href={`/teacher/content/courses/${courseId}/quizzes/${quiz.id}/analysis`}>
+            <BarChart3 className="h-4 w-4" /> Phân tích đề
           </HeroButton>
         )}
         <HeroButton href={`${coursePath}#module-section-${quiz?.moduleId ?? ""}`}>

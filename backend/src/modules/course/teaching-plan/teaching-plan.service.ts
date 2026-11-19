@@ -75,6 +75,8 @@ const safeHtml = (value: string) =>
 @Injectable()
 export class TeachingPlanService {
   private readonly logger = new Logger(TeachingPlanService.name);
+  /** Lần gọi AI gợi ý đang chạy theo khóa bộ đệm (trong tiến trình này) — yêu cầu trùng dùng chung kết quả */
+  private readonly suggesting = new Map<string, Promise<{ requestId: string; data: unknown }>>();
   constructor(
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
@@ -145,18 +147,19 @@ export class TeachingPlanService {
     if (await this.prisma.teachingPlan.findUnique({ where: { courseId } }))
       throw new ConflictException('Khóa học đã có lộ trình gốc');
     const operation = teachingPlanOperation(input);
-    const { provider, model, maxInputChars, maxOutputTokens } = this.aiConfig;
+    const { provider, model, models, maxInputChars, maxOutputTokens } = this.aiConfig;
     const key = `teaching-plan:suggest:${hash([
       String(userId),
       String(courseId),
       operation.promptVersion,
       provider,
       model,
+      models,
       maxInputChars,
       maxOutputTokens,
       input,
     ])}`;
-    // shortcut: simultaneous cache misses may generate separately; add a lock if this becomes frequent.
+    // Cùng giáo viên gửi cùng nội dung khi lần trước chưa xong (bấm hai lần / hai thẻ): dùng chung một lần gọi AI
     const cached =
       refresh || provider === 'disabled'
         ? undefined
@@ -164,14 +167,19 @@ export class TeachingPlanService {
             requestId: string;
             data: TeachingPlanModule[];
           }>(key);
-    const result =
-      cached ??
-      (await this.ai.generateStructured({
-        userId,
-        input,
-        operation,
-        source: { courseId: String(courseId) },
-      }));
+    let result: { requestId: string; data: unknown } | undefined = cached;
+    if (!result) {
+      let pending = refresh ? undefined : this.suggesting.get(key);
+      if (!pending) {
+        const call = this.ai.generateStructured({ userId, input, operation, source: { courseId: String(courseId) } });
+        pending = call;
+        this.suggesting.set(key, call);
+        void call.catch(() => undefined).finally(() => {
+          if (this.suggesting.get(key) === call) this.suggesting.delete(key);
+        });
+      }
+      result = await pending;
+    }
     if (!Array.isArray(result.data))
       throw new BadRequestException(
         'Đề cương chưa phù hợp để lập kế hoạch. Hãy bổ sung mục tiêu, chủ đề và nội dung cần học.',
@@ -579,7 +587,8 @@ export class TeachingPlanService {
           },
           { timeout: 60_000 },
         );
-        await this.afterCommit(result.plan);
+        // Lần phát lại (cùng mã áp dụng) không tạo gì mới → không gửi lại thông báo cho học viên
+        await this.afterCommit(result.plan, !result.replayed);
         return { replayed: result.replayed, plan: this.format(result.plan) };
       } catch (error) {
         if (
@@ -597,12 +606,13 @@ export class TeachingPlanService {
     throw new ConflictException('Không thể áp dụng lộ trình');
   }
 
-  private async afterCommit(plan: TeachingPlan) {
+  private async afterCommit(plan: TeachingPlan, notify = true) {
     try {
       await this.learning.invalidateCourseCache(plan.courseId);
     } catch {
       this.logger.warn(`TEACHING_PLAN_CACHE_FAILED planId=${plan.id}`);
     }
+    if (!notify) return;
     try {
       const mappings = plan.createdMappings as unknown as Mapping[];
       for (const mapping of mappings.filter((m) => m.published)) {

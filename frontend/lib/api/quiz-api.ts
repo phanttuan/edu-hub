@@ -1,6 +1,11 @@
 import { apiFetch, API_CACHE_TTL } from './http-client';
 import type {
   AddQuizQuestionPayload,
+  AiDraftStatus,
+  AiGenerationMode,
+  AiQuestionDraftDto,
+  QuestionObjectiveOptionDto,
+  GenerateAiQuestionsResult,
   AttemptAnswerInput,
   AttemptGetResponse,
   AttemptInProgressDto,
@@ -19,6 +24,7 @@ import type {
   UpdateQuestionPayload,
   UpdateQuizPayload,
 } from '../types/quiz';
+import type { ItemAdvice, QuizAnalysisDto } from '../types/quiz-analysis';
 
 interface ApiEnvelope<T> {
   success: boolean;
@@ -293,6 +299,15 @@ export async function deleteQuestionBankQuestion(
   return unwrap(res);
 }
 
+/** Mục tiêu học tập của các khóa đang dạy — để gắn câu hỏi với mục tiêu */
+export async function fetchQuestionObjectives(): Promise<QuestionObjectiveOptionDto[]> {
+  const res = await apiFetch<ApiEnvelope<QuestionObjectiveOptionDto[]> | QuestionObjectiveOptionDto[]>(
+    '/question-bank/objectives',
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
 export async function fetchQuestionSets(): Promise<QuestionSetDto[]> {
   const res = await apiFetch<ApiEnvelope<QuestionSetDto[]> | QuestionSetDto[]>(
     '/question-bank/sets',
@@ -335,6 +350,68 @@ export async function deleteQuestionSet(
     `/question-bank/sets/${id}`,
     { method: 'DELETE', skipAuthRedirect: true },
   );
+  return unwrap(res);
+}
+
+/* =========================================================================
+ * PHÂN TÍCH ĐỀ (CH-160)
+ * ========================================================================= */
+
+export async function fetchQuizAnalysis(courseId: string, quizId: string): Promise<QuizAnalysisDto> {
+  const res = await apiFetch<ApiEnvelope<QuizAnalysisDto> | QuizAnalysisDto>(
+    `/courses/${courseId}/quizzes/${quizId}/analysis`,
+  );
+  return unwrap(res);
+}
+
+/** Nhờ AI diễn giải các câu đã bị đánh dấu bất thường */
+export async function requestQuizAdvice(courseId: string, quizId: string): Promise<ItemAdvice> {
+  const res = await apiFetch<ApiEnvelope<ItemAdvice> | ItemAdvice>(
+    `/courses/${courseId}/quizzes/${quizId}/analysis/advice`,
+    { method: 'POST' },
+  );
+  return unwrap(res);
+}
+
+/* =========================================================================
+ * SINH CÂU HỎI BẰNG AI TỪ BÀI HỌC (CH-157)
+ * ========================================================================= */
+
+export async function generateAiQuestions(
+  lessonId: string,
+  payload: { count: number; mode: AiGenerationMode },
+): Promise<GenerateAiQuestionsResult> {
+  const res = await apiFetch<ApiEnvelope<GenerateAiQuestionsResult> | GenerateAiQuestionsResult>(
+    `/lessons/${lessonId}/ai-questions`,
+    { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+export async function fetchAiQuestionDrafts(status: AiDraftStatus = 'PENDING'): Promise<AiQuestionDraftDto[]> {
+  const res = await apiFetch<ApiEnvelope<AiQuestionDraftDto[]> | AiQuestionDraftDto[]>(
+    `/ai-questions?status=${status}`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Chấp nhận (có thể kèm bản đã sửa) → câu hỏi vào ngân hàng */
+export async function acceptAiQuestion(
+  draftId: string,
+  payload: CreateQuestionPayload & { objectiveId?: string },
+): Promise<{ question: QuestionBankQuestionDto; edited: boolean }> {
+  const res = await apiFetch<
+    ApiEnvelope<{ question: QuestionBankQuestionDto; edited: boolean }> | { question: QuestionBankQuestionDto; edited: boolean }
+  >(`/ai-questions/${draftId}/accept`, { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true });
+  return unwrap(res);
+}
+
+export async function rejectAiQuestion(draftId: string): Promise<{ id: string }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string }> | { id: string }>(`/ai-questions/${draftId}/reject`, {
+    method: 'POST',
+    skipAuthRedirect: true,
+  });
   return unwrap(res);
 }
 

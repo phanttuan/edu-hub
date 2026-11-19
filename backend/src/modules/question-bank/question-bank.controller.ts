@@ -90,6 +90,15 @@ export class QuestionBankController {
   // ==================== CÂU HỎI ====================
 
   /** Câu hỏi thuộc ngân hàng của chính giáo viên đang đăng nhập */
+  /** Mục tiêu học tập của các khóa đang dạy — để gắn câu hỏi với mục tiêu (khai báo trước ':id') */
+  @Get('objectives')
+  async listObjectives(@Req() req: RequestWithUser) {
+    return {
+      message: 'Mục tiêu học tập có thể gắn với câu hỏi',
+      data: await this.questionBankService.listObjectives(BigInt(req.user!.id)),
+    };
+  }
+
   @Get()
   async listQuestions(
     @Req() req: RequestWithUser,

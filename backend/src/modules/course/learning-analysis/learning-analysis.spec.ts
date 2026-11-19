@@ -83,7 +83,8 @@ describe('learning analysis', () => {
     const operation = learningAnalysisOperation(12_000);
     const priorities = [{ key: 'score-8', title: 'Kết quả thấp', evidenceIds: ['quiz-17'] }];
     const prompt = operation.render({ ...snapshot, priorities });
-    const schema = JSON.stringify(operation.outputSchema);
+    // Schema đi kèm prompt của chính lần gọi này
+    const schema = JSON.stringify(prompt.outputSchema);
     expect(schema).toContain('"evidenceId":{"type":"string","enum":["score-8"]}');
     expect(prompt.system).toContain('700 ký tự');
     const item = {

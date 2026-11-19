@@ -16,6 +16,8 @@ interface Activity {
   kind: "lesson" | "assignment" | "quiz";
   phase: "OPEN" | "CLOSED" | "OVERDUE" | null;
   participated: number;
+  /** Học viên đủ điều kiện (vào lớp trước hạn) chưa nộp — có khi bài đã quá hạn / đã đóng */
+  missing?: number | null;
   late: number;
   inProgress: number;
   awaitingGrade: number;
@@ -95,7 +97,7 @@ async function readReport(courseId: string, signal?: AbortSignal, interpret = fa
 
 function reportError(error: unknown) {
   if (error instanceof ApiError && error.retryAfterSeconds) {
-    return `Vui lòng thử lại sau ${error.retryAfterSeconds} giây.`;
+    return `Bạn vừa phân tích nhiều lần liên tiếp. Vui lòng thử lại sau ${error.retryAfterSeconds} giây.`;
   }
   return error instanceof Error ? error.message : "Không tải được báo cáo. Vui lòng thử lại.";
 }
@@ -154,7 +156,7 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
       if (controller.signal.aborted) return;
       setReport(next);
       if (next.interpretation && next.completedAt) {
-        setNotice(`Dùng kết quả từ ${new Date(next.completedAt).toLocaleString("vi-VN")} · Số liệu phân tích chưa đổi.`);
+        setNotice(`Số liệu chưa thay đổi kể từ lần phân tích lúc ${new Date(next.completedAt).toLocaleString("vi-VN")}.`);
       } else if (next.snapshot.hasEvidence && !next.processing) {
         const interpreted = await readReport(courseId, controller.signal, true);
         if (!controller.signal.aborted) setReport(interpreted);
@@ -311,7 +313,7 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
       {snapshot && snapshot.modules.length > 0 && (
         <details className={`${panel} p-5 sm:p-6`}>
           <summary className="cursor-pointer font-bold text-slate-950">
-            <Layers size={19} className="mx-2 inline text-blue-700" aria-hidden="true" /> Chi tiết theo module
+            <Layers size={19} className="mx-2 inline text-blue-700" aria-hidden="true" /> Chi tiết theo chủ đề
           </summary>
           <div className="mt-4 space-y-2.5">
             {snapshot.modules.map((module) => (
@@ -358,7 +360,7 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
                           {(activity.phase || activity.scores) && (
                             <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
                               {activity.phase && <p>
-                                {snapshot.totalStudents - activity.participated} {activity.phase === "OVERDUE" ? "quá hạn, chưa nộp" : "chưa nộp"}
+                                {activity.missing ?? snapshot.totalStudents - activity.participated} {activity.phase === "OVERDUE" ? "quá hạn, chưa nộp" : "chưa nộp"}
                                 {activity.kind === "quiz" && ` · ${activity.inProgress} đang làm`}
                                 {activity.kind === "assignment" && ` · ${activity.late} nộp trễ`}
                                 {activity.kind === "quiz"

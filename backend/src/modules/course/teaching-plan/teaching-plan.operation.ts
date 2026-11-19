@@ -16,6 +16,7 @@ export function teachingPlanOperation(
   return {
     feature: 'GV_1',
     promptVersion: 'course-structure.v3',
+    temperature: 0.5,
     // Nested size bounds can exceed Gemini's schema compiler limits; validate them locally.
     outputSchema: {
       type: 'object',

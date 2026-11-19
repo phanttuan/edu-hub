@@ -17,6 +17,7 @@ import {
   Play,
   X,
   XCircle,
+  Lightbulb,
 } from "lucide-react";
 import type { AttemptResultDto } from "@/lib/types/quiz";
 import { fetchMyQuizAttempts, fetchQuizAttemptResult, formatQuizApiError, startQuizAttempt } from "@/lib/api/quiz-api";
@@ -230,6 +231,15 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                         );
                       })}
                       {q.selectedChoiceIds.length === 0 && <p className="text-[12.5px] italic text-slate-400">Không trả lời câu này.</p>}
+                      {result.answersRevealed && q.explanation && (
+                        <div className="flex gap-2.5 rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3">
+                          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-semibold text-amber-800">Giải thích</p>
+                            <p className="mt-0.5 whitespace-pre-wrap text-[13.5px] leading-relaxed text-slate-700">{q.explanation}</p>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </section>
                 );

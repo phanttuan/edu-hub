@@ -60,7 +60,7 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
           <h3 className="flex items-center gap-2 font-bold text-slate-950">
             <Users size={19} className="text-blue-700" aria-hidden="true" /> Bản đồ nhiệt học tập
           </h3>
-          <p className="mt-1 text-sm text-slate-600">Mỗi ô là trung bình điểm sổ của module. Bấm để xem điểm từng bài và lượt đầu.</p>
+          <p className="mt-1 text-sm text-slate-600">Mỗi ô là điểm trung bình của một chủ đề. Bấm vào ô để xem từng bài.</p>
         </div>
         {members.length > 0 && <input type="search" aria-label="Tìm tên học viên" placeholder="Tìm tên học viên"
           value={search} onChange={(event) => setSearch(event.target.value)}
@@ -75,7 +75,7 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
           {members.length ? "Không tìm thấy học viên phù hợp." : "Không có học viên trong danh sách này."}
         </p>
       ) : (
-        <div role="region" aria-label="Điểm học viên theo module" tabIndex={0}
+        <div role="region" aria-label="Điểm học viên theo chủ đề" tabIndex={0}
           className="mt-4 max-h-[32rem] overflow-auto rounded-xl border border-slate-200 focus-visible:outline-2 focus-visible:outline-blue-600">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 z-20 bg-slate-50 text-xs text-slate-600">

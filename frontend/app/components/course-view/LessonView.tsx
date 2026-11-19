@@ -23,6 +23,7 @@ import {
   Loader2,
   Maximize2,
   Pencil,
+  Sparkles,
 } from "lucide-react";
 import type { LessonDto, ResourceDto } from "@/lib/types/learning-content";
 import { fetchLessonDetail, toggleLessonProgress } from "@/lib/api/learning-content-api";
@@ -32,6 +33,7 @@ import { formatDate, readingMinutes, withHeadingAnchors } from "@/lib/rich-html"
 import DocumentPreview from "@/components/resource/DocumentPreview";
 import RichContent from "@/components/content/RichContent";
 import { toast } from "@/app/components/common/Toast";
+import { readableLessonFile } from "@/lib/lesson-files";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 
@@ -226,6 +228,11 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         {!isArchived && (
           <HeroButton variant="solid" href={`/teacher/content/courses/${courseId}/lessons/${lessonId}/edit`}>
             <Pencil className="h-4 w-4" /> Chỉnh sửa
+          </HeroButton>
+        )}
+        {!isArchived && (lesson?.type === "PAGE" || ((lesson?.type === "FILE" || lesson?.type === "FOLDER") && readableLessonFile(lesson.resources))) && (
+          <HeroButton href={`/teacher/question-bank?generate=${lessonId}&course=${courseId}`}>
+            <Sparkles className="h-4 w-4" /> Sinh câu hỏi
           </HeroButton>
         )}
         <HeroButton href={`${coursePath}#module-section-${lesson?.moduleId ?? ""}`}>

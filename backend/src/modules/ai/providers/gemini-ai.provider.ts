@@ -40,6 +40,11 @@ async function readJson(response: Response): Promise<unknown> {
   catch { throw new AiProviderError('invalid_output'); }
 }
 
+/** Lý do dừng nghĩa là nội dung bị chặn (an toàn, danh sách cấm, dữ liệu cá nhân, trích nguyên văn có bản quyền) */
+const BLOCKED_FINISH_REASONS = new Set(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);
+/** Chỉ ghi vào log chuỗi mã đơn giản từ phía nhà cung cấp */
+const safeToken = (value: string) => (/^[A-Z_]{1,40}$/.test(value) ? value : 'OTHER');
+
 export class GeminiAiProvider implements AiProvider {
   private readonly logger = new Logger(GeminiAiProvider.name);
   constructor(private readonly apiKey: string, private readonly transport: typeof fetch = fetch) {}
@@ -56,6 +61,7 @@ export class GeminiAiProvider implements AiProvider {
             contents: [{ role: 'user', parts: [{ text: request.prompt.user }] }],
             generationConfig: {
               candidateCount: 1, maxOutputTokens: request.maxOutputTokens,
+              ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
               responseMimeType: 'application/json', responseJsonSchema: request.outputSchema,
             },
           }),
@@ -89,7 +95,16 @@ export class GeminiAiProvider implements AiProvider {
       const candidates = Array.isArray(raw.candidates) ? raw.candidates : [];
       const candidate = object(candidates[0]);
       const parts = object(candidate.content).parts;
-      if (object(raw.promptFeedback).blockReason || candidates.length !== 1 || candidate.finishReason !== 'STOP' || !Array.isArray(parts)) {
+      // Phân loại lý do dừng: bị bộ lọc an toàn chặn (báo riêng cho người dùng) khác với bị cắt / lỗi định dạng
+      const blockReason = object(raw.promptFeedback).blockReason;
+      const finishReason = typeof candidate.finishReason === 'string' ? candidate.finishReason : 'MISSING';
+      if (typeof blockReason === 'string' || BLOCKED_FINISH_REASONS.has(finishReason)) {
+        this.logger.warn(`GEMINI_CONTENT_BLOCKED reason=${typeof blockReason === 'string' ? `PROMPT_${safeToken(blockReason)}` : safeToken(finishReason)}`);
+        throw new AiProviderError('blocked', false, undefined, usage, resolvedModel);
+      }
+      if (candidates.length !== 1 || finishReason !== 'STOP' || !Array.isArray(parts)) {
+        // MAX_TOKENS: đầu ra bị cắt vì vượt AI_MAX_OUTPUT_TOKENS
+        this.logger.warn(`GEMINI_UNUSABLE_OUTPUT finishReason=${safeToken(finishReason)} candidates=${candidates.length}`);
         throw new AiProviderError('invalid_output', false, undefined, usage, resolvedModel);
       }
       const output = parts.filter((part) => object(part).thought !== true);
