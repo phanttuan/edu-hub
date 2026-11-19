@@ -88,6 +88,21 @@ describe('learning findings', () => {
     expect(toStudentSnapshot(snapshot)).not.toHaveProperty('skill');
   });
 
+  it('uses one ranking for all kinds, applying affected rate before recency and stable keys', () => {
+    const base = buildFinding('base', 'Điểm', '3', { kind: 'score', threshold: 0.5 }, [low('a', 'quiz-1', 12)], 4);
+    const rows = [
+      { ...base, key: 'small-new', criterion: { kind: 'submission', threshold: 1 } as const, updatedAt: '2026-11-20' },
+      { ...base, key: 'b-high-rate', eligible: 2 },
+      { ...base, key: 'a-high-rate', eligible: 2 },
+      { ...base, key: 'repeated', repeated: 1 },
+      { ...base, key: 'most-affected', affected: 2, eligible: 10 },
+    ];
+    const keys = (items: typeof rows) => rankFindings(items).map(({ key }) => key);
+    expect(keys(rows)).toEqual(['most-affected', 'repeated', 'a-high-rate']);
+    expect(keys([...rows].reverse())).toEqual(keys(rows));
+    expect(keys(rows.slice(0, 3))).toEqual(['a-high-rate', 'b-high-rate', 'small-new']);
+  });
+
   it('rejects an AI draft with the wrong number of correct choices', () => {
     const draft = {
       content: 'Địa chỉ nào đúng?',

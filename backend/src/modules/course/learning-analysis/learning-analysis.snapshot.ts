@@ -134,7 +134,7 @@ export async function readLearningSnapshot(
   type ReviewableAttempt = Attempt & { id: string };
   type Retake = { title: string; first: Attempt; latest: Attempt };
   type Missed = { title: string; moduleTitle: string; moduleId: string; dueAt: string };
-  type Pending = { title: string; moduleId: string };
+  type Pending = { title: string; moduleId: string; firstAttempt?: true };
   type Participation = Pending & { kind: 'lesson' | 'assignment' | 'quiz' };
   const members = new Map(
     enrollments.map(({ studentId, joinedAt, student: user }) => [
@@ -152,6 +152,7 @@ export async function readLearningSnapshot(
     ]),
   );
   const classParticipants = new Set<bigint>();
+  const membersWithAnalysisScores = new Set<string>();
   let hasGrades = false;
   const findings: LearningFinding[] = [];
   const sections = modules.map((module) => {
@@ -195,39 +196,49 @@ export async function readLearningSnapshot(
         }
       }
     }
+    const compareScores = (scores: { studentId: bigint; percent: number }[]) =>
+      compareCohort(
+        scores,
+        module.lessons.length ? completed : null,
+        overdueAssignments.length ? missingAssignments : null,
+      );
     const recordGrades = (
       title: string,
       item: (typeof module.assignments)[number]['gradeItem'],
       activityId: string,
-      review?: { quizId: string; byStudent: Map<bigint, ReviewableAttempt[]> },
+      review?: {
+        quizId: string;
+        byStudent: Map<bigint, ReviewableAttempt[]>;
+        firstScores: Map<bigint, number | null>;
+      },
     ) => {
       if (!item?.maxScore.gt(0) || !item.grades.length) return undefined;
       const scores = item.grades.map((grade) => {
         const percent = grade.score.times(100).div(item.maxScore).toNumber();
-        scored.push({
-          memberId: grade.studentId.toString(),
-          activityId,
-          at: grade.gradedAt.toISOString(),
-          value: percent / 100,
-        });
+        if (!review) {
+          scored.push({
+            memberId: grade.studentId.toString(),
+            activityId,
+            at: grade.gradedAt.toISOString(),
+            value: percent / 100,
+          });
+        }
         const attempts = review?.byStudent.get(grade.studentId);
+        const firstAttempt = review?.firstScores.get(grade.studentId);
         members.get(grade.studentId)?.assessments.push({
           moduleId,
           moduleTitle: module.title,
           title,
           at: grade.gradedAt.toISOString(),
           percent,
+          ...(firstAttempt !== undefined ? { firstAttempt } : {}),
           ...(review && attempts?.length ? {
             quizReview: { quizId: review.quizId, attempts: attempts.map(({ id, number }) => ({ id, number })) },
           } : {}),
         });
         return { studentId: grade.studentId, percent };
       });
-      return compareCohort(
-        scores,
-        module.lessons.length ? completed : null,
-        overdueAssignments.length ? missingAssignments : null,
-      );
+      return review ? undefined : compareScores(scores);
     };
     const participants = new Set<bigint>();
     const register = (students: Iterable<bigint>) => {
@@ -290,8 +301,6 @@ export async function readLearningSnapshot(
       const { submitted, inProgress } = quizParticipation(quiz.attempts);
       register(submitted);
       const item = quiz.scoringEnabled ? quiz.gradeItem : null;
-      const grades = item?.grades ?? [];
-      const graded = new Set(grades.map((row) => row.studentId));
       for (const id of submitted) {
         members.get(id)?.participation.push({ moduleId, title: quiz.title, kind: 'quiz' });
       }
@@ -318,22 +327,26 @@ export async function readLearningSnapshot(
         }
       }
       const attemptsByStudent = new Map<bigint, ReviewableAttempt[]>();
-      if (quiz.scoringEnabled) {
-        for (const id of submitted) {
-          if (!graded.has(id)) members.get(id)?.pending.push({ title: quiz.title, moduleId });
-        }
-      }
-      const firstGraded = new Set<bigint>();
+      const firstSubmitted = new Set<bigint>();
+      const firstScores = new Map<bigint, number | null>();
+      const quizScores: { studentId: bigint; percent: number }[] = [];
+      const activityId = `quiz-${quiz.id}`;
+      let awaitingGrade = 0;
       for (const attempt of quiz.attempts) {
-        if (
-          !quiz.scoringEnabled ||
-          attempt.status !== 'GRADED' ||
-          !attempt.submittedAt ||
-          attempt.totalScore === null
-        )
+        if (!quiz.scoringEnabled || !attempt.submittedAt || attempt.status === 'IN_PROGRESS') continue;
+        // The query orders by attemptNumber, so consume the first submission before checking its grade.
+        const first = !firstSubmitted.has(attempt.studentId);
+        firstSubmitted.add(attempt.studentId);
+        if (attempt.status !== 'GRADED' || attempt.totalScore === null) {
+          if (first) {
+            firstScores.set(attempt.studentId, null);
+            awaitingGrade++;
+            members.get(attempt.studentId)?.pending.push({ title: quiz.title, moduleId, firstAttempt: true });
+          }
           continue;
-        if (!firstGraded.has(attempt.studentId)) {
-          firstGraded.add(attempt.studentId);
+        }
+        const at = attempt.submittedAt.toISOString();
+        if (first) {
           for (const score of skillScores(attempt.attemptQuestions)) {
             const group = skillEvidence.get(score.skill.id) ?? {
               skill: score.skill,
@@ -341,8 +354,8 @@ export async function readLearningSnapshot(
             };
             group.rows.push({
               memberId: attempt.studentId.toString(),
-              activityId: `quiz-${quiz.id}`,
-              at: attempt.submittedAt.toISOString(),
+              activityId,
+              at,
               value: score.value,
               questions: score.total,
             });
@@ -354,12 +367,18 @@ export async function readLearningSnapshot(
           new Prisma.Decimal(0),
         );
         if (!max.gt(0)) continue;
+        const percent = attempt.totalScore.times(100).div(max).toNumber();
+        if (first) {
+          firstScores.set(attempt.studentId, percent);
+          quizScores.push({ studentId: attempt.studentId, percent });
+          scored.push({ memberId: attempt.studentId.toString(), activityId, at, value: percent / 100 });
+        }
         const history = attemptsByStudent.get(attempt.studentId) ?? [];
         history.push({
           id: attempt.id.toString(),
           number: attempt.attemptNumber,
-          at: attempt.submittedAt.toISOString(),
-          percent: attempt.totalScore.times(100).div(max).toNumber(),
+          at,
+          percent,
         });
         attemptsByStudent.set(attempt.studentId, history);
       }
@@ -368,6 +387,11 @@ export async function readLearningSnapshot(
         if (comparison)
           members.get(id)?.retakes.push({ title: quiz.title, ...comparison });
       }
+      recordGrades(quiz.title, item, activityId, {
+        quizId: quiz.id.toString(),
+        byStudent: attemptsByStudent,
+        firstScores,
+      });
       activities.push({
         id: quiz.id.toString(),
         title: quiz.title,
@@ -376,20 +400,17 @@ export async function readLearningSnapshot(
         participated: submitted.size,
         late: 0,
         inProgress,
-        awaitingGrade: quiz.scoringEnabled
-          ? [...submitted].filter((id) => !graded.has(id)).length
-          : 0,
+        awaitingGrade,
         scores: summarizeScores(
-          item?.maxScore,
-          grades.map((row) => row.score),
+          new Prisma.Decimal(100),
+          quizScores.map(({ percent }) => new Prisma.Decimal(percent)),
         ),
-        overlap: recordGrades(quiz.title, item, `quiz-${quiz.id}`, {
-          quizId: quiz.id.toString(),
-          byStudent: attemptsByStudent,
-        }),
+        overlap: quizScores.length ? compareScores(quizScores) : undefined,
       });
     }
     hasGrades ||= activities.some((row) => row.scores !== null);
+    const scoredMembers = new Set(scored.map((row) => row.memberId));
+    for (const id of scoredMembers) membersWithAnalysisScores.add(id);
     findings.push(
       buildFinding(
         `score-${moduleId}`,
@@ -397,7 +418,7 @@ export async function readLearningSnapshot(
         moduleId,
         { kind: 'score', threshold: 0.5 },
         scored,
-        new Set(scored.map((row) => row.memberId)).size,
+        scoredMembers.size,
       ),
       buildFinding(
         `submission-${moduleId}`,
@@ -468,6 +489,7 @@ export async function readLearningSnapshot(
     members: [...members.values()].map((member) => ({
       id: member.id,
       name: member.name,
+      hasAnalysisScore: membersWithAnalysisScores.has(member.id),
       retakes: member.retakes,
       pending: member.pending,
       participation: member.participation,

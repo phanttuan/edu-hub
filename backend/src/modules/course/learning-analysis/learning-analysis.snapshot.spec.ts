@@ -96,4 +96,58 @@ describe('readLearningSnapshot', () => {
     expect(report.members[0].assessments.find(({ title }) => title === first.title)?.quizReview).toBeUndefined();
     expect(JSON.stringify(report.modules)).not.toContain('quizReview');
   });
+
+  it('uses the first submitted attempt for scores, skills and waiting status independently from the gradebook', async () => {
+    const skill = { id: '9', name: 'Broadcast' };
+    const gradedAttempt = (studentId: bigint, attemptNumber: number, score: number) => ({
+      id: studentId * 10n + BigInt(attemptNumber),
+      studentId,
+      attemptNumber,
+      status: 'GRADED',
+      submittedAt: dueAt,
+      totalScore: new Prisma.Decimal(score),
+      attemptQuestions: [5, 5].map((maxScore) => ({
+        maxScore: new Prisma.Decimal(maxScore),
+        questionSnapshot: { skill },
+        attemptAnswer: { isCorrect: score >= 5 },
+      })),
+    });
+    const quiz = {
+      id: 4n,
+      title: 'Kiểm tra',
+      status: 'PUBLISHED',
+      dueAt,
+      scoringEnabled: true,
+      gradeItem: {
+        maxScore: new Prisma.Decimal(10),
+        grades: enrollments.map(({ studentId }) => ({ studentId, score: new Prisma.Decimal(9), gradedAt: dueAt })),
+      },
+      attempts: [
+        gradedAttempt(1n, 1, 3.5),
+        { ...gradedAttempt(2n, 1, 0), status: 'SUBMITTED', totalScore: null },
+        { ...gradedAttempt(3n, 1, 0), status: 'IN_PROGRESS', submittedAt: null, totalScore: null },
+        gradedAttempt(1n, 2, 9),
+        gradedAttempt(2n, 2, 9),
+        gradedAttempt(3n, 2, 8),
+      ],
+    };
+
+    const report = await read([], enrollments, [quiz]);
+    expect(report.modules[0].activities.find(({ kind }) => kind === 'quiz')).toMatchObject({
+      participated: 3,
+      awaitingGrade: 1,
+      scores: { count: 2, averagePercent: 57.5, belowHalf: 1 },
+      overlap: { low: 1, other: 1 },
+    });
+    expect(report.findings.find(({ criterion }) => criterion.kind === 'skill')).toMatchObject({
+      eligible: 2,
+      members: [{ id: '1', value: 0 }],
+    });
+    expect(report.members.map(({ assessments, hasAnalysisScore }) => [assessments[0].firstAttempt, assessments[0].percent, hasAnalysisScore])).toEqual([
+      [35, 90, true],
+      [null, 90, false],
+      [80, 90, true],
+    ]);
+    expect(report.members[1].pending).toEqual([{ title: quiz.title, moduleId: '8', firstAttempt: true }]);
+  });
 });

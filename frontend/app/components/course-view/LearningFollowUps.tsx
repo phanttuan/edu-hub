@@ -156,6 +156,11 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
         <div className="mt-4 grid gap-3">
           {findings.map((finding, index) => {
             const suggestion = suggestions.find((item) => item.evidenceId === finding.key);
+            const evidenceKinds = new Set(finding.evidenceIds.map((id) => evidence.get(id)?.kind));
+            const scoreBasis = finding.criterion.kind === "submission" ? [] : [
+              ...(evidenceKinds.has("quiz") ? ["Kiểm tra · Lượt đầu"] : []),
+              ...(evidenceKinds.has("assignment") ? ["Bài tập · Điểm sổ"] : []),
+            ];
             return (
               <article key={finding.key} className="space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
                 <div className="flex items-start gap-3">
@@ -166,6 +171,9 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                       {finding.affected}/{finding.eligible} học viên · {finding.assessments} hoạt động
                       {finding.repeated > 0 && ` · ${finding.repeated} gặp lại vấn đề`}
                     </p>
+                    {scoreBasis.length > 0 && <ul aria-label="Nguồn điểm" className="mt-2 flex flex-wrap gap-1.5">
+                      {scoreBasis.map((label) => <li key={label} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{label}</li>)}
+                    </ul>}
                   </div>
                 </div>
                 {suggestion && <div className="space-y-1.5 rounded-lg border border-indigo-100 bg-indigo-50/40 px-3 py-3 text-slate-800">

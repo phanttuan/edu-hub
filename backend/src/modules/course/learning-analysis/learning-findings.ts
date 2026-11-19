@@ -138,22 +138,11 @@ export function rankFindings(findings: LearningFinding[]) {
           specific.evidenceIds.some((id) => finding.evidenceIds.includes(id)),
       ),
   );
-  const primary = (a: LearningFinding, b: LearningFinding) =>
-    b.affected - a.affected || b.repeated - a.repeated;
-  const newest = (a: LearningFinding, b: LearningFinding) =>
-    b.updatedAt.localeCompare(a.updatedAt) || a.key.localeCompare(b.key);
-  const byKind = (['score', 'skill', 'submission'] as const).map((kind) =>
-    ranked
-      .filter((item) => item.criterion.kind === kind)
-      .sort((a, b) => primary(a, b) || b.severity - a.severity || newest(a, b)),
-  );
-  const top: LearningFinding[] = [];
-  while (top.length < 3) {
-    const queue = byKind
-      .filter((items) => items.length)
-      .sort((a, b) => primary(a[0], b[0]) || newest(a[0], b[0]))[0];
-    if (!queue) break;
-    top.push(queue.shift()!);
-  }
-  return top;
+  return ranked.sort((a, b) =>
+    b.affected - a.affected ||
+    b.repeated - a.repeated ||
+    b.affected / Math.max(1, b.eligible) - a.affected / Math.max(1, a.eligible) ||
+    b.updatedAt.localeCompare(a.updatedAt) ||
+    a.key.localeCompare(b.key),
+  ).slice(0, 3);
 }

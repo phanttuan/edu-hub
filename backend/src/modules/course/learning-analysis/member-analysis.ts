@@ -4,6 +4,7 @@ export type Assessment = {
   title: string;
   at: string;
   percent: number;
+  firstAttempt?: number | null;
   quizReview?: { quizId: string; attempts: { id: string; number: number }[] };
 };
 

@@ -9,16 +9,17 @@ type Attempt = { number: number; at: string; percent: number };
 export interface LearningMember {
   id: string;
   name: string;
+  hasAnalysisScore: boolean;
   average: number | null;
   weakest: { title: string; average: number; count: number } | null;
   moduleAverages: Record<string, number | undefined>;
   supportReasons: string[];
-  pending: { title: string; moduleId: string }[];
+  pending: { title: string; moduleId: string; firstAttempt?: true }[];
   participation: { title: string; moduleId: string; kind: "lesson" | "assignment" | "quiz" }[];
   missed: { moduleId: string; title: string; moduleTitle: string; dueAt: string }[];
   firstLowAt: string | null;
   change: number | null;
-  assessments: { moduleId: string; moduleTitle: string; title: string; at: string; percent: number; quizReview?: QuizReview }[];
+  assessments: { moduleId: string; moduleTitle: string; title: string; at: string; percent: number; firstAttempt?: number | null; quizReview?: QuizReview }[];
   retakes: { title: string; first: Attempt; latest: Attempt }[];
 }
 
@@ -59,7 +60,7 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
           <h3 className="flex items-center gap-2 font-bold text-slate-950">
             <Users size={19} className="text-blue-700" aria-hidden="true" /> Bản đồ nhiệt học tập
           </h3>
-          <p className="mt-1 text-sm text-slate-600">Chọn một ô để xem các bài của học viên trong module.</p>
+          <p className="mt-1 text-sm text-slate-600">Mỗi ô là trung bình điểm sổ của module. Bấm để xem điểm từng bài và lượt đầu.</p>
         </div>
         {members.length > 0 && <input type="search" aria-label="Tìm tên học viên" placeholder="Tìm tên học viên"
           value={search} onChange={(event) => setSearch(event.target.value)}
@@ -124,7 +125,9 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
                         {!moduleId && member.change !== null && <p>Xu hướng so với bài trước · {change(member.change)}</p>}
                       </div>}
                       {pending.length > 0 && <div><h4 className="font-semibold">Bài chờ chấm</h4>
-                        <ul className="mt-1 list-inside list-disc">{pending.map((item, index) => <li key={index}>{item.title}</li>)}</ul>
+                        <ul className="mt-1 list-inside list-disc">{pending.map((item, index) => <li key={index}>
+                          {item.title}{item.firstAttempt && " · Lượt đầu"}
+                        </li>)}</ul>
                       </div>}
                       {missed.length > 0 && <div>
                         <h4 className="font-semibold text-amber-900">Quá hạn chưa nộp</h4>
@@ -136,13 +139,19 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
                         </ul>
                       </div>}
                       {open && <div>
-                        <h4 className="font-semibold text-slate-950">Kết quả theo ngày chấm</h4>
-                        {!moduleId && member.firstLowAt && <p className="my-1 text-xs text-amber-800">Mốc điểm dưới 50% sớm nhất còn ghi nhận · {when(member.firstLowAt)}</p>}
+                        <h4 className="font-semibold text-slate-950">Điểm sổ và kết quả lượt đầu</h4>
+                        {!moduleId && member.firstLowAt && <p className="my-1 text-xs text-amber-800">Điểm sổ dưới 50% sớm nhất còn ghi nhận · {when(member.firstLowAt)}</p>}
                         <ul className="mt-2 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
                           {assessments.map((item, index) => <li key={item.quizReview ? `quiz-${item.quizReview.quizId}` : index} className="px-3 py-2">
                             <div className="flex flex-wrap justify-between gap-2">
                               <span>{item.title}<span className="ml-2 text-xs text-slate-500">{item.moduleTitle}</span></span>
-                              <span className="tabular-nums text-slate-700">{when(item.at)} · <strong>{score(item.percent)}</strong></span>
+                              <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                                <span className="text-xs text-slate-600">{when(item.at)}</span>
+                                {item.firstAttempt !== undefined && <span className="rounded-md bg-indigo-50 px-2 py-1 text-xs text-indigo-900">
+                                  Lượt đầu · <strong>{item.firstAttempt === null ? "Chờ chấm" : score(item.firstAttempt)}</strong>
+                                </span>}
+                                <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-800">Điểm sổ · <strong>{score(item.percent)}</strong></span>
+                              </div>
                             </div>
                             {item.quizReview && <LearningQuizReview courseId={courseId} review={item.quizReview} />}
                           </li>)}

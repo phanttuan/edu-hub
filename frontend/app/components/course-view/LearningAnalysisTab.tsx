@@ -192,7 +192,7 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
     : [];
   const selectedValues = new Map(selected?.members.map(({ id, value }) => [id, value]));
   const support = members.filter((row) => row.supportReasons.length || row.missed.length);
-  const onTrack = members.filter((row) => row.average !== null && !row.supportReasons.length && !row.missed.length);
+  const onTrack = members.filter((row) => row.hasAnalysisScore && !row.supportReasons.length && !row.missed.length);
   const metrics = [
     { label: "Theo kịp lớp", icon: Users, tone: "bg-emerald-50 text-emerald-800", rows: onTrack,
       value: members.length ? ratio(onTrack.length, members.length) : "0 học viên",
@@ -361,9 +361,12 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
                                 {snapshot.totalStudents - activity.participated} {activity.phase === "OVERDUE" ? "quá hạn, chưa nộp" : "chưa nộp"}
                                 {activity.kind === "quiz" && ` · ${activity.inProgress} đang làm`}
                                 {activity.kind === "assignment" && ` · ${activity.late} nộp trễ`}
-                                {` · ${activity.awaitingGrade} chờ chấm`}
+                                {activity.kind === "quiz"
+                                  ? ` · ${activity.awaitingGrade} lượt đầu chờ chấm`
+                                  : ` · ${activity.awaitingGrade} chờ chấm`}
                               </p>}
                               {activity.scores && <p>
+                                <strong className="text-slate-800">{activity.kind === "quiz" ? "Lượt đầu" : "Điểm sổ"}</strong>{" · "}
                                 {activity.scores.count === 1 ? "Mới có điểm của 1 học viên" : `${activity.scores.count} học viên có điểm`}
                                 {" · "}Trung bình <strong className="text-slate-800">{percent.format(activity.scores.averagePercent)}%</strong>
                                 {activity.scores.count === 1
@@ -373,6 +376,7 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
                               {activity.overlap && activity.overlap.low > 0 &&
                                 (activity.overlap.lowWithoutCompletion !== null || activity.overlap.lowMissingAssignment !== null) && (
                                 <div className="space-y-1 border-t border-slate-100 pt-2">
+                                  <p className="font-semibold">{activity.kind === "quiz" ? "Đối chiếu theo lượt đầu" : "Đối chiếu theo điểm sổ"}</p>
                                   {activity.overlap.lowWithoutCompletion !== null && <p>
                                     Chưa hoàn thành học liệu nào trong module · {activity.overlap.lowWithoutCompletion}/{activity.overlap.low} học viên dưới 50%
                                     {activity.overlap.other > 0 && ` · ${activity.overlap.otherWithoutCompletion}/${activity.overlap.other} học viên đạt từ 50%`}

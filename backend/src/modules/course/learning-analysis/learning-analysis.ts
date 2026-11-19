@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '../../../generated/prisma/client.js';
 
 const SCORE_THRESHOLD = 50;
-export const ANALYSIS_PROMPT_VERSION = 'course-learning-analysis.v4';
+export const ANALYSIS_PROMPT_VERSION = 'course-learning-analysis.v5';
 
 export function summarizeScores(
   maxScore: Prisma.Decimal | undefined,
