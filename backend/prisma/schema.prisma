@@ -277,6 +277,9 @@ model Course {
   endDate     DateTime? @map("end_date") @db.Date
   weekCount   Int? @map("week_count")
   teachingPlan TeachingPlan?
+  learningAnalyses CourseLearningAnalysis[]
+  learningFollowUps LearningFollowUp[]
+  learningSkills LearningSkill[]
   id          BigInt       @id @default(autoincrement())
   ownerId     BigInt       @map("owner_id")
   courseCode  String       @unique @map("course_code") @db.VarChar(50)
@@ -317,6 +320,48 @@ model Enrollment {
   @@unique([courseId, studentId], name: "uk_enrollments_course_student")
   @@index([studentId], map: "idx_enrollments_student_id")
   @@map("enrollments")
+}
+
+model CourseLearningAnalysis {
+  id          BigInt    @id @default(autoincrement())
+  courseId    BigInt    @map("course_id")
+  fingerprint String    @db.VarChar(64)
+  claimToken  String?   @map("claim_token") @db.Uuid
+  claimUntil  DateTime? @map("claim_until") @db.Timestamptz(6)
+  result      Json?
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, fingerprint])
+  @@map("course_learning_analyses")
+}
+
+model LearningFollowUp {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  findingKey String @map("finding_key")
+  title String
+  action String
+  members Json
+  criterion Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  quizId BigInt? @map("quiz_id")
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  quiz Quiz? @relation(fields: [quizId], references: [id], onDelete: SetNull)
+
+  @@index([courseId, createdAt])
+  @@map("learning_follow_ups")
+}
+
+model LearningSkill {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  name String @db.VarChar(120)
+  key String @db.VarChar(120)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, key])
+  @@map("learning_skills")
 }
 
 model Module {
@@ -621,6 +666,7 @@ model Quiz {
   creator        User            @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   quizQuestions  QuizQuestion[]
   attempts       QuizAttempt[]
+  learningFollowUps LearningFollowUp[]
   gradeItem      GradeItem?
   calendarEvents CalendarEvent[] @relation("QuizCalendarEvents")
 

@@ -118,11 +118,18 @@ export class AiService {
           continue;
         }
         if (controller.signal.aborted || Date.now() >= deadline) throw new AiException('AI_TIMEOUT');
+        let outputStage = 'size';
         try {
           if (typeof result.text !== 'string' || Buffer.byteLength(result.text, 'utf8') > AI_RESPONSE_MAX_BYTES) throw new Error();
-          data = operation.validateOutput(JSON.parse(result.text.trim()));
+          outputStage = 'json';
+          const parsed: unknown = JSON.parse(result.text.trim());
+          outputStage = 'validation';
+          data = operation.validateOutput(parsed);
           if (data === undefined) throw new Error();
-        } catch { throw new AiException('AI_INVALID_OUTPUT'); }
+        } catch {
+          this.logger.warn(`AI_INVALID_OUTPUT requestId=${log.id} feature=${operation.feature} stage=${outputStage}`);
+          throw new AiException('AI_INVALID_OUTPUT');
+        }
         break;
       }
     } catch (error) {

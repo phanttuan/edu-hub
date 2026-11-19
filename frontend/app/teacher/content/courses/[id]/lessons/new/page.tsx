@@ -23,6 +23,7 @@ function NewLessonContent() {
       type={rawType && TYPES.includes(rawType) ? rawType : undefined}
       assignmentId={assignmentId}
       quizId={quizId}
+      learningGroup={search.get("learningGroup") ?? undefined}
     />
   );
 }

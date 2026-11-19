@@ -681,14 +681,28 @@ export class QuizService {
     });
 
     return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.quizQuestion.findMany({ where: { quizId } });
+      const skills = new Map(existing.flatMap(({ questionId, questionSnapshot }) => {
+        if (!questionSnapshot || typeof questionSnapshot !== 'object' || Array.isArray(questionSnapshot)) return [];
+        const skill = questionSnapshot.skill;
+        return skill === undefined || skill === null ? [] : [[questionId, skill] as const];
+      }));
       await tx.quizQuestion.deleteMany({ where: { quizId } });
-      if (rows.length) await tx.quizQuestion.createMany({ data: rows });
+      if (rows.length) await tx.quizQuestion.createMany({
+        data: rows.map((row) => {
+          const skill = skills.get(row.questionId);
+          return skill === undefined ? row : {
+            ...row,
+            questionSnapshot: { ...row.questionSnapshot, skill },
+          };
+        }),
+      });
       const saved = await tx.quizQuestion.findMany({
         where: { quizId },
         orderBy: { orderIndex: 'asc' },
       });
       return saved.map((question) => this.formatQuizQuestion(question));
-    });
+    }, { isolationLevel: 'Serializable' });
   }
 
   /** Sửa điểm của một câu hỏi trong đề — chỉ khi DRAFT. */
@@ -798,7 +812,7 @@ export class QuizService {
     questionType: string;
     defaultScore: ScoreValue;
     choices: Array<{ id: bigint; content: string; isCorrect: boolean; orderIndex: number }>;
-  }): Prisma.InputJsonValue {
+  }): Prisma.InputJsonObject {
     return {
       questionId: question.id.toString(),
       questionKey: question.questionKey,

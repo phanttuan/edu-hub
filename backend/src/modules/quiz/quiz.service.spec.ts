@@ -653,8 +653,9 @@ describe('QuizService', () => {
     it('should replace the whole list in one transaction, ordered by orderIndex', async () => {
       prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT });
       prisma.questionBank.findMany.mockResolvedValue([bank(1n, 'k1'), bank(2n, 'k2')]);
+      const skill = { id: '5', name: 'Địa chỉ mạng' };
       prisma.quizQuestion.findMany.mockResolvedValue([
-        { ...baseQuestion, id: 1n, questionId: 2n, orderIndex: 1 },
+        { ...baseQuestion, id: 1n, questionId: 2n, orderIndex: 1, questionSnapshot: { ...baseQuestion.questionSnapshot, skill } },
         { ...baseQuestion, id: 2n, questionId: 1n, orderIndex: 2 },
       ]);
 
@@ -669,7 +670,7 @@ describe('QuizService', () => {
       expect(prisma.quizQuestion.deleteMany).toHaveBeenCalledWith({ where: { quizId } });
       expect(prisma.quizQuestion.createMany).toHaveBeenCalledWith({
         data: [
-          expect.objectContaining({ quizId, questionId: 2n, orderIndex: 1, maxScore: new Prisma.Decimal(1) }),
+          expect.objectContaining({ quizId, questionId: 2n, orderIndex: 1, maxScore: new Prisma.Decimal(1), questionSnapshot: expect.objectContaining({ skill }) }),
           expect.objectContaining({ quizId, questionId: 1n, orderIndex: 2, maxScore: new Prisma.Decimal(2) }),
         ],
       });

@@ -31,6 +31,7 @@ export interface QuizQuestionSnapshot {
   questionType: QuestionTypeKey;
   defaultScore?: string;
   choices: QuizSnapshotChoice[];
+  skill?: { id: string; name: string };
 }
 
 export interface QuizQuestionDto {

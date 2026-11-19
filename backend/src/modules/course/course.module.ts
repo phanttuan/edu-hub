@@ -15,6 +15,9 @@ import { ResourceModule } from '../resource/resource.module.js';
 import { NotificationModule } from '../notification/notification.module.js';
 import { TeachingPlanController } from './teaching-plan/teaching-plan.controller.js';
 import { TeachingPlanService } from './teaching-plan/teaching-plan.service.js';
+import { LearningAnalysisController } from './learning-analysis/learning-analysis.controller.js';
+import { LearningAnalysisService } from './learning-analysis/learning-analysis.service.js';
+import { LearningFollowUpService } from './learning-analysis/learning-follow-up.service.js';
 
 @Module({
   // QuizAttemptModule: chốt lượt làm bài dở khi gỡ sinh viên khỏi khóa học
@@ -39,8 +42,8 @@ import { TeachingPlanService } from './teaching-plan/teaching-plan.service.js';
       }),
     }),
   ],
-  controllers: [CourseController, TeachingPlanController],
-  providers: [CourseService, TeachingPlanService],
+  controllers: [CourseController, TeachingPlanController, LearningAnalysisController],
+  providers: [CourseService, TeachingPlanService, LearningAnalysisService, LearningFollowUpService],
   exports: [CourseService],
 })
 export class CourseModule {}

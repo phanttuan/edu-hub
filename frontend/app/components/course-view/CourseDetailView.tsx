@@ -73,6 +73,7 @@ import CourseHero, { type HeroStatusTone } from "./CourseHero";
 import { TeachingPlanLink } from "./TeachingPlanView";
 import CourseSkeleton from "./CourseSkeleton";
 import CourseGradebookTab from "./CourseGradebookTab";
+import LearningAnalysisTab from "./LearningAnalysisTab";
 import StudentGradesView from "./StudentGradesView";
 import CourseAnnouncementsSection from "./CourseAnnouncementsSection";
 
@@ -124,11 +125,12 @@ interface CourseDetailViewProps {
   backHref: string;
   /** Tab mở sẵn (vd. từ link "Sửa trong Sổ điểm" → ?tab=grades) */
   initialTab?: CourseTab;
+  learningGroup?: string;
 }
 
-type CourseTab = "course" | "members" | "grades" | "competency";
+type CourseTab = "course" | "members" | "grades" | "competency" | "learning-analysis";
 
-export default function CourseDetailView({ courseId, role, backHref, initialTab = "course" }: CourseDetailViewProps) {
+export default function CourseDetailView({ courseId, role, backHref, initialTab = "course", learningGroup }: CourseDetailViewProps) {
   const router = useRouter();
   const confirm = useConfirm();
   const { course, setCourse, loading, error: loadError, reload: reloadData } = useCourseContent(courseId);
@@ -373,12 +375,32 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     setCollapsedModules(Object.fromEntries(course.modules.map((m) => [m.id, collapse])));
   };
 
-  const scrollToModule = (modId: string) => {
+  const scrollToModule = useCallback((modId: string) => {
     setActiveNavId(modId);
     setCollapsedModules((prev) => ({ ...prev, [modId]: false }));
     const el = document.getElementById(`module-section-${modId}`);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+
+  const pendingContentModule = useRef<string | null>(null);
+  const openModuleFromReport = (moduleId: string, href: string) => {
+    pendingContentModule.current = moduleId;
+    setSearchQuery("");
+    setActiveTab("course");
+    window.history.replaceState(null, "", href);
   };
+
+  useEffect(() => {
+    if (activeTab !== "course" || !pendingContentModule.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      const moduleId = pendingContentModule.current;
+      if (!moduleId) return;
+      pendingContentModule.current = null;
+      scrollToModule(moduleId);
+      document.getElementById(`module-section-${moduleId}`)?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, scrollToModule]);
 
   // Quay về từ trang bài học / trang soạn thảo với #module-section-<id> → cuộn tới topic đó;
   // ?q=<từ khóa> (ô tìm kiếm trên thanh trên của các trang con) → tìm ngay trong khóa học
@@ -390,7 +412,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     if (match) window.setTimeout(() => scrollToModule(match[1]), 100);
     const q = new URLSearchParams(window.location.search).get("q");
     if (q) window.setTimeout(() => setSearchQuery(q), 0);
-  }, [course]);
+  }, [course, scrollToModule]);
 
   // ===================== Topic =====================
   const handleOpenCreateModule = () => {
@@ -1429,6 +1451,18 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
             >
               {role === "TEACHER" ? "Sổ điểm" : "Điểm số"}
             </button>
+            {isCourseOwner && (
+              <button
+                onClick={() => setActiveTab("learning-analysis")}
+                className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
+                  activeTab === "learning-analysis"
+                    ? "border-[#0f6cbf] text-[#0f6cbf]"
+                    : "border-transparent text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Tình hình học tập
+              </button>
+            )}
             <button
               onClick={() => setActiveTab("competency")}
               className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
@@ -1497,6 +1531,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                   <section
                     key={m.id}
                     id={`module-section-${m.id}`}
+                    tabIndex={-1}
                     draggable={canDrag}
                     onDragStart={(e) => handleModuleDragStart(e, mIdx)}
                     onDragOver={handleDragOver}
@@ -1802,6 +1837,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               </table>
             </div>
           </div>
+        ) : activeTab === "learning-analysis" && isCourseOwner ? (
+          <LearningAnalysisTab key={courseId} courseId={courseId} groupId={learningGroup} onOpenModule={openModuleFromReport} />
         ) : activeTab === "grades" ? (
           role === "TEACHER" ? (
             <CourseGradebookTab
