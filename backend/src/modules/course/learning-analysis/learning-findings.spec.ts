@@ -7,7 +7,6 @@ import {
   skillScores,
   type Evidence,
 } from './learning-findings.js';
-import { reviewQuestionOperation } from './learning-follow-up.operation.js';
 import {
   parseSnapshot,
   toStudentSnapshot,
@@ -34,15 +33,6 @@ describe('learning findings', () => {
     // Quá hạn chưa nộp là sự kiện cụ thể — luôn đủ căn cứ
     const overdue = buildFinding('submission-1', 'Quá hạn', '1', { kind: 'submission', threshold: 1 }, [{ ...low('a', 'assignment-1', 12), value: 0 }], 1);
     expect(hasEnoughEvidence(overdue, 40)).toBe(true);
-  });
-
-  it('asks the review question to keep the source objective and Bloom level when there is one', () => {
-    const op = reviewQuestionOperation('SINGLE');
-    const source = { content: 'Câu gốc về mảng?', choices: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }], kind: 'SINGLE' as const, skill: 'Mảng' };
-    expect(() => op.validateInput({ ...source, objective: 'Vận dụng phương thức map', bloomLevel: 'APPLY' })).not.toThrow();
-    expect(() => op.validateInput({ ...source, bloomLevel: 'MASTER' })).toThrow();
-    expect(op.render(source).system).toContain('bloomLevel');
-    expect(JSON.parse(op.render({ ...source, bloomLevel: 'APPLY', objective: 'Vận dụng phương thức map' }).user)).toMatchObject({ bloomLevel: 'APPLY' });
   });
 
   it('keeps the same affected people, supersedes older results and counts repeated evidence on separate days', () => {
@@ -126,24 +116,6 @@ describe('learning findings', () => {
     expect(keys(rows)).toEqual(['most-affected', 'repeated', 'a-high-rate']);
     expect(keys([...rows].reverse())).toEqual(keys(rows));
     expect(keys(rows.slice(0, 3))).toEqual(['a-high-rate', 'b-high-rate', 'small-new']);
-  });
-
-  it('rejects an AI draft with the wrong number of correct choices', () => {
-    const draft = {
-      content: 'Địa chỉ nào đúng?',
-      explanation: 'Kiểm tra địa chỉ cuối.',
-      choices: [
-        { content: '.63', isCorrect: true },
-        { content: '.127', isCorrect: true },
-        { content: '.64', isCorrect: false },
-      ],
-    };
-    expect(() =>
-      reviewQuestionOperation('SINGLE').validateOutput(draft),
-    ).toThrow();
-    expect(reviewQuestionOperation('MULTIPLE').validateOutput(draft)).toEqual(
-      draft,
-    );
   });
 });
 

@@ -102,9 +102,8 @@ function reportError(error: unknown) {
   return error instanceof Error ? error.message : "Không tải được báo cáo. Vui lòng thử lại.";
 }
 
-export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }: {
+export default function LearningAnalysisTab({ courseId, onOpenModule }: {
   courseId: string;
-  groupId?: string;
   onOpenModule: (moduleId: string, href: string) => void;
 }) {
   const [report, setReport] = useState<Report | null>(null);
@@ -295,7 +294,7 @@ export default function LearningAnalysisTab({ courseId, groupId, onOpenModule }:
       </section>
 
       {report && <>
-        <LearningFollowUps courseId={courseId} groupId={groupId} findings={report.findings} limited={report.limitedFindings}
+        <LearningFollowUps courseId={courseId} findings={report.findings} limited={report.limitedFindings}
           modules={modules} evidence={evidence} selected={selected} onSelect={(finding) => { setFilter(null); setSelectedFinding(finding); }}
           suggestions={report.interpretation?.priorities ?? []}>
           <div id="learning-member-results" className="scroll-mt-24 space-y-3">

@@ -111,13 +111,4 @@ export class LearningAnalysisController {
       parseBigIntParam(id, 'questionId'),
     );
   }
-
-  @Post('questions/:id/measurement-draft')
-  draft(@Req() req: RequestWithCourseContext, @Param('id') id: string) {
-    return this.followUps.draftQuestion(
-      req.course!.id,
-      BigInt(req.user!.id),
-      parseBigIntParam(id, 'questionId'),
-    );
-  }
 }

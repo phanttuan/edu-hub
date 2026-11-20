@@ -19,10 +19,7 @@ import {
 } from './learning-findings.js';
 import { readLearningSnapshot } from './learning-analysis.snapshot.js';
 import type { CreateLearningFollowUpDto } from './learning-follow-up.dto.js';
-import {
-  reviewQuestionOperation,
-  suggestSkillOperation,
-} from './learning-follow-up.operation.js';
+import { suggestSkillOperation } from './learning-follow-up.operation.js';
 
 @Injectable()
 export class LearningFollowUpService {
@@ -258,8 +255,6 @@ export class LearningFollowUpService {
         questionSnapshot: true,
         quizId: true,
         quiz: { select: { status: true } },
-        // Mục tiêu học tập (thang Bloom) của câu trong ngân hàng — để câu đo lại giữ đúng mức nhận thức
-        question: { select: { objective: { select: { id: true, content: true, bloomLevel: true } } } },
       },
     });
     if (!question)
@@ -344,34 +339,5 @@ export class LearningFollowUpService {
       operation: suggestSkillOperation,
     });
     return data;
-  }
-
-  async draftQuestion(courseId: bigint, userId: bigint, questionId: bigint) {
-    await assertCourseWritable(this.db, courseId);
-    const question = await this.question(courseId, questionId);
-    const source = parseSnapshot(question.questionSnapshot);
-    const objective = question.question.objective;
-    const { data } = await this.ai.generateStructured({
-      userId,
-      source: {
-        courseId: courseId.toString(),
-        quizQuestionId: questionId.toString(),
-      },
-      input: {
-        content: source.content.slice(0, 1500),
-        choices: source.choices
-          .slice(0, 8)
-          .map(({ content, isCorrect }) => ({
-            content: content.slice(0, 300),
-            isCorrect,
-          })),
-        kind: source.questionType,
-        skill: source.skill?.name ?? 'Cùng thao tác với câu gốc',
-        ...(objective ? { objective: objective.content, bloomLevel: objective.bloomLevel } : {}),
-      },
-      operation: reviewQuestionOperation(source.questionType),
-    });
-    // Câu mới đo cùng mục tiêu với câu gốc → giao diện lưu kèm mục tiêu đó vào ngân hàng
-    return { ...data, kind: source.questionType, skill: source.skill?.name, objectiveId: objective?.id.toString() ?? null };
   }
 }

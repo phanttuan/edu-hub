@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { type ReactNode, useEffect, useState } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { requestLearning as request, type LearningQuiz as Quiz } from "./QuizLearningTools";
@@ -106,10 +105,9 @@ function FollowUpComparison({ group }: { group: Group }) {
   </figure>;
 }
 
-export default function LearningFollowUps({ courseId, findings, limited, selected, onSelect, suggestions, evidence, modules, children, groupId }: {
+export default function LearningFollowUps({ courseId, findings, limited, selected, onSelect, suggestions, evidence, modules, children }: {
   courseId: string;
   modules: LearningModule[];
-  groupId?: string;
   children: ReactNode;
   evidence: Map<string, { title: string; kind: string }>;
   findings: LearningFinding[];
@@ -124,7 +122,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [activeGroup, setActiveGroup] = useState(groupId);
+  const [activeGroup, setActiveGroup] = useState<string>();
 
   useEffect(() => {
     let active = true;
@@ -134,10 +132,6 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
       }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Không tải được nhóm theo dõi."); });
     return () => { active = false; };
   }, [courseId]);
-
-  useEffect(() => {
-    if (groupId) document.getElementById("learning-follow-ups")?.scrollIntoView({ block: "start" });
-  }, [groupId]);
 
   async function refresh() {
     setData(await request(courseId, "follow-ups"));
@@ -265,9 +259,6 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
             new Date(item.openAt) >= new Date(group.createdAt) &&
             (group.criterion.kind === "submission" || item.scoringEnabled) &&
             !group.criterion.evidenceIds.includes(`quiz-${item.id}`)));
-          const target = options.find((item) => item.id === group.quizId && item.status === "DRAFT")
-            ?? options.find((item) => item.status === "DRAFT");
-          const editor = `/teacher/content/courses/${courseId}/lessons/new?section=${group.criterion.moduleId}&type=QUIZ&learningGroup=${group.id}`;
           const sourceIds = group.criterion.evidenceIds.filter((id) => evidence.has(id));
           const linkedQuiz = quizzes.find(({ id }) => id === group.quizId);
           const submission = group.criterion.kind === "submission";
@@ -318,9 +309,6 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                         <option value="" disabled>Chọn bài kiểm tra lại</option>
                         {options.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                       </select>}
-                      <Link className={button} href={target ? `${editor}&quizId=${target.id}` : editor}>
-                        {target ? "Mở đề nháp" : "Tạo đề kiểm tra lại"}
-                      </Link>
                     </div>
                   </section>
                 </div>

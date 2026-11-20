@@ -37,7 +37,7 @@ Các tính năng đang dùng mô-đun này (đều có endpoint và giao diện)
 | Sinh câu hỏi trắc nghiệm từ bài học (trang hoặc tệp PDF/Word) | `lesson-questions.v1` | 0,7 |
 | Phân tích đề — diễn giải câu hỏi bất thường | `quiz-item-advice.v3` | 0,4 |
 | Tình hình học tập của lớp | `course-learning-analysis.v6` | 0,4 |
-| Câu hỏi ôn tập / gắn nhãn kỹ năng cho nhóm theo dõi | `learning-review-question.v3`, `learning-skill-label.v1` | 0,6 / 0,3 |
+| Gợi ý nhãn kỹ năng cho câu hỏi | `learning-skill-label.v1` | 0,3 |
 
 Nhiệt độ đặt trong từng thao tác (`AiOperation.temperature`). Không đặt quá thấp: dòng Gemini 3 được khuyến nghị
 giữ nhiệt độ vừa phải vì giá trị rất thấp có thể làm câu trả lời lặp. Không gửi `thinkingConfig`: đã thử trực tiếp

@@ -126,12 +126,11 @@ interface CourseDetailViewProps {
   backHref: string;
   /** Tab mở sẵn (vd. từ link "Sửa trong Sổ điểm" → ?tab=grades) */
   initialTab?: CourseTab;
-  learningGroup?: string;
 }
 
 type CourseTab = "course" | "members" | "grades" | "competency" | "learning-analysis";
 
-export default function CourseDetailView({ courseId, role, backHref, initialTab = "course", learningGroup }: CourseDetailViewProps) {
+export default function CourseDetailView({ courseId, role, backHref, initialTab = "course" }: CourseDetailViewProps) {
   const router = useRouter();
   const confirm = useConfirm();
   const { course, setCourse, loading, error: loadError, reload: reloadData } = useCourseContent(courseId);
@@ -1848,7 +1847,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
             </div>
           </div>
         ) : activeTab === "learning-analysis" && isCourseOwner ? (
-          <LearningAnalysisTab key={courseId} courseId={courseId} groupId={learningGroup} onOpenModule={openModuleFromReport} />
+          <LearningAnalysisTab key={courseId} courseId={courseId} onOpenModule={openModuleFromReport} />
         ) : activeTab === "grades" ? (
           role === "TEACHER" ? (
             <CourseGradebookTab

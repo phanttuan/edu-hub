@@ -28,7 +28,6 @@ function TeacherCourseDetail() {
       role="TEACHER"
       backHref="/teacher/content/courses"
       initialTab={initialTab}
-      learningGroup={search.get("learningGroup") ?? undefined}
     />
   );
 }

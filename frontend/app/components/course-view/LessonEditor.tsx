@@ -84,7 +84,7 @@ import { Checkbox, Field, Fieldset } from "./form-controls";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/app/components/common/Toast";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
-import { QuizMeasurementDraft, QuizSkill, requestLearning } from "./QuizLearningTools";
+import { QuizSkill, requestLearning } from "./QuizLearningTools";
 import ActivityChooser from "./ActivityChooser";
 import CourseHero, { HeroButton } from "./CourseHero";
 
@@ -232,7 +232,6 @@ interface LessonEditorProps {
   lessonId?: string;
   assignmentId?: string;
   quizId?: string;
-  learningGroup?: string;
 }
 
 const selectClass =
@@ -245,7 +244,6 @@ export default function LessonEditor({
   lessonId,
   assignmentId,
   quizId,
-  learningGroup,
 }: LessonEditorProps) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -254,9 +252,6 @@ export default function LessonEditor({
     typeFromQuery === "ASSIGNMENT" || Boolean(assignmentId);
   const isEdit = Boolean(lessonId) || Boolean(assignmentId) || Boolean(quizId);
   const coursePath = coursePathOf("TEACHER", courseId);
-  const learningReturn = learningGroup
-    ? `${coursePath}?tab=learning-analysis&learningGroup=${encodeURIComponent(learningGroup)}#learning-follow-ups`
-    : null;
   const { course } = useCourseContent(courseId);
 
   const [lesson, setLesson] = useState<LessonDto | null>(null);
@@ -306,7 +301,7 @@ export default function LessonEditor({
   const [quizAttemptGrading, setQuizAttemptGrading] = useState<AttemptGradingMethod>("HIGHEST");
   const [quizShuffleQuestions, setQuizShuffleQuestions] = useState(false);
   const [quizShuffleChoices, setQuizShuffleChoices] = useState(false);
-  const [quizTab, setQuizTab] = useState<"config" | "questions">(learningGroup ? "questions" : "config");
+  const [quizTab, setQuizTab] = useState<"config" | "questions">("config");
   const [skillCatalog, setSkillCatalog] = useState<string[]>([]);
   useEffect(() => {
     if (!quizId || quizTab !== "questions") return;
@@ -924,7 +919,7 @@ export default function LessonEditor({
       }
 
       setDirty(false);
-      router.push(learningReturn ?? `${coursePath}#module-section-${targetMod}`);
+      router.push(`${coursePath}#module-section-${targetMod}`);
     } catch (err) {
       setSubmitError(formatQuizApiError(err, "Không thể lưu đề kiểm tra"));
     } finally {
@@ -1690,14 +1685,6 @@ export default function LessonEditor({
                       </button>
                     </div>
 
-                    {learningGroup && !quizQuestionsLocked && <QuizMeasurementDraft
-                      courseId={courseId} quizId={quizId} groupId={learningGroup}
-                      onSaved={(question) => {
-                        setBankQuestions((old) => old.some(({ id }) => id === question.id) ? old : [question, ...old]);
-                        setBankSetFilter("all");
-                        setBankSearch(question.content);
-                      }} />}
-                    {learningReturn && <HeroButton href={learningReturn}>Quay lại nhóm đang theo dõi</HeroButton>}
                     {chosenQuestions.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-5 py-10 text-center">
                         <ListChecks className="mx-auto h-8 w-8 text-slate-400" />
