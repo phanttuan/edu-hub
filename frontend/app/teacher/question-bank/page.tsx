@@ -11,28 +11,37 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
 import TeacherShell, { Toast } from "../components/TeacherShell";
 import Modal from "../components/Modal";
+import { AiGenerateModal, AiReviewList, TargetSetPicker } from "./AiQuestions";
+import { BLOOM_META } from "@/lib/learning-objectives";
 import {
   createQuestionBankQuestion,
   createQuestionSet,
   deleteQuestionBankQuestion,
   deleteQuestionSet,
+  fetchAiQuestionDrafts,
   fetchQuestionBank,
+  fetchQuestionObjectives,
   fetchQuestionSets,
   renameQuestionSet,
   updateQuestionBankQuestion,
 } from "@/lib/api/quiz-api";
 import type {
+  AiQuestionDraftDto,
   QuestionBankQuestionDto,
+  QuestionObjectiveOptionDto,
   QuestionSetDto,
   QuestionTypeKey,
 } from "@/lib/types/quiz";
 
-type FilterKey = "all" | "unfiled" | string;
+/** "ai-pending": câu hỏi AI sinh đang chờ giáo viên duyệt */
+type FilterKey = "all" | "unfiled" | "ai-pending" | string;
 
 interface ChoiceDraft {
   content: string;
@@ -82,6 +91,18 @@ export default function QuestionBankPage() {
   );
   const [deletingSet, setDeletingSet] = useState(false);
 
+  const [drafts, setDrafts] = useState<AiQuestionDraftDto[]>([]);
+  const [draftsLoading, setDraftsLoading] = useState(true);
+  const [generator, setGenerator] = useState<{ courseId?: string; lessonId?: string } | null>(null);
+  const [targetSet, setTargetSet] = useState("");
+  /** Mục tiêu học tập của các khóa đang dạy — tải một lần, dùng cho ô "Mục tiêu" trong form câu hỏi */
+  const [objectives, setObjectives] = useState<QuestionObjectiveOptionDto[]>([]);
+  useEffect(() => {
+    // Không có mục tiêu nào (hoặc tải lỗi) thì form chỉ ẩn ô chọn, không chặn việc soạn câu hỏi
+    fetchQuestionObjectives().then(setObjectives).catch(() => undefined);
+  }, []);
+  const reviewing = selectedKey === "ai-pending";
+
   const toastTimer = useRef<number | undefined>(undefined);
   const showToast = (message: string) => {
     setToast(message);
@@ -102,10 +123,35 @@ export default function QuestionBankPage() {
     setUnfiledCount(unfiled.length);
   }, []);
 
+  const loadDrafts = useCallback(async () => {
+    try {
+      setDrafts(await fetchAiQuestionDrafts("PENDING"));
+    } catch (err) {
+      setError(bankErrorMessage(err, "Không tải được câu hỏi chờ duyệt."));
+    } finally {
+      setDraftsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(loadDrafts);
+    // Mở thẳng hộp thoại sinh câu hỏi từ trang bài học: ?generate=<lessonId>&course=<courseId>
+    const params = new URLSearchParams(window.location.search);
+    const lessonId = params.get("generate");
+    if (lessonId && /^\d+$/.test(lessonId)) {
+      const courseId = params.get("course");
+      void Promise.resolve().then(() =>
+        setGenerator({ lessonId, courseId: courseId && /^\d+$/.test(courseId) ? courseId : undefined }),
+      );
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [loadDrafts]);
+
   /** Số thứ tự lần tải gần nhất — kết quả của lần tải cũ về muộn không được ghi đè kết quả mới */
   const loadSeq = useRef(0);
 
   const loadQuestions = useCallback(async () => {
+    if (selectedKey === "ai-pending") return;
     const seq = ++loadSeq.current;
     setLoading(true);
     setError("");
@@ -157,7 +203,7 @@ export default function QuestionBankPage() {
   );
 
   const defaultSetId =
-    selectedKey !== "all" && selectedKey !== "unfiled" ? selectedKey : null;
+    selectedKey !== "all" && selectedKey !== "unfiled" && selectedKey !== "ai-pending" ? selectedKey : null;
 
   const refreshAll = async () => {
     await Promise.all([loadSets(), loadQuestions()]);
@@ -260,13 +306,22 @@ export default function QuestionBankPage() {
             Tạo, phân loại và tái sử dụng câu hỏi cho bài kiểm tra trong mọi khóa học.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setEditor({ question: null })}
-          className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e]"
-        >
-          <Plus className="h-4 w-4" /> Tạo câu hỏi
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGenerator({})}
+            className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] text-white hover:bg-[#0c599e] px-4 py-2.5 text-[14px] font-semibold shadow-xs transition"
+          >
+            <Sparkles className="h-4 w-4" /> Sinh bằng AI
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditor({ question: null })}
+            className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e]"
+          >
+            <Plus className="h-4 w-4" /> Tạo câu hỏi
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -286,7 +341,7 @@ export default function QuestionBankPage() {
 
       <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         {/* ================= BỘ CÂU HỎI ================= */}
-        <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:sticky lg:top-[88px] lg:max-h-[calc(100vh-104px)] lg:overflow-y-auto">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-[15px] font-bold text-slate-900">Bộ câu hỏi</h2>
             <button
@@ -362,11 +417,19 @@ export default function QuestionBankPage() {
               count={unfiledCount}
               onClick={() => setSelectedKey("unfiled")}
             />
+            <div className="my-2 border-t border-slate-100" />
+            <FilterButton
+              active={reviewing}
+              icon={<Sparkles className="h-4 w-4" />}
+              label="Chờ duyệt"
+              count={drafts.length}
+              onClick={() => setSelectedKey("ai-pending")}
+            />
           </div>
 
           <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-[12px] leading-relaxed text-slate-500">
             Xóa bộ chỉ bỏ phân loại, không xóa câu hỏi. Câu hỏi đã dùng trong đề kiểm tra
-            đã xuất bản luôn giữ snapshot tại thời điểm thêm vào đề.
+            đã xuất bản luôn giữ nguyên nội dung tại thời điểm thêm vào đề.
           </p>
         </aside>
 
@@ -376,16 +439,22 @@ export default function QuestionBankPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-[16px] font-bold text-slate-900">
-                  {selectedKey === "all"
+                  {reviewing
+                    ? "Câu hỏi chờ duyệt"
+                    : selectedKey === "all"
                     ? "Tất cả câu hỏi"
                     : selectedKey === "unfiled"
                       ? "Câu hỏi chưa phân bộ"
                       : selectedSet?.name || "Câu hỏi"}
                 </h2>
                 <p className="mt-0.5 text-[12.5px] text-slate-500">
-                  {questions.length} câu hỏi đang hoạt động
+                  {reviewing ? `${drafts.length} câu do AI soạn` : `${questions.length} câu hỏi đang hoạt động`}
                 </p>
               </div>
+              {reviewing && drafts.length > 0 && (
+                <TargetSetPicker sets={sets} value={targetSet} onChange={setTargetSet} />
+              )}
+              {!reviewing && (
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -408,11 +477,24 @@ export default function QuestionBankPage() {
                   <option value="MULTIPLE">Nhiều đáp án</option>
                 </select>
               </div>
+              )}
             </div>
           </div>
 
           <div className="p-4">
-            {loading ? (
+            {reviewing ? (
+              <AiReviewList
+                drafts={drafts}
+                loading={draftsLoading}
+                targetSet={sets.some((s) => s.id === targetSet) ? targetSet : ""}
+                notify={showToast}
+                onGenerate={() => setGenerator({})}
+                onReviewed={(draftId, accepted) => {
+                  setDrafts((list) => list.filter((d) => d.id !== draftId));
+                  if (accepted) void loadSets();
+                }}
+              />
+            ) : loading ? (
               <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-14 text-[13.5px] text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" />
                 Đang tải câu hỏi...
@@ -472,18 +554,30 @@ export default function QuestionBankPage() {
                               ? `${question.usageCount} đề kiểm tra đang dùng`
                               : "Chưa dùng trong đề kiểm tra"}
                           </span>
+                          {question.sourceLesson && (
+                            <span
+                              title={`Sinh từ bài học “${question.sourceLesson.title}”`}
+                              className="inline-flex max-w-[260px] items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600"
+                            >
+                              <Sparkles className="h-3 w-3 shrink-0 text-slate-500" />
+                              <span className="truncate">{question.sourceLesson.title}</span>
+                            </span>
+                          )}
+                          {question.objective && (
+                            <span
+                              title={`Mục tiêu: ${question.objective.content}`}
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ring-1 ring-inset ${BLOOM_META[question.objective.bloomLevel].badge}`}
+                            >
+                              <Target className="h-3 w-3 shrink-0" />
+                              {BLOOM_META[question.objective.bloomLevel].label}
+                            </span>
+                          )}
                           {question.setName && (
                             <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[11.5px] font-semibold text-purple-700">
                               {question.setName}
                             </span>
                           )}
                         </div>
-                        {question.usageCount > 0 && (
-                          <p className="mt-2 text-[12px] text-slate-500">
-                            Sửa nội dung sẽ tạo phiên bản mới; đề đã xuất bản vẫn giữ câu hỏi
-                            và đáp án tại thời điểm đã thêm, đề nháp được cập nhật theo bản mới.
-                          </p>
-                        )}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
@@ -512,11 +606,36 @@ export default function QuestionBankPage() {
         </section>
       </div>
 
+      {generator && (
+        <AiGenerateModal
+          initialCourseId={generator.courseId}
+          initialLessonId={generator.lessonId}
+          onClose={() => setGenerator(null)}
+          onGenerated={({ created, requested, partial, rateLimited }) => {
+            setGenerator(null);
+            setSelectedKey("ai-pending");
+            setDraftsLoading(true);
+            void loadDrafts();
+            // Nói rõ khi nhận ít hơn số đã yêu cầu: AI bận, hoặc bài không đủ ý để hỏi thêm câu khác nhau
+            showToast(
+              created >= requested
+                ? `Đã soạn ${created} câu hỏi chờ duyệt.`
+                : rateLimited
+                  ? `Bạn đã dùng hết lượt AI trong phút này nên mới soạn được ${created}/${requested} câu. Hãy thử sinh thêm sau ít phút.`
+                  : partial
+                  ? `AI đang bận nên mới soạn được ${created}/${requested} câu. Bạn có thể sinh thêm sau.`
+                  : `Đã soạn ${created}/${requested} câu — nội dung bài chưa đủ để có thêm câu khác nhau.`,
+            );
+          }}
+        />
+      )}
+
       {editor && (
         <QuestionFormModal
           key={editor.question?.id ?? "new-question"}
           question={editor.question}
           sets={sets}
+          objectives={objectives}
           defaultSetId={defaultSetId}
           onClose={() => setEditor(null)}
           onSaved={handleQuestionSaved}
@@ -618,7 +737,7 @@ export default function QuestionBankPage() {
         <div className="space-y-4">
           <p className="text-[13.5px] leading-relaxed text-slate-600">
             Câu hỏi sẽ bị ẩn khỏi ngân hàng và không thể chọn cho đề kiểm tra mới. Đề kiểm tra đã
-            dùng câu hỏi này vẫn giữ nguyên nội dung snapshot.
+            dùng câu hỏi này vẫn giữ nguyên nội dung đã thêm vào đề.
           </p>
           {deleteQuestionTarget && (
             <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700">
@@ -665,23 +784,19 @@ function FilterButton({
   count: number;
   onClick: () => void;
 }) {
+  const activeClass = "bg-blue-50 text-[#0f6cbf]";
+  const badgeClass = active ? "bg-white/80 text-[#0f6cbf]" : "bg-slate-100 text-slate-500";
   return (
     <button
       type="button"
       onClick={onClick}
       className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13.5px] font-medium transition ${
-        active
-          ? "bg-blue-50 text-[#0f6cbf]"
-          : "text-slate-600 hover:bg-slate-50"
+        active ? activeClass : "text-slate-600 hover:bg-slate-50"
       }`}
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span
-        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-          active ? "bg-white/80 text-[#0f6cbf]" : "bg-slate-100 text-slate-500"
-        }`}
-      >
+      <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${badgeClass}`}>
         {count}
       </span>
     </button>
@@ -691,12 +806,14 @@ function FilterButton({
 function QuestionFormModal({
   question,
   sets,
+  objectives,
   defaultSetId,
   onClose,
   onSaved,
 }: {
   question: QuestionBankQuestionDto | null;
   sets: QuestionSetDto[];
+  objectives: QuestionObjectiveOptionDto[];
   defaultSetId: string | null;
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
@@ -722,6 +839,19 @@ function QuestionFormModal({
           { content: "", isCorrect: false },
         ],
   );
+  const [explanation, setExplanation] = useState(question?.explanation ?? "");
+  const [objectiveId, setObjectiveId] = useState(question?.objective?.id ?? "");
+  /** Nhóm theo "khóa học · chủ đề"; mục tiêu đang gắn luôn có trong danh sách kể cả khi khóa đã lưu trữ */
+  const objectiveGroups = useMemo(() => {
+    const groups = new Map<string, { label: string; items: { id: string; label: string }[] }>();
+    for (const o of objectives) {
+      const group = groups.get(o.moduleId) ?? { label: `${o.courseCode} · ${o.moduleTitle}`, items: [] };
+      group.items.push({ id: o.id, label: `${BLOOM_META[o.bloomLevel].label} · ${o.content}` });
+      groups.set(o.moduleId, group);
+    }
+    return [...groups.values()];
+  }, [objectives]);
+  const attached = question?.objective && !objectives.some((o) => o.id === question.objective!.id) ? question.objective : null;
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -789,7 +919,7 @@ function QuestionFormModal({
     }
     const score = Number(defaultScore);
     if (!Number.isFinite(score) || score < 0.01) {
-      setFormError("Điểm mặc định phải là số lớn hơn hoặc bằng 0.01.");
+      setFormError("Điểm mặc định phải từ 0,01 trở lên.");
       return;
     }
 
@@ -802,6 +932,8 @@ function QuestionFormModal({
           questionType,
           defaultScore: score,
           setId: setId || null,
+          explanation: explanation.trim(),
+          objectiveId: objectiveId || null,
           choices: normalizedChoices,
         });
         await onSaved(
@@ -815,6 +947,8 @@ function QuestionFormModal({
           questionType,
           defaultScore: score,
           ...(setId ? { setId } : {}),
+          ...(explanation.trim() ? { explanation: explanation.trim() } : {}),
+          ...(objectiveId ? { objectiveId } : {}),
           choices: normalizedChoices,
         });
         await onSaved("Đã thêm câu hỏi vào ngân hàng.");
@@ -990,6 +1124,49 @@ function QuestionFormModal({
             ))}
           </div>
         </div>
+
+        <label className="block">
+          <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+            Giải thích đáp án <span className="font-normal text-slate-400">(không bắt buộc)</span>
+          </span>
+          <textarea
+            value={explanation}
+            onChange={(event) => setExplanation(event.target.value)}
+            rows={2}
+            maxLength={1500}
+            placeholder="Vì sao đáp án này đúng? Học viên đọc được khi xem lại bài sau khi đáp án được công bố."
+            className="w-full resize-y rounded-lg border border-slate-300 px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+          />
+        </label>
+
+        {(objectiveGroups.length > 0 || attached) && (
+          <label className="block">
+            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+              Mục tiêu học tập <span className="font-normal text-slate-400">(không bắt buộc)</span>
+            </span>
+            <select
+              value={objectiveId}
+              onChange={(event) => setObjectiveId(event.target.value)}
+              className="h-10 w-full truncate rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-[#0f6cbf]"
+            >
+              <option value="">Chưa gắn mục tiêu</option>
+              {attached && (
+                <option value={attached.id}>
+                  {BLOOM_META[attached.bloomLevel].label} · {attached.content}
+                </option>
+              )}
+              {objectiveGroups.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        )}
 
         {formError && (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">

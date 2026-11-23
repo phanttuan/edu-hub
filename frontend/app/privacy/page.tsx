@@ -50,7 +50,7 @@ const SECTIONS: LegalSection[] = [
       <>
         <ul>
           <li>
-            <strong>Dữ liệu tài khoản</strong>: họ tên, địa chỉ email, vai trò (sinh viên / giáo viên), ảnh đại diện nếu bạn
+            <strong>Dữ liệu tài khoản</strong>: họ tên, địa chỉ email, vai trò (học viên / giáo viên), ảnh đại diện nếu bạn
             tải lên. Mật khẩu chỉ được lưu dưới dạng băm một chiều, chúng tôi không biết mật khẩu của bạn.
           </li>
           <li>
@@ -122,8 +122,8 @@ const SECTIONS: LegalSection[] = [
         <ul>
           <li>
             <strong>Trong khóa học</strong>: giáo viên phụ trách xem được họ tên, email, bài nộp, bài làm, điểm và tiến độ
-            của sinh viên trong khóa học đó. Thành viên cùng khóa học nhìn thấy họ tên và ảnh đại diện của nhau. Sinh viên
-            không xem được bài nộp và điểm của sinh viên khác.
+            của học viên trong khóa học đó. Thành viên cùng khóa học nhìn thấy họ tên và ảnh đại diện của nhau. Học viên
+            không xem được bài nộp và điểm của học viên khác.
           </li>
           <li>
             <strong>Quản trị viên hệ thống</strong>: quản lý tài khoản và có quyền xem nội dung khóa học để hỗ trợ, kiểm tra;

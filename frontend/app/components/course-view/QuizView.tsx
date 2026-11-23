@@ -16,6 +16,7 @@ import {
   ListChecks,
   Loader2,
   Lock,
+  BarChart3,
   Pencil,
   Play,
   Repeat,
@@ -85,7 +86,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
   const [starting, setStarting] = useState(false);
   const [filter, setFilter] = useState<"all" | "attempted" | "inProgress" | "missing">("all");
   const [page, setPage] = useState(1);
-  // Giáo viên bấm vào điểm sổ → xem lịch sử điểm của sinh viên đó
+  // Giáo viên bấm vào điểm sổ → xem lịch sử điểm của học viên đó
   const [historyFor, setHistoryFor] = useState<{ id: string; fullName: string } | null>(null);
   // Lệch đồng hồ giữa máy người dùng và máy chủ (tính lúc nhận dữ liệu) → nhãn trạng thái / đếm ngược chính xác
   const [offsetMs, setOffsetMs] = useState(0);
@@ -232,6 +233,11 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
             <Pencil className="h-4 w-4" /> Chỉnh sửa
           </HeroButton>
         )}
+        {quiz && quiz.status !== "DRAFT" && (
+          <HeroButton href={`/teacher/content/courses/${courseId}/quizzes/${quiz.id}/analysis`}>
+            <BarChart3 className="h-4 w-4" /> Phân tích đề
+          </HeroButton>
+        )}
         <HeroButton href={`${coursePath}#module-section-${quiz?.moduleId ?? ""}`}>
           <ArrowLeft className="h-4 w-4" /> Về trang khóa học
         </HeroButton>
@@ -242,7 +248,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
       </HeroButton>
     );
 
-  // ===================== Sinh viên =====================
+  // ===================== Học viên =====================
   const renderAttemptRow = (a: AttemptSummaryDto) => {
     const st = ATTEMPT_STATUS_LABEL[a.status];
     return (
@@ -392,16 +398,16 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
     return (
       <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <StatTile label="Sinh viên" value={summary.enrolled} tone="slate" />
+          <StatTile label="Học viên" value={summary.enrolled} tone="slate" />
           <StatTile label="Đã làm" value={summary.attempted} tone="emerald" />
           <StatTile label="Đang làm" value={summary.inProgress} tone="amber" />
           <StatTile label="Chưa làm" value={summary.notAttempted} tone="red" />
           <StatTile label="Điểm TB" value={summary.averageScore !== null ? formatScore(summary.averageScore) : "—"} tone="violet" />
         </div>
 
-        <Card title="Kết quả theo sinh viên" icon={Users} centerTitle>
+        <Card title="Kết quả theo học viên" icon={Users} centerTitle>
           {rows.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">Khóa học chưa có sinh viên nào.</p>
+            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">Khóa học chưa có học viên nào.</p>
           ) : (
             <div className="overflow-x-auto">
               <div className="flex flex-wrap gap-1.5 border-b border-slate-100 px-4 py-2.5">
@@ -424,7 +430,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
               <table className="w-full min-w-[900px] text-left text-[13px]">
                 <thead className="bg-slate-50 text-[11.5px] uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="px-5 py-2.5 font-semibold">Sinh viên</th>
+                    <th className="px-5 py-2.5 font-semibold">Học viên</th>
                     <th className="px-3 py-2.5 text-center font-semibold">Trạng thái</th>
                     <th className="px-3 py-2.5 text-center font-semibold">Số lượt</th>
                     <th className="px-3 py-2.5 text-center font-semibold">Cao nhất</th>
@@ -437,7 +443,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
                   {paged.length === 0 && (
                     <tr>
                       <td colSpan={7} className="px-5 py-8 text-center text-[13px] text-slate-400">
-                        Không có sinh viên nào trong bộ lọc này.
+                        Không có học viên nào trong bộ lọc này.
                       </td>
                     </tr>
                   )}

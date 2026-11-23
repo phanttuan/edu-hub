@@ -32,15 +32,15 @@ const roleData: Record<RoleKey, RoleContent> = {
       "Xây dựng cấu trúc bài giảng và tài liệu khóa học",
       "Giao bài tập đa dạng, tổ chức Quiz tự động chấm",
       "Chấm điểm trực quan, quản lý sổ điểm tập trung",
-      "Theo dõi tiến độ và mức độ chuyên cần của sinh viên",
+      "Theo dõi tiến độ và mức độ chuyên cần của học viên",
     ],
     buttonText: "Khám phá cho Giáo viên",
     buttonHref: "/register?role=teacher",
     imageSrc: "/images/teacher.webp",
   },
   student: {
-    title: "Dành cho sinh viên, chủ động học tập hiệu quả",
-    badge: "Dành cho sinh viên",
+    title: "Dành cho học viên, chủ động học tập hiệu quả",
+    badge: "Dành cho học viên",
     checkpoints: [
       "Gia nhập khóa học nhanh chóng chỉ với một mã code",
       "Truy cập bài giảng và tải tài liệu học tập mọi lúc",
@@ -77,7 +77,7 @@ export default function RolesSection() {
           <ScrollReveal variant="fade-up" delay={160} duration={800}>
             <div className="select-none">
               <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-xl lg:text-[22px] tracking-wide leading-tight -rotate-[2deg]">
-                Giáo viên truyền cảm hứng · Sinh viên kiến tạo tương lai
+                Giáo viên truyền cảm hứng · Học viên kiến tạo tương lai
               </p>
             </div>
           </ScrollReveal>
@@ -151,7 +151,7 @@ export default function RolesSection() {
                   </div>
                   <div>
                     <h3 className="font-bold text-[15px] leading-tight">
-                      Dành cho sinh viên
+                      Dành cho học viên
                     </h3>
                     <p
                       className={`text-xs mt-0.5 transition-colors duration-400 ${

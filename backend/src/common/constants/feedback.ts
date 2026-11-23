@@ -5,5 +5,5 @@
 export const FEEDBACK_MAX_LENGTH = 50_000;
 export const FEEDBACK_TOO_LONG_MESSAGE = `Nhận xét tối đa ${FEEDBACK_MAX_LENGTH.toLocaleString('vi-VN')} ký tự`;
 
-/** Giới hạn độ dài mô tả bài tập (HTML) — cùng mức với bài làm văn bản của sinh viên */
+/** Giới hạn độ dài mô tả bài tập (HTML) — cùng mức với bài làm văn bản của học viên */
 export const ASSIGNMENT_DESCRIPTION_MAX_LENGTH = 200_000;

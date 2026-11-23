@@ -5,12 +5,86 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ResourceUploadService } from './resource-upload.service.js';
+import { ConfigService } from '@nestjs/config';
 import { CloudinaryService } from './cloudinary.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
-import {
-  UserRole,
-  EnrollmentStatus,
-} from '../../generated/prisma/enums.js';
+import { UserRole, EnrollmentStatus } from '../../generated/prisma/enums.js';
+
+describe('ResourceUploadService - prepared lesson files', () => {
+  it('validates every file before uploading and cleans uploaded objects on failure', async () => {
+    const cloud: any = {
+      uploadFile: vi
+        .fn()
+        .mockResolvedValueOnce({ storageKey: 'raw:first' })
+        .mockRejectedValueOnce(new Error('upload failed')),
+      destroyMany: vi.fn(),
+    };
+    const service = new ResourceUploadService(
+      {} as PrismaService,
+      cloud,
+      new ConfigService({ UPLOAD_MAX_FILE_MB: '20' }),
+    );
+    const safe = vi
+      .spyOn(service, 'assertSafeContent')
+      .mockResolvedValue(undefined);
+    const files = [
+      {
+        originalname: 'a.pdf',
+        mimetype: 'application/pdf',
+        size: 20,
+        path: '',
+        buffer: Buffer.from('%PDF'),
+      },
+      {
+        originalname: 'b.pdf',
+        mimetype: 'application/pdf',
+        size: 20,
+        path: '',
+        buffer: Buffer.from('%PDF'),
+      },
+    ] as Express.Multer.File[];
+    await expect(
+      service.prepareLessonFiles(files, 'classroom-hub/teaching-plan/1/2'),
+    ).rejects.toThrow('upload failed');
+    expect(safe).toHaveBeenCalledTimes(2);
+    expect(cloud.uploadFile).toHaveBeenCalledWith(
+      '',
+      expect.objectContaining({
+        deliveryType: 'authenticated',
+        resourceType: 'raw',
+      }),
+    );
+    expect(cloud.destroyMany).toHaveBeenCalledWith(['raw:first']);
+  });
+  it('rejects empty, oversized or executable files before reaching storage', async () => {
+    const cloud: any = { uploadFile: vi.fn(), destroyMany: vi.fn() };
+    const service = new ResourceUploadService(
+      {} as PrismaService,
+      cloud,
+      new ConfigService({ UPLOAD_MAX_FILE_MB: '1' }),
+    );
+    for (const patch of [
+      { size: 0 },
+      { size: 2 * 1024 * 1024 },
+      { originalname: 'evil.exe' },
+    ])
+      await expect(
+        service.prepareLessonFiles(
+          [
+            {
+              originalname: 'a.pdf',
+              mimetype: 'application/pdf',
+              size: 20,
+              path: '',
+              ...patch,
+            } as Express.Multer.File,
+          ],
+          'classroom-hub/teaching-plan/1/2',
+        ),
+      ).rejects.toThrow();
+    expect(cloud.uploadFile).not.toHaveBeenCalled();
+  });
+});
 
 describe('ResourceUploadService - generateContentAttachmentUrl', () => {
   let service: ResourceUploadService;
@@ -38,7 +112,8 @@ describe('ResourceUploadService - generateContentAttachmentUrl', () => {
   });
 
   const courseId = 10n;
-  const storageKey = 'raw:classroom-hub/content-attachments/10/assignment-spec.pdf';
+  const storageKey =
+    'raw:classroom-hub/content-attachments/10/assignment-spec.pdf';
 
   it('báo lỗi BadRequestException khi storageKey rỗng', async () => {
     await expect(

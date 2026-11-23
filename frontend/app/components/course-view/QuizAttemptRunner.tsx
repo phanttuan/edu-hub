@@ -42,7 +42,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Giờ hiện tại theo máy chủ (đã bù lệch đồng hồ). null cho tới khi nhận được serverTime — không bao giờ
-  // dùng đồng hồ máy sinh viên để quyết định hết giờ (máy chạy nhanh hơn máy chủ sẽ tự nộp ngay khi mở).
+  // dùng đồng hồ máy học viên để quyết định hết giờ (máy chạy nhanh hơn máy chủ sẽ tự nộp ngay khi mở).
   const [now, setNow] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   // Cờ "xem lại sau" — tiện ích phía người dùng, giữ trên trình duyệt theo từng lượt (sống sót khi tải lại trang)
@@ -73,7 +73,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   const dirtyRef = useRef<Set<string>>(new Set());
   const saveTimerRef = useRef<number | undefined>(undefined);
   const submittedRef = useRef(false);
-  // Thời điểm (giờ máy chủ) sinh viên đổi đáp án lần cuối → gửi kèm khi lưu để máy chủ từ chối đáp án chọn sau hạn
+  // Thời điểm (giờ máy chủ) học viên đổi đáp án lần cuối → gửi kèm khi lưu để máy chủ từ chối đáp án chọn sau hạn
   const lastChangedAtRef = useRef<number | null>(null);
   // Tự nộp thất bại (mất mạng) → thử lại với backoff, chỉ báo toast một lần thay vì mỗi giây
   const autoRetryRef = useRef<{ attempts: number; timer?: number; toastShown: boolean }>({ attempts: 0, toastShown: false });
@@ -239,7 +239,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       // Máy chủ chỉ chấm đáp án đã lưu nháp → xả các câu chưa kịp lưu (debounce) trước khi chốt lượt
       await flushSave();
       if (dirtyRef.current.size && !auto) {
-        // Lưu thất bại (mất mạng) và còn thời gian → không chốt, để sinh viên thử lại cho khỏi mất câu vừa chọn
+        // Lưu thất bại (mất mạng) và còn thời gian → không chốt, để học viên thử lại cho khỏi mất câu vừa chọn
         setSubmitting(false);
         toast.error("Chưa lưu được đáp án", "Vui lòng kiểm tra kết nối rồi bấm Nộp bài lại.");
         return;

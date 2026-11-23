@@ -35,7 +35,7 @@ describe('CourseService Real DB Integration Test', () => {
     const student = await prisma.user.create({
       data: {
         email: testStudentEmail,
-        fullName: 'Sinh Viên Test',
+        fullName: 'Học Viên Test',
         passwordHash,
         role: UserRole.STUDENT,
         status: UserStatus.ACTIVE,
@@ -123,37 +123,37 @@ describe('CourseService Real DB Integration Test', () => {
     expect(result.items.some((c) => c.id === testCourseId)).toBe(true);
   });
 
-  it('8. Sinh viên tham gia khóa học bằng mã mời (POST /courses/join)', async () => {
+  it('8. Học viên tham gia khóa học bằng mã mời (POST /courses/join)', async () => {
     const joinResult = await service.joinCourse(testStudentId, testCourseCode);
     expect(joinResult.isReactivated).toBe(false);
     expect(joinResult.course.id).toBe(testCourseId);
     expect(joinResult.enrollment.status).toBe(EnrollmentStatus.ACTIVE);
   });
 
-  it('9. Sinh viên xem danh sách khóa học đang tham gia (GET /courses)', async () => {
+  it('9. Học viên xem danh sách khóa học đang tham gia (GET /courses)', async () => {
     const studentCourses = await service.findStudentCourses(testStudentId, {});
     expect(studentCourses.items.length).toBeGreaterThanOrEqual(1);
     expect(studentCourses.items.some((c) => c.id === testCourseId)).toBe(true);
     expect(studentCourses.items[0].owner.email).toBe(testEmail);
   });
 
-  it('10. Sinh viên cố tham gia lại khóa học đã là thành viên -> 409 Conflict', async () => {
+  it('10. Học viên cố tham gia lại khóa học đã là thành viên -> 409 Conflict', async () => {
     await expect(
       service.joinCourse(testStudentId, testCourseCode),
     ).rejects.toThrow(ConflictException);
   });
 
-  it('11. Sinh viên bị gỡ không tự vào lại bằng mã; giáo viên khôi phục thì giữ dữ liệu cũ (BR-EDU-021)', async () => {
-    // Giả lập giáo viên xóa sinh viên khỏi môn học
+  it('11. Học viên bị gỡ không tự vào lại bằng mã; giáo viên khôi phục thì giữ dữ liệu cũ (BR-EDU-021)', async () => {
+    // Giả lập giáo viên xóa học viên khỏi môn học
     await prisma.enrollment.updateMany({
       where: { courseId: testCourseId, studentId: testStudentId },
       data: { status: EnrollmentStatus.REMOVED, removedAt: new Date() },
     });
 
-    // Sinh viên nhập lại mã mời -> bị từ chối
+    // Học viên nhập lại mã mời -> bị từ chối
     await expect(service.joinCourse(testStudentId, testCourseCode)).rejects.toThrow(ForbiddenException);
 
-    // Chủ khóa học thấy sinh viên trong danh sách đã gỡ
+    // Chủ khóa học thấy học viên trong danh sách đã gỡ
     const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER });
     expect(members.removedStudents?.some((s) => s.id === testStudentId)).toBe(true);
 
@@ -165,15 +165,15 @@ describe('CourseService Real DB Integration Test', () => {
     expect(enrollment?.status).toBe(EnrollmentStatus.ACTIVE);
     expect(enrollment?.removedAt).toBeNull();
 
-    // Kiểm tra sinh viên lại xuất hiện trong danh sách môn của mình
+    // Kiểm tra học viên lại xuất hiện trong danh sách môn của mình
     const studentCourses = await service.findStudentCourses(testStudentId, {});
     expect(studentCourses.items.some((c) => c.id === testCourseId)).toBe(true);
   });
 
-  it('12. Giáo viên gỡ sinh viên khỏi khóa học qua service.removeMember (CH-91)', async () => {
-    // 12a: Giáo viên gỡ sinh viên thành công
+  it('12. Giáo viên gỡ học viên khỏi khóa học qua service.removeMember (CH-91)', async () => {
+    // 12a: Giáo viên gỡ học viên thành công
     const removeResult = await service.removeMember(testTeacherId, testCourseId, testStudentId);
-    expect(removeResult.message).toBe('Đã gỡ sinh viên khỏi khóa học');
+    expect(removeResult.message).toBe('Đã gỡ học viên khỏi khóa học');
     expect(removeResult.data.status).toBe(EnrollmentStatus.REMOVED);
     expect(removeResult.data.removedAt).not.toBeNull();
 
@@ -187,7 +187,7 @@ describe('CourseService Real DB Integration Test', () => {
       service.removeMember(testTeacherId, testCourseId, testTeacherId),
     ).rejects.toThrow();
 
-    // 12d: Sinh viên sau khi bị gỡ không còn trong danh sách thành viên active
+    // 12d: Học viên sau khi bị gỡ không còn trong danh sách thành viên active
     const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER });
     expect(members.students.some((s) => s.id === testStudentId)).toBe(false);
   });

@@ -56,7 +56,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <ul>
         <li>
-          <strong>Người dùng</strong>: cá nhân có tài khoản trên EduHub, gồm sinh viên, giáo viên và quản trị viên.
+          <strong>Người dùng</strong>: cá nhân có tài khoản trên EduHub, gồm học viên, giáo viên và quản trị viên.
         </li>
         <li>
           <strong>Khóa học</strong>: không gian học tập do giáo viên tạo, gồm bài học, tài liệu, bài tập, đề kiểm tra, thông
@@ -103,7 +103,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <ul>
         <li>
-          <strong>Sinh viên</strong> tham gia khóa học bằng mã mời, xem nội dung, nộp bài, làm bài kiểm tra và xem điểm của
+          <strong>Học viên</strong> tham gia khóa học bằng mã mời, xem nội dung, nộp bài, làm bài kiểm tra và xem điểm của
           chính mình.
         </li>
         <li>
@@ -153,7 +153,7 @@ const SECTIONS: LegalSection[] = [
         </p>
         <p>
           Để Dịch vụ hoạt động, bạn cho phép EduHub lưu trữ, sao lưu, xử lý kỹ thuật và hiển thị nội dung của bạn cho những
-          người có quyền xem trong khóa học tương ứng (ví dụ: giáo viên xem bài nộp của sinh viên; sinh viên xem bài giảng
+          người có quyền xem trong khóa học tương ứng (ví dụ: giáo viên xem bài nộp của học viên; học viên xem bài giảng
           của giáo viên). Chúng tôi không dùng nội dung của bạn cho mục đích quảng cáo và không bán nội dung đó.
         </p>
         <p>
@@ -282,7 +282,7 @@ export default function TermsPage() {
       intro={
         <p>
           Vui lòng đọc kỹ trước khi tạo tài khoản. Văn bản này nêu quyền và nghĩa vụ của bạn khi sử dụng EduHub — nền tảng
-          quản lý học tập kết nối giáo viên và sinh viên.
+          quản lý học tập kết nối giáo viên và học viên.
         </p>
       }
       highlights={HIGHLIGHTS}

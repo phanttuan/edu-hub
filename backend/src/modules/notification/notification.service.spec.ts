@@ -141,7 +141,7 @@ describe('NotificationService', () => {
       expect(gateway.emitToUser).toHaveBeenCalledWith(21n, NotificationSocketEvent.SYNC, { unreadCount: 0, changed: true });
     });
 
-    it('updateContent: sinh viên đã bị gỡ khỏi khóa học không nhận nội dung mới', async () => {
+    it('updateContent: học viên đã bị gỡ khỏi khóa học không nhận nội dung mới', async () => {
       prisma.notification.findFirst.mockResolvedValue({ courseId: 5n });
       prisma.enrollment.findMany.mockResolvedValue([{ studentId: 21n }]);
       prisma.notification.findMany.mockResolvedValue([{ recipientId: 20n }]);
@@ -167,7 +167,7 @@ describe('NotificationService', () => {
       expect(gateway.emitToUser).not.toHaveBeenCalled();
     });
 
-    it('retract: xóa đúng thông báo điểm của một sinh viên cho một hoạt động', async () => {
+    it('retract: xóa đúng thông báo điểm của một học viên cho một hoạt động', async () => {
       prisma.notification.findMany.mockResolvedValue([{ recipientId: 20n }]);
       prisma.notification.deleteMany.mockResolvedValue({ count: 2 });
 
@@ -259,7 +259,7 @@ describe('NotificationService', () => {
       expect(res.items.every((i) => i.targetAvailable)).toBe(true);
     });
 
-    it('BR-EDU-142: đích đã bị xóa / ẩn hoặc sinh viên rời khóa học → targetAvailable=false', async () => {
+    it('BR-EDU-142: đích đã bị xóa / ẩn hoặc học viên rời khóa học → targetAvailable=false', async () => {
       prisma.notification.findMany.mockResolvedValue([
         row({ id: 3n, targetId: 7n }), // bài tập còn
         row({ id: 2n, targetId: 8n }), // bài tập đã xóa / về nháp

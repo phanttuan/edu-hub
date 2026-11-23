@@ -48,7 +48,7 @@ function formatDate(dateStr?: string) {
 }
 
 function roleLabel(role?: string) {
-  return role === "STUDENT" ? "Sinh viên" : role === "TEACHER" ? "Giáo viên" : "Quản trị viên";
+  return role === "STUDENT" ? "Học viên" : role === "TEACHER" ? "Giáo viên" : "Quản trị viên";
 }
 
 /** Khung xương hiển thị trong lúc chờ API /users/me — không hiện dữ liệu mẫu */
@@ -250,7 +250,7 @@ export default function StudentProfilePage() {
       onSearchChange={setTopSearch}
     >
       <h1 className="text-[26px] font-extrabold tracking-tight">Hồ sơ cá nhân</h1>
-      <p className="mt-0.5 text-[14px] text-slate-500">Quản lý thông tin tài khoản sinh viên và bảo mật</p>
+      <p className="mt-0.5 text-[14px] text-slate-500">Quản lý thông tin tài khoản học viên và bảo mật</p>
 
       {/* Lỗi tải hồ sơ: banner + nút thử lại thay vì màn hình trống */}
       {profileError && (

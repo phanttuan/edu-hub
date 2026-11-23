@@ -41,14 +41,14 @@ function parseId(raw: string, label: string): bigint {
 
 /**
  * Bài nộp của bài tập.
- * CourseMemberGuard: sinh viên phải có Enrollment ACTIVE; giáo viên phải phụ trách khóa học; admin toàn quyền.
+ * CourseMemberGuard: học viên phải có Enrollment ACTIVE; giáo viên phải phụ trách khóa học; admin toàn quyền.
  */
 @UseGuards(JwtAuthGuard, RolesGuard, CourseMemberGuard)
 @Controller('courses/:courseId/assignments/:assignmentId')
 export class SubmissionController {
   constructor(private readonly submissionService: SubmissionService) {}
 
-  /** Bài nộp của chính sinh viên (kèm cửa sổ nộp + quy tắc tệp) */
+  /** Bài nộp của chính học viên (kèm cửa sổ nộp + quy tắc tệp) */
   @Get('submission')
   @Roles(UserRole.STUDENT)
   async getMySubmission(
@@ -104,7 +104,7 @@ export class SubmissionController {
     );
   }
 
-  /** Danh sách bài nộp theo sinh viên (giáo viên phụ trách / admin) */
+  /** Danh sách bài nộp theo học viên (giáo viên phụ trách / admin) */
   @Get('submissions')
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
   async listSubmissions(

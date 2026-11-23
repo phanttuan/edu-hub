@@ -33,6 +33,7 @@ describe('QuestionBankService', () => {
       findMany: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
     };
+    learningObjective: { findFirst: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
 
@@ -81,6 +82,7 @@ describe('QuestionBankService', () => {
         findMany: vi.fn().mockResolvedValue([]),
         update: vi.fn(),
       },
+      learningObjective: { findFirst: vi.fn().mockResolvedValue({ id: 40n }), findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb: (tx: typeof prisma) => Promise<unknown>) =>
         cb(prisma),
       ),
@@ -203,6 +205,25 @@ describe('QuestionBankService', () => {
       expect(result.id).toBe('700');
     });
 
+    it('nhận mục tiêu học tập khi tạo câu hỏi, từ chối mục tiêu không thuộc giáo viên', async () => {
+      prisma.questionBank.create.mockResolvedValue({ ...baseQuestion, objectiveId: 40n });
+      const dto = {
+        content: 'Câu hỏi mẫu?',
+        questionType: QuestionType.SINGLE,
+        objectiveId: '40',
+        choices: [
+          { content: 'A', isCorrect: true },
+          { content: 'B', isCorrect: false },
+        ],
+      };
+      await service.create(teacherId, dto);
+      expect(prisma.questionBank.create.mock.calls[0][0].data.objectiveId).toBe(40n);
+
+      prisma.learningObjective.findFirst.mockResolvedValue(null);
+      await expect(service.create(teacherId, dto)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.questionBank.create).toHaveBeenCalledTimes(1);
+    });
+
     it('từ chối câu SINGLE có nhiều hơn một đáp án đúng', async () => {
       await expect(
         service.create(teacherId, {
@@ -257,6 +278,59 @@ describe('QuestionBankService', () => {
       expect(prisma.questionBank.create).not.toHaveBeenCalled();
       expect(result.version).toBe(1);
       expect(result.setId).toBe('9');
+    });
+
+    it('chỉ sửa lời giải thích của câu đã dùng: cập nhật tại chỗ, không tạo phiên bản', async () => {
+      prisma.questionBank.findFirst.mockResolvedValue({ ...baseQuestion, explanation: 'Cũ', _count: { quizQuestions: 2 } });
+      prisma.questionBank.update.mockResolvedValue({ ...baseQuestion, explanation: 'Giải thích mới' });
+
+      await service.update(teacherId, questionId, { explanation: '  Giải thích mới ' });
+
+      expect(prisma.questionBank.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: questionId }, data: { explanation: 'Giải thích mới' } }),
+      );
+      expect(prisma.questionBank.create).not.toHaveBeenCalled();
+    });
+
+    it('sửa lời giải thích: cập nhật luôn snapshot của đề còn ở dạng nháp', async () => {
+      prisma.questionBank.findFirst.mockResolvedValue({ ...baseQuestion, explanation: 'Cũ' });
+      prisma.questionBank.update.mockResolvedValue({ ...baseQuestion, explanation: 'Mới' });
+      prisma.quizQuestion.findMany.mockResolvedValue([{ id: 5n, questionSnapshot: { content: 'Câu hỏi mẫu?', explanation: 'Cũ' } }]);
+
+      await service.update(teacherId, questionId, { explanation: 'Mới' });
+
+      expect(prisma.quizQuestion.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { questionId, quiz: { status: 'DRAFT' } } }),
+      );
+      expect(prisma.quizQuestion.update).toHaveBeenCalledWith({
+        where: { id: 5n },
+        data: { questionSnapshot: { content: 'Câu hỏi mẫu?', explanation: 'Mới' } },
+      });
+      // Đề nháp và câu trong ngân hàng được ghi trong cùng một giao dịch
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('gắn / đổi / bỏ mục tiêu học tập tại chỗ, chỉ nhận mục tiêu thuộc khóa học của giáo viên', async () => {
+      prisma.questionBank.findFirst.mockResolvedValue({ ...baseQuestion, objectiveId: null });
+      prisma.questionBank.update.mockResolvedValue({ ...baseQuestion, objectiveId: 40n });
+
+      await service.update(teacherId, questionId, { objectiveId: '40' });
+      expect(prisma.learningObjective.findFirst).toHaveBeenCalledWith({
+        where: { id: 40n, module: { course: { ownerId: teacherId } } },
+        select: { id: true },
+      });
+      expect(prisma.questionBank.update.mock.calls[0][0].data).toEqual({ objective: { connect: { id: 40n } } });
+      expect(prisma.questionBank.create).not.toHaveBeenCalled();
+
+      // Bỏ gắn
+      prisma.questionBank.findFirst.mockResolvedValue({ ...baseQuestion, objectiveId: 40n });
+      await service.update(teacherId, questionId, { objectiveId: null });
+      expect(prisma.questionBank.update.mock.calls[1][0].data).toEqual({ objective: { disconnect: true } });
+
+      // Mục tiêu của giáo viên khác
+      prisma.learningObjective.findFirst.mockResolvedValue(null);
+      await expect(service.update(teacherId, questionId, { objectiveId: '41' })).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.questionBank.update).toHaveBeenCalledTimes(2);
     });
 
     it('câu đã dùng nhưng chỉ đổi bộ: update in-place dù client gửi lại nội dung', async () => {
@@ -469,6 +543,41 @@ describe('QuestionBankService', () => {
         },
       });
       expect(result).toMatchObject({ id: '901', version: 2, usageCount: 1 });
+    });
+
+    it('làm mới snapshot đề nháp nhưng giữ nhãn kỹ năng giáo viên đã duyệt cho câu trong đề', async () => {
+      prisma.questionBank.findFirst.mockResolvedValue({ ...baseQuestion, _count: { quizQuestions: 2 } });
+      prisma.questionBank.aggregate.mockResolvedValue({ _max: { version: 1 } });
+      prisma.questionBank.update.mockResolvedValue({ ...baseQuestion, status: QuestionStatus.RETIRED });
+      prisma.questionBank.create.mockResolvedValue({
+        ...baseQuestion,
+        id: 901n,
+        content: 'Nội dung mới',
+        version: 2,
+        choices: [
+          { id: 11n, content: 'Mới A', isCorrect: true, orderIndex: 1 },
+          { id: 12n, content: 'Mới B', isCorrect: false, orderIndex: 2 },
+        ],
+        _count: { quizQuestions: 0 },
+      });
+      const skill = { id: '9', name: 'Mảng' };
+      prisma.quizQuestion.findMany.mockResolvedValue([
+        { id: 5000n, questionSnapshot: { content: 'Cũ', skill } },
+        { id: 5001n, questionSnapshot: { content: 'Cũ' } },
+      ]);
+
+      await service.update(teacherId, questionId, {
+        content: 'Nội dung mới',
+        choices: [
+          { content: 'Mới A', isCorrect: true },
+          { content: 'Mới B', isCorrect: false },
+        ],
+      });
+
+      const [withSkill, withoutSkill] = prisma.quizQuestion.update.mock.calls.map((call) => call[0]);
+      expect(withSkill.data.questionSnapshot).toMatchObject({ content: 'Nội dung mới', skill });
+      expect(withoutSkill.data.questionSnapshot).toMatchObject({ content: 'Nội dung mới' });
+      expect(withoutSkill.data.questionSnapshot).not.toHaveProperty('skill');
     });
 
     it('sửa câu đã dùng kèm đổi bộ → version mới mang setId mới', async () => {

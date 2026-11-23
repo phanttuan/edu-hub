@@ -43,7 +43,7 @@ const COURSE_SELECT = { id: true, courseCode: true, name: true } as const;
 /**
  * Trang tổng quan (FR-117–126): tổng hợp "việc cần làm" từ các module sẵn có — bài nộp, sổ điểm, đề kiểm tra,
  * lịch. Không có bảng riêng: mỗi lần gọi đều đọc trực tiếp nên số liệu luôn khớp với các trang chi tiết.
- *  - Sinh viên: việc cần làm (bài chưa nộp, đề chưa làm), điểm mới nhất, sự kiện sắp tới.
+ *  - Học viên: việc cần làm (bài chưa nộp, đề chưa làm), điểm mới nhất, sự kiện sắp tới.
  *  - Giáo viên: bài chờ chấm, nội dung đang soạn dở (bản nháp chưa xuất bản), sự kiện sắp tới.
  *  - Quản trị: số liệu người dùng / khóa học toàn hệ thống.
  */
@@ -51,7 +51,7 @@ const COURSE_SELECT = { id: true, courseCode: true, name: true } as const;
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // ───────────────────────── Sinh viên ─────────────────────────
+  // ───────────────────────── Học viên ─────────────────────────
 
   async getStudentDashboard(studentId: bigint, now = new Date()) {
     const enrollments = await this.prisma.enrollment.findMany({
@@ -65,7 +65,7 @@ export class DashboardService {
       .map((e) => e.courseId);
 
     const [assignments, quizzes, grades, events, totalAssignments, doneAssignments, totalQuizzes, doneQuizzes] = await Promise.all([
-      // Bài tập đã công bố mà sinh viên chưa nộp và chưa có điểm; còn hạn, hoặc quá hạn nhưng còn nộp trễ được
+      // Bài tập đã công bố mà học viên chưa nộp và chưa có điểm; còn hạn, hoặc quá hạn nhưng còn nộp trễ được
       this.prisma.assignment.findMany({
         where: {
           courseId: { in: openCourseIds },
@@ -80,7 +80,7 @@ export class DashboardService {
         orderBy: { dueAt: 'asc' },
         select: { id: true, title: true, dueAt: true, openAt: true, course: { select: COURSE_SELECT } },
       }),
-      // Đề kiểm tra đã công bố, còn hạn, sinh viên chưa nộp lượt nào
+      // Đề kiểm tra đã công bố, còn hạn, học viên chưa nộp lượt nào
       this.prisma.quiz.findMany({
         where: {
           courseId: { in: openCourseIds },
@@ -253,7 +253,7 @@ export class DashboardService {
         }),
       ]);
 
-    // Chỉ tính sinh viên ĐANG tham gia: bài của sinh viên đã bị gỡ không hiện ở trang chấm bài
+    // Chỉ tính học viên ĐANG tham gia: bài của học viên đã bị gỡ không hiện ở trang chấm bài
     const enrolled = new Set(enrollments.map((e) => `${e.courseId}:${e.studentId}`));
     const isEnrolled = (courseId: bigint, studentId: bigint) => enrolled.has(`${courseId}:${studentId}`);
 

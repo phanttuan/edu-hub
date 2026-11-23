@@ -15,7 +15,7 @@ import { GradeItemModal, GradeModal, HistoryTimeline, computeGradeWeights } from
 
 type HistoryDetail = { item: MyCourseGradeItemDto; weight: { weight: number } | null; now: number };
 
-/** Sinh viên: tải điểm của mình rồi mở popup chi tiết đầu điểm ở tab Lịch sử */
+/** Học viên: tải điểm của mình rồi mở popup chi tiết đầu điểm ở tab Lịch sử */
 function useStudentGradeHistory(courseId: string, category: GradeCategoryType, sourceId: string) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -42,7 +42,7 @@ function useStudentGradeHistory(courseId: string, category: GradeCategoryType, s
   return { open, loading, error, modal };
 }
 
-/** Sinh viên: nút nhỏ "Xem lịch sử điểm" đặt cạnh điểm của mình */
+/** Học viên: nút nhỏ "Xem lịch sử điểm" đặt cạnh điểm của mình */
 export function StudentGradeHistoryButton({
   courseId,
   category,
@@ -71,7 +71,7 @@ export function StudentGradeHistoryButton({
 }
 
 /**
- * Sinh viên — điểm ghi sổ của đề đã được giáo viên điều chỉnh:
+ * Học viên — điểm ghi sổ của đề đã được giáo viên điều chỉnh:
  * giải thích vì sao khác điểm các lượt làm + mở lịch sử điểm ngay tại trang đề.
  */
 export function StudentAdjustedGradeNotice({
@@ -110,7 +110,7 @@ export function StudentAdjustedGradeNotice({
 }
 
 /**
- * Giáo viên — lịch sử điểm sổ của một sinh viên ngay tại trang bài tập / đề kiểm tra (chỉ xem);
+ * Giáo viên — lịch sử điểm sổ của một học viên ngay tại trang bài tập / đề kiểm tra (chỉ xem);
  * muốn sửa tiếp thì sang Sổ điểm hoặc trang chấm bài.
  */
 export function TeacherGradeHistoryModal({

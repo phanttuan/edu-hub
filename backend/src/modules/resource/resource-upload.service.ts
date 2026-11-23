@@ -66,7 +66,9 @@ export const LESSON_FILES_STORAGE = diskStorage({
     cb(null, `classroom-hub-upload-${randomUUID()}`),
 });
 
-async function removeTempFiles(files: Express.Multer.File[] | undefined) {
+export async function removeTempFiles(
+  files: Express.Multer.File[] | undefined,
+) {
   await Promise.all(
     (files ?? []).map((f) =>
       f.path ? rm(f.path, { force: true }) : undefined,
@@ -78,7 +80,9 @@ async function removeTempFiles(files: Express.Multer.File[] | undefined) {
 export const MULTER_HARD_LIMIT_BYTES = 100 * 1024 * 1024;
 
 /** Dung lượng tối đa 1 tệp theo UPLOAD_MAX_FILE_MB (mặc định 20MB, tối đa MULTER_HARD_LIMIT_BYTES) */
-export function resolveMaxFileBytes(uploadMaxFileMb: string | undefined): number {
+export function resolveMaxFileBytes(
+  uploadMaxFileMb: string | undefined,
+): number {
   const mb = Number(uploadMaxFileMb) || 20;
   return Math.min(mb * 1024 * 1024, MULTER_HARD_LIMIT_BYTES);
 }
@@ -127,7 +131,9 @@ export class ResourceUploadService {
     // Tài liệu nằm trong cây nội dung khóa học đã đệm → xóa đệm khi thêm / xóa tệp
     @Optional() private readonly cache?: CacheService,
   ) {
-    this.maxFileBytes = resolveMaxFileBytes(configService.get<string>('UPLOAD_MAX_FILE_MB'));
+    this.maxFileBytes = resolveMaxFileBytes(
+      configService.get<string>('UPLOAD_MAX_FILE_MB'),
+    );
   }
 
   private assertCanManageCourse(
@@ -169,15 +175,14 @@ export class ResourceUploadService {
    * Gọi sau validateFile (đã chặn theo đuôi + dung lượng).
    */
   async assertSafeContent(file: Express.Multer.File, fileName: string) {
-    await verifyFileSignature({ path: file.path, buffer: file.buffer }, fileName);
+    await verifyFileSignature(
+      { path: file.path, buffer: file.buffer },
+      fileName,
+    );
   }
 
   /** `<folder>/<thời gian>-<ngẫu nhiên>-<tên-slug>[.đuôi]` — tên tệp người dùng không bao giờ thành đường dẫn */
-  buildPublicId(
-    folder: string,
-    fileName: string,
-    keepExtension: boolean,
-  ) {
+  buildPublicId(folder: string, fileName: string, keepExtension: boolean) {
     const ext = extname(fileName).toLowerCase();
     const base = slugify(ext ? fileName.slice(0, -ext.length) : fileName);
     const unique = `${Date.now()}-${randomBytes(3).toString('hex')}`;
@@ -194,6 +199,57 @@ export class ResourceUploadService {
   ) {
     try {
       return await this.storeLessonFiles(user, lessonId, files);
+    } finally {
+      await removeTempFiles(files);
+    }
+  }
+
+  async prepareLessonFiles(files: Express.Multer.File[], folder: string) {
+    try {
+      if (!files?.length || files.length > 20)
+        throw new BadRequestException('Chọn từ 1 đến 20 tệp mỗi lần tải');
+      const named = files.map((file) => ({
+        file,
+        fileName: decodeOriginalName(file.originalname),
+      }));
+      named.forEach(({ file, fileName }) => this.validateFile(file, fileName));
+      for (const { file, fileName } of named)
+        await this.assertSafeContent(file, fileName);
+
+      const uploaded: {
+        storageKey: string;
+        fileName: string;
+        size: number;
+        mimeType: string;
+      }[] = [];
+      try {
+        for (const { file, fileName } of named) {
+          const resourceType = CloudinaryService.resolveResourceType(
+            file.mimetype,
+          );
+          const result = await this.cloudinary.uploadFile(file.path, {
+            publicId: this.buildPublicId(
+              folder,
+              fileName,
+              resourceType === 'raw',
+            ),
+            resourceType,
+            deliveryType: 'authenticated',
+          });
+          uploaded.push({
+            storageKey: result.storageKey,
+            fileName,
+            size: file.size,
+            mimeType: file.mimetype || 'application/octet-stream',
+          });
+        }
+      } catch (error) {
+        // Upload dở dang → dọn các tệp đã lên Cloudinary
+        await this.cloudinary.destroyMany(uploaded.map((u) => u.storageKey));
+        throw error;
+      }
+
+      return uploaded;
     } finally {
       await removeTempFiles(files);
     }
@@ -241,13 +297,6 @@ export class ResourceUploadService {
       );
     }
 
-    const named = files.map((file) => ({
-      file,
-      fileName: decodeOriginalName(file.originalname),
-    }));
-    named.forEach(({ file, fileName }) => this.validateFile(file, fileName));
-    for (const { file, fileName } of named) await this.assertSafeContent(file, fileName);
-
     const previous =
       lesson.type === LessonType.FILE
         ? await this.prisma.resource.findMany({
@@ -256,39 +305,10 @@ export class ResourceUploadService {
           })
         : [];
 
-    const folder = `classroom-hub/lessons/${course.id}/${lesson.id}`;
-    const uploaded: {
-      storageKey: string;
-      fileName: string;
-      size: number;
-      mimeType: string;
-    }[] = [];
-    try {
-      for (const { file, fileName } of named) {
-        const resourceType = CloudinaryService.resolveResourceType(
-          file.mimetype,
-        );
-        const result = await this.cloudinary.uploadFile(file.path, {
-          publicId: this.buildPublicId(
-            folder,
-            fileName,
-            resourceType === 'raw',
-          ),
-          resourceType,
-          deliveryType: 'authenticated',
-        });
-        uploaded.push({
-          storageKey: result.storageKey,
-          fileName,
-          size: file.size,
-          mimeType: file.mimetype || 'application/octet-stream',
-        });
-      }
-    } catch (error) {
-      // Upload dở dang → dọn các tệp đã lên Cloudinary
-      await this.cloudinary.destroyMany(uploaded.map((u) => u.storageKey));
-      throw error;
-    }
+    const uploaded = await this.prepareLessonFiles(
+      files,
+      `classroom-hub/lessons/${course.id}/${lesson.id}`,
+    );
 
     const created = await this.prisma
       .$transaction(async (tx) => {
@@ -347,7 +367,9 @@ export class ResourceUploadService {
         lesson: {
           select: {
             module: {
-              select: { course: { select: { id: true, ownerId: true, status: true } } },
+              select: {
+                course: { select: { id: true, ownerId: true, status: true } },
+              },
             },
           },
         },
@@ -364,7 +386,9 @@ export class ResourceUploadService {
     this.assertCanManageCourse(user, resource.lesson.module.course);
 
     await this.prisma.resource.delete({ where: { id: resourceId } });
-    await this.cache?.delByPrefix(`course:${resource.lesson.module.course.id}:`);
+    await this.cache?.delByPrefix(
+      `course:${resource.lesson.module.course.id}:`,
+    );
     await this.cloudinary.destroy(resource.storageKey);
     return { message: 'Đã xóa tài liệu' };
   }
@@ -393,7 +417,9 @@ export class ResourceUploadService {
     // Ảnh công khai nhúng thẳng vào HTML → nội dung thật phải đúng là ảnh (không tin MIME trình duyệt gửi)
     const detected = await detectFileSignature({ buffer: file.buffer });
     if (!detected || !CONTENT_IMAGE_TYPES.has(detected.mime)) {
-      throw new BadRequestException('Nội dung tệp không phải ảnh PNG, JPEG, GIF hoặc WEBP');
+      throw new BadRequestException(
+        'Nội dung tệp không phải ảnh PNG, JPEG, GIF hoặc WEBP',
+      );
     }
 
     const fileName = decodeOriginalName(file.originalname);
@@ -459,7 +485,7 @@ export class ResourceUploadService {
 
   /**
    * Sinh signed URL tải tệp đính kèm nội dung (thời hạn 10 phút) sau khi kiểm tra quyền.
-   * Quyền truy cập: Admin, Giáo viên phụ trách khóa học, hoặc Sinh viên có Enrollment ACTIVE.
+   * Quyền truy cập: Admin, Giáo viên phụ trách khóa học, hoặc Học viên có Enrollment ACTIVE.
    */
   async generateContentAttachmentUrl(
     user: UserContext,
@@ -505,18 +531,26 @@ export class ResourceUploadService {
         );
       }
     } else {
-      throw new ForbiddenException('Bạn không có quyền truy cập vào tài nguyên này');
+      throw new ForbiddenException(
+        'Bạn không có quyền truy cập vào tài nguyên này',
+      );
     }
 
     // Kiểm tra an toàn: publicId phải thuộc thư mục khóa học này
-    const { resourceType, publicId } = this.cloudinary.parseStorageKey(storageKey);
+    const { resourceType, publicId } =
+      this.cloudinary.parseStorageKey(storageKey);
     const expectedPrefix = `classroom-hub/content-attachments/${courseId}/`;
     // Chặn cả "..": key do người dùng gửi lên có thể bắt đầu đúng tiền tố rồi "nhảy" sang khóa học khác
-    if (!publicId.startsWith(expectedPrefix) || publicId.split('/').some((seg) => seg === '..' || seg === '.')) {
+    if (
+      !publicId.startsWith(expectedPrefix) ||
+      publicId.split('/').some((seg) => seg === '..' || seg === '.')
+    ) {
       throw new ForbiddenException('Tài liệu không thuộc khóa học này');
     }
 
-    const cleanFileName = fileName ? decodeOriginalName(fileName) : publicId.split('/').pop() || 'download';
+    const cleanFileName = fileName
+      ? decodeOriginalName(fileName)
+      : publicId.split('/').pop() || 'download';
     const ext = extname(cleanFileName).replace('.', '').toLowerCase();
     const mimeTypeMap: Record<string, string> = {
       pdf: 'application/pdf',

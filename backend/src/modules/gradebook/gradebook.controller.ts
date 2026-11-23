@@ -48,7 +48,7 @@ export class GradebookController {
   constructor(private readonly gradebookService: GradebookService) {}
 
   /**
-   * Giáo viên chủ khóa học xem ma trận Sổ điểm (sinh viên × đầu điểm + điểm tổng kết).
+   * Giáo viên chủ khóa học xem ma trận Sổ điểm (học viên × đầu điểm + điểm tổng kết).
    * IDOR hoặc người dùng không phải giáo viên chủ khóa học trả về 404 Not Found.
    */
   @Get('gradebook')
@@ -94,7 +94,7 @@ export class GradebookController {
     res.send(file.buffer);
   }
 
-  /** Sinh viên xem điểm của chính mình trong khóa học (chỉ Enrollment ACTIVE; IDOR → 404) */
+  /** Học viên xem điểm của chính mình trong khóa học (chỉ Enrollment ACTIVE; IDOR → 404) */
   @Get('gradebook/me')
   async getMyGrades(
     @Req() req: RequestWithUser,
@@ -120,14 +120,14 @@ export class GradebookController {
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
       parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
-      parseId(studentIdParam, 'Mã sinh viên (studentId)'),
+      parseId(studentIdParam, 'Mã học viên (studentId)'),
     );
     return { message: 'Lấy lịch sử điểm thành công', data };
   }
 
   /**
    * Sửa / nhập điểm thủ công một ô trong sổ điểm — giáo viên chủ khóa học.
-   * Upsert Grade theo (đầu điểm, sinh viên) + ghi GradeHistory trong cùng transaction.
+   * Upsert Grade theo (đầu điểm, học viên) + ghi GradeHistory trong cùng transaction.
    */
   /**
    * Xóa điểm một ô — giáo viên chủ khóa học. Lịch sử điểm được giữ (ghi thêm dòng "đã xóa").
@@ -146,7 +146,7 @@ export class GradebookController {
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
       parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
-      parseId(studentIdParam, 'Mã sinh viên (studentId)'),
+      parseId(studentIdParam, 'Mã học viên (studentId)'),
       typeof reason === 'string' ? reason.slice(0, 255) : undefined,
     );
     return { message: 'Đã xóa điểm', data };
@@ -165,7 +165,7 @@ export class GradebookController {
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
       parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
-      parseId(studentIdParam, 'Mã sinh viên (studentId)'),
+      parseId(studentIdParam, 'Mã học viên (studentId)'),
       dto,
     );
     return { message: 'Cập nhật điểm thành công', data };

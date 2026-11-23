@@ -2,7 +2,7 @@ import sanitizeHtml from 'sanitize-html';
 
 /**
  * Làm sạch HTML do giáo viên soạn (Page / Label / mô tả) trước khi lưu,
- * vì nội dung này được render trực tiếp cho sinh viên → chống XSS.
+ * vì nội dung này được render trực tiếp cho học viên → chống XSS.
  * Chỉ giữ các thẻ / thuộc tính mà trình soạn thảo (Tiptap) sinh ra.
  */
 const OPTIONS: sanitizeHtml.IOptions = {

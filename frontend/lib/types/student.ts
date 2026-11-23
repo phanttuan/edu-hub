@@ -1,4 +1,4 @@
-/** Contracts cho khu vực sinh viên (/student). */
+/** Contracts cho khu vực học viên (/student). */
 
 export interface StudentProfile {
   fullName: string;
@@ -27,7 +27,7 @@ export interface StudentClass {
   name: string;
   teacher: string;
   status: StudentClassStatus;
-  memberCount?: number; // Sĩ số sinh viên
+  memberCount?: number; // Sĩ số học viên
   coverGradient?: string;
   coverEmoji?: string;
   coverImageUrl?: string | null;

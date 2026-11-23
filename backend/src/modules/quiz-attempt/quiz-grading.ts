@@ -17,11 +17,14 @@ export interface QuestionSnapshot {
   content: string;
   questionType: 'SINGLE' | 'MULTIPLE';
   defaultScore?: string;
+  skill?: { id: string; name: string };
+  /** Giải thích vì sao đáp án đúng — chỉ gửi cho học viên khi đáp án được công bố */
+  explanation?: string;
   choices: SnapshotChoice[];
 }
 
-/** Snapshot gửi cho sinh viên — không bao giờ chứa `isCorrect` */
-export type StudentSnapshot = Omit<QuestionSnapshot, 'choices'> & {
+/** Snapshot gửi cho học viên — không bao giờ chứa `isCorrect` hay lời giải thích đáp án */
+export type StudentSnapshot = Omit<QuestionSnapshot, 'choices' | 'skill' | 'explanation'> & {
   choices: Omit<SnapshotChoice, 'isCorrect'>[];
 };
 
@@ -34,6 +37,8 @@ export function parseSnapshot(raw: unknown): QuestionSnapshot {
     content: snap.content ?? '',
     questionType: snap.questionType === 'MULTIPLE' ? 'MULTIPLE' : 'SINGLE',
     defaultScore: snap.defaultScore,
+    ...(snap.skill ? { skill: snap.skill } : {}),
+    ...(typeof snap.explanation === 'string' && snap.explanation.trim() ? { explanation: snap.explanation } : {}),
     choices: Array.isArray(snap.choices)
       ? snap.choices.map((c, i) => ({
           id: String(c.id),
@@ -45,8 +50,8 @@ export function parseSnapshot(raw: unknown): QuestionSnapshot {
   };
 }
 
-/** Bỏ `isCorrect` khỏi snapshot trước khi trả cho sinh viên đang làm bài */
-export function toStudentSnapshot(snapshot: QuestionSnapshot): StudentSnapshot {
+/** Bỏ `isCorrect` và lời giải thích (lộ đáp án) khỏi snapshot trước khi trả cho học viên */
+export function toStudentSnapshot({ skill: _skill, explanation: _explanation, ...snapshot }: QuestionSnapshot): StudentSnapshot {
   return {
     ...snapshot,
     choices: snapshot.choices.map(({ id, content, orderIndex }) => ({ id, content, orderIndex })),

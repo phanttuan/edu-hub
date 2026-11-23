@@ -19,12 +19,12 @@ import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import KebabMenu from "@/components/ui/KebabMenu";
 import { useCourseActions } from "../../components/useCourseActions";
 
-/** "current" = mọi khóa học chưa lưu trữ (Đang mở + Ngừng nhận sinh viên) — mặc định, giống "All (except removed)" của Moodle */
+/** "current" = mọi khóa học chưa lưu trữ (Đang mở + Ngừng nhận học viên) — mặc định, giống "All (except removed)" của Moodle */
 type CourseFilter = "current" | BackendCourseStatus;
 
 const STATUS_LABEL: Record<BackendCourseStatus, string> = {
   ACTIVE: "Đang mở",
-  CLOSED: "Ngừng nhận sinh viên",
+  CLOSED: "Ngừng nhận học viên",
   ARCHIVED: "Đã lưu trữ",
 };
 

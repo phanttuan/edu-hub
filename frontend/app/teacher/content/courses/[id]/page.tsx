@@ -14,12 +14,12 @@ function TeacherCourseDetail() {
   if (!courseId) notFound();
   // ?tab=grades: mở thẳng Sổ điểm (vd. từ nút "Sửa trong Sổ điểm" ở trang đề kiểm tra)
   const tabParam = search.get("tab");
-  const initialTab = tabParam === "grades" ? "grades" : "course";
+  const initialTab = tabParam === "grades" || tabParam === "learning-analysis" ? tabParam : "course";
 
   // Áp dụng xong thì xóa ?tab khỏi URL: tải lại trang không bị kéo về tab cũ,
   // và lần bấm link ?tab=grades kế tiếp vẫn chuyển được tab
   useEffect(() => {
-    if (tabParam) router.replace(pathname, { scroll: false });
+    if (tabParam && tabParam !== "learning-analysis") router.replace(pathname, { scroll: false });
   }, [tabParam, router, pathname]);
 
   return (

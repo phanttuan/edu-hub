@@ -60,7 +60,7 @@ export class LearningContentService {
   ) {}
 
   /**
-   * Báo cho sinh viên khi học liệu được xuất bản lần đầu (ẩn rồi xuất bản lại không báo lần nữa).
+   * Báo cho học viên khi học liệu được xuất bản lần đầu (ẩn rồi xuất bản lại không báo lần nữa).
    * Bỏ qua "Văn bản và phương tiện" (LABEL): chỉ là khối chữ / hình nằm ngay trên trang khóa học,
    * không có trang riêng để mở nên báo chỉ gây nhiễu.
    */
@@ -90,8 +90,8 @@ export class LearningContentService {
   // HELPER PERMISSION CHECKS
   // =========================================================================
 
-  private async verifyCourseTeacherAccess(courseId: bigint, userId: bigint, role: UserRole) {
-    const course = await this.prisma.course.findUnique({
+  private async verifyCourseTeacherAccess(courseId: bigint, userId: bigint, role: UserRole, db: Prisma.TransactionClient = this.prisma) {
+    const course = await db.course.findUnique({
       where: { id: courseId },
       select: { ownerId: true, status: true },
     });
@@ -202,11 +202,11 @@ export class LearningContentService {
   }
 
   // =========================================================================
-  // 0. TIẾN ĐỘ TỔNG HỢP CÁC LỚP CỦA SINH VIÊN
+  // 0. TIẾN ĐỘ TỔNG HỢP CÁC LỚP CỦA HỌC VIÊN
   // =========================================================================
 
   /**
-   * Tiến độ của mọi lớp sinh viên đang học (ghi danh ACTIVE) — dùng cho trang "Lớp học" của sinh viên.
+   * Tiến độ của mọi lớp học viên đang học (ghi danh ACTIVE) — dùng cho trang "Lớp học" của học viên.
    * Cố định 3 truy vấn bất kể số lớp (thay cho gọi /courses/:id/content từng lớp — N+1).
    * Chỉ tính bài đã công bố và không phải "Văn bản và phương tiện" (khớp getCourseContent).
    */
@@ -275,7 +275,7 @@ export class LearningContentService {
   // 1. COURSE CONTENT API (Môn học kèm Module / Lesson / tiến độ)
   // =========================================================================
 
-  /** Khóa cache cây nội dung — theo người xem vì sinh viên có tiến độ riêng và chỉ thấy bài đã xuất bản */
+  /** Khóa cache cây nội dung — theo người xem vì học viên có tiến độ riêng và chỉ thấy bài đã xuất bản */
   static courseContentCacheKey(courseId: bigint, role: UserRole, userId: bigint) {
     return `course:${courseId}:content:${role}:${userId}`;
   }
@@ -307,6 +307,9 @@ export class LearningContentService {
         name: true,
         description: true,
         status: true,
+        startDate: true,
+        endDate: true,
+        weekCount: true,
         createdAt: true,
         updatedAt: true,
         owner: {
@@ -320,6 +323,11 @@ export class LearningContentService {
         modules: {
           orderBy: { orderIndex: 'asc' },
           include: {
+            // Mục tiêu học tập của chủ đề (CH-166) — hiển thị cho cả giáo viên và học viên
+            learningObjectives: {
+              orderBy: { orderIndex: 'asc' },
+              select: { id: true, content: true, bloomLevel: true, orderIndex: true },
+            },
             lessons: {
               where: isStudent ? { status: LessonStatus.PUBLISHED } : undefined,
               orderBy: { orderIndex: 'asc' },
@@ -377,6 +385,8 @@ export class LearningContentService {
     return {
       ...course,
       modules: formattedModules,
+      startDate: course.startDate?.toISOString().slice(0, 10) ?? null,
+      endDate: course.endDate?.toISOString().slice(0, 10) ?? null,
       moduleCount: formattedModules.length,
       totalLessons: totalPublished,
       completedLessons: completedCount,
@@ -388,10 +398,11 @@ export class LearningContentService {
   // 2. MODULE APIS
   // =========================================================================
 
-  async createModule(userId: bigint, role: UserRole, courseId: bigint, dto: CreateModuleDto) {
-    await this.verifyCourseTeacherAccess(courseId, userId, role);
+  async createModule(userId: bigint, role: UserRole, courseId: bigint, dto: CreateModuleDto, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    await this.verifyCourseTeacherAccess(courseId, userId, role, db);
 
-    const maxOrder = await this.prisma.module.findFirst({
+    const maxOrder = await db.module.findFirst({
       where: { courseId },
       orderBy: { orderIndex: 'desc' },
       select: { orderIndex: true },
@@ -399,7 +410,7 @@ export class LearningContentService {
 
     const nextOrder = (maxOrder?.orderIndex ?? 0) + 1;
 
-    const created = await this.prisma.module.create({
+    const created = await db.module.create({
       data: {
         courseId,
         title: dto.title.trim(),
@@ -409,7 +420,7 @@ export class LearningContentService {
         lessons: true,
       },
     });
-    await this.invalidateCourseCache(courseId);
+    if (!transaction) await this.invalidateCourseCache(courseId);
     return created;
   }
 
@@ -450,7 +461,7 @@ export class LearningContentService {
     }
 
     // Xóa topic xóa dây chuyền (FK cascade) mọi bài tập / đề trong đó — kèm bài nộp, lượt làm và ĐIỂM
-    // của sinh viên. Không có thao tác xóa bài tập nào khác giữ được lịch sử điểm (BR-EDU-021),
+    // của học viên. Không có thao tác xóa bài tập nào khác giữ được lịch sử điểm (BR-EDU-021),
     // nên chặn khi đã có dữ liệu học tập: giáo viên chuyển các hoạt động sang topic khác trước.
     // Điểm nhập tay không cần bài nộp / lượt làm (nộp giấy, làm bù) nên phải đếm cả bảng điểm.
     const [submissionCount, attemptCount, gradeCount] = await Promise.all([
@@ -463,7 +474,7 @@ export class LearningContentService {
     if (submissionCount > 0 || attemptCount > 0 || gradeCount > 0) {
       throw new ConflictException(
         'Topic có bài tập / đề kiểm tra đã có bài nộp, lượt làm hoặc điểm. ' +
-          'Hãy chuyển các hoạt động đó sang topic khác trước khi xóa để không mất bài làm và điểm của sinh viên.',
+          'Hãy chuyển các hoạt động đó sang topic khác trước khi xóa để không mất bài làm và điểm của học viên.',
       );
     }
 
@@ -519,24 +530,25 @@ export class LearningContentService {
   // 3. LESSON APIS
   // =========================================================================
 
-  async createLesson(userId: bigint, role: UserRole, moduleId: bigint, dto: CreateLessonDto) {
-    const module = await this.prisma.module.findUnique({
+  async createLesson(userId: bigint, role: UserRole, moduleId: bigint, dto: CreateLessonDto, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    const module = await db.module.findUnique({
       where: { id: moduleId },
       select: { courseId: true },
     });
     if (!module) throw new NotFoundException('Topic không tồn tại');
 
-    await this.verifyCourseTeacherAccess(module.courseId, userId, role);
+    await this.verifyCourseTeacherAccess(module.courseId, userId, role, db);
 
     // Bài học và bài tập trong một topic dùng chung dãy orderIndex (xếp xen kẽ trên trang khóa học)
     // → vị trí mới phải sau mục cuối của CẢ HAI bảng, nếu không bài học mới trùng vị trí với bài tập.
     const [maxLesson, maxAssignment] = await Promise.all([
-      this.prisma.lesson.findFirst({
+      db.lesson.findFirst({
         where: { moduleId },
         orderBy: { orderIndex: 'desc' },
         select: { orderIndex: true },
       }),
-      this.prisma.assignment.findFirst({
+      db.assignment.findFirst({
         where: { moduleId },
         orderBy: { orderIndex: 'desc' },
         select: { orderIndex: true },
@@ -544,10 +556,11 @@ export class LearningContentService {
     ]);
 
     const nextOrder = Math.max(maxLesson?.orderIndex ?? 0, maxAssignment?.orderIndex ?? 0) + 1;
+    if (transaction && dto.status && dto.status !== LessonStatus.DRAFT) throw new BadRequestException('Chỉ tạo nháp trong transaction lộ trình');
     const initialStatus = dto.status ?? LessonStatus.DRAFT;
     const fields = buildLessonFields(dto.type, dto);
 
-    const created = await this.prisma.lesson.create({
+    const created = await db.lesson.create({
       data: {
         moduleId,
         createdBy: userId,
@@ -560,8 +573,8 @@ export class LearningContentService {
       },
       include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
-    await this.invalidateCourseCache(module.courseId);
-    if (created.status === LessonStatus.PUBLISHED) {
+    if (!transaction) await this.invalidateCourseCache(module.courseId);
+    if (!transaction && created.status === LessonStatus.PUBLISHED) {
       await this.notifyLessonPublished(module.courseId, created);
     }
     return created;
@@ -837,7 +850,7 @@ export class LearningContentService {
         completedAt: targetState ? new Date() : null,
       },
     });
-    // Tiến độ chỉ ảnh hưởng cây nội dung của chính sinh viên này
+    // Tiến độ chỉ ảnh hưởng cây nội dung của chính học viên này
     await this.cache?.del(
       LearningContentService.courseContentCacheKey(lesson.module.courseId, UserRole.STUDENT, studentId),
     );

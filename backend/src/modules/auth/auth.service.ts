@@ -254,7 +254,7 @@ export class AuthService {
     const roleName =
       dto.role === UserRole.TEACHER
         ? 'Giáo viên / Giảng viên'
-        : 'Sinh viên / Sinh viên';
+        : 'Học viên / Học viên';
 
     await this.mailService.sendOtpEmail({
       to: email,
@@ -644,7 +644,7 @@ export class AuthService {
     const roleName =
       payload.role === UserRole.TEACHER
         ? 'Giáo viên / Giảng viên'
-        : 'Sinh viên / Sinh viên';
+        : 'Học viên / Học viên';
 
     await this.mailService.sendOtpEmail({
       to: email,

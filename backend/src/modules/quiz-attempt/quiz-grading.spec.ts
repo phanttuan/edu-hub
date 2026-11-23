@@ -73,6 +73,17 @@ describe('snapshot helpers', () => {
     expect(out.choices.every((c) => !('isCorrect' in c))).toBe(true);
     expect(JSON.stringify(out)).not.toContain('isCorrect');
   });
+  it('lời giải thích đi theo snapshot nhưng không bao giờ tới học viên đang làm bài', () => {
+    const parsed = parseSnapshot({ ...single, explanation: 'Vì A là đáp án đúng theo bài học.' });
+    expect(parsed.explanation).toBe('Vì A là đáp án đúng theo bài học.');
+    expect(toStudentSnapshot(parsed)).not.toHaveProperty('explanation');
+    expect(JSON.stringify(toStudentSnapshot(parsed))).not.toContain('đáp án đúng');
+    // Snapshot cũ không có lời giải thích, hoặc giá trị rỗng / sai kiểu
+    expect(parseSnapshot(single)).not.toHaveProperty('explanation');
+    expect(parseSnapshot({ ...single, explanation: '   ' })).not.toHaveProperty('explanation');
+    expect(parseSnapshot({ ...single, explanation: 42 })).not.toHaveProperty('explanation');
+  });
+
   it('parseSnapshot chịu được dữ liệu thiếu', () => {
     const out = parseSnapshot({ questionId: 5, choices: [{ id: 9, isCorrect: 1 }] });
     expect(out.questionType).toBe('SINGLE');

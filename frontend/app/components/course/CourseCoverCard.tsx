@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 
 /**
- * Thẻ khóa học có ảnh bìa — dùng chung cho trang "Khóa học" và trang tổng quan của sinh viên / giáo viên
- * để một khóa học trông giống nhau ở mọi nơi. Phần đặc thù từng vai trò (tiến độ, menu thao tác, số sinh viên)
+ * Thẻ khóa học có ảnh bìa — dùng chung cho trang "Khóa học" và trang tổng quan của học viên / giáo viên
+ * để một khóa học trông giống nhau ở mọi nơi. Phần đặc thù từng vai trò (tiến độ, menu thao tác, số học viên)
  * truyền qua `badges`, `topRight`, `bannerNote` và `children` (chân thẻ).
  */
 export default function CourseCoverCard({
@@ -79,7 +79,7 @@ export default function CourseCoverCard({
   );
 }
 
-/** Chân thẻ của sinh viên: thanh tiến độ học tập + lối vào học */
+/** Chân thẻ của học viên: thanh tiến độ học tập + lối vào học */
 export function CourseProgressFooter({ href, percent }: { href: string; percent: number }) {
   return (
     <>
@@ -102,7 +102,7 @@ export function CourseProgressFooter({ href, percent }: { href: string; percent:
   );
 }
 
-/** Góc trên phải ảnh bìa của sinh viên: % tiến độ hoặc "Hoàn thành" */
+/** Góc trên phải ảnh bìa của học viên: % tiến độ hoặc "Hoàn thành" */
 export function CourseProgressChip({ percent }: { percent: number }) {
   return percent === 100 ? (
     <span className="flex items-center gap-1 rounded-full bg-emerald-500/90 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
@@ -113,11 +113,11 @@ export function CourseProgressChip({ percent }: { percent: number }) {
   );
 }
 
-/** Chân thẻ của giáo viên: số sinh viên + lối vào khóa học */
+/** Chân thẻ của giáo viên: số học viên + lối vào khóa học */
 export function CourseAccessFooter({ href, studentCount }: { href: string; studentCount: number }) {
   return (
     <div className="flex items-center justify-between">
-      <span className="text-[12px] text-slate-400">{studentCount} sinh viên</span>
+      <span className="text-[12px] text-slate-400">{studentCount} học viên</span>
       <Link href={href} className="flex items-center gap-1 text-[13px] font-bold text-blue-600 hover:underline">
         Truy cập <span aria-hidden>→</span>
       </Link>

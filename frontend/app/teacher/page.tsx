@@ -33,7 +33,7 @@ const COURSE_PREVIEW = 3;
 
 const STATUS_LABEL: Record<BackendCourseStatus, string> = {
   ACTIVE: "Đang mở",
-  CLOSED: "Ngừng nhận sinh viên",
+  CLOSED: "Ngừng nhận học viên",
   ARCHIVED: "Đã lưu trữ",
 };
 
@@ -118,7 +118,7 @@ export default function TeacherDashboardPage() {
           tone="amber"
           value={stats?.drafts ?? 0}
           label="Bản nháp chưa xuất bản"
-          hint={stats ? (stats.drafts > 0 ? "Sinh viên chưa nhìn thấy" : "Mọi nội dung đã xuất bản") : undefined}
+          hint={stats ? (stats.drafts > 0 ? "Học viên chưa nhìn thấy" : "Mọi nội dung đã xuất bản") : undefined}
           loading={loading}
         />
         <StatTile icon={PenLine} tone="rose" value={stats?.toGrade ?? 0} label="Bài nộp chờ chấm" loading={loading} />
@@ -139,7 +139,7 @@ export default function TeacherDashboardPage() {
               error={error}
               empty={(data?.toGrade.length ?? 0) === 0}
               emptyTitle="Không còn bài nào chờ chấm"
-              emptyHint="Bài nộp mới của sinh viên sẽ xuất hiện ở đây."
+              emptyHint="Bài nộp mới của học viên sẽ xuất hiện ở đây."
               onRetry={reload}
             />
             {!loading && !error && data && data.toGrade.length > 0 && (

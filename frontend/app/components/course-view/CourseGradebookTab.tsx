@@ -61,7 +61,7 @@ interface CourseGradebookTabProps {
 
 type CategoryFilter = "ALL" | "ASSIGNMENT" | "QUIZ";
 
-/** Ô đang được sửa: đầu điểm × sinh viên */
+/** Ô đang được sửa: đầu điểm × học viên */
 interface EditingCell {
   item: GradebookItemDto;
   row: GradebookStudentRowDto;
@@ -115,7 +115,7 @@ export default function CourseGradebookTab({
   const [feedbackInput, setFeedbackInput] = useState("");
   // Chỉ gửi nhận xét khi giáo viên thật sự sửa → không xóa / làm phẳng nhận xét HTML có sẵn khi chỉ đổi điểm
   const [feedbackDirty, setFeedbackDirty] = useState(false);
-  // Ô đang mở — bỏ qua phản hồi lịch sử của ô cũ về muộn (tránh lấy nhận xét sinh viên này gán cho sinh viên khác)
+  // Ô đang mở — bỏ qua phản hồi lịch sử của ô cũ về muộn (tránh lấy nhận xét học viên này gán cho học viên khác)
   const openCellRef = useRef<string | null>(null);
   const [reasonInput, setReasonInput] = useState("");
   const [editError, setEditError] = useState("");
@@ -364,7 +364,7 @@ export default function CourseGradebookTab({
   const showQuizzes = quizItems.length > 0 && (categoryFilter === "ALL" || categoryFilter === "QUIZ");
   // Khóa chỉ có một loại đầu điểm thì nhóm đó luôn chiếm 100% → không cần nhắc "Chuẩn hóa" ở từng dòng
   const hasBothCategories = assignmentItems.length > 0 && quizItems.length > 0;
-  /** Trọng số hiển thị của nhóm: khóa chỉ có một loại đầu điểm thì nhóm đó chiếm 100% — trừ khi cấu hình 0% (khớp cách tính ở máy chủ và phía sinh viên) */
+  /** Trọng số hiển thị của nhóm: khóa chỉ có một loại đầu điểm thì nhóm đó chiếm 100% — trừ khi cấu hình 0% (khớp cách tính ở máy chủ và phía học viên) */
   const groupWeight = (cat: "ASSIGNMENT" | "QUIZ") => {
     const configured = Number(cat === "ASSIGNMENT" ? data?.config.assignmentWeight : data?.config.quizWeight);
     return hasBothCategories ? configured : configured > 0 ? 100 : 0;
@@ -504,7 +504,7 @@ export default function CourseGradebookTab({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm sinh viên theo tên hoặc email..."
+              placeholder="Tìm học viên theo tên hoặc email..."
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[13px] text-slate-800 outline-none transition focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100"
             />
           </div>
@@ -599,7 +599,7 @@ export default function CourseGradebookTab({
               <th
                 className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-4 py-2.5 text-slate-600"
               >
-                Sinh viên ({filteredRows.length})
+                Học viên ({filteredRows.length})
               </th>
               {showAssignments && (
                 <th
@@ -710,8 +710,8 @@ export default function CourseGradebookTab({
                   className="px-4 py-10 text-center text-sm text-slate-400"
                 >
                   {searchQuery.trim()
-                    ? "Không tìm thấy sinh viên nào khớp với từ khóa."
-                    : "Chưa có sinh viên nào đang tham gia khóa học."}
+                    ? "Không tìm thấy học viên nào khớp với từ khóa."
+                    : "Chưa có học viên nào đang tham gia khóa học."}
                 </td>
               </tr>
             ) : (
@@ -928,7 +928,7 @@ export default function CourseGradebookTab({
 
                   <form onSubmit={handleSaveGrade} className="flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-                      {/* Sinh viên + điểm hiện tại */}
+                      {/* Học viên + điểm hiện tại */}
                       <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3">
                         <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-slate-200 text-xs font-bold text-slate-700">
                           {student.avatarUrl ? (
@@ -1051,7 +1051,7 @@ export default function CourseGradebookTab({
                         <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800">
                           <Info className="mt-0.5 h-4 w-4 shrink-0" />
                           <span>
-                            Đề kiểm tra được chấm tự động. Điểm bạn nhập sẽ <strong>ghi đè</strong> và không bị thay đổi khi sinh viên làm thêm
+                            Đề kiểm tra được chấm tự động. Điểm bạn nhập sẽ <strong>ghi đè</strong> và không bị thay đổi khi học viên làm thêm
                             lượt mới.
                           </span>
                         </p>
@@ -1060,7 +1060,7 @@ export default function CourseGradebookTab({
                       <div>
                         <label className="mb-1.5 flex items-center justify-between text-[13px] font-semibold text-slate-700">
                           Nhận xét
-                          <span className="text-[11.5px] font-normal text-slate-400">Sinh viên nhìn thấy</span>
+                          <span className="text-[11.5px] font-normal text-slate-400">Học viên nhìn thấy</span>
                         </label>
                         <textarea
                           value={feedbackInput}

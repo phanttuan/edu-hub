@@ -50,6 +50,11 @@ interface QuestionRecord {
   choices: QuestionChoiceRecord[];
   set?: { id: bigint; name: string } | null;
   _count?: { quizQuestions: number };
+  explanation?: string | null;
+  sourceLessonId?: bigint | null;
+  sourceLesson?: { id: bigint; title: string } | null;
+  objectiveId?: bigint | null;
+  objective?: { id: bigint; content: string; bloomLevel: string } | null;
 }
 
 interface ChoiceInput {
@@ -124,21 +129,36 @@ export class QuestionBankService {
   }
 
   /** Tạo câu hỏi mới trong ngân hàng của giáo viên */
-  async create(ownerId: bigint, dto: CreateQuestionDto) {
+  async create(
+    ownerId: bigint,
+    dto: CreateQuestionDto,
+    extra: { sourceLessonId?: bigint; objectiveId?: bigint | null } = {},
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     let setId: bigint | null = null;
     if (dto.setId !== undefined) {
       setId = parsePositiveId(dto.setId, 'Mã bộ câu hỏi (setId)');
-      await this.assertSetOwned(ownerId, setId);
+      await this.assertSetOwned(ownerId, setId, db);
     }
 
     const choices = this.validateChoices(dto.questionType, dto.choices);
 
-    const question = await this.prisma.questionBank.create({
+    let objectiveId = extra.objectiveId ?? null;
+    if (extra.objectiveId === undefined && dto.objectiveId) {
+      objectiveId = parsePositiveId(dto.objectiveId, 'Mã mục tiêu học tập (objectiveId)');
+      await this.assertObjectiveOwned(ownerId, objectiveId, db);
+    }
+
+    const explanation = dto.explanation?.trim() || null;
+    const question = await db.questionBank.create({
       data: {
         ownerId,
         setId,
         content: dto.content.trim(),
         questionType: dto.questionType,
+        explanation,
+        sourceLessonId: extra.sourceLessonId ?? null,
+        objectiveId,
         defaultScore: new Prisma.Decimal(dto.defaultScore ?? 1),
         choices: {
           create: choices.map((choice, index) => ({
@@ -165,11 +185,7 @@ export class QuestionBankService {
   async update(ownerId: bigint, id: bigint, dto: UpdateQuestionDto) {
     const existing = await this.prisma.questionBank.findFirst({
       where: { id, ownerId, status: QuestionStatus.ACTIVE },
-      include: {
-        choices: { orderBy: { orderIndex: 'asc' } },
-        set: { select: { id: true, name: true } },
-        _count: { select: { quizQuestions: true } },
-      },
+      include: this.questionInclude(),
     });
 
     if (!existing) {
@@ -211,13 +227,45 @@ export class QuestionBankService {
       nextType !== existing.questionType ||
       !this.choicesEqual(nextChoices, existing.choices);
 
-    // Chỉ đổi bộ câu hỏi / điểm mặc định: không tạo phiên bản mới.
+    const nextExplanation =
+      dto.explanation !== undefined ? dto.explanation.trim() || null : (existing.explanation ?? null);
+    const explanationChanged = nextExplanation !== (existing.explanation ?? null);
+
+    // Mục tiêu học tập: không gửi = giữ nguyên, null = bỏ gắn, có mã = gắn (phải thuộc khóa học của chính giáo viên)
+    let nextObjectiveId = existing.objectiveId ?? null;
+    if (dto.objectiveId !== undefined) {
+      nextObjectiveId = dto.objectiveId === null ? null : parsePositiveId(dto.objectiveId, 'Mã mục tiêu học tập (objectiveId)');
+      if (nextObjectiveId !== null && nextObjectiveId !== (existing.objectiveId ?? null)) {
+        await this.assertObjectiveOwned(ownerId, nextObjectiveId);
+      }
+    }
+    const objectiveChanged = nextObjectiveId !== (existing.objectiveId ?? null);
+
+    // Chỉ đổi bộ câu hỏi / điểm mặc định / lời giải thích / mục tiêu: không tạo phiên bản mới
+    // (không làm đổi câu hỏi và đáp án mà học viên đã làm).
     if (!contentChanged) {
-      if (!setChanged && dto.defaultScore === undefined) {
+      if (!setChanged && dto.defaultScore === undefined && !explanationChanged && !objectiveChanged) {
         return this.formatQuestion(existing);
       }
 
-      const updated = await this.prisma.questionBank.update({
+      // Một giao dịch: câu hỏi trong ngân hàng và lời giải thích trong các đề nháp luôn khớp nhau
+      const updated = await this.prisma.$transaction(async (tx) => {
+      // Đề còn ở dạng nháp chưa chốt gì → cập nhật luôn lời giải thích trong đề để học viên đọc bản mới nhất
+      if (explanationChanged) {
+        const draftUses = await tx.quizQuestion.findMany({
+          where: { questionId: existing.id, quiz: { status: 'DRAFT' } },
+          select: { id: true, questionSnapshot: true },
+        });
+        for (const row of draftUses) {
+          const { explanation: _old, ...snapshot } = (row.questionSnapshot ?? {}) as Record<string, Prisma.JsonValue>;
+          await tx.quizQuestion.update({
+            where: { id: row.id },
+            data: { questionSnapshot: { ...snapshot, ...(nextExplanation ? { explanation: nextExplanation } : {}) } as Prisma.InputJsonObject },
+          });
+        }
+      }
+
+      return tx.questionBank.update({
         where: { id: existing.id },
         data: {
           ...(setChanged
@@ -231,8 +279,13 @@ export class QuestionBankService {
           ...(dto.defaultScore !== undefined
             ? { defaultScore: new Prisma.Decimal(dto.defaultScore) }
             : {}),
+          ...(explanationChanged ? { explanation: nextExplanation } : {}),
+          ...(objectiveChanged
+            ? { objective: nextObjectiveId === null ? { disconnect: true } : { connect: { id: nextObjectiveId } } }
+            : {}),
         },
         include: this.questionInclude(),
+      });
       });
 
       return this.formatQuestion(updated);
@@ -246,6 +299,10 @@ export class QuestionBankService {
         data: {
           content: nextContent,
           questionType: nextType,
+          explanation: nextExplanation,
+          ...(objectiveChanged
+            ? { objective: nextObjectiveId === null ? { disconnect: true } : { connect: { id: nextObjectiveId } } }
+            : {}),
           ...(setChanged
             ? {
                 set:
@@ -292,6 +349,9 @@ export class QuestionBankService {
           setId: nextSetId,
           content: nextContent,
           questionType: nextType,
+          explanation: nextExplanation,
+          sourceLessonId: existing.sourceLessonId,
+          objectiveId: nextObjectiveId,
           defaultScore:
             dto.defaultScore !== undefined
               ? new Prisma.Decimal(dto.defaultScore)
@@ -313,14 +373,16 @@ export class QuestionBankService {
       // để giáo viên đang soạn đề thấy đúng nội dung vừa sửa. Đề PUBLISHED/CLOSED giữ nguyên bản cũ.
       const draftUses = await tx.quizQuestion.findMany({
         where: { questionId: existing.id, quiz: { status: ActivityStatus.DRAFT } },
-        select: { id: true },
+        select: { id: true, questionSnapshot: true },
       });
       if (draftUses.length) {
-        const snapshot = this.buildSnapshot(next);
+        const snapshot = this.buildSnapshot(next) as Prisma.InputJsonObject;
         for (const row of draftUses) {
+          // Nhãn kỹ năng thuộc về câu trong đề (giáo viên duyệt ở từng đề), không thuộc câu trong ngân hàng
+          const skill = (row.questionSnapshot as { skill?: Prisma.JsonValue } | null)?.skill;
           await tx.quizQuestion.update({
             where: { id: row.id },
-            data: { questionId: next.id, questionSnapshot: snapshot },
+            data: { questionId: next.id, questionSnapshot: skill ? { ...snapshot, skill } : snapshot },
           });
         }
       }
@@ -340,6 +402,7 @@ export class QuestionBankService {
       content: question.content,
       questionType: question.questionType,
       defaultScore: formatScore(question.defaultScore),
+      ...(question.explanation?.trim() ? { explanation: question.explanation.trim() } : {}),
       choices: question.choices.map((choice) => ({
         id: choice.id.toString(),
         content: choice.content,
@@ -445,6 +508,8 @@ export class QuestionBankService {
     return {
       choices: { orderBy: { orderIndex: 'asc' as const } },
       set: { select: { id: true, name: true } },
+      sourceLesson: { select: { id: true, title: true } },
+      objective: { select: { id: true, content: true, bloomLevel: true } },
       _count: { select: { quizQuestions: true } },
     };
   }
@@ -462,6 +527,13 @@ export class QuestionBankService {
       version: question.version,
       status: question.status,
       usageCount: question._count?.quizQuestions ?? 0,
+      explanation: question.explanation ?? null,
+      sourceLesson: question.sourceLesson
+        ? { id: question.sourceLesson.id.toString(), title: question.sourceLesson.title }
+        : null,
+      objective: question.objective
+        ? { id: question.objective.id.toString(), content: question.objective.content, bloomLevel: question.objective.bloomLevel }
+        : null,
       createdAt: question.createdAt,
       updatedAt: question.updatedAt,
       choices: question.choices.map((choice) => ({
@@ -540,8 +612,41 @@ export class QuestionBankService {
     return normalized;
   }
 
-  private async assertSetOwned(ownerId: bigint, setId: bigint) {
-    const set = await this.prisma.questionSet.findFirst({
+  /** Mục tiêu học tập phải thuộc một khóa học do chính giáo viên phụ trách (chống gắn mục tiêu của người khác) */
+  private async assertObjectiveOwned(ownerId: bigint, objectiveId: bigint, db: Prisma.TransactionClient = this.prisma) {
+    const objective = await db.learningObjective.findFirst({
+      where: { id: objectiveId, module: { course: { ownerId } } },
+      select: { id: true },
+    });
+    if (!objective) throw new BadRequestException('Mục tiêu học tập không tồn tại hoặc không thuộc khóa học của bạn');
+  }
+
+  /** Mục tiêu học tập trong các khóa học đang dạy — để chọn mục tiêu mà một câu hỏi đo lường */
+  async listObjectives(ownerId: bigint) {
+    const rows = await this.prisma.learningObjective.findMany({
+      where: { module: { course: { ownerId, status: { not: 'ARCHIVED' } } } },
+      orderBy: [{ module: { courseId: 'asc' } }, { module: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
+      take: 500,
+      select: {
+        id: true,
+        content: true,
+        bloomLevel: true,
+        module: { select: { id: true, title: true, course: { select: { id: true, courseCode: true } } } },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id.toString(),
+      content: row.content,
+      bloomLevel: row.bloomLevel,
+      moduleId: row.module.id.toString(),
+      moduleTitle: row.module.title,
+      courseId: row.module.course.id.toString(),
+      courseCode: row.module.course.courseCode,
+    }));
+  }
+
+  private async assertSetOwned(ownerId: bigint, setId: bigint, db: Prisma.TransactionClient = this.prisma) {
+    const set = await db.questionSet.findFirst({
       where: { id: setId, ownerId },
       select: { id: true },
     });

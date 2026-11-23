@@ -328,7 +328,7 @@ describe('QuizService', () => {
       expect(JSON.stringify(result)).not.toContain('isCorrect');
       expect(result.questionCount).toBe(1);
       expect(result.totalMaxScore).toBe('2.50');
-      // Không truy vấn snapshot câu hỏi cho sinh viên
+      // Không truy vấn snapshot câu hỏi cho học viên
       expect(prisma.quizQuestion.findMany).not.toHaveBeenCalled();
     });
 
@@ -385,7 +385,7 @@ describe('QuizService', () => {
       });
 
       const result = await service.update(teacherId, courseId, quizId, {
-        dueAt: '2026-11-10T23:59:59.000Z',
+        dueAt: new Date(baseQuiz.dueAt.getTime() + 24 * 60 * 60 * 1000).toISOString(),
         maxAttempts: 3,
         attemptGrading: 'AVERAGE',
       });
@@ -653,8 +653,9 @@ describe('QuizService', () => {
     it('should replace the whole list in one transaction, ordered by orderIndex', async () => {
       prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT });
       prisma.questionBank.findMany.mockResolvedValue([bank(1n, 'k1'), bank(2n, 'k2')]);
+      const skill = { id: '5', name: 'Địa chỉ mạng' };
       prisma.quizQuestion.findMany.mockResolvedValue([
-        { ...baseQuestion, id: 1n, questionId: 2n, orderIndex: 1 },
+        { ...baseQuestion, id: 1n, questionId: 2n, orderIndex: 1, questionSnapshot: { ...baseQuestion.questionSnapshot, skill } },
         { ...baseQuestion, id: 2n, questionId: 1n, orderIndex: 2 },
       ]);
 
@@ -669,7 +670,7 @@ describe('QuizService', () => {
       expect(prisma.quizQuestion.deleteMany).toHaveBeenCalledWith({ where: { quizId } });
       expect(prisma.quizQuestion.createMany).toHaveBeenCalledWith({
         data: [
-          expect.objectContaining({ quizId, questionId: 2n, orderIndex: 1, maxScore: new Prisma.Decimal(1) }),
+          expect.objectContaining({ quizId, questionId: 2n, orderIndex: 1, maxScore: new Prisma.Decimal(1), questionSnapshot: expect.objectContaining({ skill }) }),
           expect.objectContaining({ quizId, questionId: 1n, orderIndex: 2, maxScore: new Prisma.Decimal(2) }),
         ],
       });
@@ -955,7 +956,7 @@ describe('QuizService', () => {
             { maxScore: new Prisma.Decimal(5) },
             { maxScore: new Prisma.Decimal(5) },
           ],
-          // Sinh viên 20 làm 2 lượt (1 đã nộp, 1 đang làm), sinh viên 21 nộp 1 lượt → 2 sinh viên đã làm
+          // Học viên 20 làm 2 lượt (1 đã nộp, 1 đang làm), học viên 21 nộp 1 lượt → 2 học viên đã làm
           attempts: [
             { studentId: studentId, status: AttemptStatus.SUBMITTED },
             { studentId: studentId, status: AttemptStatus.GRADED },
@@ -976,13 +977,13 @@ describe('QuizService', () => {
       expect(prisma.quiz.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { courseId, status: ActivityStatus.DRAFT },
-          orderBy: { createdAt: 'asc' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         }),
       );
       expect(prisma.enrollment.count).toHaveBeenCalledWith({
         where: { courseId, status: 'ACTIVE' },
       });
-      // Đếm sinh viên (distinct) đã nộp / sĩ số ACTIVE — không phải số lượt
+      // Đếm học viên (distinct) đã nộp / sĩ số ACTIVE — không phải số lượt
       expect(result[0]?.attemptStats).toEqual({ submitted: 2, total: 30 });
       expect(result[0]?.totalMaxScore).toBe('10.00');
       expect(result[0]?.questionCount).toBe(2);

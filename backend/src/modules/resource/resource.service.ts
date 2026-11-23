@@ -73,7 +73,7 @@ export class ResourceService {
    * 2. TEACHER: phải là chủ sở hữu (ownerId) của môn học.
    * 3. STUDENT:
    *    - Bài học phải ở trạng thái PUBLISHED (bài học DRAFT/ARCHIVED chặn 403).
-   *    - Sinh viên phải có Enrollment với trạng thái ACTIVE trong môn học.
+   *    - Học viên phải có Enrollment với trạng thái ACTIVE trong môn học.
    *      (chưa tham gia -> 403; bị gỡ REMOVED -> 403).
    */
   async checkAccess(
@@ -96,7 +96,7 @@ export class ResourceService {
       return;
     }
 
-    // 3. Sinh viên
+    // 3. Học viên
     if (user.role === UserRole.STUDENT) {
       // Visibility theo trạng thái lesson: student chỉ thấy resource của lesson PUBLISHED
       if (lesson.status !== LessonStatus.PUBLISHED) {
@@ -165,7 +165,7 @@ export class ResourceService {
   /**
    * Tìm tài liệu và kiểm tra quyền truy cập theo loại cha:
    *  - LESSON: theo quy tắc bài học (checkAccess)
-   *  - SUBMISSION (tệp bài nộp): admin, giáo viên phụ trách khóa học, hoặc chính sinh viên đã nộp
+   *  - SUBMISSION (tệp bài nộp): admin, giáo viên phụ trách khóa học, hoặc chính học viên đã nộp
    *    (vẫn phải còn Enrollment ACTIVE)
    */
   async resolveAccessibleResource(

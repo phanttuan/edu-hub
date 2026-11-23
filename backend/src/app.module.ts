@@ -1,4 +1,5 @@
 import { AdminModule } from './modules/admin/admin.module.js';
+import { AiModule } from './modules/ai/ai.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
@@ -59,6 +60,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
     }),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    AiModule,
     NotificationModule,
     UserModule,
     MailModule,

@@ -57,8 +57,10 @@ export class AssignmentService {
     teacherId: bigint,
     courseId: bigint,
     dto: CreateAssignmentDto,
+    transaction?: Prisma.TransactionClient,
   ) {
-    await assertCourseWritable(this.prisma, courseId, { creating: true });
+    const db = transaction ?? this.prisma;
+    await assertCourseWritable(db, courseId, { creating: true });
     const openAt = new Date(dto.openAt);
     const dueAt = new Date(dto.dueAt);
 
@@ -73,7 +75,7 @@ export class AssignmentService {
     }
 
     const moduleId = BigInt(dto.moduleId);
-    const module = await this.prisma.module.findUnique({
+    const module = await db.module.findUnique({
       where: { id: moduleId },
       select: { courseId: true },
     });
@@ -85,9 +87,9 @@ export class AssignmentService {
     }
 
     const submissionOptions = resolveSubmissionOptions(dto);
-    const orderIndex = await this.nextOrderIndex(moduleId);
+    const orderIndex = await this.nextOrderIndex(moduleId, db);
 
-    return this.prisma.$transaction(async (tx) => {
+    const createDraft = async (tx: Prisma.TransactionClient) => {
       const assignment = await tx.assignment.create({
         data: {
           courseId,
@@ -115,13 +117,14 @@ export class AssignmentService {
       });
 
       return this.formatAssignment(assignment, { gradeItemId: gradeItem.id });
-    });
+    };
+    return transaction ? createDraft(transaction) : this.prisma.$transaction(createDraft);
   }
 
   /**
    * Lấy danh sách bài tập trong khóa học
    * - Giáo viên / Admin: xem tất cả, hỗ trợ lọc theo ?status= và ?moduleId=
-   * - Sinh viên: chỉ thấy bài tập PUBLISHED hoặc CLOSED, kèm mySubmission
+   * - Học viên: chỉ thấy bài tập PUBLISHED hoặc CLOSED, kèm mySubmission
    */
   async findAll(
     courseId: bigint,
@@ -154,7 +157,7 @@ export class AssignmentService {
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
       });
 
-      // Một truy vấn cho toàn bộ bài nộp của sinh viên trong khóa học (tránh N+1)
+      // Một truy vấn cho toàn bộ bài nộp của học viên trong khóa học (tránh N+1)
       const submissions = await this.prisma.submission.findMany({
         where: {
           studentId: viewer.id,
@@ -191,7 +194,7 @@ export class AssignmentService {
       orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
       include: {
         submissions: {
-          // Chỉ đếm sinh viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
+          // Chỉ đếm học viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
           where: {
             student: {
               enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } },
@@ -236,7 +239,7 @@ export class AssignmentService {
     if (viewer.role === UserRole.STUDENT) {
       if (assignment.status === ActivityStatus.DRAFT) {
         throw new ForbiddenException(
-          'Sinh viên không có quyền xem bài tập đang ở trạng thái nháp',
+          'Học viên không có quyền xem bài tập đang ở trạng thái nháp',
         );
       }
 
@@ -389,7 +392,7 @@ export class AssignmentService {
         }
 
         if (dueAtChanged && newDueAt) {
-          // Chỉ gỡ cờ trễ (có lợi cho sinh viên); cờ "đúng hạn" đã chốt lúc nộp thì giữ nguyên
+          // Chỉ gỡ cờ trễ (có lợi cho học viên); cờ "đúng hạn" đã chốt lúc nộp thì giữ nguyên
           await tx.submission.updateMany({
             where: { assignmentId, submittedAt: { lte: newDueAt }, isLate: true },
             data: { isLate: false },
@@ -428,9 +431,10 @@ export class AssignmentService {
   /**
    * Xuất bản bài tập (DRAFT -> PUBLISHED)
    */
-  async publish(courseId: bigint, assignmentId: bigint) {
-    await assertCourseWritable(this.prisma, courseId);
-    const existing = await this.prisma.assignment.findUnique({
+  async publish(courseId: bigint, assignmentId: bigint, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    await assertCourseWritable(db, courseId);
+    const existing = await db.assignment.findUnique({
       where: { id: assignmentId },
     });
 
@@ -450,7 +454,7 @@ export class AssignmentService {
       );
     }
 
-    const updated = await this.prisma.assignment.update({
+    const updated = await db.assignment.update({
       where: { id: assignmentId },
       data: {
         status: ActivityStatus.PUBLISHED,
@@ -458,8 +462,8 @@ export class AssignmentService {
       },
     });
 
-    // FR-EDU-102: báo cho sinh viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
-    await this.notifications?.notifyCourseStudents(
+    // FR-EDU-102: báo cho học viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
+    if (!transaction) await this.notifications?.notifyCourseStudents(
       courseId,
       NotificationMessages.assignmentPublished(updated),
     );
@@ -497,10 +501,10 @@ export class AssignmentService {
   }
 
   /** Vị trí kế tiếp trong topic — sau toàn bộ bài học và bài tập hiện có (cùng dãy với Lesson.orderIndex) */
-  private async nextOrderIndex(moduleId: bigint): Promise<number> {
+  private async nextOrderIndex(moduleId: bigint, db: Prisma.TransactionClient = this.prisma): Promise<number> {
     const [lesson, assignment] = await Promise.all([
-      this.prisma.lesson.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
-      this.prisma.assignment.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
+      db.lesson.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
+      db.assignment.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
     ]);
     return Math.max(lesson._max.orderIndex ?? 0, assignment._max.orderIndex ?? 0) + 1;
   }
@@ -569,7 +573,7 @@ export interface MySubmissionSummary {
   submittedAt: Date;
 }
 
-/** Tóm tắt bài nộp của sinh viên gắn kèm bài tập (chi tiết lấy ở SubmissionService) */
+/** Tóm tắt bài nộp của học viên gắn kèm bài tập (chi tiết lấy ở SubmissionService) */
 function toMySubmission(
   submission?: { id: bigint; status: SubmissionStatus; isLate: boolean; submittedAt: Date } | null,
 ): MySubmissionSummary | null {
@@ -591,7 +595,7 @@ function normalizeDescription(description: string | null | undefined): string | 
 
 /**
  * Tùy chọn nộp bài: mặc định cho phép bài làm văn bản + tệp đính kèm, không cho nộp trễ.
- * Phải còn ít nhất một hình thức nộp, nếu không sinh viên không thể nộp bài.
+ * Phải còn ít nhất một hình thức nộp, nếu không học viên không thể nộp bài.
  */
 function resolveSubmissionOptions(dto: {
   allowLateSubmission?: boolean;

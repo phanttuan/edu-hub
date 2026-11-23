@@ -55,7 +55,33 @@ export interface LessonDto {
   resources?: ResourceDto[];
 }
 
+/** Mức nhận thức theo thang Bloom (thấp → cao) */
+export type BloomLevel = 'REMEMBER' | 'UNDERSTAND' | 'APPLY' | 'ANALYZE' | 'EVALUATE' | 'CREATE';
+
+/** Mục tiêu học tập của một chủ đề (CH-166) */
+export interface LearningObjectiveDto {
+  id: string;
+  content: string;
+  bloomLevel: BloomLevel;
+  orderIndex: number;
+}
+
+/** Một mục tiêu gửi lên khi lưu; `aiRequestId` có khi mục tiêu lấy từ gợi ý AI */
+export interface LearningObjectiveInput {
+  /** Mã mục tiêu đang có — gửi lại để giữ liên kết với câu hỏi; bỏ trống với mục tiêu mới */
+  id?: string;
+  content: string;
+  bloomLevel: BloomLevel;
+  aiRequestId?: string;
+}
+
+export interface ObjectiveSuggestionsDto {
+  suggestions: { content: string; bloomLevel: BloomLevel }[];
+  requestId: string;
+}
+
 export interface ModuleDto {
+  plannedWeek?: number | null;
   id: string;
   courseId: string;
   title: string;
@@ -66,6 +92,7 @@ export interface ModuleDto {
   updatedAt: string;
   lessons: LessonDto[];
   lessonCount?: number;
+  learningObjectives?: LearningObjectiveDto[];
 }
 
 export interface CourseOwnerSummaryDto {
@@ -80,6 +107,9 @@ export interface CourseOwnerSummaryDto {
  * Trả về từ GET /courses/:courseId/content
  */
 export interface CourseContentDto {
+  startDate?: string | null;
+  endDate?: string | null;
+  weekCount?: number | null;
   id: string;
   ownerId: string;
   courseCode: string;
@@ -96,7 +126,7 @@ export interface CourseContentDto {
   progressPercent?: number;
 }
 
-/** Tiến độ tổng hợp một lớp sinh viên đang học — GET /me/course-progress */
+/** Tiến độ tổng hợp một lớp học viên đang học — GET /me/course-progress */
 export interface CourseProgressSummaryDto {
   id: string;
   courseCode: string;

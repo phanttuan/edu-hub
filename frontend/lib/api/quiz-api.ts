@@ -1,6 +1,11 @@
 import { apiFetch, API_CACHE_TTL } from './http-client';
 import type {
   AddQuizQuestionPayload,
+  AiDraftStatus,
+  AiGenerationMode,
+  AiQuestionDraftDto,
+  QuestionObjectiveOptionDto,
+  GenerateAiQuestionsResult,
   AttemptAnswerInput,
   AttemptGetResponse,
   AttemptInProgressDto,
@@ -19,6 +24,7 @@ import type {
   UpdateQuestionPayload,
   UpdateQuizPayload,
 } from '../types/quiz';
+import type { ItemAdvice, QuizAnalysisDto } from '../types/quiz-analysis';
 
 interface ApiEnvelope<T> {
   success: boolean;
@@ -293,6 +299,15 @@ export async function deleteQuestionBankQuestion(
   return unwrap(res);
 }
 
+/** Mục tiêu học tập của các khóa đang dạy — để gắn câu hỏi với mục tiêu */
+export async function fetchQuestionObjectives(): Promise<QuestionObjectiveOptionDto[]> {
+  const res = await apiFetch<ApiEnvelope<QuestionObjectiveOptionDto[]> | QuestionObjectiveOptionDto[]>(
+    '/question-bank/objectives',
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
 export async function fetchQuestionSets(): Promise<QuestionSetDto[]> {
   const res = await apiFetch<ApiEnvelope<QuestionSetDto[]> | QuestionSetDto[]>(
     '/question-bank/sets',
@@ -339,12 +354,74 @@ export async function deleteQuestionSet(
 }
 
 /* =========================================================================
+ * PHÂN TÍCH ĐỀ (CH-160)
+ * ========================================================================= */
+
+export async function fetchQuizAnalysis(courseId: string, quizId: string): Promise<QuizAnalysisDto> {
+  const res = await apiFetch<ApiEnvelope<QuizAnalysisDto> | QuizAnalysisDto>(
+    `/courses/${courseId}/quizzes/${quizId}/analysis`,
+  );
+  return unwrap(res);
+}
+
+/** Nhờ AI diễn giải các câu đã bị đánh dấu bất thường */
+export async function requestQuizAdvice(courseId: string, quizId: string): Promise<ItemAdvice> {
+  const res = await apiFetch<ApiEnvelope<ItemAdvice> | ItemAdvice>(
+    `/courses/${courseId}/quizzes/${quizId}/analysis/advice`,
+    { method: 'POST', skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/* =========================================================================
+ * SINH CÂU HỎI BẰNG AI TỪ BÀI HỌC (CH-157)
+ * ========================================================================= */
+
+export async function generateAiQuestions(
+  lessonId: string,
+  payload: { count: number; mode: AiGenerationMode },
+): Promise<GenerateAiQuestionsResult> {
+  const res = await apiFetch<ApiEnvelope<GenerateAiQuestionsResult> | GenerateAiQuestionsResult>(
+    `/lessons/${lessonId}/ai-questions`,
+    { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+export async function fetchAiQuestionDrafts(status: AiDraftStatus = 'PENDING'): Promise<AiQuestionDraftDto[]> {
+  const res = await apiFetch<ApiEnvelope<AiQuestionDraftDto[]> | AiQuestionDraftDto[]>(
+    `/ai-questions?status=${status}`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Chấp nhận (có thể kèm bản đã sửa) → câu hỏi vào ngân hàng */
+export async function acceptAiQuestion(
+  draftId: string,
+  payload: CreateQuestionPayload & { objectiveId?: string },
+): Promise<{ question: QuestionBankQuestionDto; edited: boolean }> {
+  const res = await apiFetch<
+    ApiEnvelope<{ question: QuestionBankQuestionDto; edited: boolean }> | { question: QuestionBankQuestionDto; edited: boolean }
+  >(`/ai-questions/${draftId}/accept`, { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true });
+  return unwrap(res);
+}
+
+export async function rejectAiQuestion(draftId: string): Promise<{ id: string }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string }> | { id: string }>(`/ai-questions/${draftId}/reject`, {
+    method: 'POST',
+    skipAuthRedirect: true,
+  });
+  return unwrap(res);
+}
+
+/* =========================================================================
  * LƯỢT LÀM BÀI (CH-106 / CH-107)
  * ========================================================================= */
 
 const attemptsBase = (courseId: string, quizId: string) => `/courses/${courseId}/quizzes/${quizId}/attempts`;
 
-/** Sinh viên: các lượt của tôi + cửa sổ làm bài + điểm ghi sổ */
+/** Học viên: các lượt của tôi + cửa sổ làm bài + điểm ghi sổ */
 export async function fetchMyQuizAttempts(courseId: string, quizId: string): Promise<MyQuizAttemptsResponse> {
   const res = await apiFetch<ApiEnvelope<MyQuizAttemptsResponse>>(`${attemptsBase(courseId, quizId)}/me`, {
     skipAuthRedirect: true,
@@ -353,7 +430,7 @@ export async function fetchMyQuizAttempts(courseId: string, quizId: string): Pro
   return unwrap(res);
 }
 
-/** Sinh viên: bắt đầu lượt mới (hoặc nhận lại lượt đang dở) */
+/** Học viên: bắt đầu lượt mới (hoặc nhận lại lượt đang dở) */
 export async function startQuizAttempt(courseId: string, quizId: string): Promise<AttemptInProgressDto> {
   const res = await apiFetch<ApiEnvelope<AttemptInProgressDto>>(attemptsBase(courseId, quizId), {
     method: 'POST',
@@ -362,7 +439,7 @@ export async function startQuizAttempt(courseId: string, quizId: string): Promis
   return unwrap(res);
 }
 
-/** Sinh viên: lượt đang làm (tiếp tục) hoặc kết quả nếu đã nộp */
+/** Học viên: lượt đang làm (tiếp tục) hoặc kết quả nếu đã nộp */
 export async function fetchQuizAttempt(courseId: string, quizId: string, attemptId: string): Promise<AttemptGetResponse> {
   const res = await apiFetch<ApiEnvelope<AttemptGetResponse>>(`${attemptsBase(courseId, quizId)}/${attemptId}`, {
     skipAuthRedirect: true,
@@ -370,7 +447,7 @@ export async function fetchQuizAttempt(courseId: string, quizId: string, attempt
   return unwrap(res);
 }
 
-/** Sinh viên: lưu nháp đáp án. `answeredAt` = thời điểm chọn (đã bù lệch giờ máy chủ) — máy chủ chỉ nhận nếu trước hạn */
+/** Học viên: lưu nháp đáp án. `answeredAt` = thời điểm chọn (đã bù lệch giờ máy chủ) — máy chủ chỉ nhận nếu trước hạn */
 export async function saveQuizAnswers(
   courseId: string,
   quizId: string,
@@ -389,7 +466,7 @@ export async function saveQuizAnswers(
   return unwrap(res);
 }
 
-/** Sinh viên: nộp bài — chốt lượt, máy chủ chấm những đáp án đã lưu nháp (phải lưu xong trước khi gọi) */
+/** Học viên: nộp bài — chốt lượt, máy chủ chấm những đáp án đã lưu nháp (phải lưu xong trước khi gọi) */
 export async function submitQuizAttempt(courseId: string, quizId: string, attemptId: string): Promise<AttemptResultDto> {
   const res = await apiFetch<ApiEnvelope<AttemptResultDto>>(`${attemptsBase(courseId, quizId)}/${attemptId}/submit`, {
     method: 'POST',
@@ -399,7 +476,7 @@ export async function submitQuizAttempt(courseId: string, quizId: string, attemp
   return unwrap(res);
 }
 
-/** Kết quả một lượt — sinh viên (chủ lượt) hoặc giáo viên */
+/** Kết quả một lượt — học viên (chủ lượt) hoặc giáo viên */
 export async function fetchQuizAttemptResult(courseId: string, quizId: string, attemptId: string): Promise<AttemptResultDto> {
   const res = await apiFetch<ApiEnvelope<AttemptResultDto>>(`${attemptsBase(courseId, quizId)}/${attemptId}/result`, {
     skipAuthRedirect: true,
@@ -407,7 +484,7 @@ export async function fetchQuizAttemptResult(courseId: string, quizId: string, a
   return unwrap(res);
 }
 
-/** Giáo viên: bảng lượt làm bài theo sinh viên */
+/** Giáo viên: bảng lượt làm bài theo học viên */
 export async function fetchQuizAttempts(courseId: string, quizId: string): Promise<TeacherAttemptListResponse> {
   const res = await apiFetch<ApiEnvelope<TeacherAttemptListResponse>>(attemptsBase(courseId, quizId), {
     skipAuthRedirect: true,

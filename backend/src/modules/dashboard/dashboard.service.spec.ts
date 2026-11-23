@@ -28,7 +28,7 @@ describe('DashboardService', () => {
     service = new DashboardService(prisma as unknown as PrismaService);
   });
 
-  describe('sinh viên', () => {
+  describe('học viên', () => {
     it('gộp bài tập chưa nộp và đề chưa làm theo hạn gần nhất; chỉ hỏi các khóa học chưa lưu trữ', async () => {
       prisma.enrollment.findMany.mockResolvedValue([
         { courseId: 1n, course: { status: CourseStatus.ACTIVE } },
@@ -52,7 +52,7 @@ describe('DashboardService', () => {
       expect(result.todo[1]).toMatchObject({ kind: 'QUIZ', inProgress: true, overdue: false });
       // Khóa đã lưu trữ (id 2) không nằm trong phạm vi "việc cần làm"
       expect(prisma.assignment.findMany.mock.calls[0][0].where.courseId).toEqual({ in: [1n] });
-      // Chỉ lấy bài chính sinh viên này chưa nộp
+      // Chỉ lấy bài chính học viên này chưa nộp
       expect(prisma.assignment.findMany.mock.calls[0][0].where.submissions).toEqual({ none: { studentId: 7n } });
     });
 
@@ -79,7 +79,7 @@ describe('DashboardService', () => {
   });
 
   describe('giáo viên', () => {
-    it('đếm bài chờ chấm theo bài tập, bỏ bài của sinh viên đã bị gỡ; bài chờ lâu nhất lên đầu', async () => {
+    it('đếm bài chờ chấm theo bài tập, bỏ bài của học viên đã bị gỡ; bài chờ lâu nhất lên đầu', async () => {
       prisma.course.findMany.mockResolvedValue([course(1n, 'A')]);
       prisma.enrollment.findMany.mockResolvedValue([
         { courseId: 1n, studentId: 100n },

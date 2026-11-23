@@ -3,3 +3,21 @@
 .agent
 node_modules/
 AGENTS.md
+
+# Cấu hình cục bộ của Claude Code (quyền, đường dẫn riêng từng máy)
+.claude/settings.local.json
+
+# Tệp hệ điều hành / trình soạn thảo
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+
+# Kết quả chạy thử giao diện (Playwright) nếu có
+test-results/
+playwright-report/
+
+# Nhật ký và tệp tạm
+*.log
+.tmp/

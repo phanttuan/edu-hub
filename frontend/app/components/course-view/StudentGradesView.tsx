@@ -29,7 +29,7 @@ import RichContent from "@/components/content/RichContent";
 
 interface StudentGradesViewProps {
   courseId: string;
-  /** Đường dẫn trang khóa học của sinh viên để liên kết tới bài tập / đề kiểm tra */
+  /** Đường dẫn trang khóa học của học viên để liên kết tới bài tập / đề kiểm tra */
   coursePath: string;
 }
 
@@ -95,7 +95,7 @@ type GroupKey = "ASSIGNMENT" | "QUIZ";
 // Thành phần chính
 // =============================================================================
 
-/** Báo cáo điểm cá nhân của sinh viên trong một khóa học (tab "Điểm số") */
+/** Báo cáo điểm cá nhân của học viên trong một khóa học (tab "Điểm số") */
 export default function StudentGradesView({ courseId, coursePath }: StudentGradesViewProps) {
   const [data, setData] = useState<MyCourseGradesResponse | null>(null);
   const [error, setError] = useState("");
@@ -158,7 +158,7 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
   const { summary, classAverages, config } = data;
   const assignmentItems = data.items.filter((i) => i.category === "ASSIGNMENT");
   const quizItems = data.items.filter((i) => i.category === "QUIZ");
-  // Lớp quá ít sinh viên có điểm → mọi TB lớp đều bị ẩn → bỏ hẳn cột cho gọn
+  // Lớp quá ít học viên có điểm → mọi TB lớp đều bị ẩn → bỏ hẳn cột cho gọn
   const showClassAvg = classAverages.finalScore !== null || data.items.some((i) => i.classAverageOn10 !== null);
   const colCount = showClassAvg ? 6 : 5;
   const rank = rankOf(summary.finalScore);
@@ -223,7 +223,7 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
                 item.classAverage
                   ? `Trung bình lớp: ${item.classAverage} / ${item.maxScore}`
                   : item.classAverageHidden
-                    ? `Chỉ hiển thị khi có từ ${data.classAverages.minGradedStudents} sinh viên có điểm`
+                    ? `Chỉ hiển thị khi có từ ${data.classAverages.minGradedStudents} học viên có điểm`
                     : undefined
               }
             >
@@ -736,7 +736,7 @@ export function GradeItemModal({
         <InfoCell label="Thang 10">
           <span className={`text-[20px] font-extrabold ${g ? scoreToneClass(g.scoreOn10) : "text-slate-300"}`}>{g?.scoreOn10 ?? "–"}</span>
         </InfoCell>
-        {/* Chưa đủ sinh viên có điểm → không hiện ô TB lớp thay vì để trống "–" */}
+        {/* Chưa đủ học viên có điểm → không hiện ô TB lớp thay vì để trống "–" */}
         {item.classAverageOn10 && (
           <InfoCell label="TB lớp (thang 10)">
             <span className="text-[20px] font-extrabold text-slate-700">{item.classAverageOn10}</span>
@@ -905,7 +905,7 @@ export function HistoryTimeline({ entries }: { entries: GradeHistoryEntryDto[] }
   );
 }
 
-/** Giải thích cách tính điểm tổng kết bằng chính số liệu của sinh viên */
+/** Giải thích cách tính điểm tổng kết bằng chính số liệu của học viên */
 function FormulaModal({ data, effA, effQ, onClose }: { data: MyCourseGradesResponse; effA: number; effQ: number; onClose: () => void }) {
   const { summary, config } = data;
   const a = summary.assignmentAvg;

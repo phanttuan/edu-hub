@@ -5,7 +5,7 @@ import type { BackendCourseStatus } from "@/lib/types/course";
 export const roleLabels = {
   ADMIN: "Quản trị viên",
   TEACHER: "Giáo viên",
-  STUDENT: "Sinh viên",
+  STUDENT: "Học viên",
 };
 export const userStatusLabels = { ACTIVE: "Hoạt động", LOCKED: "Bị khóa" };
 export const courseStatusLabels = {

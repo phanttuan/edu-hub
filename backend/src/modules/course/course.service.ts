@@ -19,9 +19,13 @@ import { DEFAULT_MODULE_TITLE } from '../learning-content/learning-content.const
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
 
-/** Khóa cache cây nội dung của một sinh viên trong khóa học — cùng định dạng với LearningContentService */
+/** Khóa cache cây nội dung của một học viên trong khóa học — cùng định dạng với LearningContentService */
 const studentContentCacheKey = (courseId: bigint, studentId: bigint) =>
   `course:${courseId}:content:${UserRole.STUDENT}:${studentId}`;
+
+function courseDates<T extends { startDate?: Date | null; endDate?: Date | null }>(course: T) {
+  return { ...course, ...('startDate' in course ? { startDate: course.startDate?.toISOString().slice(0, 10) ?? null } : {}), ...('endDate' in course ? { endDate: course.endDate?.toISOString().slice(0, 10) ?? null } : {}) };
+}
 
 export interface CourseListFilter {
   status?: string;
@@ -65,7 +69,7 @@ export class CourseService {
             },
           },
         });
-        return course;
+        return courseDates(course);
       } catch (error) {
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -123,7 +127,7 @@ export class CourseService {
     });
     // Tên / mô tả nằm trong cây nội dung đã đệm của mọi người xem
     await this.cache?.delByPrefix(`course:${courseId}:`);
-    return updated;
+    return courseDates(updated);
   }
 
   /**
@@ -167,7 +171,7 @@ export class CourseService {
         })
       : await this.prisma.course.update({ where: { id: courseId }, data: { status: dto.status } });
     await this.cache?.delByPrefix(`course:${courseId}:`);
-    return updated;
+    return courseDates(updated);
   }
 
   /**
@@ -202,13 +206,13 @@ export class CourseService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
-    return course;
+    return courseDates(course);
   }
 
   /**
-   * Lấy danh sách thành viên lớp học: giảng viên phụ trách + sinh viên đang tham gia.
-   * Quyền truy cập do CourseMemberGuard đảm bảo (chủ lớp / sinh viên ACTIVE / admin).
-   * Email của sinh viên chỉ trả cho chủ lớp / admin (sinh viên khác chỉ thấy email của chính mình).
+   * Lấy danh sách thành viên lớp học: giảng viên phụ trách + học viên đang tham gia.
+   * Quyền truy cập do CourseMemberGuard đảm bảo (chủ lớp / học viên ACTIVE / admin).
+   * Email của học viên chỉ trả cho chủ lớp / admin (học viên khác chỉ thấy email của chính mình).
    */
   async findMembers(courseId: bigint, requester: { id: bigint; role: UserRole }) {
     const course = await this.prisma.course.findUnique({
@@ -331,7 +335,7 @@ export class CourseService {
     ]);
 
     return {
-      items,
+      items: items.map(courseDates),
       meta: {
         total,
         page,
@@ -342,7 +346,7 @@ export class CourseService {
   }
 
   /**
-   * Lấy danh sách môn học mà sinh viên đang tham gia
+   * Lấy danh sách môn học mà học viên đang tham gia
    */
   async findStudentCourses(studentId: bigint, filter: CourseListFilter) {
     const page = Math.max(1, filter.page ?? 1);
@@ -409,7 +413,7 @@ export class CourseService {
     ]);
 
     return {
-      items,
+      items: items.map(courseDates),
       meta: {
         total,
         page,
@@ -475,7 +479,7 @@ export class CourseService {
     ]);
 
     return {
-      items,
+      items: items.map(courseDates),
       meta: {
         total,
         page,
@@ -486,8 +490,8 @@ export class CourseService {
   }
 
   /**
-   * Sinh viên tham gia môn học bằng mã mời
-   * Tự động tái kích hoạt và khôi phục quyền nếu sinh viên từng bị xóa trước đó.
+   * Học viên tham gia môn học bằng mã mời
+   * Tự động tái kích hoạt và khôi phục quyền nếu học viên từng bị xóa trước đó.
    */
   async joinCourse(studentId: bigint, courseCode: string) {
     const normalizedCode = courseCode.trim().toUpperCase();
@@ -524,7 +528,7 @@ export class CourseService {
         throw new ConflictException('Bạn đã là thành viên của khóa học này');
       }
 
-      // Đã bị giáo viên gỡ → không tự vào lại bằng mã mời (mã vẫn còn trong tay sinh viên,
+      // Đã bị giáo viên gỡ → không tự vào lại bằng mã mời (mã vẫn còn trong tay học viên,
       // nếu cho phép thì thao tác "gỡ" vô nghĩa). Chỉ chủ khóa học khôi phục được (restoreMember).
       throw new ForbiddenException(
         'Bạn đã bị giáo viên gỡ khỏi khóa học này. Vui lòng liên hệ giáo viên để được thêm lại.',
@@ -558,7 +562,7 @@ export class CourseService {
   }
 
   /**
-   * Gỡ sinh viên khỏi khóa học (CH-91)
+   * Gỡ học viên khỏi khóa học (CH-91)
    * Chỉ chủ sở hữu (owner) mới có quyền gỡ.
    * Giữ nguyên bài nộp và điểm số, chuyển status -> REMOVED và ghi nhận removedAt.
    */
@@ -578,7 +582,7 @@ export class CourseService {
 
     if (course.ownerId !== requesterId) {
       throw new ForbiddenException(
-        'Chỉ chủ sở hữu khóa học mới có quyền gỡ sinh viên',
+        'Chỉ chủ sở hữu khóa học mới có quyền gỡ học viên',
       );
     }
 
@@ -607,26 +611,26 @@ export class CourseService {
         removedAt: new Date(),
       },
     });
-    // Sinh viên bị gỡ không được đọc tiếp cây nội dung còn trong cache
+    // Học viên bị gỡ không được đọc tiếp cây nội dung còn trong cache
     await this.cache?.del(studentContentCacheKey(courseId, studentId));
 
-    // Lượt làm bài trắc nghiệm đang dở của sinh viên bị gỡ → chốt ngay, không để treo vô thời hạn
+    // Lượt làm bài trắc nghiệm đang dở của học viên bị gỡ → chốt ngay, không để treo vô thời hạn
     await this.quizAttempts?.finalizeStudentAttempts(courseId, studentId);
 
-    // Lịch cá nhân gắn thẻ khóa học này → bỏ thẻ (sinh viên không còn truy cập khóa), sự kiện vẫn giữ
+    // Lịch cá nhân gắn thẻ khóa học này → bỏ thẻ (học viên không còn truy cập khóa), sự kiện vẫn giữ
     await this.prisma.calendarEvent.updateMany({
       where: { createdBy: studentId, scope: 'PERSONAL', tagCourseId: courseId },
       data: { tagCourseId: null },
     });
 
     return {
-      message: 'Đã gỡ sinh viên khỏi khóa học',
+      message: 'Đã gỡ học viên khỏi khóa học',
       data: updated,
     };
   }
 
   /**
-   * Khôi phục sinh viên đã bị gỡ (REMOVED → ACTIVE). Chỉ chủ khóa học (hoặc admin) — sinh viên
+   * Khôi phục học viên đã bị gỡ (REMOVED → ACTIVE). Chỉ chủ khóa học (hoặc admin) — học viên
    * bị gỡ không tự tham gia lại được bằng mã mời. Bài nộp / điểm cũ vẫn còn nên hiện lại như trước.
    */
   async restoreMember(courseId: bigint, studentId: bigint) {
@@ -644,11 +648,11 @@ export class CourseService {
       data: { status: EnrollmentStatus.ACTIVE, removedAt: null },
     });
     if (restored.count === 0) {
-      throw new NotFoundException('Không tìm thấy sinh viên đã bị gỡ trong khóa học này');
+      throw new NotFoundException('Không tìm thấy học viên đã bị gỡ trong khóa học này');
     }
     await this.cache?.del(studentContentCacheKey(courseId, studentId));
 
-    return { message: 'Đã khôi phục sinh viên vào khóa học' };
+    return { message: 'Đã khôi phục học viên vào khóa học' };
   }
 }
 

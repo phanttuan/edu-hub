@@ -218,7 +218,7 @@ interface SeedCourse {
   owner: UserKey;
   status: CourseStatus;
   enrollments: { student: UserKey; status?: EnrollmentStatus }[];
-  // Số bài học PUBLISHED đầu tiên (theo thứ tự hiển thị) mà sinh viên đã hoàn thành; 'all' = toàn bộ
+  // Số bài học PUBLISHED đầu tiên (theo thứ tự hiển thị) mà học viên đã hoàn thành; 'all' = toàn bộ
   progress?: Partial<Record<UserKey, number | 'all'>>;
   modules: SeedModule[];
   assignments?: SeedAssignment[];
@@ -257,7 +257,7 @@ const COURSES: SeedCourse[] = [
             content:
               '<h3>📢 Chào mừng các bạn đến với môn Lập trình Web nâng cao!</h3>' +
               '<p>Lịch học: <strong>Thứ 3, tiết 1–4</strong>, phòng <strong>A3-201</strong>. ' +
-              'Sinh viên vắng quá <mark data-color="#fef08a" style="background-color: #fef08a">20% số buổi</mark> sẽ không được dự thi cuối kỳ.</p>',
+              'Học viên vắng quá <mark data-color="#fef08a" style="background-color: #fef08a">20% số buổi</mark> sẽ không được dự thi cuối kỳ.</p>',
           },
           {
             title: 'Nhóm Zalo trao đổi môn học',
@@ -329,12 +329,12 @@ const COURSES: SeedCourse[] = [
           },
           {
             title: 'Bài thực hành: Xây dựng CRUD API (bản nháp)',
-            content: 'Bài học đang soạn — sinh viên KHÔNG được nhìn thấy.',
+            content: 'Bài học đang soạn — học viên KHÔNG được nhìn thấy.',
             status: LessonStatus.DRAFT,
           },
           {
             title: 'Prisma 5 (nội dung cũ)',
-            content: 'Bài học đã lưu trữ — sinh viên KHÔNG được nhìn thấy.',
+            content: 'Bài học đã lưu trữ — học viên KHÔNG được nhìn thấy.',
             status: LessonStatus.ARCHIVED,
           },
         ],
@@ -354,7 +354,7 @@ const COURSES: SeedCourse[] = [
           },
           {
             title: 'Kế hoạch đồ án cuối kỳ',
-            content: 'Nhóm 3-4 sinh viên, đăng ký đề tài trước tuần 5, báo cáo tiến độ tuần 8.',
+            content: 'Nhóm 3-4 học viên, đăng ký đề tài trước tuần 5, báo cáo tiến độ tuần 8.',
             status: LessonStatus.DRAFT,
           },
         ],
@@ -550,7 +550,7 @@ const COURSES: SeedCourse[] = [
         questions: [{ content: 'Câu hỏi nháp', choices: [['A', true], ['B', false]] }],
       },
     ],
-    // Sự kiện lịch của khóa học (sinh viên ACTIVE và giáo viên phụ trách đều thấy)
+    // Sự kiện lịch của khóa học (học viên ACTIVE và giáo viên phụ trách đều thấy)
     events: [
       { title: 'Buổi học trực tuyến: Chương 2 — NestJS & Prisma', startInDays: 2, hour: 19, durationMinutes: 120, location: 'Google Meet (link trong Chương 2)', description: 'Chữa Bài tập 2, demo transaction và migration.', link: { type: 'LESSON', title: 'Module, Controller và Provider' } },
       { title: 'Ôn tập giữa kỳ', startInDays: 9, hour: 14, durationMinutes: 90, location: 'Phòng B1-205', description: 'Tổng hợp 4 chương, giải đáp thắc mắc trước đề 40 câu.', link: { type: 'QUIZ', title: 'Kiểm tra giữa kỳ: 40 câu tổng hợp Web' } },
@@ -559,7 +559,7 @@ const COURSES: SeedCourse[] = [
   },
 
   // ---------------------------------------------------------------------------
-  // 2. Môn ACTIVE thứ hai, sinh viên có tiến độ khác nhau
+  // 2. Môn ACTIVE thứ hai, học viên có tiến độ khác nhau
   // ---------------------------------------------------------------------------
   {
     code: 'CDDNHK26',
@@ -577,7 +577,7 @@ const COURSES: SeedCourse[] = [
         opensInDays: -20,
         dueInDays: -6,
         submissions: [
-          { student: 'student1', content: '<p>Bài thu hoạch của em về trách nhiệm của sinh viên...</p>', score: 7.5, feedback: 'Đủ ý, cần dẫn chứng cụ thể hơn.' },
+          { student: 'student1', content: '<p>Bài thu hoạch của em về trách nhiệm của học viên...</p>', score: 7.5, feedback: 'Đủ ý, cần dẫn chứng cụ thể hơn.' },
           { student: 'student3', content: '<p>Bài thu hoạch...</p>', score: 9 },
           { student: 'student2', content: '<p>Bài thu hoạch...</p>' },
         ],
@@ -613,12 +613,12 @@ const COURSES: SeedCourse[] = [
         lessons: [
           {
             title: 'Chương trình sinh hoạt công dân năm học 2026-2027',
-            description: 'Nội dung, thời gian và hình thức tổ chức sinh hoạt công dân cho sinh viên hệ đại học chính quy.',
+            description: 'Nội dung, thời gian và hình thức tổ chức sinh hoạt công dân cho học viên hệ đại học chính quy.',
             resources: [{ fileName: 'ke-hoach-sinh-hoat-cong-dan.pdf', mimeType: PDF, sizeKb: 310 }],
           },
           {
             title: 'Học tập và làm theo tư tưởng, đạo đức, phong cách Hồ Chí Minh',
-            content: 'Chuyên đề năm 2026 dành cho sinh viên.',
+            content: 'Chuyên đề năm 2026 dành cho học viên.',
           },
         ],
       },
@@ -639,7 +639,7 @@ const COURSES: SeedCourse[] = [
   },
 
   // ---------------------------------------------------------------------------
-  // 4. Môn CLOSED — không cho tham gia bằng mã, sinh viên cũ vẫn xem được
+  // 4. Môn CLOSED — không cho tham gia bằng mã, học viên cũ vẫn xem được
   // ---------------------------------------------------------------------------
   {
     code: 'CSDLK25B',
@@ -1219,7 +1219,7 @@ async function destroyUploadedFiles(courseCodes: string[]) {
   const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
   if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) return;
 
-  // Tệp tài liệu bài học + tệp bài nộp của sinh viên trong các môn seed
+  // Tệp tài liệu bài học + tệp bài nộp của học viên trong các môn seed
   const resources = await prisma.resource.findMany({
     where: {
       OR: [
@@ -1292,9 +1292,9 @@ async function main() {
   const personalEventCount = await seedPersonalEvents(userIds);
   console.log(`✅ Lịch cá nhân: ${personalEventCount} sự kiện / việc cần làm`);
 
-  // Thông báo lớp + thông báo của sinh viên (CH-146), sinh từ dữ liệu các môn vừa tạo
+  // Thông báo lớp + thông báo của học viên (CH-146), sinh từ dữ liệu các môn vừa tạo
   const notif = await seedNotifications(prisma, COURSES.map((c) => c.code));
-  console.log(`✅ Thông báo: ${notif.announcements} thông báo lớp, ${notif.notifications} thông báo của sinh viên`);
+  console.log(`✅ Thông báo: ${notif.announcements} thông báo lớp, ${notif.notifications} thông báo của học viên`);
 
   writeSeedState();
 
@@ -1314,7 +1314,7 @@ async function main() {
   Thông báo (chuông trên header): đăng nhập student1 / student2 — vài thông báo mới nhất còn "chưa đọc",
   có đủ loại (bài tập, đề kiểm tra, học liệu, sự kiện, thông báo lớp, điểm), một sự kiện "Buổi học bù (đã hủy)"
   để xem trạng thái "Nội dung không còn khả dụng"; student3 thấy thông báo WEBNC26A cũ không còn mở được
-  (đã bị xóa khỏi lớp). Test realtime: mở tab sinh viên, dùng tài khoản teacher đăng bài / chấm điểm ở tab khác.
+  (đã bị xóa khỏi lớp). Test realtime: mở tab học viên, dùng tài khoản teacher đăng bài / chấm điểm ở tab khác.
 `);
 }
 

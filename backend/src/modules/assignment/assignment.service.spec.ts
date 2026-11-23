@@ -258,7 +258,7 @@ describe('AssignmentService', () => {
         status: ActivityStatus.PUBLISHED,
       };
       prisma.assignment.findMany.mockResolvedValue([publishedAssignment]);
-      // Một truy vấn lấy toàn bộ bài nộp của sinh viên (không N+1 theo từng bài tập)
+      // Một truy vấn lấy toàn bộ bài nộp của học viên (không N+1 theo từng bài tập)
       prisma.submission.findMany.mockResolvedValue([
         {
           id: 900n,
@@ -306,7 +306,7 @@ describe('AssignmentService', () => {
         'DRAFT',
       );
 
-      // BT-5: chỉ đếm bài nộp của sinh viên đang tham gia khóa học (khớp bảng bài nộp)
+      // BT-5: chỉ đếm bài nộp của học viên đang tham gia khóa học (khớp bảng bài nộp)
       expect(prisma.assignment.findMany).toHaveBeenCalledWith({
         where: { courseId, status: ActivityStatus.DRAFT },
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
@@ -512,6 +512,14 @@ describe('AssignmentService', () => {
   });
 
   describe('publish', () => {
+    it('uses a supplied transaction and defers publication notifications', async () => {
+      const notifications={notifyCourseStudents:vi.fn()};
+      const tx={course:{findUnique:vi.fn().mockResolvedValue({status:'ACTIVE'})},assignment:{findUnique:vi.fn().mockResolvedValue(baseAssignment),update:vi.fn().mockResolvedValue({...baseAssignment,status:'PUBLISHED'})}};
+      const withNotifications=new AssignmentService(prisma as unknown as PrismaService,notifications as unknown as NotificationService);
+      await withNotifications.publish(courseId,assignmentId,tx as unknown as Prisma.TransactionClient);
+      expect(tx.assignment.update).toHaveBeenCalledWith(expect.objectContaining({data:{status:'PUBLISHED',publishedAt:expect.any(Date)}}));
+      expect(prisma.assignment.update).not.toHaveBeenCalled();expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+    });
     it('should publish DRAFT assignment when dueAt > openAt', async () => {
       prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
       const publishedAt = new Date();
@@ -533,7 +541,7 @@ describe('AssignmentService', () => {
       expect(result.status).toBe(ActivityStatus.PUBLISHED);
     });
 
-    it('FR-EDU-102: xuất bản xong → báo ASSIGNMENT_NEW cho sinh viên của khóa học', async () => {
+    it('FR-EDU-102: xuất bản xong → báo ASSIGNMENT_NEW cho học viên của khóa học', async () => {
       const notifications = { notifyCourseStudents: vi.fn().mockResolvedValue(3) };
       const withNotifications = new AssignmentService(
         prisma as unknown as PrismaService,

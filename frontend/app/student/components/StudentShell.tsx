@@ -54,7 +54,7 @@ export default function StudentShell({
           setLoadedUser({
             id: u.id ? String(u.id) : "st-001",
             fullName: u.fullName || "",
-            role: u.role === "STUDENT" ? "Sinh viên" : u.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
+            role: u.role === "STUDENT" ? "Học viên" : u.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
             avatarUrl: u.avatarUrl || DEFAULT_STUDENT_AVATAR,
           });
         }
@@ -67,7 +67,7 @@ export default function StudentShell({
           setLoadedUser({
             id: data.id,
             fullName: data.fullName,
-            role: data.role === "STUDENT" ? "Sinh viên" : data.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
+            role: data.role === "STUDENT" ? "Học viên" : data.role === "TEACHER" ? "Giáo viên" : "Quản trị viên",
             avatarUrl: data.avatarUrl || DEFAULT_STUDENT_AVATAR,
           });
         }
@@ -82,7 +82,7 @@ export default function StudentShell({
         setLoadedUser((prev) => ({
           id: detail.id || prev?.id || "st-001",
           fullName: detail.fullName || prev?.fullName || "",
-          role: detail.role === "STUDENT" ? "Sinh viên" : detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : (detail.role || prev?.role || "Sinh viên"),
+          role: detail.role === "STUDENT" ? "Học viên" : detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : (detail.role || prev?.role || "Học viên"),
           avatarUrl: detail.avatarUrl || prev?.avatarUrl || DEFAULT_STUDENT_AVATAR,
         }));
       }
@@ -96,7 +96,7 @@ export default function StudentShell({
       return {
         id: userProfile.id || loadedUser?.id || "st-001",
         fullName: userProfile.fullName,
-        role: userProfile.role === "STUDENT" ? "Sinh viên" : userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : (userProfile.role || loadedUser?.role || "Sinh viên"),
+        role: userProfile.role === "STUDENT" ? "Học viên" : userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : (userProfile.role || loadedUser?.role || "Học viên"),
         avatarUrl: userProfile.avatarUrl || loadedUser?.avatarUrl || DEFAULT_STUDENT_AVATAR,
       };
     }
@@ -106,7 +106,7 @@ export default function StudentShell({
     return {
       id: "st-001",
       fullName: "",
-      role: "Sinh viên",
+      role: "Học viên",
       avatarUrl: DEFAULT_STUDENT_AVATAR,
     };
   }, [userProfile, loadedUser]);

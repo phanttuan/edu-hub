@@ -260,7 +260,7 @@ function Pagination({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3">
       <p className="text-[12.5px] text-slate-500">
-        Hiển thị <b className="text-slate-700">{from}–{to}</b> trong <b className="text-slate-700">{total}</b> sinh viên
+        Hiển thị <b className="text-slate-700">{from}–{to}</b> trong <b className="text-slate-700">{total}</b> học viên
       </p>
       <div className="flex items-center gap-1">
         <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Trang trước" className={`${btn} text-slate-600 hover:bg-slate-100`}>
@@ -320,9 +320,9 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const [viewing, setViewing] = useState<SubmissionDto | null>(null);
   // Bộ lọc bảng bài nộp của giáo viên + trạng thái tải gói .zip
   const [filter, setFilter] = useState<"all" | "ungraded" | "graded" | "late" | "missing">("all");
-  // Phân trang bảng bài nộp (phía client — danh sách lớp thường vài chục sinh viên)
+  // Phân trang bảng bài nộp (phía client — danh sách lớp thường vài chục học viên)
   const [page, setPage] = useState(1);
-  // Giáo viên bấm vào điểm → xem lịch sử điểm của sinh viên đó
+  // Giáo viên bấm vào điểm → xem lịch sử điểm của học viên đó
   const [historyFor, setHistoryFor] = useState<{ student: { id: string; fullName: string }; submissionId: string | null } | null>(null);
   const [zipping, setZipping] = useState(false);
 
@@ -341,7 +341,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   // Đồng hồ cập nhật "thời gian còn lại" mỗi phút
   const [now, setNow] = useState(() => Date.now());
 
-  // Tải bài tập + bài nộp (sinh viên) / danh sách bài nộp (giáo viên); dùng lại sau khi loại bỏ bài nộp
+  // Tải bài tập + bài nộp (học viên) / danh sách bài nộp (giáo viên); dùng lại sau khi loại bỏ bài nộp
   const load = useCallback(
     () =>
       Promise.all([
@@ -474,7 +474,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
       </HeroButton>
     );
 
-  // ===================== Khối hành động của sinh viên =====================
+  // ===================== Khối hành động của học viên =====================
   const renderStudentActions = () => {
     if (!mine || !assignment) return null;
     const { window } = mine;
@@ -540,7 +540,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
     );
   };
 
-  // ===================== Bảng trạng thái nộp bài (sinh viên) =====================
+  // ===================== Bảng trạng thái nộp bài (học viên) =====================
   const renderStudentStatus = () => {
     if (!assignment || !mine) return null;
     return (
@@ -640,7 +640,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
     return (
       <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <StatTile label="Sinh viên" value={summary.enrolled} tone="slate" />
+          <StatTile label="Học viên" value={summary.enrolled} tone="slate" />
           <StatTile label="Đã nộp" value={summary.submitted} tone="emerald" />
           <StatTile label="Nộp trễ" value={summary.late} tone="amber" />
           <StatTile label="Chưa nộp" value={summary.notSubmitted} tone="red" />
@@ -648,12 +648,12 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
         </div>
 
         <Card
-          title="Bài nộp của sinh viên"
+          title="Bài nộp của học viên"
           icon={Users}
           centerTitle
         >
           {rows.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">Khóa học chưa có sinh viên nào.</p>
+            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">Khóa học chưa có học viên nào.</p>
           ) : (
             <div className="overflow-x-auto">
               <div className="flex flex-wrap gap-1.5 border-b border-slate-100 px-4 py-2.5">
@@ -676,7 +676,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
               <table className="w-full min-w-[860px] text-left text-[13px]">
                 <thead className="bg-slate-50 text-[11.5px] uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="px-5 py-2.5 font-semibold">Sinh viên</th>
+                    <th className="px-5 py-2.5 font-semibold">Học viên</th>
                     <th className="px-3 py-2.5 text-center font-semibold">Trạng thái</th>
                     <th className="px-3 py-2.5 text-center font-semibold">Thời gian nộp</th>
                     <th className="px-3 py-2.5 text-center font-semibold">Bài nộp</th>
@@ -688,7 +688,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                   {visibleRows.length === 0 && (
                     <tr>
                       <td colSpan={6} className="px-5 py-8 text-center text-[13px] text-slate-400">
-                        Không có sinh viên nào trong bộ lọc này.
+                        Không có học viên nào trong bộ lọc này.
                       </td>
                     </tr>
                   )}

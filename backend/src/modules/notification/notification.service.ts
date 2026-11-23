@@ -121,7 +121,7 @@ export class NotificationService {
     }
   }
 
-  /** Gửi thông báo cho mọi sinh viên đang học (enrollment ACTIVE) của khóa học */
+  /** Gửi thông báo cho mọi học viên đang học (enrollment ACTIVE) của khóa học */
   async notifyCourseStudents(
     courseId: bigint,
     input: Omit<CreateNotificationsInput, 'recipientIds' | 'courseId'>,
@@ -137,7 +137,7 @@ export class NotificationService {
         recipientIds: enrollments.map((e) => e.studentId),
       });
     } catch (err) {
-      this.logger.error(`Không lấy được danh sách sinh viên khóa học ${courseId}: ${(err as Error).message}`);
+      this.logger.error(`Không lấy được danh sách học viên khóa học ${courseId}: ${(err as Error).message}`);
       return 0;
     }
   }
@@ -155,7 +155,7 @@ export class NotificationService {
       OR: [{ title: { not: title } }, { message: { not: message } }],
     };
     try {
-      // Sinh viên đã bị gỡ khỏi khóa học giữ nguyên bản thông báo cũ: không nhận nội dung mới của khóa học
+      // Học viên đã bị gỡ khỏi khóa học giữ nguyên bản thông báo cũ: không nhận nội dung mới của khóa học
       // mà họ không còn là thành viên (thông báo cũ của họ vẫn còn, chỉ không được cập nhật nữa).
       const source = await this.prisma.notification.findFirst({ where: { eventKey }, select: { courseId: true } });
       if (source?.courseId) {
@@ -384,7 +384,7 @@ export class NotificationService {
   private async syncChanged(recipientIds: bigint[]) {
     await this.invalidateSummaries(recipientIds);
     if (!this.gateway || recipientIds.length === 0) return;
-    // Một truy vấn cho cả lớp thay vì đếm lần lượt từng sinh viên
+    // Một truy vấn cho cả lớp thay vì đếm lần lượt từng học viên
     const unread = await this.prisma.notification.groupBy({
       by: ['recipientId'],
       where: { recipientId: { in: recipientIds }, readAt: null },
@@ -413,7 +413,7 @@ export class NotificationService {
 
   /**
    * Xác định thông báo nào còn mở được đối tượng đích (BR-EDU-142):
-   * đích còn tồn tại, còn hiển thị với sinh viên, và sinh viên vẫn đang học khóa học đó.
+   * đích còn tồn tại, còn hiển thị với học viên, và học viên vẫn đang học khóa học đó.
    * Gom truy vấn theo loại đích nên mỗi trang danh sách chỉ tốn vài truy vấn.
    */
   private async resolveAvailability(viewer: NotificationViewer, rows: NotificationRow[]): Promise<Set<bigint>> {

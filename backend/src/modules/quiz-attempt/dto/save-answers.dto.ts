@@ -31,7 +31,7 @@ export class SaveAnswersDto {
   @Type(() => AttemptAnswerInputDto)
   answers!: AttemptAnswerInputDto[];
 
-  /** Thời điểm sinh viên chọn đáp án (ISO, đã bù lệch giờ máy chủ) — máy chủ chỉ dùng để từ chối đáp án chọn sau hạn */
+  /** Thời điểm học viên chọn đáp án (ISO, đã bù lệch giờ máy chủ) — máy chủ chỉ dùng để từ chối đáp án chọn sau hạn */
   @IsOptional()
   @IsDateString({}, { message: 'Thời điểm trả lời (answeredAt) không hợp lệ' })
   answeredAt?: string;

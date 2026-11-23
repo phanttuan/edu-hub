@@ -94,7 +94,7 @@ enum QuestionStatus {
   RETIRED
 }
 
-/// Cách tính điểm vào sổ khi sinh viên được làm nhiều lượt
+/// Cách tính điểm vào sổ khi học viên được làm nhiều lượt
 enum AttemptGradingMethod {
   HIGHEST
   LATEST
@@ -177,6 +177,11 @@ model User {
   calendarEvents          CalendarEvent[]  @relation("CalendarEventCreator")
   auditLogs               AuditLog[]       @relation("AuditLogActor")
   refreshTokens           RefreshToken[]
+  aiRequestLogs           AiRequestLog[]
+  teachingPlans           TeachingPlan[]
+  learningObjectives      LearningObjective[]
+  aiQuestionDrafts        AiQuestionDraft[]
+  quizItemAdvices         QuizItemAdvice[]
 
   @@map("users")
 }
@@ -185,7 +190,102 @@ model User {
 // 2. CORE IDENTITY & COURSE DOMAIN (NGƯỜI DÙNG & MÔN HỌC / LỚP HỌC PHẦN)
 // ==============================================================================
 
+enum AiFeature {
+  AI_1
+  AI_3
+  GV_1
+  GV_2
+}
+
+enum AiRequestStatus {
+  STARTED
+  SUCCESS
+  FAILED
+  REJECTED
+}
+
+model AiRequestLog {
+  id            BigInt          @id @default(autoincrement())
+  userId        BigInt?         @map("user_id")
+  feature       AiFeature
+  provider      String          @db.VarChar(32)
+  model         String          @db.VarChar(128)
+  resolvedModel String?         @map("resolved_model") @db.VarChar(128)
+  promptVersion String          @map("prompt_version") @db.VarChar(100)
+  source        Json?           @db.JsonB
+  status        AiRequestStatus @default(STARTED)
+  errorCode     String?         @map("error_code") @db.VarChar(40)
+  attemptCount  Int             @default(0) @map("attempt_count")
+  inputTokens   Int?            @map("input_tokens")
+  outputTokens  Int?            @map("output_tokens")
+  usageComplete Boolean         @default(false) @map("usage_complete")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt    DateTime?       @map("finished_at") @db.Timestamptz(6)
+  durationMs    Int?            @map("duration_ms")
+  user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  teachingPlans TeachingPlan[]
+  learningObjectives LearningObjective[]
+  aiQuestionDrafts AiQuestionDraft[]
+  quizItemAdvices  QuizItemAdvice[]
+
+  @@index([userId, createdAt], map: "idx_ai_request_logs_user_created")
+  @@index([feature, createdAt], map: "idx_ai_request_logs_feature_created")
+  @@map("ai_request_logs")
+}
+
+enum TeachingPlanOrigin {
+  MANUAL
+  AI
+}
+
+model TeachingPlan {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @unique @map("course_id")
+  createdBy BigInt @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  startDate DateTime? @map("start_date") @db.Date
+  endDate DateTime? @map("end_date") @db.Date
+  weekCount Int? @map("week_count")
+  sessionsPerWeek Int? @map("sessions_per_week")
+  moduleCount Int? @map("module_count")
+  inputSnapshot Json @map("input_snapshot") @db.JsonB
+  proposedSnapshot Json? @map("proposed_snapshot") @db.JsonB
+  appliedSnapshot Json @map("applied_snapshot") @db.JsonB
+  origin TeachingPlanOrigin
+  aiRequestId BigInt? @map("ai_request_id")
+  applyKey String @unique @map("apply_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  createdMappings Json @map("created_mappings") @db.JsonB
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+
+  @@map("teaching_plans")
+}
+
+model TeachingPlanFile {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  userId BigInt @map("user_id")
+  clientKey String @map("client_key") @db.VarChar(100)
+  fileName String @map("file_name") @db.VarChar(255)
+  storageKey String @unique @map("storage_key") @db.VarChar(500)
+  fileSizeBytes BigInt @map("file_size_bytes")
+  mimeType String @map("mime_type") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("teaching_plan_files")
+}
+
 model Course {
+  startDate   DateTime? @map("start_date") @db.Date
+  endDate     DateTime? @map("end_date") @db.Date
+  weekCount   Int? @map("week_count")
+  teachingPlan TeachingPlan?
+  learningAnalyses CourseLearningAnalysis[]
+  learningFollowUps LearningFollowUp[]
+  learningSkills LearningSkill[]
   id          BigInt       @id @default(autoincrement())
   ownerId     BigInt       @map("owner_id")
   courseCode  String       @unique @map("course_code") @db.VarChar(50)
@@ -228,7 +328,120 @@ model Enrollment {
   @@map("enrollments")
 }
 
+model CourseLearningAnalysis {
+  id          BigInt    @id @default(autoincrement())
+  courseId    BigInt    @map("course_id")
+  fingerprint String    @db.VarChar(64)
+  claimToken  String?   @map("claim_token") @db.Uuid
+  claimUntil  DateTime? @map("claim_until") @db.Timestamptz(6)
+  result      Json?
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, fingerprint])
+  @@map("course_learning_analyses")
+}
+
+model LearningFollowUp {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  findingKey String @map("finding_key")
+  title String
+  action String
+  members Json
+  criterion Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  quizId BigInt? @map("quiz_id")
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  quiz Quiz? @relation(fields: [quizId], references: [id], onDelete: SetNull)
+
+  @@index([courseId, createdAt])
+  @@map("learning_follow_ups")
+}
+
+/// Trạng thái duyệt của câu hỏi do AI sinh
+enum AiDraftStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+/// Câu hỏi trắc nghiệm AI sinh từ một bài học, chờ giáo viên duyệt (CH-157).
+/// Không câu nào vào ngân hàng câu hỏi khi chưa được giáo viên chấp nhận.
+model AiQuestionDraft {
+  id           BigInt        @id @default(autoincrement())
+  ownerId      BigInt        @map("owner_id")
+  lessonId     BigInt        @map("lesson_id")
+  aiRequestId  BigInt?       @map("ai_request_id")
+  questionType QuestionType  @map("question_type")
+  content      String        @db.Text
+  /// [{ content, isCorrect }] — bản AI sinh ra, giữ nguyên để so với bản giáo viên đã sửa
+  choices      Json          @db.JsonB
+  explanation  String        @db.Text
+  status       AiDraftStatus @default(PENDING)
+  /// Giáo viên đã sửa nội dung trước khi chấp nhận
+  edited       Boolean       @default(false)
+  /// Câu hỏi trong ngân hàng được tạo khi chấp nhận
+  questionId   BigInt?       @map("question_id")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewedAt   DateTime?     @map("reviewed_at") @db.Timestamptz(6)
+
+  owner     User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  lesson    Lesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+  question  QuestionBank? @relation(fields: [questionId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, status, createdAt], map: "idx_ai_question_drafts_owner_status")
+  @@index([lessonId], map: "idx_ai_question_drafts_lesson")
+  @@map("ai_question_drafts")
+}
+
+/// Mức nhận thức theo thang Bloom (bản sửa đổi): nhớ → hiểu → vận dụng → phân tích → đánh giá → sáng tạo
+enum BloomLevel {
+  REMEMBER
+  UNDERSTAND
+  APPLY
+  ANALYZE
+  EVALUATE
+  CREATE
+}
+
+/// Mục tiêu học tập của một chủ đề (CH-166): "học xong chủ đề này, học viên làm được gì".
+/// Chỉ giáo viên lưu mới có hiệu lực; gợi ý AI không được lưu tự động.
+model LearningObjective {
+  id          BigInt     @id @default(autoincrement())
+  moduleId    BigInt     @map("module_id")
+  content     String     @db.VarChar(300)
+  bloomLevel  BloomLevel @map("bloom_level")
+  orderIndex  Int        @map("order_index")
+  /// Lần gọi AI đã gợi ý mục tiêu này (null nếu giáo viên tự viết) — truy vết nguồn nội dung AI
+  aiRequestId BigInt?    @map("ai_request_id")
+  createdBy   BigInt     @map("created_by")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  module    Module        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+  creator   User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  questions QuestionBank[]
+
+  @@index([moduleId, orderIndex], map: "idx_learning_objectives_module_order")
+  @@map("learning_objectives")
+}
+
+model LearningSkill {
+  id BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  name String @db.VarChar(120)
+  key String @db.VarChar(120)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, key])
+  @@map("learning_skills")
+}
+
 model Module {
+  plannedWeek Int? @map("planned_week")
   id         BigInt   @id @default(autoincrement())
   courseId   BigInt   @map("course_id")
   title      String   @db.VarChar(255)
@@ -242,6 +455,7 @@ model Module {
   lessons     Lesson[]
   assignments Assignment[]
   quizzes     Quiz[]
+  learningObjectives LearningObjective[]
 
   @@unique([courseId, orderIndex], name: "uk_modules_course_order")
   @@map("modules")
@@ -272,6 +486,8 @@ model Lesson {
   progresses     LessonProgress[]
   resources      Resource[]
   calendarEvents CalendarEvent[]  @relation("LessonCalendarEvents")
+  generatedQuestions QuestionBank[] @relation("QuestionSourceLesson")
+  aiQuestionDrafts   AiQuestionDraft[]
 
   @@unique([moduleId, orderIndex], name: "uk_lessons_module_order")
   @@map("lessons")
@@ -474,9 +690,18 @@ model QuestionBank {
   defaultScore Decimal        @default(1.00) @map("default_score") @db.Decimal(10, 2)
   version      Int            @default(1)
   status       QuestionStatus @default(ACTIVE)
+  /// Giải thích vì sao đáp án đúng (câu do AI sinh luôn có; câu nhập tay có thể trống)
+  explanation  String?        @db.Text
+  /// Bài học dùng làm nguồn khi câu hỏi được sinh bằng AI (CH-157)
+  sourceLessonId BigInt?      @map("source_lesson_id")
+  /// Mục tiêu học tập mà câu hỏi đo lường (CH-166: liên kết câu hỏi ↔ mục tiêu)
+  objectiveId  BigInt?        @map("objective_id")
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  sourceLesson  Lesson?          @relation("QuestionSourceLesson", fields: [sourceLessonId], references: [id], onDelete: SetNull)
+  objective     LearningObjective? @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
+  aiDrafts      AiQuestionDraft[]
   owner         User             @relation("QuestionBankOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   set           QuestionSet?     @relation(fields: [setId], references: [id], onDelete: SetNull)
   choices       QuestionChoice[]
@@ -484,6 +709,7 @@ model QuestionBank {
 
   @@unique([questionKey, version], name: "uk_question_bank_key_version")
   @@index([setId], map: "idx_question_bank_set_id")
+  @@index([objectiveId], map: "idx_question_bank_objective_id")
   @@map("question_bank")
 }
 
@@ -529,12 +755,34 @@ model Quiz {
   creator        User            @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   quizQuestions  QuizQuestion[]
   attempts       QuizAttempt[]
+  itemAdvice     QuizItemAdvice?
+  learningFollowUps LearningFollowUp[]
   gradeItem      GradeItem?
   calendarEvents CalendarEvent[] @relation("QuizCalendarEvents")
 
   @@index([courseId], map: "idx_quizzes_course_id")
   @@index([moduleId], map: "idx_quizzes_module_id")
   @@map("quizzes")
+}
+
+/// Lời khuyên AI gần nhất cho các câu hỏi bất thường của một đề (CH-160).
+/// Số liệu phân tích luôn tính lại từ lượt làm; bảng này chỉ giữ phần diễn giải của AI.
+model QuizItemAdvice {
+  id          BigInt   @id @default(autoincrement())
+  quizId      BigInt   @unique @map("quiz_id")
+  aiRequestId BigInt?  @map("ai_request_id")
+  /// Dấu vân tay số liệu lúc xin lời khuyên — số liệu đổi thì lời khuyên được đánh dấu là cũ
+  statsHash   String   @map("stats_hash") @db.Char(64)
+  /// [{ questionId, advice }]
+  advice      Json     @db.JsonB
+  createdBy   BigInt   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  quiz      Quiz          @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+  creator   User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@map("quiz_item_advices")
 }
 
 model QuizQuestion {

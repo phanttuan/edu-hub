@@ -106,12 +106,12 @@ describe.skipIf(!canReachDatabase)('Quiz Controller & Guards Integration Matrix'
     );
     studentMember = await createUserWithToken(
       'quiz_s_member',
-      'Sinh Viên Thành Viên Quiz',
+      'Học Viên Thành Viên Quiz',
       UserRole.STUDENT,
     );
     studentNonMember = await createUserWithToken(
       'quiz_s_outsider',
-      'Sinh Viên Ngoài Khóa Quiz',
+      'Học Viên Ngoài Khóa Quiz',
       UserRole.STUDENT,
     );
 
@@ -226,7 +226,7 @@ describe.skipIf(!canReachDatabase)('Quiz Controller & Guards Integration Matrix'
       .set('Authorization', `Bearer ${studentMember.token}`)
       .send({
         moduleId: moduleId.toString(),
-        title: 'Đề sinh viên tự tạo',
+        title: 'Đề học viên tự tạo',
         openAt: '2026-11-01T08:00:00.000Z',
         dueAt: '2026-11-05T23:59:59.000Z',
       });

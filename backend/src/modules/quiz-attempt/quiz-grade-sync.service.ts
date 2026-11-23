@@ -13,13 +13,13 @@ type Tx = Prisma.TransactionClient;
 /**
  * Đồng bộ điểm đề kiểm tra vào sổ điểm (Grade) theo chính sách nhiều lượt của đề.
  * Dùng chung cho: nộp bài (chấm xong) và khi giáo viên đổi cách tính điểm sau khi đã có lượt làm.
- * Idempotent: upsert Grade theo (gradeItem, sinh viên); chỉ ghi GradeHistory khi điểm đổi.
+ * Idempotent: upsert Grade theo (gradeItem, học viên); chỉ ghi GradeHistory khi điểm đổi.
  */
 @Injectable()
 export class QuizGradeSyncService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Tính lại và ghi điểm của một sinh viên cho một đề. Không làm gì nếu đề không chấm điểm (không có GradeItem). */
+  /** Tính lại và ghi điểm của một học viên cho một đề. Không làm gì nếu đề không chấm điểm (không có GradeItem). */
   async syncStudentGrade(quizId: bigint, studentId: bigint, tx: Tx | PrismaService = this.prisma) {
     const quiz = await tx.quiz.findUnique({
       where: { id: quizId },
@@ -90,7 +90,7 @@ export class QuizGradeSyncService {
     return gradeId;
   }
 
-  /** Tính lại điểm của mọi sinh viên đã có lượt làm (khi đổi cách tính điểm nhiều lượt) */
+  /** Tính lại điểm của mọi học viên đã có lượt làm (khi đổi cách tính điểm nhiều lượt) */
   async resyncQuizGrades(quizId: bigint) {
     const students = await this.prisma.quizAttempt.findMany({
       where: { quizId, status: AttemptStatus.GRADED },

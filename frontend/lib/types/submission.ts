@@ -63,7 +63,7 @@ export interface SubmissionFileRulesDto {
 }
 
 /** GET /courses/:courseId/assignments/:assignmentId/submission */
-/** Điểm ghi sổ của sinh viên cho bài tập (có thể có khi chưa nộp: giáo viên nhập trong sổ điểm) */
+/** Điểm ghi sổ của học viên cho bài tập (có thể có khi chưa nộp: giáo viên nhập trong sổ điểm) */
 export interface AssignmentGradeDto {
   score: string;
   feedback: string | null;

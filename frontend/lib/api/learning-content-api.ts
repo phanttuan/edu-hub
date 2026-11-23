@@ -7,6 +7,9 @@ import type {
   LessonTypeKey,
   ModuleDto,
   ResourceDto,
+  LearningObjectiveDto,
+  LearningObjectiveInput,
+  ObjectiveSuggestionsDto,
 } from '../types/learning-content';
 
 interface ApiEnvelope<T> {
@@ -28,7 +31,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 // (Tạo / sửa / đổi trạng thái môn học dùng course-api.ts)
 // =========================================================================
 
-/** Tiến độ mọi lớp sinh viên đang học trong một request (thay cho gọi /content từng lớp) */
+/** Tiến độ mọi lớp học viên đang học trong một request (thay cho gọi /content từng lớp) */
 export async function fetchMyCourseProgress(): Promise<CourseProgressSummaryDto[]> {
   const res = await apiFetch<ApiEnvelope<CourseProgressSummaryDto[]> | CourseProgressSummaryDto[]>('/me/course-progress');
   return unwrap(res);
@@ -58,6 +61,28 @@ export async function updateModule(moduleId: string, title: string): Promise<Mod
     method: 'PATCH',
     body: JSON.stringify({ title }),
   });
+  return unwrap(res);
+}
+
+/** Lưu toàn bộ danh sách mục tiêu học tập của một chủ đề (thay thế danh sách cũ) */
+export async function saveModuleObjectives(
+  courseId: string,
+  moduleId: string,
+  objectives: LearningObjectiveInput[],
+): Promise<LearningObjectiveDto[]> {
+  const res = await apiFetch<ApiEnvelope<LearningObjectiveDto[]> | LearningObjectiveDto[]>(
+    `/courses/${courseId}/modules/${moduleId}/objectives`,
+    { method: 'PUT', body: JSON.stringify({ objectives }) },
+  );
+  return unwrap(res);
+}
+
+/** Nhờ AI gợi ý mục tiêu học tập cho chủ đề — chỉ gợi ý, không lưu */
+export async function suggestModuleObjectives(courseId: string, moduleId: string): Promise<ObjectiveSuggestionsDto> {
+  const res = await apiFetch<ApiEnvelope<ObjectiveSuggestionsDto> | ObjectiveSuggestionsDto>(
+    `/courses/${courseId}/modules/${moduleId}/objectives/suggest`,
+    { method: 'POST', skipAuthRedirect: true },
+  );
   return unwrap(res);
 }
 

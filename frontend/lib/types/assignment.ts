@@ -2,7 +2,7 @@ export type BackendAssignmentStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED';
 
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED';
 
-/** Tóm tắt bài nộp của chính sinh viên gắn kèm bài tập (chi tiết lấy ở submission-api) */
+/** Tóm tắt bài nộp của chính học viên gắn kèm bài tập (chi tiết lấy ở submission-api) */
 export interface AssignmentMySubmissionDto {
   id: string;
   status: SubmissionStatus;

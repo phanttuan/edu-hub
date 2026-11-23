@@ -5,9 +5,9 @@ import { ActivityStatus, AttemptStatus } from '../../generated/prisma/enums.js';
 import { QuizAttemptService, SUBMIT_GRACE_MS } from './quiz-attempt.service.js';
 
 /**
- * Job định kỳ chốt các lượt làm bài đã quá hạn mà sinh viên bỏ dở (không quay lại trang),
+ * Job định kỳ chốt các lượt làm bài đã quá hạn mà học viên bỏ dở (không quay lại trang),
  * để điểm vào sổ ngay cả khi không ai mở trang đề kiểm tra. Dùng lại đúng luồng nộp bài
- * (`finalizeOpenAttempts` → chấm + đồng bộ sổ điểm) nên kết quả giống như sinh viên tự nộp.
+ * (`finalizeOpenAttempts` → chấm + đồng bộ sổ điểm) nên kết quả giống như học viên tự nộp.
  */
 @Injectable()
 export class QuizAttemptScheduler {

@@ -54,6 +54,13 @@ describe('CourseService', () => {
     service = new CourseService(prisma as unknown as PrismaService);
   });
 
+  it('serializes teaching dates as date-only and preserves nullable legacy dates', async () => {
+    prisma.course.findUnique.mockResolvedValue({ id: 1n, startDate: new Date('2028-02-26'), endDate: new Date('2028-03-03'), weekCount: 1 });
+    expect(await service.findOne(1n)).toMatchObject({ startDate: '2028-02-26', endDate: '2028-03-03', weekCount: 1 });
+    prisma.course.findUnique.mockResolvedValue({ id: 1n, startDate: null, endDate: null, weekCount: null });
+    expect(await service.findOne(1n)).toMatchObject({ startDate: null, endDate: null, weekCount: null });
+  });
+
   describe('create', () => {
     it('should create a new course with auto-generated courseCode and ACTIVE status', async () => {
       const teacherId = 10n;
@@ -298,12 +305,12 @@ describe('CourseService', () => {
           {
             status: EnrollmentStatus.ACTIVE,
             joinedAt,
-            student: { id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null },
+            student: { id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null },
           },
           {
             status: EnrollmentStatus.ACTIVE,
             joinedAt,
-            student: { id: 21n, fullName: 'Sinh viên C', email: 'svc@school.edu.vn', avatarUrl: null },
+            student: { id: 21n, fullName: 'Học viên C', email: 'svc@school.edu.vn', avatarUrl: null },
           },
         ],
       });
@@ -316,8 +323,8 @@ describe('CourseService', () => {
       expect(result.removedStudents).toEqual([]);
       expect(result.owner).toEqual(owner);
       expect(result.students).toEqual([
-        { id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
-        { id: 21n, fullName: 'Sinh viên C', email: 'svc@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
+        { id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
+        { id: 21n, fullName: 'Học viên C', email: 'svc@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
       ]);
       expect(prisma.course.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -345,10 +352,10 @@ describe('CourseService', () => {
 
       expect(result.owner).toEqual(owner);
       expect(result.students[0]).toEqual({
-        id: 20n, fullName: 'Sinh viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
+        id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
       });
       expect(result.students[1]).toEqual({
-        id: 21n, fullName: 'Sinh viên C', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
+        id: 21n, fullName: 'Học viên C', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
       });
       expect(result.students[1]).not.toHaveProperty('email');
     });
@@ -623,7 +630,7 @@ describe('CourseService', () => {
       ).rejects.toThrow(ForbiddenException);
       await expect(
         service.removeMember(otherTeacherId, courseId, studentId),
-      ).rejects.toThrow('Chỉ chủ sở hữu khóa học mới có quyền gỡ sinh viên');
+      ).rejects.toThrow('Chỉ chủ sở hữu khóa học mới có quyền gỡ học viên');
     });
 
     it('should throw NotFoundException if enrollment not found or already REMOVED', async () => {
@@ -684,7 +691,7 @@ describe('CourseService', () => {
         data: { tagCourseId: null },
       });
       expect(result).toEqual({
-        message: 'Đã gỡ sinh viên khỏi khóa học',
+        message: 'Đã gỡ học viên khỏi khóa học',
         data: updatedEnrollment,
       });
     });

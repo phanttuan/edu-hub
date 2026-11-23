@@ -22,7 +22,7 @@ let cachedTeacherProfile: TeacherProfile | null = null;
 export default function TeacherShell({
   activeId,
   activeHref,
-  searchPlaceholder = "Tìm kiếm khóa học, bài học, sinh viên...",
+  searchPlaceholder = "Tìm kiếm khóa học, bài học, học viên...",
   searchValue,
   onSearchChange,
   userProfile,
@@ -58,7 +58,7 @@ export default function TeacherShell({
           setLoadedUser({
             id: u.id ? String(u.id) : "gv-001",
             fullName: u.fullName || "",
-            role: u.role === "TEACHER" ? "Giáo viên" : u.role === "ADMIN" ? "Quản trị viên" : u.role === "STUDENT" ? "Sinh viên" : (u.role || "Giáo viên"),
+            role: u.role === "TEACHER" ? "Giáo viên" : u.role === "ADMIN" ? "Quản trị viên" : u.role === "STUDENT" ? "Học viên" : (u.role || "Giáo viên"),
             avatarUrl: u.avatarUrl || DEFAULT_TEACHER_AVATAR,
           });
         }
@@ -71,7 +71,7 @@ export default function TeacherShell({
           setLoadedUser({
             id: data.id,
             fullName: data.fullName || "",
-            role: data.role === "TEACHER" ? "Giáo viên" : data.role === "ADMIN" ? "Quản trị viên" : data.role === "STUDENT" ? "Sinh viên" : "Giáo viên",
+            role: data.role === "TEACHER" ? "Giáo viên" : data.role === "ADMIN" ? "Quản trị viên" : data.role === "STUDENT" ? "Học viên" : "Giáo viên",
             avatarUrl: data.avatarUrl || DEFAULT_TEACHER_AVATAR,
           });
         }
@@ -86,7 +86,7 @@ export default function TeacherShell({
         setLoadedUser((prev) => ({
           id: detail.id || prev.id,
           fullName: detail.fullName || prev.fullName,
-          role: detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : detail.role === "STUDENT" ? "Sinh viên" : (detail.role || prev.role),
+          role: detail.role === "TEACHER" ? "Giáo viên" : detail.role === "ADMIN" ? "Quản trị viên" : detail.role === "STUDENT" ? "Học viên" : (detail.role || prev.role),
           avatarUrl: detail.avatarUrl || prev.avatarUrl || DEFAULT_TEACHER_AVATAR,
         }));
       }
@@ -100,7 +100,7 @@ export default function TeacherShell({
       return {
         id: userProfile.id || loadedUser.id,
         fullName: userProfile.fullName,
-        role: userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : userProfile.role === "STUDENT" ? "Sinh viên" : (userProfile.role || loadedUser.role),
+        role: userProfile.role === "TEACHER" ? "Giáo viên" : userProfile.role === "ADMIN" ? "Quản trị viên" : userProfile.role === "STUDENT" ? "Học viên" : (userProfile.role || loadedUser.role),
         avatarUrl: userProfile.avatarUrl || loadedUser.avatarUrl || DEFAULT_TEACHER_AVATAR,
       };
     }

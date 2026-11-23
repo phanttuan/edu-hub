@@ -182,9 +182,10 @@ export async function apiFetchRaw(
   }
 
   if (!response.ok) {
-    const errorData = (await response.json().catch(() => null)) as { message?: unknown } | null;
+    const errorData = (await response.json().catch(() => null)) as { message?: unknown; errors?: { retryAfterSeconds?: unknown } } | null;
     const serverMessage = typeof errorData?.message === 'string' ? errorData.message.trim() : '';
-    throw new ApiError(serverMessage || fallbackErrorMessage(response.status), response.status);
+    const retry = Number(errorData?.errors?.retryAfterSeconds);
+    throw new ApiError(serverMessage || fallbackErrorMessage(response.status), response.status, Number.isFinite(retry) && retry > 0 ? retry : undefined);
   }
 
   return response;
@@ -199,6 +200,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ApiError';

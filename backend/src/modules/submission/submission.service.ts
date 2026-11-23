@@ -38,7 +38,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import type { UpsertSubmissionDto } from './dto/upsert-submission.dto.js';
 import type { GradeSubmissionDto } from './dto/grade-submission.dto.js';
 
-/** Lý do sinh viên chưa thể nộp / sửa bài vào lúc này */
+/** Lý do học viên chưa thể nộp / sửa bài vào lúc này */
 export type SubmissionBlockReason =
   | 'DRAFT'
   | 'CLOSED'
@@ -50,7 +50,7 @@ export type SubmissionBlockReason =
 export interface SubmissionWindow {
   /** Đã qua hạn nộp (dueAt) */
   isPastDue: boolean;
-  /** Sinh viên có thể nộp / sửa / loại bỏ bài vào lúc này */
+  /** Học viên có thể nộp / sửa / loại bỏ bài vào lúc này */
   canSubmit: boolean;
   /** Nộp lúc này sẽ bị đánh dấu "Nộp trễ" */
   wouldBeLate: boolean;
@@ -80,7 +80,7 @@ type SubmissionWithRelations = Prisma.SubmissionGetPayload<{
 const studentSelect = { id: true, fullName: true, email: true, avatarUrl: true } as const;
 
 /**
- * Sinh viên xem / nộp / sửa / loại bỏ bài nộp; giáo viên xem danh sách bài nộp.
+ * Học viên xem / nộp / sửa / loại bỏ bài nộp; giáo viên xem danh sách bài nộp.
  * Quy ước lưu tệp (đồng bộ ResourceUploadService):
  *  - 1 bài nộp tối đa 1 tệp (nhiều tệp → nén .zip), tệp mới thay thế tệp cũ
  *  - public_id: `classroom-hub/submissions/<courseId>/<assignmentId>/<studentId>/<thời gian>-<ngẫu nhiên>-<tên>`
@@ -127,7 +127,7 @@ export class SubmissionService {
     };
   }
 
-  /** Sinh viên đã có điểm cho bài tập này trong sổ điểm (chấm bài nộp hoặc nhập thẳng, vd. nộp giấy) */
+  /** Học viên đã có điểm cho bài tập này trong sổ điểm (chấm bài nộp hoặc nhập thẳng, vd. nộp giấy) */
   private async hasGrade(db: Prisma.TransactionClient | PrismaService, assignmentId: bigint, studentId: bigint) {
     const gradeItem = await db.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } });
     if (!gradeItem) return false;
@@ -152,7 +152,7 @@ export class SubmissionService {
     });
   }
 
-  /** Điểm + nhận xét đã chấm (nếu có) của từng sinh viên cho bài tập — lấy từ Grade qua GradeItem */
+  /** Điểm + nhận xét đã chấm (nếu có) của từng học viên cho bài tập — lấy từ Grade qua GradeItem */
   private async loadGrades(assignmentId: bigint, studentIds: bigint[]) {
     const grades = new Map<bigint, GradeSummary>();
     if (!studentIds.length) return grades;
@@ -207,18 +207,18 @@ export class SubmissionService {
   }
 
   // ===========================================================================
-  // SINH VIÊN
+  // HỌC VIÊN
   // ===========================================================================
 
-  /** Bài nộp của chính sinh viên + cửa sổ nộp + quy tắc tệp (trang chi tiết bài tập) */
+  /** Bài nộp của chính học viên + cửa sổ nộp + quy tắc tệp (trang chi tiết bài tập) */
   async getMySubmission(courseId: bigint, assignmentId: bigint, studentId: bigint) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     if (assignment.status === ActivityStatus.DRAFT) {
-      throw new ForbiddenException('Sinh viên không có quyền xem bài tập đang ở trạng thái nháp');
+      throw new ForbiddenException('Học viên không có quyền xem bài tập đang ở trạng thái nháp');
     }
     const submission = await this.findMySubmission(assignmentId, studentId);
     const window = SubmissionService.computeWindow(assignment);
-    // Luôn nạp điểm: giáo viên có thể nhập điểm trong sổ điểm dù sinh viên chưa nộp bài (nộp giấy, làm bù...)
+    // Luôn nạp điểm: giáo viên có thể nhập điểm trong sổ điểm dù học viên chưa nộp bài (nộp giấy, làm bù...)
     const grades = await this.loadGrades(assignmentId, [studentId]);
     const grade = grades.get(studentId) ?? null;
     // Đã có điểm (chấm bài nộp hoặc nhập thẳng trong sổ điểm) → không nộp / sửa bài nữa, tránh điểm lệch bài làm
@@ -230,7 +230,7 @@ export class SubmissionService {
 
     return {
       submission: submission ? this.formatSubmission(submission, grade) : null,
-      /** Điểm ghi sổ của sinh viên cho bài tập — có thể tồn tại khi chưa có bài nộp */
+      /** Điểm ghi sổ của học viên cho bài tập — có thể tồn tại khi chưa có bài nộp */
       grade,
       window,
       rules: this.getFileRules(),
@@ -396,7 +396,7 @@ export class SubmissionService {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     const existing = await this.findMySubmission(assignmentId, studentId);
     if (!existing) throw new NotFoundException('Bạn chưa nộp bài cho bài tập này');
-    // Đồng bộ với nộp bài / trang của sinh viên: đã có điểm thì không loại bỏ bài nộp được
+    // Đồng bộ với nộp bài / trang của học viên: đã có điểm thì không loại bỏ bài nộp được
     if (existing.status === SubmissionStatus.GRADED || (await this.hasGrade(this.prisma, assignmentId, studentId))) {
       throw new ConflictException(BLOCK_MESSAGES.GRADED);
     }
@@ -420,7 +420,7 @@ export class SubmissionService {
   // GIÁO VIÊN
   // ===========================================================================
 
-  /** Danh sách bài nộp theo từng sinh viên đang tham gia khóa học (giống bảng chấm bài của Moodle) */
+  /** Danh sách bài nộp theo từng học viên đang tham gia khóa học (giống bảng chấm bài của Moodle) */
   async listForTeacher(courseId: bigint, assignmentId: bigint) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
 
@@ -435,7 +435,7 @@ export class SubmissionService {
         include: { resource: true, student: { select: studentSelect } },
       }),
     ]);
-    // Điểm của mọi sinh viên trong lớp (kể cả chưa nộp nhưng đã được nhập điểm trong sổ điểm)
+    // Điểm của mọi học viên trong lớp (kể cả chưa nộp nhưng đã được nhập điểm trong sổ điểm)
     const grades = await this.loadGrades(
       assignmentId,
       enrollments.map((e) => e.student.id),
@@ -463,7 +463,7 @@ export class SubmissionService {
         submitted: submitted.length,
         notSubmitted: rows.length - submitted.length,
         late: submitted.filter((r) => r.submission!.isLate).length,
-        // Đếm theo điểm ghi sổ (gồm cả sinh viên chưa nộp nhưng được nhập điểm trong sổ điểm)
+        // Đếm theo điểm ghi sổ (gồm cả học viên chưa nộp nhưng được nhập điểm trong sổ điểm)
         graded: rows.filter((r) => r.grade).length,
       },
       window: SubmissionService.computeWindow(assignment),
@@ -486,7 +486,7 @@ export class SubmissionService {
   }
 
   /**
-   * Chấm điểm / chấm lại một bài nộp (idempotent — upsert Grade theo gradeItem + sinh viên).
+   * Chấm điểm / chấm lại một bài nộp (idempotent — upsert Grade theo gradeItem + học viên).
    * Trong một transaction: Grade (score, feedback, gradedBy, gradedAt) + GradeHistory + Submission.status = GRADED.
    */
   async grade(
@@ -507,14 +507,14 @@ export class SubmissionService {
     if (!submission || submission.assignmentId !== assignmentId) {
       throw new NotFoundException('Bài nộp không tồn tại');
     }
-    // Sinh viên đã bị gỡ khỏi khóa: không chấm (danh sách bài nộp cũng chỉ hiện sinh viên đang tham gia;
-    // khôi phục sinh viên trước nếu cần chấm)
+    // Học viên đã bị gỡ khỏi khóa: không chấm (danh sách bài nộp cũng chỉ hiện học viên đang tham gia;
+    // khôi phục học viên trước nếu cần chấm)
     const enrollment = await this.prisma.enrollment.findUnique({
       where: { uk_enrollments_course_student: { courseId, studentId: submission.studentId } },
       select: { status: true },
     });
     if (enrollment?.status !== EnrollmentStatus.ACTIVE) {
-      throw new ConflictException('Sinh viên không còn tham gia khóa học; hãy khôi phục sinh viên trước khi chấm.');
+      throw new ConflictException('Học viên không còn tham gia khóa học; hãy khôi phục học viên trước khi chấm.');
     }
 
     const maxScore = Number(assignment.maxScore);
@@ -543,7 +543,7 @@ export class SubmissionService {
       });
 
       const cleanFeedback = feedbackProvided ? nextFeedback : (existing?.feedback ?? null);
-      // Lưu lại y nguyên (bấm Lưu 2 lần, mở ra lưu lại) → không báo lại cho sinh viên
+      // Lưu lại y nguyên (bấm Lưu 2 lần, mở ra lưu lại) → không báo lại cho học viên
       const unchanged =
         existing !== null &&
         Number(existing.score.toFixed(2)) === Number(score.toFixed(2)) &&
@@ -598,7 +598,7 @@ export class SubmissionService {
       return { historyId: history?.id ?? null, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
     });
 
-    // Điểm hiện cho sinh viên ngay khi lưu → báo cho sinh viên đó (GRADE_POSTED), trừ khi không có gì thay đổi
+    // Điểm hiện cho học viên ngay khi lưu → báo cho học viên đó (GRADE_POSTED), trừ khi không có gì thay đổi
     if (!posted.unchanged && posted.historyId !== null) await this.notifications?.createMany({
       recipientIds: [submission.studentId],
       courseId,
@@ -615,7 +615,7 @@ export class SubmissionService {
     return this.getOneForTeacher(courseId, assignmentId, submissionId);
   }
 
-  /** Bỏ chấm: xóa điểm (kèm lịch sử) và cho phép sinh viên nộp lại khi còn hạn */
+  /** Bỏ chấm: xóa điểm (kèm lịch sử) và cho phép học viên nộp lại khi còn hạn */
   async ungrade(courseId: bigint, assignmentId: bigint, submissionId: bigint, actorId: bigint | null = null) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     // Khóa đã lưu trữ là chỉ đọc — đồng bộ với chấm điểm / sửa / xóa điểm trong sổ điểm
@@ -629,7 +629,7 @@ export class SubmissionService {
     if (!submission || submission.assignmentId !== assignmentId) {
       throw new NotFoundException('Bài nộp không tồn tại');
     }
-    // Có điểm trong sổ (kể cả khi trạng thái bài nộp chưa kịp chuyển GRADED do chấm đúng lúc sinh viên nộp) → cho bỏ chấm
+    // Có điểm trong sổ (kể cả khi trạng thái bài nộp chưa kịp chuyển GRADED do chấm đúng lúc học viên nộp) → cho bỏ chấm
     if (
       submission.status !== SubmissionStatus.GRADED &&
       !(await this.hasGrade(this.prisma, assignmentId, submission.studentId))
@@ -666,7 +666,7 @@ export class SubmissionService {
       await tx.submission.update({ where: { id: submission.id }, data: { status: SubmissionStatus.SUBMITTED } });
     });
 
-    // Điểm đã bị gỡ → thu hồi các thông báo "Đã có điểm" cũ để sinh viên không đọc điểm không còn hiệu lực
+    // Điểm đã bị gỡ → thu hồi các thông báo "Đã có điểm" cũ để học viên không đọc điểm không còn hiệu lực
     await this.notifications?.retract({
       recipientId: submission.studentId,
       type: NotificationType.GRADE_POSTED,
@@ -679,8 +679,8 @@ export class SubmissionService {
 
   /**
    * Gói toàn bộ bài nộp của bài tập thành .zip (stream — không giữ cả gói trong RAM).
-   * Chỉ lấy bài của sinh viên đang tham gia khóa học (khớp bảng bài nộp / số "Đã nộp").
-   * Mỗi sinh viên một thư mục `<Họ tên> (<email>)/`: tệp đính kèm (nếu có) và `bai-lam.html`
+   * Chỉ lấy bài của học viên đang tham gia khóa học (khớp bảng bài nộp / số "Đã nộp").
+   * Mỗi học viên một thư mục `<Họ tên> (<email>)/`: tệp đính kèm (nếu có) và `bai-lam.html`
    * (bài làm văn bản, nếu có). Tệp không tải được từ Cloudinary (ví dụ dữ liệu mẫu)
    * được liệt kê trong README.txt thay vì làm hỏng cả gói.
    */
@@ -736,9 +736,9 @@ export class SubmissionService {
       }
       const lines = [
         `Bài tập: ${assignment.title}`,
-        `Số bài nộp (sinh viên đang tham gia khóa học): ${submissions.length}`,
+        `Số bài nộp (học viên đang tham gia khóa học): ${submissions.length}`,
         `  - Có tệp đính kèm: ${withFile}`,
-        `  - Có bài làm văn bản (bai-lam.html trong thư mục của sinh viên): ${withText}`,
+        `  - Có bài làm văn bản (bai-lam.html trong thư mục của học viên): ${withText}`,
         `Tải lúc: ${new Date().toISOString()}`,
         '',
         missing.length ? `Không tải được ${missing.length} tệp:` : 'Đã tải đủ toàn bộ tệp.',
