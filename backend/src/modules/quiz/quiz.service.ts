@@ -644,7 +644,7 @@ export class QuizService {
       await this.audit?.recordIn(tx, {
         actorId,
         action: AuditAction.QUIZ_UNPUBLISHED,
-        entityType: 'QUIZ',
+        entityType: 'Quiz',
         entityId: quizId,
         before: { status: ActivityStatus.PUBLISHED, title: existing.title },
         after: { status: ActivityStatus.DRAFT },
@@ -699,7 +699,7 @@ export class QuizService {
         await this.audit?.recordIn(tx, {
           actorId,
           action: AuditAction.QUIZ_DELETED,
-          entityType: 'QUIZ',
+          entityType: 'Quiz',
           entityId: quizId,
           before: {
             title: existing.title,

@@ -12,7 +12,7 @@ import { deadlineInRange } from '../assignment/assignment-deadline.js';
 import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { NotificationMessages } from '../notification/notification-messages.js';
-import { AuditLogService } from '../../common/audit/audit-log.service.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import {
   ActivityStatus,
   AttemptStatus,
@@ -1034,8 +1034,8 @@ export class CalendarService {
       // CS-47: xóa nội dung khóa học phải để lại dấu vết
       await this.audit?.record({
         actorId: viewer.id,
-        action: 'CALENDAR_EVENT_DELETED',
-        entityType: 'CALENDAR_EVENT',
+        action: AuditAction.CALENDAR_EVENT_DELETED,
+        entityType: 'CalendarEvent',
         entityId: existing.id,
         before: {
           courseId: existing.courseId!.toString(),

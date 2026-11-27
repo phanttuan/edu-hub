@@ -13,8 +13,8 @@ export default defineConfig({
     include: ['**/*.spec.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', '**/*.e2e-spec.ts'],
     env: {
-      // Luôn là cơ sở dữ liệu kết thúc bằng _test (CS-64)
-      DATABASE_URL: resolveTestDatabaseUrl(),
+      // Luôn là cơ sở dữ liệu kết thúc bằng _test (CS-64); cho phép giá trị mặc định an toàn khi chạy unit test không có .env
+      DATABASE_URL: resolveTestDatabaseUrl({ allowFallback: true }),
     },
   },
 });

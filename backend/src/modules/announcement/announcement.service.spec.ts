@@ -212,7 +212,7 @@ describe('AnnouncementService', () => {
     await service.cancel(owner, 1n, 100n);
     expect(notifications.retractEvent).toHaveBeenCalledWith(buildAnnouncementEventKey(100n));
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ actorId: 10n, action: 'ANNOUNCEMENT_CANCELLED', entityType: 'ANNOUNCEMENT', entityId: 100n }),
+      expect.objectContaining({ actorId: 10n, action: 'ANNOUNCEMENT_CANCELLED', entityType: 'Announcement', entityId: 100n }),
     );
   });
 

@@ -44,6 +44,7 @@ export const AuditAction = {
   GRADES_RELEASED: 'GRADES_RELEASED',
   GRADE_RESCALED: 'GRADE_RESCALED',
   ANNOUNCEMENT_CANCELLED: 'ANNOUNCEMENT_CANCELLED',
+  CALENDAR_EVENT_DELETED: 'CALENDAR_EVENT_DELETED',
 } as const;
 export type AuditActionCode = (typeof AuditAction)[keyof typeof AuditAction];
 

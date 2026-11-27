@@ -793,7 +793,7 @@ export class SubmissionService {
           await this.audit?.recordIn(tx, {
             actorId,
             action: AuditAction.GRADE_DELETED,
-            entityType: 'GRADE',
+            entityType: 'Grade',
             entityId: removed.id,
             before: {
               assignmentId: assignmentId.toString(),

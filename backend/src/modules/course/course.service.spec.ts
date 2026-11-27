@@ -697,6 +697,24 @@ describe('CourseService', () => {
       expect(audit.recordIn).toHaveBeenCalledWith(prisma, expect.objectContaining({ action: 'ENROLLMENT_LEFT', entityId: 100n }));
     });
 
+    it('vẫn ghi nhật ký ghi danh trực tiếp vào tx.auditLog khi AuditLogService không được inject', async () => {
+      const createAudit = vi.fn().mockResolvedValue({ id: 1n });
+      (prisma.auditLog as unknown as { create: unknown }).create = createAudit;
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 100n, status: EnrollmentStatus.ACTIVE });
+
+      await service.leaveCourse(studentId, 1n);
+
+      expect(createAudit).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorId: studentId,
+          action: 'ENROLLMENT_LEFT',
+          entityType: 'Enrollment',
+          entityId: 100n,
+        }),
+      });
+    });
+
     it('xóa khóa học đã có dữ liệu học tập → 409, không xóa', async () => {
       prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE, name: 'Web', courseCode: 'X' });
       prisma.submission.count.mockResolvedValue(1);

@@ -553,8 +553,9 @@ export class LearningContentService {
         updated = await tx.quiz.updateMany({ where, data });
       }
       if (!updated.count) throw new ConflictException('Không thể đổi trạng thái hiển thị. Chỉ ẩn được bài đã đóng hoặc chủ đề thường không có hoạt động đang mở.');
+      const entityType = dto.kind === 'module' ? 'Module' : dto.kind === 'assignment' ? 'Assignment' : 'Quiz';
       await this.audit?.recordIn(tx, {
-        actorId: userId, action: AuditAction.CONTENT_VISIBILITY_CHANGED, entityType: dto.kind,
+        actorId: userId, action: AuditAction.CONTENT_VISIBILITY_CHANGED, entityType,
         entityId: id, after: { courseId: courseId.toString(), ...data },
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

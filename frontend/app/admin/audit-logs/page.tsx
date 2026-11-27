@@ -15,66 +15,18 @@ import {
   AdminPageHeader,
   adminButtonClass,
   adminInputClass,
+  auditActionLabels,
+  auditEntityLabels,
   courseStatusLabels,
+  roleLabels,
   userStatusLabels,
 } from "../components/admin-shared";
 import { fetchAuditLogs } from "@/lib/api/admin-api";
 import type { AdminAuditLog, AdminPage } from "@/lib/types/admin";
 
-/** Nhãn các mã hành động — khớp AuditAction ở backend (common/audit/audit-log.service.ts) (CS-47) */
-const actionLabels: Record<string, string> = {
-  LOGIN_SUCCEEDED: "Đăng nhập thành công",
-  LOGIN_FAILED: "Đăng nhập thất bại",
-  LOGIN_LOCKED_OUT: "Tạm khóa đăng nhập (sai nhiều lần)",
-  LOGOUT: "Đăng xuất",
-  LOGOUT_ALL: "Đăng xuất mọi thiết bị",
-  PASSWORD_CHANGED: "Đổi mật khẩu",
-  PASSWORD_RESET: "Đặt lại mật khẩu (quên mật khẩu)",
-  REFRESH_TOKEN_REUSED: "Phát hiện phiên bị dùng lại",
-  USER_STATUS_CHANGED: "Đổi trạng thái tài khoản",
-  USER_ROLE_CHANGED: "Đổi vai trò",
-  USER_INVITED: "Mời / tạo người dùng",
-  USER_FORCE_LOGOUT: "Buộc đăng xuất",
-  USER_FORCE_PASSWORD_RESET: "Buộc đặt lại mật khẩu",
-  COURSE_STATUS_CHANGED: "Đổi trạng thái khóa học",
-  COURSE_DELETED: "Xóa khóa học",
-  COURSE_CODE_REGENERATED: "Đổi mã khóa học",
-  ENROLLMENT_REMOVED: "Gỡ học viên khỏi khóa học",
-  ENROLLMENT_RESTORED: "Khôi phục học viên",
-  ENROLLMENT_LEFT: "Học viên rời khóa học",
-  MODULE_DELETED: "Xóa chủ đề",
-  CONTENT_VISIBILITY_CHANGED: "Đổi trạng thái hiển thị nội dung",
-  LESSON_DELETED: "Xóa học liệu",
-  ASSIGNMENT_DELETED: "Xóa bài tập",
-  ASSIGNMENT_REOPENED: "Mở lại bài tập",
-  QUIZ_DELETED: "Xóa đề kiểm tra",
-  QUIZ_UNPUBLISHED: "Gỡ công bố đề kiểm tra",
-  QUIZ_REGRADED: "Chấm lại đề kiểm tra",
-  QUIZ_ATTEMPT_DELETED: "Xóa lượt làm bài",
-  OVERRIDE_CHANGED: "Đổi ngoại lệ học viên",
-  GRADE_DELETED: "Xóa điểm",
-  GRADES_RELEASED: "Công bố điểm",
-  GRADE_RESCALED: "Quy đổi thang điểm",
-  ANNOUNCEMENT_CANCELLED: "Hủy thông báo",
-};
-const entityLabels: Record<string, string> = {
-  User: "Tài khoản",
-  Course: "Khóa học",
-  Enrollment: "Ghi danh",
-  Module: "Chủ đề",
-  Lesson: "Học liệu",
-  Assignment: "Bài tập",
-  Quiz: "Đề kiểm tra",
-  QuizAttempt: "Lượt làm bài",
-  Grade: "Điểm",
-  GradeItem: "Cột điểm",
-  Announcement: "Thông báo",
-};
-const roleLabels: Record<string, string> = {
-  ADMIN: "Quản trị viên",
-  TEACHER: "Giáo viên",
-  STUDENT: "Học viên",
-};
+const actionLabels = auditActionLabels;
+const entityLabels = auditEntityLabels;
+const auditRoleLabels: Record<string, string> = roleLabels;
 type Filters = {
   search: string;
   action: string;
@@ -162,8 +114,8 @@ function AuditDetails({ entry }: { entry: AdminAuditLog }) {
       )}
       {toRole && (
         <p className="font-medium text-slate-700">
-          Vai trò: {fromRole ? `${roleLabels[fromRole] ?? fromRole} → ` : ""}
-          {roleLabels[toRole] ?? toRole}
+          Vai trò: {fromRole ? `${auditRoleLabels[fromRole] ?? fromRole} → ` : ""}
+          {auditRoleLabels[toRole] ?? toRole}
         </p>
       )}
       {email && <p className="text-sm text-slate-600">Email: {email}</p>}

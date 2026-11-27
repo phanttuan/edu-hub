@@ -952,7 +952,7 @@ export class QuizAttemptService {
       await this.audit?.recordIn(tx, {
         actorId,
         action: AuditAction.OVERRIDE_CHANGED,
-        entityType: 'QUIZ_OVERRIDE',
+        entityType: 'QuizOverride',
         entityId: row.id,
         before: before ? overrideJson(before) : null,
         after: { quizId: quizId.toString(), studentId: studentId.toString(), ...overrideJson(value) },
@@ -982,7 +982,7 @@ export class QuizAttemptService {
       await this.audit?.recordIn(tx, {
         actorId,
         action: AuditAction.OVERRIDE_CHANGED,
-        entityType: 'QUIZ_OVERRIDE',
+        entityType: 'QuizOverride',
         entityId: existing.id,
         before: { quizId: quizId.toString(), studentId: studentId.toString(), ...overrideJson(existing) },
         after: null,
@@ -1047,7 +1047,7 @@ export class QuizAttemptService {
       await this.audit?.recordIn(tx, {
         actorId,
         action: AuditAction.QUIZ_ATTEMPT_DELETED,
-        entityType: 'QUIZ_ATTEMPT',
+        entityType: 'QuizAttempt',
         entityId: attempt.id,
         before: {
           quizId: quizId.toString(),
@@ -1234,7 +1234,7 @@ export class QuizAttemptService {
           await this.audit?.recordIn(tx, {
             actorId,
             action: AuditAction.QUIZ_REGRADED,
-            entityType: 'QUIZ',
+            entityType: 'Quiz',
             entityId: quizId,
             before: {
               quizQuestionId: quizQuestion.id.toString(),

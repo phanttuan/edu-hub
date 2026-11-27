@@ -23,6 +23,7 @@ import {
   ActorType,
   AiDraftStatus,
   AnnouncementStatus,
+  AnswerReviewMode,
   AttemptGradingMethod,
   AttemptStatus,
   BloomLevel,
@@ -367,7 +368,7 @@ interface DemoQuiz {
   durationMinutes?: number;
   maxAttempts?: number;
   status?: ActivityStatus;
-  showAnswersAfterSubmit?: boolean;
+  answerReview?: AnswerReviewMode;
   attemptGrading?: AttemptGradingMethod;
   /** Bao nhiêu học viên đã làm (lấy theo thứ tự danh sách); một phần được làm lại nếu đề cho phép */
   takers: number;
@@ -393,7 +394,7 @@ const QUIZZES: DemoQuiz[] = [
     opensInDays: -26,
     dueInDays: -21,
     durationMinutes: 15,
-    showAnswersAfterSubmit: true,
+    answerReview: AnswerReviewMode.AFTER_LAST_ATTEMPT,
     takers: 20,
     questions: [
       { content: 'Phần nào của tài liệu HTML chứa thông tin không hiển thị trực tiếp trên trang, như tiêu đề thẻ trình duyệt và bảng mã ký tự?', choices: ['*<head>', '<body>', '<footer>', '<main>'], explanation: 'Phần head chứa title, meta charset, liên kết CSS — những thông tin về trang chứ không phải nội dung hiển thị.', lesson: L_HTML1, objective: 0, skill: 'Cấu trúc HTML', difficulty: -1.2 },
@@ -416,7 +417,7 @@ const QUIZZES: DemoQuiz[] = [
     dueInDays: -12,
     durationMinutes: 15,
     maxAttempts: 2,
-    showAnswersAfterSubmit: true,
+    answerReview: AnswerReviewMode.AFTER_LAST_ATTEMPT,
     takers: 20,
     retakers: 7,
     questions: [
@@ -437,7 +438,7 @@ const QUIZZES: DemoQuiz[] = [
     opensInDays: -9,
     dueInDays: 3,
     durationMinutes: 20,
-    showAnswersAfterSubmit: true,
+    answerReview: AnswerReviewMode.AFTER_LAST_ATTEMPT,
     takers: 9,
     questions: [
       { content: 'Từ khóa nào khai báo một biến không được gán lại?', choices: ['*const', 'let', 'var', 'static'], explanation: 'const giữ tên biến trỏ tới cùng một giá trị; let cho phép gán lại.', lesson: L_JS1, objective: 1, skill: 'Biến và kiểu dữ liệu', difficulty: -1.1 },
@@ -542,7 +543,10 @@ const feedbackFor = (ratio: number) =>
 async function removeDemo() {
   const course = await prisma.course.findUnique({ where: { courseCode: CODE }, select: { id: true } });
   if (course) {
-    // Lượt làm bài giữ khóa ngoại Restrict tới câu hỏi của đề → phải xóa trước khi xóa khóa học
+    // Dữ liệu học tập giữ khóa ngoại Restrict (CS-63) → xóa theo thứ tự phụ thuộc trước khi xóa khóa học
+    await prisma.gradeHistory.deleteMany({ where: { gradeItem: { courseId: course.id } } });
+    await prisma.grade.deleteMany({ where: { gradeItem: { courseId: course.id } } });
+    await prisma.submission.deleteMany({ where: { assignment: { courseId: course.id } } });
     await prisma.quizAttempt.deleteMany({ where: { quiz: { courseId: course.id } } });
     await prisma.course.delete({ where: { id: course.id } });
   }
@@ -744,7 +748,7 @@ async function main() {
         durationMinutes: quizDef.durationMinutes ?? null,
         maxAttempts: quizDef.maxAttempts ?? 1,
         scoringEnabled: true,
-        showAnswersAfterSubmit: quizDef.showAnswersAfterSubmit ?? false,
+        answerReview: quizDef.answerReview ?? AnswerReviewMode.NEVER,
         attemptGrading: method,
         status,
         publishedAt: status === ActivityStatus.PUBLISHED ? new Date(Math.min(Date.now(), openAt.getTime())) : null,

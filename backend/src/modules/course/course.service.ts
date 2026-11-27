@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
-import { CourseStatus, EnrollmentStatus, NotificationType, UserRole } from '../../generated/prisma/enums.js';
+import { ActorType, CourseStatus, EnrollmentStatus, NotificationType, UserRole } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { CreateCourseDto } from './dto/create-course.dto.js';
 import { UpdateCourseDto } from './dto/update-course.dto.js';
@@ -748,10 +748,9 @@ export class CourseService {
         data: { status: EnrollmentStatus.REMOVED, removedAt },
       });
       // CS-47: ghi trong cùng giao dịch — lịch sử này còn quyết định học viên có tự vào lại được không
-      await this.audit?.recordIn(tx, {
+      await this.recordEnrollmentAudit(tx, {
         actorId: requesterId,
         action: AuditAction.ENROLLMENT_REMOVED,
-        entityType: 'Enrollment',
         entityId: enrollment.id,
         before: { status: EnrollmentStatus.ACTIVE },
         after: { status: EnrollmentStatus.REMOVED, courseId: courseId.toString(), studentId: studentId.toString() },
@@ -797,10 +796,9 @@ export class CourseService {
       if (restored.count === 0) {
         throw new NotFoundException('Không tìm thấy học viên đã bị gỡ trong khóa học này');
       }
-      await this.audit?.recordIn(tx, {
+      await this.recordEnrollmentAudit(tx, {
         actorId,
         action: AuditAction.ENROLLMENT_RESTORED,
-        entityType: 'Enrollment',
         entityId: enrollment.id,
         before: { status: EnrollmentStatus.REMOVED },
         after: { status: EnrollmentStatus.ACTIVE, courseId: courseId.toString(), studentId: studentId.toString() },
@@ -839,10 +837,9 @@ export class CourseService {
         data: { status: EnrollmentStatus.REMOVED, removedAt: new Date() },
       });
       // Bắt buộc ghi cùng giao dịch: joinCourse dựa vào bản ghi này để cho học viên tự tham gia lại
-      await this.audit?.recordIn(tx, {
+      await this.recordEnrollmentAudit(tx, {
         actorId: studentId,
         action: AuditAction.ENROLLMENT_LEFT,
-        entityType: 'Enrollment',
         entityId: enrollment.id,
         before: { status: EnrollmentStatus.ACTIVE },
         after: { status: EnrollmentStatus.REMOVED, courseId: courseId.toString(), studentId: studentId.toString() },
@@ -850,6 +847,35 @@ export class CourseService {
     });
     await this.afterEnrollmentEnded(courseId, studentId);
     return { message: 'Bạn đã rời khóa học. Bài nộp và điểm số trước đây vẫn được giữ lại.' };
+  }
+
+  private async recordEnrollmentAudit(
+    tx: Prisma.TransactionClient,
+    entry: {
+      actorId: bigint | null;
+      action: (typeof AuditAction)[keyof typeof AuditAction];
+      entityId: bigint;
+      before: Prisma.InputJsonValue;
+      after: Prisma.InputJsonValue;
+    },
+  ) {
+    if (this.audit) {
+      await this.audit.recordIn(tx, { ...entry, entityType: 'Enrollment' });
+      return;
+    }
+    if (typeof tx.auditLog?.create === 'function') {
+      await tx.auditLog.create({
+        data: {
+          actorId: entry.actorId,
+          actorType: entry.actorId === null ? ActorType.SYSTEM : ActorType.USER,
+          action: entry.action,
+          entityType: 'Enrollment',
+          entityId: entry.entityId,
+          beforeData: entry.before,
+          afterData: entry.after,
+        },
+      });
+    }
   }
 
   /**

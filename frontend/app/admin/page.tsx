@@ -5,6 +5,7 @@ import Link from "next/link";
 import { GraduationCap, ScrollText, UserCheck, UserPlus, Users } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
 import AdminShell from "./components/AdminShell";
+import { auditActionLabels, auditEntityLabels } from "./components/admin-shared";
 import {
   Badge,
   DashboardCard,
@@ -19,11 +20,8 @@ import { dateTimeLabel, useDashboard, useTodayLabel } from "@/lib/dashboard/use-
 import type { AdminAuditLog } from "@/lib/types/admin";
 import { useDisplayName } from "@/lib/use-display-name";
 
-const ACTION_LABELS: Record<string, string> = {
-  USER_STATUS_CHANGED: "Đổi trạng thái tài khoản",
-  COURSE_STATUS_CHANGED: "Đổi trạng thái khóa học",
-};
-const ENTITY_LABELS: Record<string, string> = { User: "Tài khoản", Course: "Khóa học" };
+const ACTION_LABELS = auditActionLabels;
+const ENTITY_LABELS = auditEntityLabels;
 
 /** Một dòng tỉ lệ: nhãn · số · thanh tỉ lệ trên tổng */
 function ShareRow({ label, value, total, tone }: { label: string; value: number; total: number; tone: Tone }) {

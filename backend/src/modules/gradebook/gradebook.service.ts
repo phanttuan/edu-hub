@@ -782,7 +782,7 @@ export class GradebookService {
       await this.audit?.recordIn(tx, {
         actorId: viewer.id,
         action: AuditAction.GRADE_DELETED,
-        entityType: 'GRADE',
+        entityType: 'Grade',
         entityId: existing.id,
         before: {
           gradeItemId: gradeItemId.toString(),

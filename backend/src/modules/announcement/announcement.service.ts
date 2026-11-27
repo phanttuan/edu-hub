@@ -286,7 +286,7 @@ export class AnnouncementService {
     await this.audit?.record({
       actorId: viewer.id,
       action: AuditAction.ANNOUNCEMENT_CANCELLED,
-      entityType: 'ANNOUNCEMENT',
+      entityType: 'Announcement',
       entityId: id,
       before: { courseId: courseId.toString(), authorId: before.authorId.toString(), title: before.title },
     });

@@ -487,7 +487,7 @@ export class AssignmentService {
             await this.audit?.recordIn(tx, {
               actorId: teacherId,
               action: AuditAction.GRADE_RESCALED,
-              entityType: 'ASSIGNMENT',
+              entityType: 'Assignment',
               entityId: assignmentId,
               before: { maxScore: formatScore(existing.maxScore) },
               after: { maxScore: formatScore(newMaxScore), rescaledGrades: rescaled.length },
@@ -718,7 +718,7 @@ export class AssignmentService {
       await this.audit?.recordIn(tx, {
         actorId: teacherId,
         action: AuditAction.ASSIGNMENT_REOPENED,
-        entityType: 'ASSIGNMENT',
+        entityType: 'Assignment',
         entityId: assignmentId,
         before: { status: existing.status },
         after: { status: row.status },
@@ -754,7 +754,7 @@ export class AssignmentService {
         await this.audit?.recordIn(tx, {
           actorId: teacherId,
           action: AuditAction.ASSIGNMENT_DELETED,
-          entityType: 'ASSIGNMENT',
+          entityType: 'Assignment',
           entityId: assignmentId,
           before: {
             title: existing.title,
@@ -809,7 +809,7 @@ export class AssignmentService {
       await this.audit?.recordIn(tx, {
         actorId: teacherId,
         action: AuditAction.GRADES_RELEASED,
-        entityType: 'ASSIGNMENT',
+        entityType: 'Assignment',
         entityId: assignmentId,
         after: { gradesReleasedAt: releasedAt.toISOString(), gradedStudents: graded },
       });
@@ -951,7 +951,7 @@ export class AssignmentService {
       await this.audit?.recordIn(tx, {
         actorId: teacherId,
         action: AuditAction.OVERRIDE_CHANGED,
-        entityType: 'ASSIGNMENT',
+        entityType: 'Assignment',
         entityId: assignmentId,
         before: before
           ? { studentId: studentId.toString(), dueAt: before.dueAt?.toISOString() ?? null, cutoffAt: before.cutoffAt?.toISOString() ?? null }
@@ -1006,7 +1006,7 @@ export class AssignmentService {
       await this.audit?.recordIn(tx, {
         actorId: teacherId,
         action: AuditAction.OVERRIDE_CHANGED,
-        entityType: 'ASSIGNMENT',
+        entityType: 'Assignment',
         entityId: assignmentId,
         before: {
           studentId: studentId.toString(),

@@ -8,8 +8,13 @@ import 'dotenv/config';
  * - Tên cơ sở dữ liệu không kết thúc bằng `_test` → dừng ngay, không chạy kiểm thử nào.
  * Tạo cơ sở dữ liệu kiểm thử lần đầu: `npm run test:db:prepare`.
  */
-export function resolveTestDatabaseUrl(): string {
-  const raw = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
+const DEFAULT_FALLBACK_TEST_DB_URL = 'postgresql://postgres:postgres@localhost:5432/classroom_hub_test';
+
+export function resolveTestDatabaseUrl(options: { allowFallback?: boolean } = {}): string {
+  const raw =
+    process.env.TEST_DATABASE_URL ||
+    process.env.DATABASE_URL ||
+    (options.allowFallback ? DEFAULT_FALLBACK_TEST_DB_URL : undefined);
   if (!raw) {
     throw new Error('Chưa cấu hình TEST_DATABASE_URL hoặc DATABASE_URL cho kiểm thử');
   }

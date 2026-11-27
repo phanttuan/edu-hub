@@ -50,6 +50,7 @@ function buildCsp(): string {
       "https://api.cloudinary.com",
       "https://accounts.google.com",
       "https://www.googleapis.com",
+      "wss:",
       isDev && "ws:",
     ]),
     "frame-src": ["'self'", "blob:", "data:", "https:", "http:"],
