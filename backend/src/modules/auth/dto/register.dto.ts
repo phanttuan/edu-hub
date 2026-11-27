@@ -47,7 +47,7 @@ export class RegisterDto {
   })
   password: string;
 
-  // CS-43: mặc định Học viên; Giáo viên chỉ khi email thuộc TEACHER_SIGNUP_DOMAINS (hoặc biến này để trống)
+  // Mặc định Học viên. Người dùng có thể chọn Giáo viên khi tự đăng ký.
   @IsOptional()
   @IsIn(SELF_REGISTER_ROLES, {
     message: 'Vai trò người dùng phải là TEACHER hoặc STUDENT.',

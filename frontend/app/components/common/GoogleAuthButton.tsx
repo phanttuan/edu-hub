@@ -469,12 +469,13 @@ export function GoogleAuthButton({
             </div>
 
             {/* Thẻ chọn vai trò */}
-            <div className="grid grid-cols-1 gap-2.5">
+            <div role="group" aria-label="Vai trò tài khoản" className="grid grid-cols-1 gap-2.5">
               {/* Thẻ Giáo viên */}
               <button
                 type="button"
                 onClick={() => setSelectedRole('TEACHER')}
-                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
+                aria-pressed={selectedRole === 'TEACHER'}
+                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                   selectedRole === 'TEACHER'
                     ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-600/20'
                     : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
@@ -508,7 +509,8 @@ export function GoogleAuthButton({
               <button
                 type="button"
                 onClick={() => setSelectedRole('STUDENT')}
-                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
+                aria-pressed={selectedRole === 'STUDENT'}
+                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                   selectedRole === 'STUDENT'
                     ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-600/20'
                     : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'

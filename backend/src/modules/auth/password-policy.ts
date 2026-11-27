@@ -41,25 +41,3 @@ export function roleLabel(role: UserRole | string): string {
   if (role === UserRole.TEACHER) return 'Giáo viên';
   return 'Học viên';
 }
-
-/** Tên miền email (chữ thường) của một địa chỉ */
-export function emailDomain(email: string): string {
-  return email.slice(email.lastIndexOf('@') + 1).trim().toLowerCase();
-}
-
-/**
- * Danh sách tên miền được tự đăng ký vai trò Giáo viên (CS-43), đọc từ TEACHER_SIGNUP_DOMAINS (phân tách dấu phẩy).
- * Rỗng → không giới hạn (giữ luồng demo hiện có); có giá trị → chỉ email thuộc các tên miền này (hoặc tên miền con).
- */
-export function parseTeacherSignupDomains(raw: string | undefined | null): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
-    .filter(Boolean);
-}
-
-export function isTeacherSignupAllowed(email: string, domains: string[]): boolean {
-  if (domains.length === 0) return true;
-  const domain = emailDomain(email);
-  return domains.some((d) => domain === d || domain.endsWith(`.${d}`));
-}

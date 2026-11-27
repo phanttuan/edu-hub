@@ -169,13 +169,6 @@ export class EnvironmentVariables {
   @IsOptional()
   GOOGLE_CLIENT_SECRET?: string;
 
-  // --- Chính sách tự đăng ký (CS-43) ---
-  // Tên miền email được tự đăng ký vai trò Giáo viên, phân tách dấu phẩy (vd. "hcmute.edu.vn,truong.edu.vn").
-  // Bỏ trống = ai cũng tự đăng ký Giáo viên được (giữ luồng demo); mặc định của form đăng ký luôn là Học viên.
-  @IsString()
-  @IsOptional()
-  TEACHER_SIGNUP_DOMAINS?: string;
-
   // --- Cấu hình Cloudinary (Quản lý lưu trữ tài liệu và media) ---
   @IsString()
   @IsOptional()

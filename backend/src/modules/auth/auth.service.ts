@@ -35,8 +35,6 @@ import { UserRole, UserStatus, OtpType } from '../../generated/prisma/enums.js';
 import { LoginAttemptService } from './login-attempt.service.js';
 import {
   PASSWORD_HASH_ROUNDS,
-  isTeacherSignupAllowed,
-  parseTeacherSignupDomains,
   roleLabel,
 } from './password-policy.js';
 
@@ -223,21 +221,6 @@ export class AuthService {
     };
   }
 
-  /**
-   * CS-43: tự đăng ký mặc định là Học viên; vai trò Giáo viên chỉ cho email thuộc TEACHER_SIGNUP_DOMAINS.
-   * Biến trống → không giới hạn (giữ luồng demo). Giáo viên ngoài danh sách do quản trị viên tạo / đổi vai trò.
-   */
-  private assertSelfRegisterRole(email: string, role: UserRole) {
-    if (role !== UserRole.TEACHER) return;
-    const domains = parseTeacherSignupDomains(this.configService.get<string>('TEACHER_SIGNUP_DOMAINS'));
-    if (!isTeacherSignupAllowed(email, domains)) {
-      throw new ForbiddenException(
-        `Chỉ email thuộc tên miền ${domains.map((d) => `@${d}`).join(', ')} mới tự đăng ký được vai trò Giáo viên. ` +
-          'Vui lòng đăng ký vai trò Học viên hoặc liên hệ quản trị viên để được cấp quyền Giáo viên.',
-      );
-    }
-  }
-
   private registerResponse(email: string) {
     return {
       message: 'Mã xác thực OTP đã được gửi đến email của bạn.',
@@ -318,7 +301,6 @@ export class AuthService {
   async register(dto: RegisterDto) {
     const email = dto.email.trim().toLowerCase();
     const role = dto.role ?? UserRole.STUDENT;
-    this.assertSelfRegisterRole(email, role);
 
     // 1. Email đã có tài khoản → phản hồi giống hệt nhánh email mới (CS-45)
     const existingUser = await this.prisma.user.findUnique({
@@ -612,10 +594,9 @@ export class AuthService {
     // 5. Giải mã payload và tạo tài khoản chính thức
     const payload = JSON.parse(otpRecord.payload);
 
-    // Chỉ chấp nhận vai trò tự đăng ký (phòng payload OTP cũ chứa ADMIN); chính sách tên miền kiểm lại lần nữa
+    // Chỉ chấp nhận vai trò tự đăng ký, kể cả khi xác minh một yêu cầu OTP cũ.
     const role: UserRole =
       payload.role === UserRole.TEACHER ? UserRole.TEACHER : UserRole.STUDENT;
-    this.assertSelfRegisterRole(email, role);
 
     // 6. Tạo tài khoản trong một transaction: dùng updateMany(consumedAt: null) làm khóa
     //    để hai request verify đồng thời không cùng tạo user (tránh vỡ unique email -> 500)
@@ -931,8 +912,6 @@ export class AuthService {
         'Google chưa xác minh địa chỉ email này nên không thể dùng để đăng ký. Vui lòng xác minh email trong tài khoản Google hoặc đăng ký bằng email và mật khẩu.',
       );
     }
-    this.assertSelfRegisterRole(email, role);
-
     // 1. Đã có tài khoản (cùng mã Google hoặc cùng email) → một thông báo chung, hướng sang đăng nhập Google:
     //    đăng nhập Google tự liên kết với tài khoản email có sẵn khi email đã được Google xác minh (CS-46)
     const existingUser = await this.prisma.user.findFirst({

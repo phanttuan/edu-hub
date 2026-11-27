@@ -28,6 +28,9 @@ dừng ngay và nêu tên biến (không in giá trị bí mật). Không commit
 
 ## Chạy ở máy phát triển
 
+Người dùng có thể tự chọn vai trò Giáo viên hoặc Học viên. Đăng ký bằng email cần xác minh OTP.
+Đăng ký qua Google yêu cầu email đã xác minh trong tài khoản Google. Vai trò Quản trị viên được cấp qua luồng quản trị.
+
 ```bash
 npm install
 cp .env.example .env        # rồi điền DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET…

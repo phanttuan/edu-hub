@@ -24,8 +24,14 @@ import Navbar from "../components/common/Navbar";
 import { toast } from "../components/common/Toast";
 import { saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
+import styles from "./register.module.css";
 
 type RoleKey = "TEACHER" | "STUDENT";
+
+const SIGNUP_ROLES = {
+  STUDENT: { label: "Học viên", icon: BookOpenCheck, description: "Tham gia lớp, làm bài và xem điểm." },
+  TEACHER: { label: "Giáo viên", icon: GraduationCap, description: "Tạo lớp, giao bài và chấm điểm." },
+} as const;
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
@@ -392,7 +398,7 @@ function RegisterFormContent() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col pt-16 selection:bg-brand selection:text-white">
+    <div className="relative min-h-dvh flex flex-col pt-16 selection:bg-brand selection:text-white">
       {/* 1. Header chung với trang chủ */}
       <Navbar forceSolid={true} />
 
@@ -409,17 +415,16 @@ function RegisterFormContent() {
         <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]" />
       </div>
 
-      {/* 3. Card Đăng ký căn giữa hoàn hảo (Khoảng cách trên và dưới bằng nhau tuyệt đối) */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-2.5 sm:py-3">
-        <div className="w-full max-w-[700px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-6 sm:px-11 sm:py-6.5 transition-all duration-300 overflow-hidden">
+      <main className={`relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-2.5 sm:py-3 ${step === "form" ? styles.formMain : ""}`}>
+        <div className={`w-full max-w-[700px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-6 sm:px-11 sm:py-6.5 transition-all duration-300 overflow-hidden ${step === "form" ? styles.formCard : ""}`}>
           {/* ========================================================================= */}
           {/* GIAO DIỆN BƯỚC 1: FORM ĐIỀN THÔNG TIN ĐĂNG KÝ                           */}
           {/* ========================================================================= */}
           {step === "form" && (
             <>
               {/* Logo & Tiêu đề */}
-              <div className="text-center mb-3 sm:mb-3.5">
-                <div className="flex justify-center mb-1.5">
+              <div className={`text-center mb-3 sm:mb-3.5 ${styles.formHeader}`}>
+                <div className={`flex justify-center mb-1.5 ${styles.cardLogo}`}>
                   <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title="EduHub Trang chủ">
                     <Image
                       src="/images/logo.webp"
@@ -434,7 +439,7 @@ function RegisterFormContent() {
                 <h1 className="text-2xl sm:text-[25px] font-bold text-slate-900 tracking-tight leading-snug">
                   Tạo tài khoản mới
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                <p className={`text-xs sm:text-sm text-slate-500 mt-0.5 ${styles.intro}`}>
                   Bắt đầu trải nghiệm học tập và giảng dạy trên EduHub
                 </p>
               </div>
@@ -461,44 +466,39 @@ function RegisterFormContent() {
               )}
 
               {/* Chọn vai trò (Giáo viên / Học viên) */}
-              <div className="mb-3.5 sm:mb-4">
-                <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
-                  <button
-                    type="button"
-                    onClick={() => setRole("STUDENT")}
-                    aria-pressed={role === "STUDENT"}
-                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "STUDENT"
-                      ? "bg-white text-blue-600 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                      }`}
-                  >
-                    <BookOpenCheck className="w-4 h-4 shrink-0" />
-                    <span>Học viên</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRole("TEACHER")}
-                    aria-pressed={role === "TEACHER"}
-                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "TEACHER"
-                      ? "bg-white text-blue-600 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                      }`}
-                  >
-                    <GraduationCap className="w-4 h-4 shrink-0" />
-                    <span>Giáo viên</span>
-                  </button>
-                </div>
-                {role === "TEACHER" && (
-                  <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                    Cơ sở đào tạo có thể chỉ cho phép email trường tự đăng ký vai trò Giáo viên. Nếu bị từ chối,
-                    hãy đăng ký Học viên hoặc nhờ quản trị viên cấp quyền Giáo viên.
-                  </p>
-                )}
+              <div className={`mb-3.5 sm:mb-4 ${styles.rolePicker}`}>
+                <fieldset className="min-w-0">
+                  <legend className="sr-only">Vai trò tài khoản</legend>
+                  <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
+                    {(["STUDENT", "TEACHER"] as const).map((value) => {
+                      const { icon: Icon, label } = SIGNUP_ROLES[value];
+                      return (
+                        <label key={value} className="relative min-w-0 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="signup-role"
+                            value={value}
+                            checked={role === value}
+                            onChange={() => setRole(value)}
+                            className="peer sr-only"
+                          />
+                          <span className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-white/60 hover:text-slate-900 peer-checked:bg-white peer-checked:text-brand peer-checked:shadow-sm peer-checked:ring-1 peer-checked:ring-brand/25 peer-checked:ring-inset peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand sm:text-sm">
+                            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                            {label}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+                <p aria-live="polite" className={`mt-2 text-center text-xs text-slate-600 leading-relaxed ${styles.roleHint}`}>
+                  {SIGNUP_ROLES[role].description}
+                </p>
               </div>
 
               {/* Form nhập thông tin */}
               <form onSubmit={handleRegisterSubmit} noValidate>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
+                <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 ${styles.fields}`}>
                   {/* Họ và tên */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-3">
@@ -522,7 +522,7 @@ function RegisterFormContent() {
                           setFullName(e.target.value);
                           handleFieldChange("fullName");
                         }}
-                        placeholder={role === "TEACHER" ? "Nguyễn Văn Teacher" : "Nguyễn Thị Student"}
+                        placeholder="Nguyễn Minh Anh"
                         autoComplete="name"
                         className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.fullName
                           ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
@@ -666,7 +666,7 @@ function RegisterFormContent() {
                 </div>
 
                 {/* Điều khoản */}
-                <div className="pt-2.5">
+                <div className={`pt-2.5 ${styles.terms}`}>
                   <label
                     className={`-mx-2.5 flex items-center gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer select-none ring-1 transition-colors ${
                       fieldErrors.acceptTerms ? "bg-rose-50 ring-rose-200" : "ring-transparent hover:bg-slate-50"
@@ -716,7 +716,7 @@ function RegisterFormContent() {
               </form>
 
               {/* Phân cách Hoặc: Sử dụng Flexbox thuần không bị vệt nền trắng */}
-              <div className="flex items-center my-3">
+              <div className={`flex items-center my-3 ${styles.divider}`}>
                 <div className="flex-1 border-t border-slate-200" />
                 <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
                   Hoặc
@@ -741,7 +741,7 @@ function RegisterFormContent() {
               </div>
 
               {/* Chuyển sang Đăng nhập */}
-              <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
+              <div className={`mt-2.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500 ${styles.signIn}`}>
                 Đã có tài khoản?{" "}
                 <Link
                   href="/login"

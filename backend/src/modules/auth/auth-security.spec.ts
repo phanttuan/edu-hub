@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ForbiddenException, HttpException, UnauthorizedException } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { AuthService, MAX_SESSION_FAMILY_AGE_MS } from './auth.service.js';
 import { LoginAttemptService, LOGIN_MAX_FAILURES } from './login-attempt.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
-import { isTeacherSignupAllowed, parseTeacherSignupDomains, passwordPolicyError, generateTemporaryPassword } from './password-policy.js';
+import { passwordPolicyError, generateTemporaryPassword } from './password-policy.js';
+import { RegisterDto } from './dto/register.dto.js';
+import { GoogleRegisterDto } from './dto/google-register.dto.js';
 
 const config = (extra: Record<string, string> = {}) =>
   ({ get: (key: string) => extra[key] ?? (key.includes('SECRET') ? 'test-secret' : undefined) }) as any;
@@ -153,26 +157,74 @@ describe('CS-49: đăng xuất mọi thiết bị đòi token còn hiệu lực'
 });
 
 describe('CS-43 / CS-41: chính sách đăng ký và mật khẩu', () => {
-  it('tên miền giáo viên', () => {
-    const domains = parseTeacherSignupDomains(' hcmute.edu.vn, @Truong.vn ,');
-    expect(domains).toEqual(['hcmute.edu.vn', 'truong.vn']);
-    expect(isTeacherSignupAllowed('a@hcmute.edu.vn', domains)).toBe(true);
-    expect(isTeacherSignupAllowed('a@fit.hcmute.edu.vn', domains)).toBe(true);
-    expect(isTeacherSignupAllowed('a@gmail.com', domains)).toBe(false);
-    expect(isTeacherSignupAllowed('a@evilhcmute.edu.vn', domains)).toBe(false);
-    expect(isTeacherSignupAllowed('a@gmail.com', [])).toBe(true);
+  afterEach(() => vi.restoreAllMocks());
+
+  const registration = { email: 'teacher@example.com', fullName: 'Giáo Viên', password: 'Abcdef12' };
+
+  it('email phổ thông được đăng ký Giáo viên và chỉ tạo tài khoản sau khi xác minh OTP', async () => {
+    const db = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn(({ data }) => ({ id: 2n, ...data })),
+      },
+      otp: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 1n }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      $transaction: vi.fn((run) => run(db)),
+    };
+    const mail = { sendOtpEmail: vi.fn().mockResolvedValue(undefined) };
+    const service = new AuthService(db as any, {} as any, config(), mail as any);
+    vi.spyOn(service as any, 'generateAndSetTokens').mockResolvedValue({});
+
+    await service.register({ ...registration, role: 'TEACHER' });
+    expect(db.user.create).not.toHaveBeenCalled();
+    expect(mail.sendOtpEmail).toHaveBeenCalledWith(expect.objectContaining({ to: registration.email, roleName: 'Giáo viên' }));
+    const { otp } = mail.sendOtpEmail.mock.calls[0][0];
+    db.otp.findFirst.mockResolvedValue({ id: 1n, ...db.otp.create.mock.calls[0][0].data });
+    const result = await service.verifyOtp({ email: registration.email, otp }, {} as any);
+    expect(result.user.role).toBe('TEACHER');
   });
 
-  it('đăng ký Giáo viên ngoài tên miền cho phép → 403; email đã có tài khoản → cùng phản hồi "đã gửi mã"', async () => {
+  it('Google xác minh email trước khi cho đăng ký Giáo viên', async () => {
+    const db = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn(({ data }) => ({ id: 2n, ...data })),
+      },
+    };
+    const service = new AuthService(db as any, {} as any, config(), {} as any);
+    const token = { email: registration.email, name: registration.fullName, sub: 'google-user', picture: null };
+    vi.spyOn(service as any, 'verifyGoogleToken')
+      .mockResolvedValueOnce({ ...token, emailVerified: false })
+      .mockResolvedValueOnce({ ...token, emailVerified: true });
+    vi.spyOn(service as any, 'generateAndSetTokens').mockResolvedValue({});
+
+    const dto = { idToken: 'mock-google-token', role: 'TEACHER' } as const;
+    await expect(service.googleRegister(dto, {} as any)).rejects.toThrow(/Google chưa xác minh/);
+    expect(db.user.create).not.toHaveBeenCalled();
+    expect((await service.googleRegister(dto, {} as any)).user.role).toBe('TEACHER');
+  });
+
+  it('mặc định là Học viên và API tự đăng ký từ chối vai trò Quản trị viên', async () => {
+    const emailDto = plainToInstance(RegisterDto, registration);
+    const googleDto = plainToInstance(GoogleRegisterDto, { idToken: 'mock-google-token' });
+    expect(emailDto.role).toBe('STUDENT');
+    expect(googleDto.role).toBe('STUDENT');
+    for (const dto of [emailDto, googleDto]) {
+      expect(await validate(Object.assign(dto, { role: 'ADMIN' })))
+        .toEqual(expect.arrayContaining([expect.objectContaining({ property: 'role' })]));
+    }
+  });
+
+  it('email đã có tài khoản vẫn nhận cùng phản hồi đăng ký', async () => {
     const notices = { notifyRegistrationAttempt: vi.fn() };
     const db: any = { user: { findUnique: vi.fn().mockResolvedValue({ email: 'old@gmail.com', fullName: 'Old' }) } };
     const service = new AuthService(
-      db, {} as any, config({ TEACHER_SIGNUP_DOMAINS: 'hcmute.edu.vn' }), {} as any,
+      db, {} as any, config(), {} as any,
       undefined, undefined, undefined, undefined, notices as any, new CacheService(null),
     );
-    await expect(
-      service.register({ email: 'x@gmail.com', fullName: 'X Y', password: 'Abcdef12', role: 'TEACHER' }),
-    ).rejects.toThrow(ForbiddenException);
     const res = await service.register({ email: 'old@gmail.com', fullName: 'X Y', password: 'Abcdef12', role: 'STUDENT' });
     expect(res).toMatchObject({ message: 'Mã xác thực OTP đã được gửi đến email của bạn.', cooldownSeconds: 60 });
     expect(notices.notifyRegistrationAttempt).toHaveBeenCalledOnce();
