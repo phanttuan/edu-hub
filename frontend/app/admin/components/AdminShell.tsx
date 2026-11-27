@@ -11,6 +11,11 @@ import { useSidebar } from "@/lib/context/sidebar-context";
 
 /** Hồ sơ quản trị đã xác thực, giữ giữa các lần chuyển trang (chỉ tồn tại phía client) → đổi tab không nháy màn hình chờ */
 let cachedAdminProfile: UserProfile | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("auth:session-cleared", () => {
+    cachedAdminProfile = null;
+  });
+}
 
 export default function AdminShell({
   activeId,

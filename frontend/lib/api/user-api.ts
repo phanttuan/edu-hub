@@ -1,4 +1,4 @@
-import { apiFetch } from './http-client';
+import { apiFetch, invalidateApiCache, refreshSession } from './http-client';
 import type { UserProfile, UpdateProfilePayload, ChangePasswordPayload } from '../types/user';
 
 interface ApiEnvelope<T> {
@@ -47,6 +47,10 @@ export async function changeUserPassword(payload: ChangePasswordPayload): Promis
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  // Backend vừa vô hiệu mọi access token cũ và tắt mustChangePassword:
+  // làm mới phiên ngay để nhận cookie auth_token mới (không còn cờ mcp) trước khi chuyển trang
+  await refreshSession();
+  invalidateApiCache();
   if (res && typeof res === 'object' && 'data' in res && (res as ApiEnvelope<{ message: string }>).data) {
     return (res as ApiEnvelope<{ message: string }>).data;
   }

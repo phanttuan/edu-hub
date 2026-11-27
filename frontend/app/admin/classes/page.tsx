@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   ArrowUpRight,
   BookOpen,
+  Eye,
   LoaderCircle,
   SearchX,
   Users,
@@ -348,6 +350,14 @@ function Content({
                 <p className="text-sm text-slate-500">
                   Cập nhật: {new Date(detail.updatedAt).toLocaleString("vi-VN")}
                 </p>
+                <Link
+                  href={`/teacher/content/courses/${detail.id}`}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+                >
+                  <Eye className="h-4 w-4" aria-hidden />
+                  Xem nội dung khóa học (chỉ đọc)
+                  <ArrowUpRight className="h-4 w-4" aria-hidden />
+                </Link>
                 <StatusForm
                   key={`${detail.id}:${detail.status}`}
                   detail={detail}

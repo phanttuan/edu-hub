@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Menu, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { logoutUser } from "@/lib/auth";
@@ -20,7 +19,6 @@ export default function AdminTopbar({
   profile: UserProfile;
   placeholder?: string;
 }) {
-  const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -121,7 +119,9 @@ export default function AdminTopbar({
                   type="button"
                   onClick={async () => {
                     await logoutUser();
-                    router.replace("/login");
+                    // Tải lại toàn trang (đồng bộ với TeacherTopbar): xóa sạch state trong bộ nhớ của phiên cũ
+                    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                    window.location.href = "/login";
                   }}
                   className="flex w-full items-center gap-2 cursor-pointer px-4 py-2.5 text-left text-sm text-red-600 transition hover:bg-red-50"
                 >
