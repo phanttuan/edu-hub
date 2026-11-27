@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -23,7 +24,7 @@ import { fetchCalendarEvent, fetchCalendarEvents, updateCalendarEvent } from "@/
 import { toast } from "@/app/components/common/Toast";
 import CalendarEventModal, { type CalendarDraftPayload } from "./CalendarEventModal";
 import CalendarEventDetailModal from "./CalendarEventDetailModal";
-import { deadlineActionLabel, eventSpan, pad, toKey } from "./calendar-helpers";
+import { calendarCourseLabel, deadlineActionLabel, eventSpan, pad, toKey } from "./calendar-helpers";
 
 interface GoogleCalendarViewProps {
   role: "TEACHER" | "STUDENT";
@@ -45,7 +46,7 @@ type EventKind = "ASSIGNMENT" | "QUIZ" | "COURSE" | "PERSONAL" | "TASK";
 const KIND_META: Record<EventKind, { label: string; dot: string; chip: string; icon: typeof CalendarDays }> = {
   ASSIGNMENT: { label: "Bài tập", dot: "bg-rose-500", chip: "bg-rose-50 text-rose-700 hover:bg-rose-100", icon: ClipboardList },
   QUIZ: { label: "Đề kiểm tra", dot: "bg-violet-500", chip: "bg-violet-50 text-violet-700 hover:bg-violet-100", icon: ListChecks },
-  COURSE: { label: "Sự kiện khóa học", dot: "bg-[#0f6cbf]", chip: "bg-blue-50 text-[#0f6cbf] hover:bg-blue-100", icon: Users },
+  COURSE: { label: "Sự kiện khóa học", dot: "bg-brand", chip: "bg-blue-50 text-brand hover:bg-blue-100", icon: Users },
   PERSONAL: { label: "Sự kiện cá nhân", dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 hover:bg-emerald-100", icon: User },
   TASK: { label: "Việc cần làm", dot: "bg-amber-500", chip: "bg-amber-50 text-amber-800 hover:bg-amber-100", icon: CheckCircle2 },
 };
@@ -65,12 +66,12 @@ const fmtTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fmtDayLong = (d: Date) => `${WEEKDAY_LONG[d.getDay()]}, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 
 /** Một lần xuất hiện của sự kiện trong một ngày: cả sự kiện / ngày bắt đầu / ngày kết thúc (sự kiện nhiều ngày) */
-type Occurrence = { evt: CalendarEventDto; part: "single" | "start" | "end" };
+type Occurrence = { evt: CalendarEventDto; part: "single" | "start" | "middle" | "end" };
 
 /** Mốc thời gian của một lần xuất hiện: ngày bắt đầu → lúc bắt đầu (hạn nộp: lúc mở), ngày kết thúc → lúc kết thúc */
 const occurrenceDate = (o: Occurrence) => {
   const span = eventSpan(o.evt);
-  return o.part === "start" ? span.start : o.part === "end" ? span.end : new Date(o.evt.startAt);
+  return o.part === "start" ? span.start : o.part === "end" ? span.end : o.part === "middle" ? span.start : new Date(o.evt.startAt);
 };
 const occurrenceTime = (o: Occurrence) => occurrenceDate(o).getTime();
 
@@ -78,6 +79,7 @@ const occurrenceTime = (o: Occurrence) => occurrenceDate(o).getTime();
 function occurrenceTimeLabel(o: Occurrence): string {
   if (o.part === "start") return `Bắt đầu ${fmtTime(occurrenceDate(o))}`;
   if (o.part === "end") return `Kết thúc ${fmtTime(occurrenceDate(o))}`;
+  if (o.part === "middle") return "Cả ngày";
   return timeLabel(o.evt);
 }
 
@@ -147,6 +149,22 @@ const RANGE_LABEL: Record<TimelineRange, string> = {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Nhãn múi giờ của trình duyệt, vd. "GMT+7" — tính sau khi gắn vào trang để không lệch với bản dựng phía máy chủ */
+function TimeZoneNote() {
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    queueMicrotask(() => {
+      const offset = -new Date().getTimezoneOffset();
+      const h = Math.trunc(Math.abs(offset) / 60);
+      const m = Math.abs(offset) % 60;
+      const gmt = `GMT${offset >= 0 ? "+" : "-"}${h}${m ? `:${pad(m)}` : ""}`;
+      setLabel(offset === 420 ? `${gmt} (giờ Việt Nam)` : `${gmt} — khác giờ Việt Nam (GMT+7) ghi trong nội dung thông báo`);
+    });
+  }, []);
+  if (!label) return null;
+  return <p className="px-5 pt-2 text-[11.5px] text-slate-500">Giờ hiển thị theo múi giờ của bạn: {label}</p>;
+}
 
 export default function GoogleCalendarView({
   role,
@@ -253,9 +271,9 @@ export default function GoogleCalendarView({
         sort === "DATE"
           ? fmtDayLong(new Date(evt.startAt))
           : evt.course
-            ? `${evt.course.courseCode} · ${evt.course.name}`
+            ? calendarCourseLabel(evt.course)
             : evt.tagCourse
-              ? `${evt.tagCourse.courseCode} · ${evt.tagCourse.name}`
+              ? calendarCourseLabel(evt.tagCourse)
               : "Cá nhân";
       const g = groups.get(key) ?? { label, items: [] };
       g.items.push(evt);
@@ -293,8 +311,9 @@ export default function GoogleCalendarView({
       .then((data) => {
         if (active) setMonthEvents(data);
       })
-      .catch(() => {
-        if (active) setMonthError("Không thể tải lịch. Vui lòng thử lại.");
+      .catch((err) => {
+        // Hiện đúng lý do của máy chủ (vd. khoảng ngày có quá nhiều sự kiện — CS-37)
+        if (active) setMonthError(err instanceof Error && err.message ? err.message : "Không thể tải lịch. Vui lòng thử lại.");
       })
       .finally(() => {
         if (active) setMonthLoading(false);
@@ -316,6 +335,16 @@ export default function GoogleCalendarView({
         push(toKey(new Date(evt.startAt)), { evt, part: "single" });
       } else {
         push(toKey(span.start), { evt, part: "start" });
+        // CS-37: sự kiện nhiều ngày hiện ở MỌI ngày nó diễn ra (không chỉ ngày đầu và ngày cuối).
+        // Hạn bài tập / đề kiểm tra (mở → hạn chót, có thể kéo dài cả tháng) chỉ đánh dấu ngày mở và hạn chót như Moodle.
+        if (evt.sourceType === "MANUAL") {
+          const day = new Date(span.start.getFullYear(), span.start.getMonth(), span.start.getDate() + 1);
+          const endKey = toKey(span.end);
+          for (let guard = 0; toKey(day) !== endKey && day < span.end && guard < 370; guard++) {
+            push(toKey(day), { evt, part: "middle" });
+            day.setDate(day.getDate() + 1);
+          }
+        }
         push(toKey(span.end), { evt, part: "end" });
       }
     }
@@ -440,7 +469,7 @@ export default function GoogleCalendarView({
   const nextMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1);
 
   const selectCls =
-    "h-10 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 outline-none transition focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100";
+    "h-10 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 outline-none transition focus:border-brand focus:ring-2 focus:ring-blue-100";
 
   return (
     <div className="space-y-5 text-slate-800">
@@ -448,7 +477,7 @@ export default function GoogleCalendarView({
       <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
           <h2 className="mr-auto flex items-center gap-2 text-[17px] font-bold">
-            <Clock className="h-5 w-5 text-[#0f6cbf]" />
+            <Clock className="h-5 w-5 text-brand" />
             Mốc thời gian
           </h2>
           <select value={range} onChange={(e) => setRange(e.target.value as TimelineRange)} className={selectCls} aria-label="Khoảng thời gian">
@@ -468,7 +497,7 @@ export default function GoogleCalendarView({
               value={timelineSearch}
               onChange={(e) => setTimelineSearch(e.target.value)}
               placeholder="Tìm theo tên hoạt động..."
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-[13px] outline-none transition focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100"
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-[13px] outline-none transition focus:border-brand focus:ring-2 focus:ring-blue-100"
             />
           </span>
         </div>
@@ -476,7 +505,7 @@ export default function GoogleCalendarView({
         <div className="max-h-[360px] overflow-y-auto px-5 py-3">
           {timelineLoading ? (
             <p className="flex items-center justify-center gap-2 py-8 text-[13px] text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" /> Đang tải...
+              <Loader2 className="h-4 w-4 animate-spin text-brand" /> Đang tải...
             </p>
           ) : timelineGroups.length === 0 ? (
             <div className="flex flex-col items-center py-8 text-center">
@@ -510,11 +539,11 @@ export default function GoogleCalendarView({
                           onClick={() => openDetail(evt)}
                           className="min-w-0 flex-1 basis-[calc(100%-48px)] text-left sm:basis-auto"
                         >
-                          <span className="block truncate text-[13.5px] font-semibold text-slate-800 hover:text-[#0f6cbf]">{displayTitle(evt)}</span>
+                          <span className="block truncate text-[13.5px] font-semibold text-slate-800 hover:text-brand">{displayTitle(evt)}</span>
                           <span className="block truncate text-[12px] text-slate-500">
                             {/* Mốc thời gian liệt kê theo hạn chót → ghi rõ là hạn */}
                             {kind === "ASSIGNMENT" ? "Hạn nộp bài tập" : kind === "QUIZ" ? "Hạn làm đề kiểm tra" : meta.label}
-                            {evt.course ? ` · ${evt.course.courseCode}` : evt.tagCourse ? ` · ${evt.tagCourse.courseCode}` : ""}
+                            {evt.course ? ` · ${evt.course.courseCode ?? evt.course.name}` : evt.tagCourse ? ` · ${evt.tagCourse.courseCode ?? evt.tagCourse.name}` : ""}
                             {sort === "COURSE" ? ` · ${pad(start.getDate())}/${pad(start.getMonth() + 1)}` : ""}
                           </span>
                         </button>
@@ -532,7 +561,7 @@ export default function GoogleCalendarView({
                           {href ? (
                             <Link
                               href={href}
-                              className="w-[104px] shrink-0 rounded-lg border border-[#0f6cbf] px-3 py-1.5 text-center text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                              className="w-[104px] shrink-0 rounded-lg border border-brand px-3 py-1.5 text-center text-[12.5px] font-semibold text-brand transition hover:bg-blue-50"
                             >
                               {goLabel(evt)}
                             </Link>
@@ -568,7 +597,7 @@ export default function GoogleCalendarView({
       <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
           <h2 className="mr-auto flex w-full items-center gap-2 text-[17px] font-bold sm:w-auto">
-            <CalendarDays className="h-5 w-5 text-[#0f6cbf]" />
+            <CalendarDays className="h-5 w-5 text-brand" />
             Lịch
           </h2>
           <select
@@ -581,14 +610,14 @@ export default function GoogleCalendarView({
             <option value="ALL">Tất cả các khóa học</option>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.courseCode} · {c.name}
+                {calendarCourseLabel(c)}
               </option>
             ))}
           </select>
           <button
             type="button"
             onClick={() => openCreate()}
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-4 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#0c599e]"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-brand px-4 text-[13px] font-semibold text-white shadow-sm transition hover:bg-brand-hover"
           >
             <Plus className="h-4 w-4" />
             Sự kiện mới
@@ -601,7 +630,7 @@ export default function GoogleCalendarView({
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label="Tháng trước"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
           >
             <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Tháng {prevMonth.getMonth() + 1}</span>
           </button>
@@ -616,17 +645,20 @@ export default function GoogleCalendarView({
             >
               Hôm nay
             </button>
-            {monthLoading && <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" />}
+            {monthLoading && <Loader2 className="h-4 w-4 animate-spin text-brand" />}
           </div>
           <button
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label="Tháng sau"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
           >
             <span className="hidden sm:inline">Tháng {nextMonth.getMonth() + 1}</span> <ChevronRight className="h-4 w-4" />
           </button>
         </div>
+
+        {/* CS-37: ghi rõ múi giờ đang hiển thị (nội dung thông báo ghi giờ GMT+7) */}
+        <TimeZoneNote />
 
         {/* Chú thích màu — bấm để ẩn / hiện từng loại */}
         <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
@@ -689,13 +721,13 @@ export default function GoogleCalendarView({
                       className={`group relative min-h-[56px] cursor-pointer border-slate-200 p-1 text-left transition sm:min-h-[108px] sm:p-1.5 ${
                         idx % 7 !== 6 ? "border-r" : ""
                       } ${idx < cells.length - 7 ? "border-b" : ""} ${
-                        isSelected ? "bg-blue-50/60 ring-2 ring-inset ring-[#0f6cbf]/40" : cell.inMonth ? "bg-white hover:bg-slate-50" : "bg-slate-50/60 hover:bg-slate-50"
+                        isSelected ? "bg-blue-50/60 ring-2 ring-inset ring-brand/40" : cell.inMonth ? "bg-white hover:bg-slate-50" : "bg-slate-50/60 hover:bg-slate-50"
                       }`}
                     >
                       <div className="mb-1 flex items-center justify-center sm:justify-between">
                         <span
                           className={`grid h-6 min-w-6 place-items-center rounded-full px-1 text-[12.5px] font-semibold tabular-nums ${
-                            isToday ? "bg-[#0f6cbf] text-white" : cell.inMonth ? "text-slate-700" : "text-slate-400"
+                            isToday ? "bg-brand text-white" : cell.inMonth ? "text-slate-700" : "text-slate-400"
                           }`}
                         >
                           {cell.date.getDate()}
@@ -742,7 +774,7 @@ export default function GoogleCalendarView({
                               {/* Sự kiện nhiều ngày: ghi rõ đây là ngày bắt đầu hay ngày kết thúc */}
                               {part !== "single" && (
                                 <span className="shrink-0 rounded bg-white/90 px-1 text-[10px] font-bold leading-4">
-                                  {part === "start" ? "Bắt đầu" : "Kết thúc"}
+                                  {part === "start" ? "Bắt đầu" : part === "middle" ? "Tiếp diễn" : "Kết thúc"}
                                 </span>
                               )}
                               {/* Ô có nhãn Bắt đầu / Kết thúc bỏ giờ để nhường chỗ cho tên (giờ có ở tooltip, popup, danh sách ngày) */}
@@ -762,7 +794,7 @@ export default function GoogleCalendarView({
                               setSelectedKey(cell.key);
                               document.getElementById("calendar-day-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
                             }}
-                            className="block rounded px-1.5 text-left text-[11.5px] font-semibold text-[#0f6cbf] hover:underline"
+                            className="block rounded px-1.5 text-left text-[11.5px] font-semibold text-brand hover:underline"
                           >
                             +{more} mục khác
                           </button>
@@ -787,7 +819,7 @@ export default function GoogleCalendarView({
               <button
                 type="button"
                 onClick={() => openCreate(selectedDate)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-brand transition hover:bg-blue-50"
               >
                 <Plus className="h-3.5 w-3.5" /> Thêm<span className="hidden sm:inline"> vào ngày này</span>
               </button>
@@ -822,13 +854,13 @@ export default function GoogleCalendarView({
                         {occurrenceTimeLabel(occ)}
                       </span>
                       <button type="button" onClick={() => openDetail(evt)} className="min-w-0 flex-1 text-left">
-                        <span className={`block truncate text-[13.5px] font-semibold hover:text-[#0f6cbf] ${evt.isCompleted ? "text-slate-400 line-through" : "text-slate-800"}`}>
+                        <span className={`block truncate text-[13.5px] font-semibold hover:text-brand ${evt.isCompleted ? "text-slate-400 line-through" : "text-slate-800"}`}>
                           {displayTitle(evt)}
                         </span>
                         <span className="flex items-center gap-2 truncate text-[12px] text-slate-500">
                           {meta.label}
-                          {evt.course && <span>· {evt.course.courseCode}</span>}
-                          {!evt.course && evt.tagCourse && <span>· {evt.tagCourse.courseCode}</span>}
+                          {evt.course && <span>· {evt.course.courseCode ?? evt.course.name}</span>}
+                          {!evt.course && evt.tagCourse && <span>· {evt.tagCourse.courseCode ?? evt.tagCourse.name}</span>}
                           {evt.location && (
                             <span className="inline-flex items-center gap-0.5 truncate">
                               · <MapPin className="h-3 w-3" /> {evt.location}
@@ -836,6 +868,7 @@ export default function GoogleCalendarView({
                           )}
                           {part === "start" && <span>· kết thúc {fmtDayLong(eventSpan(evt).end)}</span>}
                           {part === "end" && <span>· bắt đầu {fmtDayLong(eventSpan(evt).start)}</span>}
+                          {part === "middle" && <span>· đến {fmtDayLong(eventSpan(evt).end)}</span>}
                         </span>
                       </button>
                       {status && (
@@ -846,7 +879,7 @@ export default function GoogleCalendarView({
                       {href && (
                         <Link
                           href={href}
-                          className="shrink-0 rounded-lg border border-[#0f6cbf] px-3 py-1 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                          className="shrink-0 rounded-lg border border-brand px-3 py-1 text-[12.5px] font-semibold text-brand transition hover:bg-blue-50"
                         >
                           {goLabel(evt)}
                         </Link>

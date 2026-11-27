@@ -1,7 +1,19 @@
 import type { TeacherClass } from './teacher';
 import type { StudentClass, StudentClassStatus } from './student';
 
+/**
+ * Trạng thái khóa học (CS-21): ACTIVE = đang diễn ra; CLOSED = đã kết thúc (không tạo hoạt động mới, không nhận
+ * học viên; học viên cũ vẫn xem lại, giáo viên vẫn chấm và sửa); ARCHIVED = lưu trữ, chỉ đọc.
+ * Việc nhận học viên mới bằng mã là cờ riêng `joinEnabled`.
+ */
 export type BackendCourseStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
+
+/** Nhãn trạng thái khóa học dùng chung cho mọi màn hình */
+export const COURSE_STATUS_LABEL: Record<BackendCourseStatus, string> = {
+  ACTIVE: 'Đang diễn ra',
+  CLOSED: 'Đã kết thúc',
+  ARCHIVED: 'Đã lưu trữ',
+};
 
 export interface CourseDto {
   startDate?: string | null;
@@ -9,10 +21,13 @@ export interface CourseDto {
   weekCount?: number | null;
   id: string;
   ownerId: string;
+  /** Chỉ máy chủ trả cho giáo viên / admin — với học viên trường này không có (CS-22); giữ kiểu string cho mã cũ */
   courseCode: string;
   name: string;
   description?: string | null;
   status: BackendCourseStatus;
+  /** Nhận học viên mới bằng mã khóa học (CS-21) */
+  joinEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
   _count?: {
@@ -37,6 +52,7 @@ export interface CreateCoursePayload {
 export interface UpdateCoursePayload {
   name?: string;
   description?: string;
+  joinEnabled?: boolean;
 }
 
 export interface UpdateCourseStatusPayload {
@@ -97,8 +113,9 @@ export function mapCourseDtoToTeacherClass(dto: CourseDto): TeacherClass {
 
   return {
     id: dto.id,
-    code: dto.courseCode,
+    code: dto.courseCode ?? '',
     name: dto.name,
+    joinEnabled: dto.joinEnabled ?? true,
     studentCount: dto._count?.enrollments ?? 0,
     courseCount: dto._count?.modules ?? 0,
     assignmentCount: dto._count?.assignments ?? 0,
@@ -125,12 +142,12 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
   const coverGradient = gradients[hash % gradients.length];
   const coverEmoji = emojis[hash % emojis.length];
 
-  // CLOSED chỉ ngừng nhận học viên mới, vẫn học bình thường — chỉ ARCHIVED mới là "đã kết thúc"
-  const status: StudentClassStatus = dto.status === 'ARCHIVED' ? 'finished' : 'studying';
+  // CS-21: CLOSED = đã kết thúc (như ARCHIVED, học viên chỉ xem lại); ACTIVE = đang học
+  const status: StudentClassStatus = dto.status === 'ACTIVE' ? 'studying' : 'finished';
 
   return {
     id: dto.id,
-    code: dto.courseCode,
+    code: '',
     name: dto.name,
     teacher: dto.owner?.fullName || 'Giáo viên',
     status,
@@ -143,7 +160,7 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
     lessonsTotal: dto._count?.modules ?? 0,
     currentScore: null,
     assignmentNote: dto._count?.assignments ? `${dto._count.assignments} bài tập` : undefined,
-    quizNote: dto._count?.quizzes ? `${dto._count.quizzes} bài kiểm tra` : undefined,
+    quizNote: dto._count?.quizzes ? `${dto._count.quizzes} đề kiểm tra` : undefined,
   };
 }
 

@@ -279,7 +279,8 @@ export default function NotificationCenter({
               <span className="ml-1 flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-3 pr-1 text-[12.5px] font-semibold text-slate-700">
                 <GraduationCap className="h-3.5 w-3.5 text-slate-500" />
                 <span className="max-w-[200px] truncate" title={selectedCourse.name}>
-                  {selectedCourse.courseCode} · {selectedCourse.name}
+                  {selectedCourse.courseCode ? `${selectedCourse.courseCode} · ` : ""}
+                  {selectedCourse.name}
                 </span>
                 <button
                   type="button"
@@ -299,7 +300,7 @@ export default function NotificationCenter({
                 type="button"
                 onClick={() => setFilter({ type: null })}
                 className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium ring-1 transition ${
-                  filters.type === null ? "bg-blue-600 text-white ring-blue-600 shadow-sm shadow-blue-600/20" : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
+                  filters.type === null ? "bg-brand text-white ring-blue-600 shadow-sm shadow-blue-600/20" : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
                 }`}
               >
                 Mọi loại
@@ -314,7 +315,7 @@ export default function NotificationCenter({
                     type="button"
                     onClick={() => setFilter({ type: active ? null : type })}
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium ring-1 transition ${
-                      active ? "bg-blue-600 text-white ring-blue-600 shadow-sm shadow-blue-600/20" : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
+                      active ? "bg-brand text-white ring-blue-600 shadow-sm shadow-blue-600/20" : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
                     }`}
                   >
                     <meta.Icon className={`h-3.5 w-3.5 ${active ? "text-white" : "text-slate-400"}`} />
@@ -473,9 +474,9 @@ export default function NotificationCenter({
                     >
                       <span
                         className="block h-9 w-[88px] shrink-0 truncate rounded-lg bg-blue-50 px-1.5 text-center text-[11px] font-bold leading-9 tracking-tight text-blue-700"
-                        title={c.course.courseCode}
+                        title={c.course.courseCode ?? c.course.name}
                       >
-                        {c.course.courseCode}
+                        {c.course.courseCode ?? c.course.name}
                       </span>
                       <span className="min-w-0 flex-1">
                         <b className="block truncate text-[13px] text-slate-800">{c.course.name}</b>
@@ -484,7 +485,7 @@ export default function NotificationCenter({
                           {c.latestAt ? formatRelativeTime(c.latestAt, now) : `${c.count} thông báo`}
                         </span>
                       </span>
-                      {c.unreadCount > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-blue-600" aria-hidden />}
+                      {c.unreadCount > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-hidden />}
                     </button>
                   </li>
                 );

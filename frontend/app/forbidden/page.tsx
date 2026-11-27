@@ -4,7 +4,7 @@ import AccessDenied from '../components/common/AccessDenied';
 
 export default function ForbiddenPage() {
   return (
-    <div className="h-screen flex flex-col bg-white text-slate-900 selection:bg-blue-600 selection:text-white overflow-hidden">
+    <div className="h-screen flex flex-col bg-white text-slate-900 selection:bg-brand selection:text-white overflow-hidden">
       {/* Header cố định nền trắng chuẩn nhận diện thương hiệu */}
       <Navbar forceSolid={true} />
 

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronDown,
   ChevronRight,
@@ -30,6 +30,10 @@ import {
   Mail,
   UserX,
   X,
+  ArrowUp,
+  ArrowDown,
+  LogOut,
+  KeyRound,
 } from "lucide-react";
 import type { LessonDto, ModuleDto, ResourceDto } from "@/lib/types/learning-content";
 import type { CourseMembersResponse, CourseMemberDto } from "@/lib/types/course";
@@ -39,6 +43,7 @@ import {
   createModule,
   updateModule,
   deleteModule,
+  setContentVisibility,
   reorderModules,
   updateLesson,
   deleteLesson,
@@ -46,7 +51,16 @@ import {
   toggleLessonProgress,
 } from "@/lib/api/learning-content-api";
 import { triggerResourceDownload } from "@/lib/api/resource-api";
-import { updateCourseStatus, fetchCourseMembers, removeCourseMember, restoreCourseMember } from "@/lib/api/course-api";
+import {
+  updateCourseStatus,
+  fetchCourseMembers,
+  removeCourseMember,
+  restoreCourseMember,
+  leaveCourse,
+  regenerateCourseCode,
+} from "@/lib/api/course-api";
+import AccessDenied from "@/app/components/common/AccessDenied";
+import { formatDate as formatDateShared } from "@/lib/format-date";
 import {
   fetchCourseAssignments,
   publishAssignment,
@@ -61,6 +75,7 @@ import {
   deleteQuiz,
   updateQuiz,
   formatQuizApiError,
+  isAnswersExposedError,
 } from "@/lib/api/quiz-api";
 import DocumentPreview from "@/components/resource/DocumentPreview";
 import RichContent from "@/components/content/RichContent";
@@ -99,57 +114,54 @@ const SUBMISSION_BADGE: Record<SubmissionStateTone, string> = {
   info: "border-sky-200 bg-sky-50 text-sky-700",
 };
 
+/** CS-21: CLOSED = "Đã kết thúc" (không còn là "Ngừng nhận học viên" — việc đó là cờ joinEnabled riêng) */
 const COURSE_STATUS: Record<string, { caption: string; label: string; tone: HeroStatusTone }> = {
-  ACTIVE: { caption: "Trạng thái khóa học", label: "Đang mở", tone: "emerald" },
-  CLOSED: { caption: "Trạng thái khóa học", label: "Ngừng nhận học viên", tone: "amber" },
+  ACTIVE: { caption: "Trạng thái khóa học", label: "Đang diễn ra", tone: "emerald" },
+  CLOSED: { caption: "Trạng thái khóa học", label: "Đã kết thúc", tone: "amber" },
   ARCHIVED: { caption: "Trạng thái khóa học", label: "Đã lưu trữ", tone: "slate" },
 };
 
-function formatDate(dateStr?: string | null) {
-  if (!dateStr) return "Chưa cập nhật";
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString("vi-VN", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  } catch {
-    return dateStr;
-  }
-}
+const formatDate = (dateStr?: string | null) => formatDateShared(dateStr, "Chưa cập nhật");
+
+const COURSE_TABS = ["course", "members", "grades", "competency", "learning-analysis"] as const;
+const isCourseTab = (value: string | null): value is CourseTab =>
+  !!value && (COURSE_TABS as readonly string[]).includes(value);
 
 interface CourseDetailViewProps {
   courseId: string;
   role: "TEACHER" | "STUDENT";
   backHref: string;
-  /** Tab mở sẵn (vd. từ link "Sửa trong Sổ điểm" → ?tab=grades) */
-  initialTab?: CourseTab;
 }
 
 type CourseTab = "course" | "members" | "grades" | "competency" | "learning-analysis";
 
-export default function CourseDetailView({ courseId, role, backHref, initialTab = "course" }: CourseDetailViewProps) {
+export default function CourseDetailView({ courseId, role, backHref }: CourseDetailViewProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const confirm = useConfirm();
-  const { course, setCourse, loading, error: loadError, reload: reloadData } = useCourseContent(courseId);
+  const { course, setCourse, loading, error: loadError, forbidden, reload: reloadData } = useCourseContent(courseId);
   const coursePath = coursePathOf(role, courseId);
-  const [activeTab, setActiveTab] = useState<CourseTab>(initialTab);
-  // Đang ở trang khóa học mà URL có ?tab mới (vd. bấm thông báo điểm) → mở tab đó.
-  // Trang cha xóa ?tab khỏi URL sau khi áp dụng (initialTab về "course"); lúc đó giữ nguyên tab đang xem,
-  // để lần bấm thông báo kế tiếp (?tab=grades lại) vẫn được nhận là thay đổi.
-  const [prevInitialTab, setPrevInitialTab] = useState<CourseTab>(initialTab);
-  if (initialTab !== prevInitialTab) {
-    setPrevInitialTab(initialTab);
-    if (initialTab !== "course") setActiveTab(initialTab);
-  }
+  // CS-53: `?tab=` trên địa chỉ trang là nguồn DUY NHẤT của tab đang mở — tải lại trang / gửi liên kết sổ điểm giữ
+  // đúng tab. Đổi tab chỉ thay ?tab, giữ nguyên các tham số khác (?announcement=, ?q=…).
+  const tabParam = searchParams.get("tab");
+  const activeTab: CourseTab = isCourseTab(tabParam) ? tabParam : "course";
+  const setActiveTab = useCallback(
+    (tab: CourseTab) => {
+      const params = new URLSearchParams(window.location.search);
+      if (tab === "course") params.delete("tab");
+      else params.set("tab", tab);
+      const qs = params.toString();
+      router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
+    },
+    [router, pathname],
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [activeNavId, setActiveNavId] = useState<string>("");
   // Mốc thời gian lúc mở trang để so với hạn nộp bài tập (không gọi Date.now() trong lúc render)
   const [openedAt] = useState(() => Date.now());
 
-  // Trạng thái mở rộng Accordion từng Topic (mặc định mở)
+  // Trạng thái mở rộng Accordion từng chủ đề (mặc định mở)
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
 
   const currentUser = useCurrentUser(role);
@@ -164,7 +176,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   const editMode = editModeSetting && !isReadOnly;
   const [restoring, setRestoring] = useState(false);
 
-  // Modal Topic
+  // Modal chủ đề
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
   const [editingModule, setEditingModule] = useState<ModuleDto | null>(null);
   const [moduleTitleInput, setModuleTitleInput] = useState("");
@@ -282,13 +294,16 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   }, [activeTab, courseId, members, membersError]);
 
   // Danh sách bài tập trong khóa học
+  // CS-29: lỗi tải bài tập / đề kiểm tra không bị nuốt — hiện thông báo kèm nút thử lại thay vì "không có bài tập"
   const [assignments, setAssignments] = useState<AssignmentDto[]>([]);
+  const [assignmentsError, setAssignmentsError] = useState("");
   const refreshAssignments = useCallback(async () => {
     try {
       const data = await fetchCourseAssignments(courseId);
       setAssignments(data);
-    } catch {
-      // Bỏ qua lỗi tải bài tập phụ
+      setAssignmentsError("");
+    } catch (err) {
+      setAssignmentsError((err as Error)?.message || "Không tải được danh sách bài tập");
     }
   }, [courseId]);
 
@@ -298,7 +313,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       .then((data) => {
         if (active) setAssignments(data);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setAssignmentsError((err as Error)?.message || "Không tải được danh sách bài tập");
+      });
     return () => {
       active = false;
     };
@@ -306,12 +323,14 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
 
   // Danh sách đề kiểm tra trong khóa học
   const [quizzes, setQuizzes] = useState<QuizDto[]>([]);
+  const [quizzesError, setQuizzesError] = useState("");
   const refreshQuizzes = useCallback(async () => {
     try {
       const data = await fetchCourseQuizzes(courseId);
       setQuizzes(data);
-    } catch {
-      // Bỏ qua lỗi tải đề kiểm tra phụ
+      setQuizzesError("");
+    } catch (err) {
+      setQuizzesError((err as Error)?.message || "Không tải được danh sách đề kiểm tra");
     }
   }, [courseId]);
 
@@ -321,7 +340,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       .then((data) => {
         if (active) setQuizzes(data);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setQuizzesError((err as Error)?.message || "Không tải được danh sách đề kiểm tra");
+      });
     return () => {
       active = false;
     };
@@ -349,15 +370,10 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         ...assignments
           .filter((a) => a.moduleId === m.id)
           .map((assignment) => ({ kind: "assignment" as const, id: assignment.id, order: assignment.orderIndex, assignment })),
-        // Quiz không có orderIndex: xếp sau bài học/bài tập, trong nhóm quiz theo createdAt tăng dần
+        // CS-25: đề kiểm tra dùng chung dãy orderIndex với bài học và bài tập
         ...quizzes
           .filter((quiz) => quiz.moduleId === m.id)
-          .map((quiz) => ({
-            kind: "quiz" as const,
-            id: quiz.id,
-            order: 1_000_000 + (Date.parse(quiz.createdAt) || 0),
-            quiz,
-          })),
+          .map((quiz) => ({ kind: "quiz" as const, id: quiz.id, order: quiz.orderIndex ?? 0, quiz })),
       ];
       return items.sort((a, b) => a.order - b.order || ITEM_KIND_RANK[a.kind] - ITEM_KIND_RANK[b.kind]);
     },
@@ -386,8 +402,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   const openModuleFromReport = (moduleId: string, href: string) => {
     pendingContentModule.current = moduleId;
     setSearchQuery("");
-    setActiveTab("course");
-    window.history.replaceState(null, "", href);
+    router.replace(href, { scroll: false });
   };
 
   useEffect(() => {
@@ -415,6 +430,22 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   }, [course, scrollToModule]);
 
   // ===================== Topic =====================
+  function visibilityAction(kind: "module" | "assignment" | "quiz", item: { id: string; hiddenFromCourse?: boolean }) {
+    return {
+      label: item.hiddenFromCourse ? "Hiện lại trong khóa học" : "Ẩn khỏi danh sách học tập",
+      icon: item.hiddenFromCourse ? Eye : EyeOff,
+      onClick: async () => {
+        try {
+          await setContentVisibility(courseId, kind, item.id, !item.hiddenFromCourse);
+          await Promise.all([reloadData(), refreshAssignments(), refreshQuizzes()]);
+          showToast(item.hiddenFromCourse ? "Đã hiện lại trong khóa học" : "Đã ẩn khỏi danh sách học tập. Điểm và lịch sử vẫn được giữ.");
+        } catch (err) {
+          showToast((err as Error).message || "Không cập nhật được trạng thái hiển thị");
+        }
+      },
+    };
+  }
+
   const handleOpenCreateModule = () => {
     setEditingModule(null);
     setModuleTitleInput("");
@@ -453,8 +484,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       title: "Xóa chủ đề này?",
       message: (
         <>
-          Topic <strong className="text-slate-800">{mod.title}</strong> cùng toàn bộ hoạt động, tài nguyên và tệp
-          đính kèm bên trong sẽ bị xóa vĩnh viễn.
+          Chủ đề <strong className="text-slate-800">{mod.title}</strong> cùng toàn bộ học liệu, hoạt động và tệp
+          đính kèm bên trong sẽ bị xóa vĩnh viễn. Chủ đề đã có bài nộp, lượt làm hoặc điểm của học viên sẽ không xóa được.
         </>
       ),
       confirmText: "Xóa chủ đề",
@@ -599,9 +630,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
   };
 
   /**
-   * Thả một mục vào topic / vị trí mới.
-   * - Cùng topic: đổi thứ tự bài học & bài tập (quiz không có orderIndex nên không đổi chỗ).
-   * - Khác topic: bài học chuyển được bất kỳ lúc nào (xếp cuối topic đích);
+   * Thả một mục vào chủ đề / vị trí mới.
+   * - Cùng chủ đề: đổi thứ tự bài học, bài tập và đề kiểm tra (chung một dãy — CS-25).
+   * - Khác chủ đề: bài học chuyển được bất kỳ lúc nào (xếp cuối chủ đề đích);
    *   bài tập / đề kiểm tra chỉ khi đang DRAFT.
    */
   const handleItemDrop = async (e: React.DragEvent, targetModId: string, dropIndex: number) => {
@@ -682,54 +713,131 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       return;
     }
 
-    // ===== Đổi thứ tự trong cùng topic =====
-    if (movedItem.kind === "quiz") {
-      setDraggedItemInfo(null);
-      showToast("Đề kiểm tra không hỗ trợ đổi thứ tự trong cùng chủ đề — hãy kéo sang chủ đề khác");
-      return;
-    }
+    // ===== Đổi thứ tự trong cùng chủ đề =====
+    setDraggedItemInfo(null);
+    await reorderWithin(sourceMod, draggedItemInfo.index, dropIndex);
+  };
 
-    const items = [...sourceItems];
-    const [moved] = items.splice(draggedItemInfo.index, 1);
-    items.splice(dropIndex, 0, moved);
+  /**
+   * Đổi chỗ một mục trong chủ đề (CS-25): bài học, bài tập và đề kiểm tra chung một dãy thứ tự.
+   * Dùng cho cả kéo thả lẫn nút "Lên / Xuống" (thao tác được bằng bàn phím và cảm ứng — CS-29).
+   */
+  const reorderWithin = async (mod: ModuleDto, from: number, to: number) => {
+    if (!course) return;
+    const items = [...moduleItems(mod)];
+    if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return;
+    const [moved] = items.splice(from, 1);
+    items.splice(to, 0, moved);
     const reordered = items.map((item, i) => ({ ...item, order: i + 1 }));
 
-    // Cập nhật ngay trên giao diện: bài học theo thứ tự mới, bài tập nhận orderIndex mới
+    // Cập nhật ngay trên giao diện: mỗi loại nhận orderIndex mới
     const updatedLessons = reordered
       .filter((i): i is Extract<ModuleItem, { kind: "lesson" }> => i.kind === "lesson")
       .map((i) => ({ ...i.lesson, orderIndex: i.order }));
-    const assignmentOrder = new Map(
-      reordered
-        .filter((i): i is Extract<ModuleItem, { kind: "assignment" }> => i.kind === "assignment")
-        .map((i) => [i.id, i.order]),
-    );
+    const orderOf = (kind: ModuleItem["kind"]) =>
+      new Map(reordered.filter((i) => i.kind === kind).map((i) => [i.id, i.order]));
+    const assignmentOrder = orderOf("assignment");
+    const quizOrder = orderOf("quiz");
     setCourse({
       ...course,
-      modules: course.modules.map((m) => (m.id === targetModId ? { ...m, lessons: updatedLessons } : m)),
+      modules: course.modules.map((m) => (m.id === mod.id ? { ...m, lessons: updatedLessons } : m)),
     });
     setAssignments((prev) => prev.map((a) => (assignmentOrder.has(a.id) ? { ...a, orderIndex: assignmentOrder.get(a.id)! } : a)));
-    setDraggedItemInfo(null);
+    setQuizzes((prev) => prev.map((q) => (quizOrder.has(q.id) ? { ...q, orderIndex: quizOrder.get(q.id)! } : q)));
 
     try {
       await reorderModuleItems(
-        targetModId,
-        reordered
-          .filter((i): i is Exclude<ModuleItem, { kind: "quiz" }> => i.kind !== "quiz")
-          .map((i) => ({ type: i.kind === "lesson" ? ("LESSON" as const) : ("ASSIGNMENT" as const), id: i.id })),
+        mod.id,
+        reordered.map((i) => ({
+          type: i.kind === "lesson" ? ("LESSON" as const) : i.kind === "assignment" ? ("ASSIGNMENT" as const) : ("QUIZ" as const),
+          id: i.id,
+        })),
       );
       showToast("Đã cập nhật thứ tự");
+    } catch (err) {
+      showToast((err as Error)?.message || "Không lưu được thứ tự");
+      await Promise.all([reloadData(), refreshAssignments(), refreshQuizzes()]);
+    }
+  };
+
+  /** Nút Lên / Xuống trong menu ⋮ của từng mục — thay thế kéo thả cho bàn phím / màn hình cảm ứng */
+  const moveMenuItems = (m: ModuleDto, idx: number) => {
+    const count = moduleItems(m).length;
+    return [
+      { label: "Chuyển lên trên", icon: ArrowUp, onClick: () => void reorderWithin(m, idx, idx - 1), hidden: idx === 0 || isSearching },
+      { label: "Chuyển xuống dưới", icon: ArrowDown, onClick: () => void reorderWithin(m, idx, idx + 1), hidden: idx >= count - 1 || isSearching },
+    ];
+  };
+
+  /** Đổi chỗ chủ đề bằng nút (bàn phím / cảm ứng); chủ đề mặc định luôn đứng đầu */
+  const moveModule = async (index: number, delta: number) => {
+    if (!course?.modules) return;
+    const target = index + delta;
+    const updated = [...course.modules];
+    if (target < 0 || target >= updated.length || updated[target].isDefault || updated[index].isDefault) return;
+    const [moved] = updated.splice(index, 1);
+    updated.splice(target, 0, moved);
+    setCourse({ ...course, modules: updated });
+    try {
+      await reorderModules(courseId, updated.map((m) => m.id));
+      showToast("Đã cập nhật thứ tự chủ đề");
     } catch {
-      showToast("Không lưu được thứ tự");
+      showToast("Không lưu được thứ tự chủ đề");
       await reloadData();
+    }
+  };
+
+  const handleLeaveCourse = async () => {
+    const ok = await confirm({
+      tone: "danger",
+      icon: LogOut,
+      title: "Rời khóa học?",
+      message: (
+        <>
+          Bạn sẽ không xem được <strong className="text-slate-800">{course?.name}</strong> nữa. Bài nộp và điểm số vẫn
+          được giữ lại; bạn có thể tham gia lại bằng mã khóa học nếu khóa còn nhận học viên.
+        </>
+      ),
+      confirmText: "Rời khóa học",
+    });
+    if (!ok) return;
+    try {
+      await leaveCourse(courseId);
+      router.push(backHref);
+    } catch (err) {
+      showToast((err as Error)?.message || "Không rời được khóa học");
+    }
+  };
+
+  const handleRegenerateCode = async () => {
+    const ok = await confirm({
+      tone: "warning",
+      icon: KeyRound,
+      title: "Đổi mã khóa học?",
+      message: <>Mã hiện tại sẽ hết hiệu lực ngay. Học viên đang học không bị ảnh hưởng; người chưa tham gia cần mã mới.</>,
+      confirmText: "Đổi mã",
+    });
+    if (!ok) return;
+    try {
+      const updated = await regenerateCourseCode(courseId);
+      setCourse((prev) => (prev ? { ...prev, courseCode: updated.courseCode } : prev));
+      showToast(`Mã khóa học mới: ${updated.courseCode}`);
+    } catch (err) {
+      showToast((err as Error)?.message || "Không đổi được mã khóa học");
     }
   };
 
   // ===================== Thống kê & tìm kiếm =====================
   const totalLessons = course?.modules?.reduce((acc, m) => acc + (m.lessons?.length || 0), 0) || 0;
-  // Tiến độ chỉ tính mục có thể hoàn thành — bỏ "Văn bản và phương tiện" (khớp với backend)
+  // CS-26: tiến độ tính cả bài tập đã nộp và đề đã làm — số liệu do máy chủ tính (bỏ "Văn bản và phương tiện").
+  // Bài học vừa tick ở giao diện được cộng ngay trong lúc chờ tải lại.
   const trackableLessons = course?.modules?.flatMap((m) => m.lessons.filter((l) => l.type !== "LABEL")) ?? [];
-  const trackableCount = trackableLessons.length;
-  const completedCount = trackableLessons.filter((l) => l.isCompleted).length;
+  const lessonDoneNow = trackableLessons.filter((l) => l.isCompleted).length;
+  const trackableCount = course?.totalItems ?? trackableLessons.length;
+  const completedCount = Math.min(
+    trackableCount,
+    (course?.completedItems ?? 0) - (course?.completedLessons ?? 0) + lessonDoneNow,
+  );
   const progressPercent = trackableCount > 0 ? Math.round((completedCount / trackableCount) * 100) : 0;
 
   const query = searchQuery.toLowerCase().trim();
@@ -761,11 +869,22 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     );
   }
 
+  if (!course && forbidden) {
+    // CS-51: 403 (chưa tham gia / đã bị gỡ…) → khối "Không có quyền" tại chỗ kèm thông báo của máy chủ
+    return (
+      <CourseShell course={null} role={role} backHref={backHref}>
+        <div className="mx-auto max-w-3xl p-6">
+          <AccessDenied variant="inline" message={loadError || undefined} backHref={backHref} backLabel="Về danh sách khóa học" />
+        </div>
+      </CourseShell>
+    );
+  }
+
   if (!course) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f0f2f5] p-6 text-center">
         <p className="font-semibold text-slate-800">{loadError || "Không tìm thấy khóa học"}</p>
-        <Link href={backHref} className="text-sm font-semibold text-[#0f6cbf] hover:underline">
+        <Link href={backHref} className="text-sm font-semibold text-brand hover:underline">
           ← Quay lại danh sách
         </Link>
       </div>
@@ -813,14 +932,14 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <Icon className="h-5 w-5" />
             </div>
             <div className={`min-w-0 flex-1 ${hidden ? "opacity-70" : ""}`}>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{meta.label}</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">{meta.label}</p>
               <Link
                 href={viewHref}
-                className="text-[15px] font-semibold leading-snug text-[#0f6cbf] hover:underline"
+                className="text-[15px] font-semibold leading-snug text-brand hover:underline"
               >
                 {lesson.title}
               </Link>
-              {fileInfo && <span className="ml-2 text-[12px] text-slate-400">{fileInfo}</span>}
+              {fileInfo && <span className="ml-2 text-[12px] text-slate-600">{fileInfo}</span>}
               {lesson.type === "URL" && lesson.externalUrl && (
                 <a
                   href={lesson.externalUrl}
@@ -842,11 +961,11 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                       <FileText className="h-4 w-4 shrink-0 text-sky-600" />
                       <button
                         onClick={() => setPreviewResource(r)}
-                        className="min-w-0 flex-1 truncate text-left text-[#0f6cbf] hover:underline"
+                        className="min-w-0 flex-1 truncate text-left text-brand hover:underline"
                       >
                         {r.fileName}
                       </button>
-                      <span className="text-[11.5px] text-slate-400">{formatFileSize(r.fileSizeBytes)}</span>
+                      <span className="text-[11.5px] text-slate-600">{formatFileSize(r.fileSizeBytes)}</span>
                       <button
                         onClick={() => triggerResourceDownload(r.id, r.fileName).catch(() => showToast("Không tải được tệp"))}
                         aria-label={`Tải ${r.fileName}`}
@@ -913,6 +1032,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                       icon: hidden ? Eye : EyeOff,
                       onClick: () => handleTogglePublish(lesson),
                     },
+                    ...moveMenuItems(m, lIdx),
                     { label: "Xóa", icon: Trash2, danger: true, onClick: () => handleDeleteLesson(lesson) },
                   ]}
                 />
@@ -954,8 +1074,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         </div>
         <div className={`min-w-0 flex-1 ${hidden ? "opacity-70" : ""}`}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-pink-600">Bài tập</p>
-          <Link href={viewHref} className="text-[15px] font-semibold leading-snug text-[#0f6cbf] hover:underline">
+          <Link href={viewHref} className="text-[15px] font-semibold leading-snug text-brand hover:underline">
             {assignment.title}
+            {assignment.hiddenFromCourse && <span className="ml-2 text-xs text-slate-600">(đã ẩn khỏi danh sách)</span>}
           </Link>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
             <span className={isPastDue && assignment.status === "PUBLISHED" ? "text-red-600" : ""}>
@@ -1008,6 +1129,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                       icon: Eye,
                       onClick: () => router.push(viewHref),
                     },
+                    ...moveMenuItems(m, idx),
+                    ...(assignment.status === "CLOSED" ? [visibilityAction("assignment", assignment)] : []),
                     ...(assignment.status !== "CLOSED"
                       ? [
                           {
@@ -1074,7 +1197,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
     );
   };
 
-  /** Một dòng đề kiểm tra trong topic — có thể kéo sang topic khác khi còn nháp */
+  /** Một dòng đề kiểm tra trong chủ đề — đổi thứ tự như bài học; kéo sang chủ đề khác khi còn nháp */
   const renderQuiz = (m: ModuleDto, quiz: QuizDto, idx: number) => {
     const hidden = quiz.status === "DRAFT";
     const canDrag = role === "TEACHER" && editMode && !isSearching;
@@ -1105,7 +1228,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         className={`group flex items-start gap-3 rounded-lg px-4 py-3.5 transition hover:bg-slate-50/80 ${hidden ? "bg-slate-50/60" : ""}`}
       >
         {canDrag && (
-          <span title="Kéo thả để chuyển chủ đề" className="mt-2 cursor-grab text-slate-300 hover:text-slate-600">
+          <span title="Kéo thả để đổi thứ tự" className="mt-2 cursor-grab text-slate-300 hover:text-slate-600">
             <GripVertical className="h-4 w-4" />
           </span>
         )}
@@ -1114,8 +1237,9 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         </div>
         <div className={`min-w-0 flex-1 ${hidden ? "opacity-70" : ""}`}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-600">Đề kiểm tra</p>
-          <Link href={viewHref} className="text-[15px] font-semibold leading-snug text-[#0f6cbf] hover:underline">
+          <Link href={viewHref} className="text-[15px] font-semibold leading-snug text-brand hover:underline">
             {quiz.title}
+            {quiz.hiddenFromCourse && <span className="ml-2 text-xs text-slate-600">(đã ẩn khỏi danh sách)</span>}
           </Link>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
             <span className={isPastDue && quiz.status === "PUBLISHED" ? "text-red-600" : ""}>
@@ -1174,6 +1298,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                       icon: Eye,
                       onClick: () => router.push(viewHref),
                     },
+                    ...moveMenuItems(m, idx),
+                    ...(quiz.status === "CLOSED" ? [visibilityAction("quiz", quiz)] : []),
                     ...(quiz.status !== "CLOSED"
                       ? [
                           {
@@ -1276,7 +1402,21 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                               });
                               if (!ok) return;
                               try {
-                                await reopenQuiz(courseId, quiz.id);
+                                try {
+                                  await reopenQuiz(courseId, quiz.id);
+                                } catch (err) {
+                                  // CS-12: học viên đã xem đáp án → xác nhận rồi mở lại kèm acknowledge
+                                  if (!isAnswersExposedError(err)) throw err;
+                                  const ack = await confirm({
+                tone: "warning",
+                title: "Học viên đã xem đáp án",
+                message: "Đã có học viên xem đáp án của đề này. Mở lại đề có thể cho họ làm lại khi đã biết đáp án. Vẫn tiếp tục?",
+                confirmText: "Vẫn tiếp tục",
+                cancelText: "Hủy",
+              });
+                                  if (!ack) return;
+                                  await reopenQuiz(courseId, quiz.id, true);
+                                }
                                 showToast("Đã mở lại đề kiểm tra");
                                 void refreshQuizzes();
                               } catch (err) {
@@ -1307,7 +1447,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       searchPlaceholder="Tìm kiếm chủ đề, hoạt động trong khóa..."
       activeModuleId={activeNavId || course.modules[0]?.id}
       onModuleClick={scrollToModule}
-      onAddTopic={role === "TEACHER" && !isReadOnly ? handleOpenCreateModule : undefined}
+      onAddTopic={role === "TEACHER" && !isReadOnly && course.status !== "CLOSED" ? handleOpenCreateModule : undefined}
       actionRight={
         <div className="flex items-center gap-2">
           {role === "TEACHER" && !isReadOnly && (
@@ -1329,7 +1469,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <span className="hidden select-none sm:inline">{editMode ? "Đang bật chỉnh sửa" : "Bật chỉnh sửa"}</span>
               <span
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                  editMode ? "bg-blue-600" : "bg-slate-300 group-hover:bg-slate-400/80"
+                  editMode ? "bg-brand" : "bg-slate-300 group-hover:bg-slate-400/80"
                 }`}
               >
                 <span
@@ -1363,7 +1503,11 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
         <CourseHero
           eyebrow={{
             primary: course.owner?.fullName || "KHÓA HỌC",
-            secondary: `Mã khóa học: ${course.courseCode}`,
+            // CS-22: mã khóa học chỉ giáo viên thấy (máy chủ cũng không trả mã cho học viên)
+            secondary:
+              role === "TEACHER" && course.courseCode
+                ? `Mã khóa học: ${course.courseCode}${course.joinEnabled === false ? " (tạm ngừng nhận học viên)" : ""}`
+                : undefined,
             secondaryMono: true,
           }}
           title={course.name}
@@ -1371,13 +1515,51 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
             { dot: "sky", label: `${course.modules.length} chủ đề` },
             { dot: "amber", label: `${totalLessons} hoạt động & tài nguyên` },
             ...(role === "STUDENT"
-              ? [{ icon: Check, highlight: true, label: `Đã hoàn thành ${completedCount}/${trackableCount} (${progressPercent}%)` }]
+              ? [{ icon: Check, highlight: true, label: `Đã hoàn thành ${completedCount}/${trackableCount} mục (${progressPercent}%)` }]
               : []),
           ]}
           brandTag="Khóa học"
           status={COURSE_STATUS[course.status]}
         />
         {isCourseOwner && <TeachingPlanLink courseId={courseId} />}
+        {(isCourseOwner && course.status === "ACTIVE") || (role === "STUDENT" && !isArchived) ? (
+          <div className="mt-2 flex flex-wrap justify-end gap-2">
+            {isCourseOwner && course.status === "ACTIVE" && (
+              <button
+                onClick={handleRegenerateCode}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <KeyRound className="h-4 w-4" /> Đổi mã khóa học
+              </button>
+            )}
+            {role === "STUDENT" && !isArchived && (
+              <button
+                onClick={handleLeaveCourse}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+              >
+                <LogOut className="h-4 w-4" /> Rời khóa học
+              </button>
+            )}
+          </div>
+        ) : null}
+        {course.status === "CLOSED" && (
+          <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-slate-700">
+            <Archive className="h-5 w-5 shrink-0 text-amber-600" />
+            <span>
+              {role === "TEACHER" ? (
+                <>
+                  <strong className="text-slate-900">Khóa học đã kết thúc.</strong> Không tạo được chủ đề, học liệu hay
+                  hoạt động mới và không nhận học viên mới; bạn vẫn chấm bài, sửa điểm và chỉnh sửa nội dung đã có.
+                </>
+              ) : (
+                <>
+                  <strong className="text-slate-900">Khóa học đã kết thúc.</strong> Bạn vẫn xem lại được nội dung, bài làm
+                  và điểm số của mình.
+                </>
+              )}
+            </span>
+          </div>
+        )}
 
         {isAdminViewer && !isArchived && (
           <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-[13.5px] text-slate-700">
@@ -1410,7 +1592,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <button
                 onClick={handleRestoreCourse}
                 disabled={restoring}
-                className="flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
               >
                 <RotateCcw className={`h-4 w-4 ${restoring ? "animate-spin" : ""}`} /> Khôi phục khóa học
               </button>
@@ -1425,7 +1607,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               onClick={() => setActiveTab("course")}
               className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-bold transition sm:px-4 ${
                 activeTab === "course"
-                  ? "border-[#0f6cbf] text-[#0f6cbf]"
+                  ? "border-brand text-brand"
                   : "border-transparent text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -1435,7 +1617,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               onClick={() => setActiveTab("members")}
               className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "members"
-                  ? "border-[#0f6cbf] text-[#0f6cbf]"
+                  ? "border-brand text-brand"
                   : "border-transparent text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -1445,7 +1627,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               onClick={() => setActiveTab("grades")}
               className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "grades"
-                  ? "border-[#0f6cbf] text-[#0f6cbf]"
+                  ? "border-brand text-brand"
                   : "border-transparent text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -1456,7 +1638,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 onClick={() => setActiveTab("learning-analysis")}
                 className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                   activeTab === "learning-analysis"
-                    ? "border-[#0f6cbf] text-[#0f6cbf]"
+                    ? "border-brand text-brand"
                     : "border-transparent text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -1467,7 +1649,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               onClick={() => setActiveTab("competency")}
               className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[14px] font-semibold transition sm:px-4 ${
                 activeTab === "competency"
-                  ? "border-[#0f6cbf] text-[#0f6cbf]"
+                  ? "border-brand text-brand"
                   : "border-transparent text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -1478,7 +1660,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
       </div>
 
       {/* =========================================================================
-          5. NỘI DUNG CHÍNH — các Topic (section) và hoạt động / tài nguyên
+          5. NỘI DUNG CHÍNH — các chủ đề (section) và hoạt động / tài nguyên
       ========================================================================= */}
       <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         {activeTab === "course" ? (
@@ -1494,26 +1676,44 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               <div className="flex items-center gap-2">
                 {editMode && role === "TEACHER" && (
                   <span className="hidden rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 sm:inline-block">
-                    💡 Kéo-thả để đổi thứ tự chủ đề và hoạt động
+                    💡 Kéo-thả (hoặc menu ⋮ → Chuyển lên / xuống) để đổi thứ tự chủ đề và hoạt động
                   </span>
                 )}
               </div>
 
               <div className="ml-auto flex items-center gap-3">
-                {role === "TEACHER" && editMode && (
+                {/* CS-21: khóa đã kết thúc không tạo chủ đề / hoạt động mới */}
+                {role === "TEACHER" && editMode && course.status !== "CLOSED" && (
                   <button
                     onClick={handleOpenCreateModule}
-                    className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f6cbf] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-[#0c599e]"
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-brand-hover"
                   >
                     <Plus className="h-4 w-4" /> Thêm chủ đề
                   </button>
                 )}
-                <button onClick={toggleAllModules} className="whitespace-nowrap text-[13px] font-medium text-[#0f6cbf] hover:underline">
+                <button onClick={toggleAllModules} className="whitespace-nowrap text-[13px] font-medium text-brand hover:underline">
                   {allExpanded ? "Thu gọn toàn bộ" : "Mở rộng toàn bộ"}
                 </button>
               </div>
             </div>
 
+            {(assignmentsError || quizzesError) && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13.5px] text-rose-800">
+                <span>
+                  {assignmentsError && <>Không tải được bài tập: {assignmentsError}. </>}
+                  {quizzesError && <>Không tải được đề kiểm tra: {quizzesError}.</>}
+                </span>
+                <button
+                  onClick={() => {
+                    if (assignmentsError) void refreshAssignments();
+                    if (quizzesError) void refreshQuizzes();
+                  }}
+                  className="rounded-lg bg-white px-3 py-1.5 text-[13px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+                >
+                  Thử lại
+                </button>
+              </div>
+            )}
             <div className="space-y-4">
               {filteredModules.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
@@ -1548,32 +1748,48 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                         <button
                           onClick={() => toggleModuleAccordion(m.id)}
                           aria-label={expanded ? "Thu gọn chủ đề" : "Mở rộng chủ đề"}
-                          className="mt-0.5 text-[#0f6cbf] hover:text-[#0b4e8a]"
+                          className="mt-0.5 text-brand hover:text-[#0b4e8a]"
                         >
                           {expanded ? <ChevronDown className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
                         </button>
                         <button
                           onClick={() => toggleModuleAccordion(m.id)}
-                          className="flex-1 text-left text-[16px] font-bold leading-snug text-slate-900 transition hover:text-[#0f6cbf]"
+                          className="flex-1 text-left text-[16px] font-bold leading-snug text-slate-900 transition hover:text-brand"
                         >
                           {m.title}
+                          {m.hiddenFromCourse && <span className="ml-2 text-xs text-slate-600">(đã ẩn khỏi danh sách)</span>}
                         </button>
                       </div>
 
                       {role === "TEACHER" && editMode && (
                         <div className="flex items-center gap-1">
+                          {course.status !== "CLOSED" && (
                           <Link
                             href={`/teacher/content/courses/${courseId}/lessons/new?section=${m.id}`}
-                            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
                           >
                             <Plus className="h-4 w-4" />
                             <span className="hidden sm:inline">Thêm hoạt động hoặc tài nguyên</span>
                           </Link>
+                          )}
                           {!m.isDefault && (
                             <KebabMenu
                               label="Thao tác với chủ đề"
                               items={[
                                 { label: "Đổi tên chủ đề", icon: Pencil, onClick: () => handleOpenEditModule(m) },
+                                visibilityAction("module", m),
+                                {
+                                  label: "Chuyển chủ đề lên trên",
+                                  icon: ArrowUp,
+                                  onClick: () => void moveModule(mIdx, -1),
+                                  hidden: isSearching || mIdx === 0 || !!filteredModules[mIdx - 1]?.isDefault,
+                                },
+                                {
+                                  label: "Chuyển chủ đề xuống dưới",
+                                  icon: ArrowDown,
+                                  onClick: () => void moveModule(mIdx, 1),
+                                  hidden: isSearching || mIdx >= filteredModules.length - 1,
+                                },
                                 { label: "Xóa chủ đề", icon: Trash2, danger: true, onClick: () => handleDeleteModule(m) },
                               ]}
                             />
@@ -1604,7 +1820,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                           <div
                             onDragOver={handleDragOver}
                             onDrop={(e) => handleItemDrop(e, m.id, 0)}
-                            className="py-6 text-center text-xs text-slate-400"
+                            className="py-6 text-center text-xs text-slate-600"
                           >
                             Chưa có nội dung trong chủ đề này.
                           </div>
@@ -1632,8 +1848,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               )}
             </div>
 
-            <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
-              <table className="w-full text-left text-sm">
+            <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[640px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-bold text-slate-600 uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-3">Thành viên</th>
@@ -1647,7 +1863,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                   {membersLoading ? (
                     <tr>
                       <td colSpan={isCourseOwner ? 5 : 4} className="px-4 py-8 text-center text-sm text-slate-400">
-                        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-[#0f6cbf]" />
+                        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-brand" />
                         Đang tải danh sách thành viên...
                       </td>
                     </tr>
@@ -1657,7 +1873,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                         <p className="text-rose-600">{membersError}</p>
                         <button
                           onClick={() => setMembersError("")}
-                          className="mt-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#0f6cbf] hover:bg-blue-50 cursor-pointer"
+                          className="mt-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-brand hover:bg-blue-50 cursor-pointer"
                         >
                           Thử lại
                         </button>
@@ -1688,7 +1904,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                                 <p className="font-semibold text-slate-900 group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
                                   {members.owner.fullName}
                                 </p>
-                                <p className="text-xs text-slate-400">{members.owner.email}</p>
+                                <p className="text-xs text-slate-600">{members.owner.email}</p>
                               </div>
                             </button>
                           </td>
@@ -1707,7 +1923,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                             </span>
                           </td>
                           {isCourseOwner && (
-                            <td className="px-4 py-3 text-right text-xs text-slate-400 italic">
+                            <td className="px-4 py-3 text-right text-xs text-slate-600 italic">
                               Chủ sở hữu
                             </td>
                           )}
@@ -1737,7 +1953,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                                 <p className="font-semibold text-slate-900 group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
                                   {s.fullName}
                                 </p>
-                                {s.email && <p className="text-xs text-slate-400">{s.email}</p>}
+                                {s.email && <p className="text-xs text-slate-600">{s.email}</p>}
                               </div>
                             </button>
                           </td>
@@ -1794,7 +2010,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                                   </div>
                                   <div>
                                     <p className="font-semibold text-slate-700">{s.fullName}</p>
-                                    {s.email && <p className="text-xs text-slate-400">{s.email}</p>}
+                                    {s.email && <p className="text-xs text-slate-600">{s.email}</p>}
                                   </div>
                                 </div>
                               </td>
@@ -1891,8 +2107,8 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
                 value={moduleTitleInput}
                 onChange={(e) => setModuleTitleInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSaveModule()}
-                placeholder="VD: Chương 1: Giới thiệu..."
-                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#0f6cbf] focus:ring-3 focus:ring-blue-100"
+                placeholder="VD: Giới thiệu chung về khóa học"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-brand focus:ring-3 focus:ring-blue-100"
               />
             </div>
             <div className="mt-6 flex justify-end gap-2">
@@ -1904,7 +2120,7 @@ export default function CourseDetailView({ courseId, role, backHref, initialTab 
               </button>
               <button
                 onClick={handleSaveModule}
-                className="rounded-lg bg-[#0f6cbf] px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#0c599e]"
+                className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-brand-hover"
               >
                 Lưu
               </button>

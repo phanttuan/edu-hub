@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +21,7 @@ import { UserRole } from '../../generated/prisma/enums.js';
 import { AnnouncementService } from './announcement.service.js';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto.js';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto.js';
+import { QueryAnnouncementsDto } from './dto/query-announcements.dto.js';
 
 @UseGuards(JwtAuthGuard)
 @Controller('courses/:courseId/announcements')
@@ -30,10 +32,26 @@ export class AnnouncementController {
   @UseGuards(RolesGuard, CourseMemberGuard)
   // Quản trị viên được xem (chỉ đọc); tạo / sửa / hủy vẫn chỉ giáo viên phụ trách
   @Roles(UserRole.TEACHER, UserRole.STUDENT, UserRole.ADMIN)
-  list(@Req() req: RequestWithCourseContext) {
+  list(@Req() req: RequestWithCourseContext, @Query() query: QueryAnnouncementsDto) {
     return this.service.findAll(
       { id: BigInt(req.user!.id), role: req.user!.role },
       req.course!.id,
+      query,
+    );
+  }
+
+  /** Một bài đăng — đích của liên kết trong thông báo (CS-37) */
+  @Get(':announcementId')
+  @UseGuards(RolesGuard, CourseMemberGuard)
+  @Roles(UserRole.TEACHER, UserRole.STUDENT, UserRole.ADMIN)
+  findOne(
+    @Req() req: RequestWithCourseContext,
+    @Param('announcementId') id: string,
+  ) {
+    return this.service.findOne(
+      { id: BigInt(req.user!.id), role: req.user!.role },
+      req.course!.id,
+      parseBigIntParam(id, 'Mã thông báo'),
     );
   }
 

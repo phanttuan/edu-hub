@@ -140,9 +140,9 @@ export class SubmissionController {
     archive.pipe(res);
   }
 
-  /** Chấm điểm / chấm lại bài nộp (giáo viên phụ trách / admin) */
+  /** Chấm điểm / chấm lại bài nộp (chỉ giáo viên phụ trách — admin chỉ xem) */
   @Put('submissions/:submissionId/grade')
-  @Roles(UserRole.TEACHER, UserRole.ADMIN)
+  @Roles(UserRole.TEACHER) // CS-10: admin chỉ đọc — không khai báo quyền ghi giả
   @HttpCode(HttpStatus.OK)
   async gradeSubmission(
     @Req() req: RequestWithCourseContext,
@@ -162,7 +162,7 @@ export class SubmissionController {
 
   /** Bỏ chấm — xóa điểm, bài nộp trở về trạng thái đã nộp */
   @Delete('submissions/:submissionId/grade')
-  @Roles(UserRole.TEACHER, UserRole.ADMIN)
+  @Roles(UserRole.TEACHER)
   async ungradeSubmission(
     @Req() req: RequestWithCourseContext,
     @Param('assignmentId') assignmentIdParam: string,

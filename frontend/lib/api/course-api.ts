@@ -43,7 +43,7 @@ export async function fetchTeacherCourses(params?: {
 
 /**
  * Lấy toàn bộ khóa học của người dùng (đi qua mọi trang, 50 khóa / trang).
- * Dùng cho bộ lọc / form ở trang Lịch và trang danh sách môn học, nơi không được thiếu khóa nào
+ * Dùng cho bộ lọc / form ở trang Lịch và trang danh sách khóa học, nơi không được thiếu khóa nào
  * vì phân trang mặc định 20. Truyền `status: "all"` để lấy cả khóa đã lưu trữ (backend mặc định ẩn).
  */
 export async function fetchAllMyCourses(params?: { status?: string }): Promise<CourseDto[]> {
@@ -128,6 +128,30 @@ export async function updateCourseStatus(
   return unwrap(res);
 }
 
+/** Đổi mã khóa học (CS-22): mã cũ hết hiệu lực ngay */
+export async function regenerateCourseCode(courseId: string): Promise<CourseDto> {
+  const res = await apiFetch<ApiEnvelope<CourseDto> | CourseDto>(`/courses/${courseId}/code/regenerate`, {
+    method: 'POST',
+  });
+  return unwrap(res);
+}
+
+/** Học viên tự rời khóa học (CS-22) — bài nộp, điểm được giữ; tham gia lại được bằng mã nếu khóa còn nhận */
+export async function leaveCourse(courseId: string): Promise<{ message: string }> {
+  const res = await apiFetch<ApiEnvelope<{ message: string }> | { message: string }>(`/courses/${courseId}/leave`, {
+    method: 'POST',
+  });
+  return unwrap(res);
+}
+
+/** Xóa khóa học tạo nhầm — máy chủ trả 409 nếu đã có dữ liệu học tập (CS-22, CS-63) */
+export async function deleteCourse(courseId: string): Promise<{ message: string }> {
+  const res = await apiFetch<ApiEnvelope<{ message: string }> | { message: string }>(`/courses/${courseId}`, {
+    method: 'DELETE',
+  });
+  return unwrap(res);
+}
+
 export interface JoinCourseResult {
   message: string;
   course: CourseDto;
@@ -140,7 +164,7 @@ export async function joinCourse(courseCode: string): Promise<JoinCourseResult> 
     skipAuthRedirect: true,
   });
   return {
-    message: res.message || 'Tham gia môn học thành công',
+    message: res.message || 'Tham gia khóa học thành công',
     course: res.data,
   };
 }

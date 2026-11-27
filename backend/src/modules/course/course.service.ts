@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
-import { CourseStatus, EnrollmentStatus, UserRole } from '../../generated/prisma/enums.js';
+import { CourseStatus, EnrollmentStatus, NotificationType, UserRole } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { CreateCourseDto } from './dto/create-course.dto.js';
 import { UpdateCourseDto } from './dto/update-course.dto.js';
@@ -18,10 +18,23 @@ import { generateCourseCode } from './utils/course-code.util.js';
 import { DEFAULT_MODULE_TITLE } from '../learning-content/learning-content.constants.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import {
+  buildNotificationEventKey,
+  NotificationEventSeed,
+  NotificationTarget,
+} from '../notification/notification.constants.js';
+import { CloudinaryService } from '../resource/cloudinary.service.js';
 
-/** Khóa cache cây nội dung của một học viên trong khóa học — cùng định dạng với LearningContentService */
-const studentContentCacheKey = (courseId: bigint, studentId: bigint) =>
-  `course:${courseId}:content:${UserRole.STUDENT}:${studentId}`;
+/** Học viên không thấy mã khóa học (CS-22): mã chỉ để giáo viên chia sẻ, lộ ra từ học viên là mất kiểm soát ghi danh */
+function hideCourseCode<T extends { courseCode?: string }>(course: T): Omit<T, 'courseCode'> {
+  const { courseCode: _courseCode, ...rest } = course;
+  return rest;
+}
+
+/** Mốc giờ (UTC) để gộp thông báo "học viên mới tham gia" theo từng giờ */
+const hourBucket = (date: Date) => date.toISOString().slice(0, 13);
 
 function courseDates<T extends { startDate?: Date | null; endDate?: Date | null }>(course: T) {
   return { ...course, ...('startDate' in course ? { startDate: course.startDate?.toISOString().slice(0, 10) ?? null } : {}), ...('endDate' in course ? { endDate: course.endDate?.toISOString().slice(0, 10) ?? null } : {}) };
@@ -44,6 +57,10 @@ export class CourseService {
     @Optional() private readonly quizAttempts?: QuizAttemptService,
     // Xóa cache cây nội dung khóa học khi đổi tên / trạng thái / thành viên
     @Optional() private readonly cache?: CacheService,
+    // Nhật ký hệ thống (CS-47) và thông báo ghi danh (CS-22, CS-32) — tùy chọn cho unit test cũ
+    @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly cloudinary?: CloudinaryService,
   ) {}
 
   /**
@@ -120,6 +137,10 @@ export class CourseService {
     if (dto.description !== undefined) {
       dataToUpdate.description = dto.description;
     }
+    // CS-21: nhận / ngừng nhận học viên mới bằng mã — tách khỏi trạng thái khóa học
+    if (dto.joinEnabled !== undefined) {
+      dataToUpdate.joinEnabled = dto.joinEnabled;
+    }
 
     const updated = await this.prisma.course.update({
       where: { id: courseId },
@@ -177,7 +198,7 @@ export class CourseService {
   /**
    * Lấy chi tiết môn học
    */
-  async findOne(courseId: bigint) {
+  async findOne(courseId: bigint, viewerRole?: UserRole) {
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },
       include: {
@@ -206,7 +227,7 @@ export class CourseService {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
-    return courseDates(course);
+    return viewerRole === UserRole.STUDENT ? hideCourseCode(courseDates(course)) : courseDates(course);
   }
 
   /**
@@ -374,11 +395,12 @@ export class CourseService {
       };
     }
 
-    if (filter.search) {
+    if (filter.search?.trim()) {
+      // Học viên không thấy mã khóa học → chỉ tìm theo tên / giáo viên (không dò được mã qua kết quả tìm)
       const trimmed = filter.search.trim();
       where.OR = [
         { name: { contains: trimmed, mode: 'insensitive' } },
-        { courseCode: { contains: trimmed, mode: 'insensitive' } },
+        { owner: { fullName: { contains: trimmed, mode: 'insensitive' } } },
       ];
     }
 
@@ -413,7 +435,7 @@ export class CourseService {
     ]);
 
     return {
-      items: items.map(courseDates),
+      items: items.map((c) => hideCourseCode(courseDates(c))),
       meta: {
         total,
         page,
@@ -489,9 +511,12 @@ export class CourseService {
     };
   }
 
+
   /**
-   * Học viên tham gia môn học bằng mã mời
-   * Tự động tái kích hoạt và khôi phục quyền nếu học viên từng bị xóa trước đó.
+   * Học viên tham gia khóa học bằng mã khóa học.
+   * - Khóa đã kết thúc (CLOSED) / lưu trữ (ARCHIVED) hoặc đang tắt nhận học viên (`joinEnabled = false`) → từ chối (CS-21).
+   * - Từng bị giáo viên gỡ → không tự vào lại được; từng TỰ rời khóa → được tham gia lại bằng mã (CS-22).
+   * - Báo cho giáo viên, gộp theo khóa học trong từng giờ (CS-32).
    */
   async joinCourse(studentId: bigint, courseCode: string) {
     const normalizedCode = courseCode.trim().toUpperCase();
@@ -504,12 +529,15 @@ export class CourseService {
       throw new NotFoundException('Mã khóa học không hợp lệ hoặc không tồn tại');
     }
 
-    if (
-      course.status === CourseStatus.CLOSED ||
-      course.status === CourseStatus.ARCHIVED
-    ) {
+    if (course.status === CourseStatus.ARCHIVED) {
+      throw new ForbiddenException('Khóa học đã lưu trữ, không thể tham gia');
+    }
+    if (course.status === CourseStatus.CLOSED) {
+      throw new ForbiddenException('Khóa học đã kết thúc, không nhận học viên mới');
+    }
+    if (!course.joinEnabled) {
       throw new ForbiddenException(
-        'Khóa học đã đóng hoặc lưu trữ, không thể tham gia',
+        'Khóa học đang tạm ngừng nhận học viên mới. Vui lòng liên hệ giáo viên phụ trách.',
       );
     }
 
@@ -528,11 +556,32 @@ export class CourseService {
         throw new ConflictException('Bạn đã là thành viên của khóa học này');
       }
 
-      // Đã bị giáo viên gỡ → không tự vào lại bằng mã mời (mã vẫn còn trong tay học viên,
-      // nếu cho phép thì thao tác "gỡ" vô nghĩa). Chỉ chủ khóa học khôi phục được (restoreMember).
-      throw new ForbiddenException(
-        'Bạn đã bị giáo viên gỡ khỏi khóa học này. Vui lòng liên hệ giáo viên để được thêm lại.',
-      );
+      // Lần rời khóa gần nhất do học viên TỰ rời → cho tham gia lại; do giáo viên gỡ → không (thao tác gỡ
+      // sẽ vô nghĩa nếu học viên cầm mã vào lại được). Chỉ chủ khóa học khôi phục được (restoreMember).
+      const lastChange = await this.prisma.auditLog.findFirst({
+        where: {
+          entityType: 'Enrollment',
+          entityId: existingEnrollment.id,
+          action: {
+            in: [AuditAction.ENROLLMENT_LEFT, AuditAction.ENROLLMENT_REMOVED, AuditAction.ENROLLMENT_RESTORED],
+          },
+        },
+        orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+        select: { action: true },
+      });
+      if (lastChange?.action !== AuditAction.ENROLLMENT_LEFT) {
+        throw new ForbiddenException(
+          'Bạn đã bị giáo viên gỡ khỏi khóa học này. Vui lòng liên hệ giáo viên để được thêm lại.',
+        );
+      }
+
+      const reactivated = await this.prisma.enrollment.update({
+        where: { id: existingEnrollment.id },
+        data: { status: EnrollmentStatus.ACTIVE, removedAt: null },
+      });
+      await this.cache?.delByPrefix(`course:${course.id}:`);
+      await this.notifyOwnerJoined(course, studentId);
+      return { course: hideCourseCode(course), enrollment: reactivated, isReactivated: true };
     }
 
     // Tạo mới enrollment
@@ -544,9 +593,10 @@ export class CourseService {
           status: EnrollmentStatus.ACTIVE,
         },
       });
+      await this.notifyOwnerJoined(course, studentId);
 
       return {
-        course,
+        course: hideCourseCode(course),
         enrollment: newEnrollment,
         isReactivated: false,
       };
@@ -559,6 +609,93 @@ export class CourseService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Báo giáo viên có học viên tham gia (CS-22, CS-32): một thông báo cho mỗi khóa học mỗi giờ; học viên thứ hai
+   * trở đi trong cùng giờ chỉ cập nhật nội dung (số học viên mới), không bắn thêm thông báo.
+   */
+  private async notifyOwnerJoined(course: { id: bigint; name: string }, studentId: bigint) {
+    if (!this.notifications) return;
+    try {
+      const bucket = hourBucket(new Date());
+      const eventKey = buildNotificationEventKey(NotificationEventSeed.enrollmentReceived(course.id, bucket));
+      const [student, joinedThisHour] = await Promise.all([
+        this.prisma.user.findUnique({ where: { id: studentId }, select: { fullName: true } }),
+        this.prisma.enrollment.count({
+          where: {
+            courseId: course.id,
+            status: EnrollmentStatus.ACTIVE,
+            joinedAt: { gte: new Date(`${bucket}:00:00.000Z`) },
+          },
+        }),
+      ]);
+      const name = student?.fullName ?? 'Một học viên';
+      const content = {
+        title: `Học viên mới tham gia «${course.name}»`,
+        message:
+          joinedThisHour > 1
+            ? `${name} và ${joinedThisHour - 1} học viên khác vừa tham gia khóa học «${course.name}» bằng mã khóa học.`
+            : `${name} vừa tham gia khóa học «${course.name}» bằng mã khóa học.`,
+      };
+      const created = await this.notifications.notifyCourseOwner(course.id, {
+        eventKey,
+        type: NotificationType.ENROLLMENT_NEW,
+        ...content,
+        targetType: NotificationTarget.COURSE,
+        targetId: course.id,
+      });
+      if (created === 0) await this.notifications.updateContent(eventKey, content);
+    } catch (err) {
+      this.logger.warn(`Không gửi được thông báo học viên mới cho khóa học ${course.id}: ${(err as Error).message}`);
+    }
+  }
+
+  /** Báo cho học viên khi bị gỡ khỏi / được khôi phục vào khóa học (CS-22) */
+  private async notifyStudentEnrollment(
+    courseId: bigint,
+    studentId: bigint,
+    action: 'removed' | 'restored',
+    at: Date,
+  ) {
+    if (!this.notifications) return;
+    try {
+      const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { name: true } });
+      const name = course?.name ?? 'khóa học';
+      await this.notifications.createMany({
+        recipientIds: [studentId],
+        courseId,
+        eventKey: buildNotificationEventKey(`enrollment:updated:${courseId}:${studentId}:${action}:${at.toISOString()}`),
+        type: NotificationType.ENROLLMENT_UPDATED,
+        title:
+          action === 'removed'
+            ? `Bạn đã được gỡ khỏi khóa học «${name}»`
+            : `Bạn đã được thêm lại vào khóa học «${name}»`,
+        message:
+          action === 'removed'
+            ? `Giáo viên đã gỡ bạn khỏi khóa học «${name}». Bài nộp và điểm của bạn vẫn được giữ lại; hãy liên hệ giáo viên nếu đây là nhầm lẫn.`
+            : `Giáo viên đã khôi phục bạn vào khóa học «${name}». Bạn có thể tiếp tục học và xem lại bài làm, điểm số trước đây.`,
+        targetType: NotificationTarget.COURSE,
+        targetId: courseId,
+      });
+    } catch (err) {
+      this.logger.warn(`Không gửi được thông báo ghi danh cho học viên ${studentId}: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Dọn dẹp chung khi học viên rời khóa (bị gỡ hoặc tự rời): xóa đệm cây nội dung, chốt lượt làm bài dở,
+   * bỏ thẻ khóa học khỏi lịch cá nhân.
+   */
+  private async afterEnrollmentEnded(courseId: bigint, studentId: bigint) {
+    await this.cache?.delByPrefix(`course:${courseId}:`);
+    // Lượt làm bài trắc nghiệm đang dở → chốt ngay, không để treo vô thời hạn
+    await this.quizAttempts?.finalizeStudentAttempts(courseId, studentId);
+    // Lịch cá nhân gắn thẻ khóa học này → bỏ thẻ (học viên không còn truy cập khóa), sự kiện vẫn giữ
+    await this.prisma.calendarEvent.updateMany({
+      where: { createdBy: studentId, scope: 'PERSONAL', tagCourseId: courseId },
+      data: { tagCourseId: null },
+    });
   }
 
   /**
@@ -604,24 +741,25 @@ export class CourseService {
       throw new NotFoundException('Thành viên không tồn tại trong khóa học');
     }
 
-    const updated = await this.prisma.enrollment.update({
-      where: { id: enrollment.id },
-      data: {
-        status: EnrollmentStatus.REMOVED,
-        removedAt: new Date(),
-      },
+    const removedAt = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.enrollment.update({
+        where: { id: enrollment.id },
+        data: { status: EnrollmentStatus.REMOVED, removedAt },
+      });
+      // CS-47: ghi trong cùng giao dịch — lịch sử này còn quyết định học viên có tự vào lại được không
+      await this.audit?.recordIn(tx, {
+        actorId: requesterId,
+        action: AuditAction.ENROLLMENT_REMOVED,
+        entityType: 'Enrollment',
+        entityId: enrollment.id,
+        before: { status: EnrollmentStatus.ACTIVE },
+        after: { status: EnrollmentStatus.REMOVED, courseId: courseId.toString(), studentId: studentId.toString() },
+      });
+      return row;
     });
-    // Học viên bị gỡ không được đọc tiếp cây nội dung còn trong cache
-    await this.cache?.del(studentContentCacheKey(courseId, studentId));
-
-    // Lượt làm bài trắc nghiệm đang dở của học viên bị gỡ → chốt ngay, không để treo vô thời hạn
-    await this.quizAttempts?.finalizeStudentAttempts(courseId, studentId);
-
-    // Lịch cá nhân gắn thẻ khóa học này → bỏ thẻ (học viên không còn truy cập khóa), sự kiện vẫn giữ
-    await this.prisma.calendarEvent.updateMany({
-      where: { createdBy: studentId, scope: 'PERSONAL', tagCourseId: courseId },
-      data: { tagCourseId: null },
-    });
+    await this.afterEnrollmentEnded(courseId, studentId);
+    await this.notifyStudentEnrollment(courseId, studentId, 'removed', removedAt);
 
     return {
       message: 'Đã gỡ học viên khỏi khóa học',
@@ -630,10 +768,10 @@ export class CourseService {
   }
 
   /**
-   * Khôi phục học viên đã bị gỡ (REMOVED → ACTIVE). Chỉ chủ khóa học (hoặc admin) — học viên
-   * bị gỡ không tự tham gia lại được bằng mã mời. Bài nộp / điểm cũ vẫn còn nên hiện lại như trước.
+   * Khôi phục học viên đã bị gỡ / đã tự rời (REMOVED → ACTIVE). Chỉ chủ khóa học — học viên bị gỡ không tự
+   * tham gia lại được bằng mã. Bài nộp / điểm cũ vẫn còn nên hiện lại như trước.
    */
-  async restoreMember(courseId: bigint, studentId: bigint) {
+  async restoreMember(courseId: bigint, studentId: bigint, actorId: bigint | null = null) {
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },
       select: { id: true, status: true },
@@ -643,16 +781,171 @@ export class CourseService {
       throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể khôi phục thành viên');
     }
 
-    const restored = await this.prisma.enrollment.updateMany({
+    const enrollment = await this.prisma.enrollment.findFirst({
       where: { courseId, studentId, status: EnrollmentStatus.REMOVED },
-      data: { status: EnrollmentStatus.ACTIVE, removedAt: null },
+      select: { id: true },
     });
-    if (restored.count === 0) {
+    if (!enrollment) {
       throw new NotFoundException('Không tìm thấy học viên đã bị gỡ trong khóa học này');
     }
-    await this.cache?.del(studentContentCacheKey(courseId, studentId));
+    const restoredAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const restored = await tx.enrollment.updateMany({
+        where: { id: enrollment.id, status: EnrollmentStatus.REMOVED },
+        data: { status: EnrollmentStatus.ACTIVE, removedAt: null },
+      });
+      if (restored.count === 0) {
+        throw new NotFoundException('Không tìm thấy học viên đã bị gỡ trong khóa học này');
+      }
+      await this.audit?.recordIn(tx, {
+        actorId,
+        action: AuditAction.ENROLLMENT_RESTORED,
+        entityType: 'Enrollment',
+        entityId: enrollment.id,
+        before: { status: EnrollmentStatus.REMOVED },
+        after: { status: EnrollmentStatus.ACTIVE, courseId: courseId.toString(), studentId: studentId.toString() },
+      });
+    });
+    await this.cache?.delByPrefix(`course:${courseId}:`);
+    await this.notifyStudentEnrollment(courseId, studentId, 'restored', restoredAt);
 
     return { message: 'Đã khôi phục học viên vào khóa học' };
   }
-}
 
+  /**
+   * Học viên tự rời khóa học (CS-22). Giữ bài nộp và điểm như khi bị gỡ; khác ở chỗ học viên được
+   * tham gia lại bằng mã khóa học nếu khóa còn nhận học viên.
+   */
+  async leaveCourse(studentId: bigint, courseId: bigint) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, status: true },
+    });
+    if (!course) throw new NotFoundException('Khóa học không tồn tại');
+    if (course.status === CourseStatus.ARCHIVED) {
+      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể rời khóa học');
+    }
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { uk_enrollments_course_student: { courseId, studentId } },
+      select: { id: true, status: true },
+    });
+    if (!enrollment || enrollment.status !== EnrollmentStatus.ACTIVE) {
+      throw new NotFoundException('Bạn không phải thành viên của khóa học này');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.enrollment.update({
+        where: { id: enrollment.id },
+        data: { status: EnrollmentStatus.REMOVED, removedAt: new Date() },
+      });
+      // Bắt buộc ghi cùng giao dịch: joinCourse dựa vào bản ghi này để cho học viên tự tham gia lại
+      await this.audit?.recordIn(tx, {
+        actorId: studentId,
+        action: AuditAction.ENROLLMENT_LEFT,
+        entityType: 'Enrollment',
+        entityId: enrollment.id,
+        before: { status: EnrollmentStatus.ACTIVE },
+        after: { status: EnrollmentStatus.REMOVED, courseId: courseId.toString(), studentId: studentId.toString() },
+      });
+    });
+    await this.afterEnrollmentEnded(courseId, studentId);
+    return { message: 'Bạn đã rời khóa học. Bài nộp và điểm số trước đây vẫn được giữ lại.' };
+  }
+
+  /**
+   * Đổi mã khóa học (CS-22): mã cũ hết hiệu lực ngay, học viên đang học không bị ảnh hưởng.
+   * Dùng khi mã bị lộ — thay cho việc phải đóng cả khóa học.
+   */
+  async regenerateCourseCode(courseId: bigint, actorId: bigint) {
+    const existing = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, status: true, courseCode: true },
+    });
+    if (!existing) throw new NotFoundException('Khóa học không tồn tại');
+    if (existing.status !== CourseStatus.ACTIVE) {
+      throw new BadRequestException(
+        'Chỉ đổi được mã của khóa học đang diễn ra (khóa đã kết thúc hoặc lưu trữ không nhận học viên mới)',
+      );
+    }
+
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const courseCode = generateCourseCode();
+      try {
+        const updated = await this.prisma.$transaction(async (tx) => {
+          const row = await tx.course.update({ where: { id: courseId }, data: { courseCode } });
+          await this.audit?.recordIn(tx, {
+            actorId,
+            action: AuditAction.COURSE_CODE_REGENERATED,
+            entityType: 'Course',
+            entityId: courseId,
+            before: { courseCode: existing.courseCode },
+            after: { courseCode },
+          });
+          return row;
+        });
+        await this.cache?.delByPrefix(`course:${courseId}:`);
+        return courseDates(updated);
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') continue;
+        throw error;
+      }
+    }
+    throw new InternalServerErrorException('Không thể sinh mã khóa học mới. Vui lòng thử lại.');
+  }
+
+  /**
+   * Xóa khóa học tạo nhầm (CS-22, CS-63): chỉ khi CHƯA có dữ liệu học tập (bài nộp, lượt làm, điểm,
+   * lịch sử điểm, tiến độ học). Có dữ liệu → 409, hướng dẫn kết thúc / lưu trữ thay vì xóa.
+   */
+  async deleteCourse(courseId: bigint, actorId: bigint) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, name: true, status: true, courseCode: true },
+    });
+    if (!course) throw new NotFoundException('Khóa học không tồn tại');
+    if (course.status === CourseStatus.ARCHIVED) {
+      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc). Hãy khôi phục khóa học trước khi xóa.');
+    }
+
+    const [submissions, attempts, grades, histories, progresses] = await Promise.all([
+      this.prisma.submission.count({ where: { assignment: { courseId } } }),
+      this.prisma.quizAttempt.count({ where: { quiz: { courseId } } }),
+      this.prisma.grade.count({ where: { gradeItem: { courseId } } }),
+      this.prisma.gradeHistory.count({ where: { gradeItem: { courseId } } }),
+      this.prisma.lessonProgress.count({ where: { lesson: { module: { courseId } } } }),
+    ]);
+    if (submissions + attempts + grades + histories + progresses > 0) {
+      throw new ConflictException(
+        'Khóa học đã có dữ liệu học tập (bài nộp, lượt làm, điểm hoặc tiến độ của học viên) nên không thể xóa. ' +
+          'Hãy chuyển khóa học sang "Đã kết thúc" hoặc lưu trữ để giữ lại lịch sử học tập.',
+      );
+    }
+
+    const [resources, stagedFiles] = await Promise.all([
+      this.prisma.resource.findMany({ where: { lesson: { module: { courseId } } }, select: { storageKey: true } }),
+      this.prisma.teachingPlanFile.findMany({ where: { courseId }, select: { storageKey: true } }),
+    ]);
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await this.audit?.recordIn(tx, {
+          actorId,
+          action: AuditAction.COURSE_DELETED,
+          entityType: 'Course',
+          entityId: courseId,
+          before: { name: course.name, courseCode: course.courseCode, status: course.status },
+        });
+        await tx.course.delete({ where: { id: courseId } });
+      });
+    } catch (error) {
+      // Dữ liệu học tập phát sinh giữa lúc kiểm tra và lúc xóa → cơ sở dữ liệu chặn (Restrict)
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new ConflictException('Khóa học vừa phát sinh dữ liệu học tập nên không thể xóa. Hãy lưu trữ khóa học.');
+      }
+      throw error;
+    }
+    await this.cache?.delByPrefix(`course:${courseId}:`);
+    await this.cloudinary?.destroyMany([...resources, ...stagedFiles].map((r) => r.storageKey));
+    return { message: 'Đã xóa khóa học' };
+  }
+}

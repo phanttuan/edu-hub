@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import {
   ActivityStatus,
   GradeCategory,
+  GradeAggregation,
   GradingMethod,
 } from '../../generated/prisma/enums.js';
 
@@ -36,6 +37,11 @@ export interface CalculatorGradeItem {
   maxScore: Prisma.Decimal;
   status: ActivityStatus;
   dueAt: Date;
+  /**
+   * Không tính đầu điểm này vào điểm nhóm / tổng kết (vd. bài tập công bố điểm thủ công chưa công bố,
+   * khi tính cho học viên xem — CS-05). Cột vẫn hiển thị.
+   */
+  excludeFromTotals?: boolean;
 }
 
 export interface CalculatorStudent {
@@ -60,6 +66,17 @@ export interface CalculatorInput {
   items: CalculatorGradeItem[];
   students: CalculatorStudent[];
   grades: CalculatorGrade[];
+  /**
+   * CS-01: hoạt động đã quá hạn (theo hạn hiệu lực của từng học viên) hoặc đã đóng mà chưa có điểm
+   * được tính là 0 trong điểm chính thức. Mặc định false (chỉ tính bài đã chấm).
+   */
+  missingAsZero?: boolean;
+  /** CS-07: cách gộp đầu điểm trong một nhóm. Mặc định trung bình cộng tỉ lệ (thang 10) */
+  aggregation?: GradeAggregation;
+  /** Hạn riêng của học viên (CS-15): khóa `${studentId}:${gradeItemId}` → hạn nộp hiệu lực */
+  dueOverrides?: Map<string, Date>;
+  /** Thời điểm tính (để kiểm thử) */
+  now?: Date;
 }
 
 export interface FormattedGradeCell {
@@ -69,15 +86,27 @@ export interface FormattedGradeCell {
   gradedAt: Date;
 }
 
+/** Điểm nhóm / tổng kết theo một cách tính */
+export interface ScoreSet {
+  assignmentAvg: string | null;
+  quizAvg: string | null;
+  finalScore: string | null;
+}
+
 export interface CalculatedStudentRow {
   student: CalculatorStudent;
   grades: Record<string, FormattedGradeCell | null>;
+  /** Điểm chính thức: khi bật missingAsZero thì ô quá hạn chưa có điểm = 0 */
   assignmentAvg: string | null;
   assignmentGradedCount: number;
   quizAvg: string | null;
   quizGradedCount: number;
   finalScore: string | null;
   weightNormalized: boolean;
+  /** CS-01: điểm tạm tính — chỉ các đầu điểm đã có điểm */
+  provisional: ScoreSet;
+  /** Các đầu điểm đã quá hạn / đã đóng mà chưa có điểm (được tính 0 khi bật missingAsZero) */
+  missingItemIds: string[];
 }
 
 export interface CalculatedMatrix {
@@ -113,10 +142,57 @@ function averageDecimals(values: Prisma.Decimal[]): Prisma.Decimal | null {
   return sum.div(values.length);
 }
 
+interface Entry {
+  score: Prisma.Decimal;
+  max: Prisma.Decimal;
+}
+
+/**
+ * Điểm một nhóm trên thang 10 (CS-07):
+ * - MEAN_OF_PERCENT: trung bình cộng tỉ lệ từng bài (bài 5 điểm nặng như đồ án 100 điểm)
+ * - TOTAL_POINTS: tổng điểm đạt / tổng điểm tối đa (bài nhiều điểm nặng hơn)
+ */
+function groupScore(entries: Entry[], aggregation: GradeAggregation): Prisma.Decimal | null {
+  if (entries.length === 0) return null;
+  if (aggregation === GradeAggregation.TOTAL_POINTS) {
+    const total = entries.reduce((acc, e) => acc.plus(e.max), ZERO);
+    if (!total.greaterThan(ZERO)) return null;
+    return entries.reduce((acc, e) => acc.plus(e.score), ZERO).div(total).mul(TEN);
+  }
+  return averageDecimals(entries.map((e) => e.score.div(e.max).mul(TEN)));
+}
+
+/** Điểm tổng kết từ hai nhóm; nhóm trống thì nhóm còn lại chiếm 100% (trừ khi cấu hình 0%) */
+function combine(
+  assignmentAvg: Prisma.Decimal | null,
+  quizAvg: Prisma.Decimal | null,
+  assignmentWeight: Prisma.Decimal,
+  quizWeight: Prisma.Decimal,
+): { final: Prisma.Decimal | null; normalized: boolean } {
+  if (assignmentAvg !== null && quizAvg !== null) {
+    return {
+      final: assignmentAvg.mul(assignmentWeight).plus(quizAvg.mul(quizWeight)).div(HUNDRED),
+      normalized: false,
+    };
+  }
+  if (assignmentAvg !== null && assignmentWeight.greaterThan(ZERO)) {
+    return { final: assignmentAvg, normalized: assignmentWeight.lessThan(HUNDRED) };
+  }
+  if (quizAvg !== null && quizWeight.greaterThan(ZERO)) {
+    return { final: quizAvg, normalized: quizWeight.lessThan(HUNDRED) };
+  }
+  return { final: null, normalized: false };
+}
+
+const fmt = (v: Prisma.Decimal | null) => (v ? formatDecimal(v) : null);
+
 export function calculateGradebookMatrix(
   input: CalculatorInput,
 ): CalculatedMatrix {
   const { assignmentWeight, quizWeight, items, students, grades } = input;
+  const aggregation = input.aggregation ?? GradeAggregation.MEAN_OF_PERCENT;
+  const missingAsZero = input.missingAsZero ?? false;
+  const now = input.now ?? new Date();
 
   // Map grade by `${studentId}:${gradeItemId}`
   const gradeMap = new Map<string, CalculatorGrade>();
@@ -144,16 +220,31 @@ export function calculateGradebookMatrix(
   let partiallyGradedStudentCount = 0;
   let ungradedStudentCount = 0;
 
+  /** Hoạt động đã quá hạn (theo hạn riêng nếu có) hoặc đã đóng */
+  const isOverdue = (studentId: string, item: CalculatorGradeItem) =>
+    item.status === ActivityStatus.CLOSED ||
+    (input.dueOverrides?.get(`${studentId}:${item.id}`) ?? item.dueAt) < now;
+
   const rows: CalculatedStudentRow[] = students.map((student) => {
     const rowGrades: Record<string, FormattedGradeCell | null> = {};
-    const assignmentScores10: Prisma.Decimal[] = [];
-    const quizScores10: Prisma.Decimal[] = [];
+    const graded = { assignment: [] as Entry[], quiz: [] as Entry[] };
+    const official = { assignment: [] as Entry[], quiz: [] as Entry[] };
+    const missingItemIds: string[] = [];
     let totalGradedForStudent = 0;
 
     for (const item of items) {
       const g = gradeMap.get(`${student.id}:${item.id}`);
-      if (!g || !item.maxScore.greaterThan(ZERO)) {
+      if (!item.maxScore.greaterThan(ZERO)) {
         rowGrades[item.id] = null;
+        continue;
+      }
+      const bucket = item.category === GradeCategory.ASSIGNMENT ? 'assignment' : 'quiz';
+      if (!g) {
+        rowGrades[item.id] = null;
+        if (!item.excludeFromTotals && isOverdue(student.id, item)) {
+          missingItemIds.push(item.id);
+          if (missingAsZero) official[bucket].push({ score: ZERO, max: item.maxScore });
+        }
         continue;
       }
 
@@ -167,43 +258,22 @@ export function calculateGradebookMatrix(
       };
 
       itemColumnScores.get(item.id)?.push(g.score);
-
-      if (item.category === GradeCategory.ASSIGNMENT) {
-        assignmentScores10.push(scoreOn10);
-      } else {
-        quizScores10.push(scoreOn10);
-      }
+      if (item.excludeFromTotals) continue;
+      graded[bucket].push({ score: g.score, max: item.maxScore });
+      official[bucket].push({ score: g.score, max: item.maxScore });
     }
 
-    const rawAssignmentAvg = averageDecimals(assignmentScores10);
-    const rawQuizAvg = averageDecimals(quizScores10);
+    const provAssignment = groupScore(graded.assignment, aggregation);
+    const provQuiz = groupScore(graded.quiz, aggregation);
+    const prov = combine(provAssignment, provQuiz, assignmentWeight, quizWeight);
 
-    let rawFinalScore: Prisma.Decimal | null = null;
-    let weightNormalized = false;
+    const offAssignment = groupScore(official.assignment, aggregation);
+    const offQuiz = groupScore(official.quiz, aggregation);
+    const off = combine(offAssignment, offQuiz, assignmentWeight, quizWeight);
 
-    const hasAssignment = rawAssignmentAvg !== null;
-    const hasQuiz = rawQuizAvg !== null;
-
-    if (hasAssignment && hasQuiz) {
-      rawFinalScore = rawAssignmentAvg
-        .mul(assignmentWeight)
-        .plus(rawQuizAvg.mul(quizWeight))
-        .div(HUNDRED);
-    } else if (hasAssignment && !hasQuiz) {
-      if (assignmentWeight.greaterThan(ZERO)) {
-        rawFinalScore = rawAssignmentAvg;
-        weightNormalized = assignmentWeight.lessThan(HUNDRED);
-      }
-    } else if (!hasAssignment && hasQuiz) {
-      if (quizWeight.greaterThan(ZERO)) {
-        rawFinalScore = rawQuizAvg;
-        weightNormalized = quizWeight.lessThan(HUNDRED);
-      }
-    }
-
-    if (rawAssignmentAvg !== null) classAssignmentAvgs.push(rawAssignmentAvg);
-    if (rawQuizAvg !== null) classQuizAvgs.push(rawQuizAvg);
-    if (rawFinalScore !== null) classFinalScores.push(rawFinalScore);
+    if (offAssignment !== null) classAssignmentAvgs.push(offAssignment);
+    if (offQuiz !== null) classQuizAvgs.push(offQuiz);
+    if (off.final !== null) classFinalScores.push(off.final);
 
     if (items.length > 0 && totalGradedForStudent === items.length) {
       fullyGradedStudentCount++;
@@ -216,12 +286,18 @@ export function calculateGradebookMatrix(
     return {
       student,
       grades: rowGrades,
-      assignmentAvg: rawAssignmentAvg ? formatDecimal(rawAssignmentAvg) : null,
-      assignmentGradedCount: assignmentScores10.length,
-      quizAvg: rawQuizAvg ? formatDecimal(rawQuizAvg) : null,
-      quizGradedCount: quizScores10.length,
-      finalScore: rawFinalScore ? formatDecimal(rawFinalScore) : null,
-      weightNormalized,
+      assignmentAvg: fmt(offAssignment),
+      assignmentGradedCount: graded.assignment.length,
+      quizAvg: fmt(offQuiz),
+      quizGradedCount: graded.quiz.length,
+      finalScore: fmt(off.final),
+      weightNormalized: off.normalized,
+      provisional: {
+        assignmentAvg: fmt(provAssignment),
+        quizAvg: fmt(provQuiz),
+        finalScore: fmt(prov.final),
+      },
+      missingItemIds,
     };
   });
 
@@ -248,11 +324,9 @@ export function calculateGradebookMatrix(
     rows,
     averages: {
       items: itemAverages,
-      assignmentAvg: overallAssignmentAvg
-        ? formatDecimal(overallAssignmentAvg)
-        : null,
-      quizAvg: overallQuizAvg ? formatDecimal(overallQuizAvg) : null,
-      finalScore: overallFinalScore ? formatDecimal(overallFinalScore) : null,
+      assignmentAvg: fmt(overallAssignmentAvg),
+      quizAvg: fmt(overallQuizAvg),
+      finalScore: fmt(overallFinalScore),
     },
     summary: {
       studentCount: students.length,

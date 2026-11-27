@@ -91,6 +91,7 @@ describe('SubmissionService', () => {
       count: ReturnType<typeof vi.fn>;
     };
     gradeHistory: { create: ReturnType<typeof vi.fn> };
+    assignmentOverride: { findUnique: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
   let cloudinary: {
@@ -136,6 +137,7 @@ describe('SubmissionService', () => {
         count: vi.fn().mockResolvedValue(0),
       },
       gradeHistory: { create: vi.fn().mockResolvedValue({ id: 501n }) },
+      assignmentOverride: { findUnique: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     };
     cloudinary = {
@@ -160,7 +162,7 @@ describe('SubmissionService', () => {
   describe('computeWindow', () => {
     it('mở nộp bài trong khoảng openAt..dueAt', () => {
       const w = SubmissionService.computeWindow(openAssignment, now);
-      expect(w).toEqual({ isPastDue: false, canSubmit: true, wouldBeLate: false, reason: null });
+      expect(w).toMatchObject({ isPastDue: false, canSubmit: true, wouldBeLate: false, reason: null });
     });
 
     it('quá hạn và không cho nộp trễ → PAST_DUE', () => {
@@ -171,7 +173,7 @@ describe('SubmissionService', () => {
 
     it('quá hạn nhưng cho phép nộp trễ → vẫn nộp được và bị đánh dấu trễ', () => {
       const w = SubmissionService.computeWindow({ ...pastDueAssignment, allowLateSubmission: true }, now);
-      expect(w).toEqual({ isPastDue: true, canSubmit: true, wouldBeLate: true, reason: null });
+      expect(w).toMatchObject({ isPastDue: true, canSubmit: true, wouldBeLate: true, reason: null });
     });
 
     it('chưa đến thời gian mở / đã đóng / khóa học lưu trữ / bản nháp', () => {
@@ -179,6 +181,76 @@ describe('SubmissionService', () => {
       expect(SubmissionService.computeWindow({ ...openAssignment, status: ActivityStatus.CLOSED }, now).reason).toBe('CLOSED');
       expect(SubmissionService.computeWindow({ ...openAssignment, course: { status: CourseStatus.ARCHIVED } }, now).reason).toBe('COURSE_ARCHIVED');
       expect(SubmissionService.computeWindow({ ...openAssignment, status: ActivityStatus.DRAFT }, now).reason).toBe('DRAFT');
+    });
+  });
+
+  describe('CS-04 / CS-15: hạn chót và hạn riêng', () => {
+    it('quá hạn chót nộp trễ → PAST_CUTOFF', () => {
+      const w = SubmissionService.computeWindow(
+        { ...pastDueAssignment, allowLateSubmission: true, cutoffAt: new Date('2026-10-15T00:00:00.000Z') },
+        now,
+      );
+      expect(w.reason).toBe('PAST_CUTOFF');
+      expect(w.canSubmit).toBe(false);
+    });
+
+    it('hạn riêng của học viên thay hạn chung (không trễ, không bị chặn)', () => {
+      const w = SubmissionService.computeWindow(pastDueAssignment, now, {
+        dueAt: new Date('2026-10-18T00:00:00.000Z'),
+        cutoffAt: null,
+      });
+      expect(w).toMatchObject({ canSubmit: true, wouldBeLate: false, hasPersonalDeadline: true });
+      expect(w.dueAt).toEqual(new Date('2026-10-18T00:00:00.000Z'));
+    });
+
+    it('nộp bài dùng hạn riêng; lần đầu ghi firstSubmittedAt; báo giáo viên (gộp theo giờ)', async () => {
+      prisma.assignment.findUnique.mockResolvedValue(pastDueAssignment);
+      prisma.assignmentOverride.findUnique.mockResolvedValue({ dueAt: new Date('2026-10-18T00:00:00.000Z'), cutoffAt: null });
+      const notifications = { notifyCourseOwner: vi.fn().mockResolvedValue(1) };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      await withNotifications.upsert(courseId, assignmentId, studentId, { content: '<p>Bài</p>' });
+      const arg = prisma.submission.upsert.mock.calls[0][0];
+      expect(arg.create).toMatchObject({ isLate: false, firstSubmittedAt: now });
+      expect(arg.update.firstSubmittedAt).toBeUndefined();
+      expect(notifications.notifyCourseOwner).toHaveBeenCalledWith(
+        courseId,
+        expect.objectContaining({ type: 'SUBMISSION_NEW', targetType: 'ASSIGNMENT', targetId: assignmentId }),
+      );
+    });
+
+    it('thông báo giáo viên lỗi → vẫn nộp bài thành công', async () => {
+      const notifications = { notifyCourseOwner: vi.fn().mockRejectedValue(new Error('down')) };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      await expect(withNotifications.upsert(courseId, assignmentId, studentId, { content: '<p>Bài</p>' })).resolves.toBeTruthy();
+    });
+
+    it('CS-10: giáo viên nhập điểm khi chưa nộp → lý do GRADE_RECORDED', async () => {
+      prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
+      prisma.grade.findMany.mockResolvedValue([{ studentId, score: new Prisma.Decimal(7), feedback: null, gradedAt: now }]);
+      const res = await service.getMySubmission(courseId, assignmentId, studentId);
+      expect(res.window.reason).toBe('GRADE_RECORDED');
+    });
+
+    it('CS-05: công bố điểm thủ công chưa công bố → học viên không thấy điểm / nhận xét', async () => {
+      prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, manualGradeRelease: true, gradesReleasedAt: null });
+      prisma.submission.findUnique.mockResolvedValue(submissionRow({ status: SubmissionStatus.GRADED }));
+      prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
+      prisma.grade.findMany.mockResolvedValue([{ studentId, score: new Prisma.Decimal(7), feedback: '<p>NX</p>', gradedAt: now }]);
+      const res = await service.getMySubmission(courseId, assignmentId, studentId);
+      expect(res.grade).toBeNull();
+      expect(res.gradeHidden).toBe(true);
+      expect(res.submission?.score).toBeNull();
+      expect(res.submission?.feedback).toBeNull();
     });
   });
 
@@ -402,7 +474,7 @@ describe('SubmissionService', () => {
     });
 
     it('chấm xong → báo GRADE_POSTED riêng cho học viên, khóa sự kiện theo bản ghi lịch sử', async () => {
-      const notifications = { createMany: vi.fn().mockResolvedValue(1) };
+      const notifications = { createMany: vi.fn().mockResolvedValue(1), retract: vi.fn().mockResolvedValue(0) };
       const withNotifications = new SubmissionService(
         prisma as unknown as PrismaService,
         cloudinary as unknown as CloudinaryService,
@@ -426,7 +498,7 @@ describe('SubmissionService', () => {
     });
 
     it('lưu lại y nguyên điểm + nhận xét → không báo lại cho học viên (BR-EDU-211)', async () => {
-      const notifications = { createMany: vi.fn().mockResolvedValue(1) };
+      const notifications = { createMany: vi.fn().mockResolvedValue(1), retract: vi.fn().mockResolvedValue(0) };
       const withNotifications = new SubmissionService(
         prisma as unknown as PrismaService,
         cloudinary as unknown as CloudinaryService,
@@ -440,6 +512,45 @@ describe('SubmissionService', () => {
       // Đổi điểm → có báo "Điểm đã được cập nhật"
       await withNotifications.grade(courseId, assignmentId, 900n, 10n, { score: 9 });
       expect(notifications.createMany).toHaveBeenCalledWith(expect.objectContaining({ title: 'Điểm đã được cập nhật: Bài tập 1' }));
+    });
+
+    it('CS-09: học viên nộp lại sau khi giáo viên mở bài → 409, không lưu điểm', async () => {
+      await expect(
+        service.grade(courseId, assignmentId, 900n, 10n, { score: 9, expectedSubmittedAt: '2026-10-15T09:00:00.000Z' }),
+      ).rejects.toThrow(/vừa được học viên thay đổi/);
+      expect(prisma.grade.upsert).not.toHaveBeenCalled();
+      // Đúng phiên bản → lưu bình thường
+      await service.grade(courseId, assignmentId, 900n, 10n, { score: 9, expectedSubmittedAt: now.toISOString() });
+      expect(prisma.grade.upsert).toHaveBeenCalled();
+    });
+
+    it('CS-05: bài công bố điểm thủ công chưa công bố → chấm không gửi thông báo', async () => {
+      prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, manualGradeRelease: true, gradesReleasedAt: null });
+      const notifications = { createMany: vi.fn(), retract: vi.fn() };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      await withNotifications.grade(courseId, assignmentId, 900n, 10n, { score: 9 });
+      expect(notifications.createMany).not.toHaveBeenCalled();
+    });
+
+    it('CS-05: sửa điểm → thu hồi thông báo điểm cũ trước khi gửi thông báo mới', async () => {
+      const notifications = { createMany: vi.fn().mockResolvedValue(1), retract: vi.fn().mockResolvedValue(1) };
+      const withNotifications = new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        notifications as unknown as NotificationService,
+      );
+      prisma.grade.findUnique.mockResolvedValue({ id: 77n, score: new Prisma.Decimal(7), feedback: null });
+      await withNotifications.grade(courseId, assignmentId, 900n, 10n, { score: 8 });
+      expect(notifications.retract).toHaveBeenCalledWith(
+        expect.objectContaining({ recipientId: studentId, type: 'GRADE_POSTED', targetId: assignmentId }),
+      );
+      expect(notifications.retract.mock.invocationCallOrder[0]).toBeLessThan(notifications.createMany.mock.invocationCallOrder[0]);
     });
 
     it('chấm lại: lịch sử lưu điểm cũ, lý do "Chấm lại"', async () => {

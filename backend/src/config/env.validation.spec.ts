@@ -34,16 +34,15 @@ describe('Environment Validation', () => {
       PORT: '5000',
       JWT_SECRET: 'classroom_hub_test_jwt_secret_key_minimum_32_chars',
       JWT_REFRESH_SECRET: 'classroom_hub_test_refresh_secret_key_minimum_32_chars',
-      DB_HOST: 'localhost',
-      DB_PORT: '5432',
-      DB_USERNAME: 'postgres',
-      DB_DATABASE: 'classroom_hub',
+      DATABASE_URL: 'postgresql://postgres:x@localhost:5432/classroom_hub',
+      DB_STATEMENT_TIMEOUT_MS: '15000',
       DB_SSL: 'false',
     };
 
     const result = validateEnvironment(config);
     expect(result.PORT).toBe(5000);
-    expect(result.DB_PORT).toBe(5432);
+    expect(result.DB_STATEMENT_TIMEOUT_MS).toBe(15000);
+    expect(result.DB_CONNECTION_TIMEOUT_MS).toBe(10000);
     expect(result.DB_SSL).toBe(false);
     expect(result.NODE_ENV).toBe('development');
     expect(result.JWT_SECRET).toBe('classroom_hub_test_jwt_secret_key_minimum_32_chars');

@@ -267,7 +267,7 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
         <button type="button" onClick={onDone} className="rounded-md px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100">
           Hủy
         </button>
-        <button type="button" onClick={apply} className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+        <button type="button" onClick={apply} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
           Áp dụng
         </button>
       </div>
@@ -313,7 +313,7 @@ function MediaUrlForm({
       />
       {error && <p className="text-xs text-red-600">{error}</p>}
       <div className="flex justify-end">
-        <button type="button" onClick={submit} className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+        <button type="button" onClick={submit} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
           Chèn
         </button>
       </div>
@@ -718,7 +718,7 @@ export default function RichTextEditor({
                   onClick={() => attachmentInputRef.current?.click()}
                 >
                   {uploadingAttachment ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-brand" />
                   ) : (
                     <Paperclip className="h-4 w-4" />
                   )}

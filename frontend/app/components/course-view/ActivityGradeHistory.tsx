@@ -59,7 +59,7 @@ export function StudentGradeHistoryButton({
         type="button"
         onClick={() => void open()}
         disabled={loading}
-        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50 disabled:opacity-60"
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-brand transition hover:bg-blue-50 disabled:opacity-60"
       >
         {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <History className="h-3.5 w-3.5" />}
         Xem lịch sử điểm
@@ -162,7 +162,7 @@ export function TeacherGradeHistoryModal({
         editHref && (
           <Link
             href={editHref}
-            className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+            className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
           >
             <Pencil className="h-4 w-4" /> {editLabel}
           </Link>
@@ -173,7 +173,7 @@ export function TeacherGradeHistoryModal({
         <p className="rounded-lg bg-rose-50 px-3 py-2 text-[13px] font-medium text-rose-600">{error}</p>
       ) : entries === null ? (
         <p className="flex items-center justify-center gap-2 py-6 text-[13px] text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" /> Đang tải...
+          <Loader2 className="h-4 w-4 animate-spin text-brand" /> Đang tải...
         </p>
       ) : (
         <HistoryTimeline entries={entries} />

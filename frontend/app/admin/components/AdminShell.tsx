@@ -60,7 +60,7 @@ export default function AdminShell({
         {error || "Đang xác thực…"}
         {error && (
           <button
-            className="ml-3 text-blue-700"
+            className="ml-3 font-semibold text-brand hover:underline"
             onClick={() => {
               setError("");
               setAttempt(attempt + 1);
@@ -97,13 +97,5 @@ export default function AdminShell({
     </div>
   );
 }
-export function Toast({ message }: { message: string }) {
-  return message ? (
-    <div
-      role="status"
-      className="fixed bottom-6 left-1/2 z-[180] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm text-white"
-    >
-      {message}
-    </div>
-  ) : null;
-}
+/** Toast kiểu cũ — chuyển sang cơ chế thông báo nổi chung của ứng dụng (CS-57) */
+export { Toast } from "@/app/components/common/LegacyToast";

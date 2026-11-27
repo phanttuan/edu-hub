@@ -7,7 +7,7 @@ import { apiFetchRaw } from "@/lib/api/http-client";
 export type LearningQuiz = { id: string; title: string; status: string; moduleId: string; openAt: string; scoringEnabled: boolean; questions: { id: string; content: string; skill?: string }[] };
 const button = "inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50";
 /** Nút gọi AI: cùng kiểu với mọi nút AI khác trong hệ thống */
-const aiButton = "inline-flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-3 py-2 text-sm font-semibold text-white hover:bg-[#0c599e] disabled:opacity-50";
+const aiButton = "inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50";
 const input = "min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 
 export async function requestLearning<T>(courseId: string, path: string, method: "GET" | "POST" | "PUT" = "GET", body?: object) {

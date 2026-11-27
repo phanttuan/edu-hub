@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, BarChart3, Check, CircleCheck, Loader2, RefreshCw, Sparkles, TriangleAlert, Users } from "lucide-react";
 import { fetchQuizAnalysis, requestQuizAdvice } from "@/lib/api/quiz-api";
+import { isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import type { ItemFlag, ItemStat, QuizAnalysisDto } from "@/lib/types/quiz-analysis";
 import CourseShell, { useCourseContent } from "./CourseShell";
 import CourseHero, { HeroButton } from "./CourseHero";
@@ -43,6 +45,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
   const { course } = useCourseContent(courseId);
   const [data, setData] = useState<QuizAnalysisDto | null>(null);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [onlyFlagged, setOnlyFlagged] = useState(true);
   const [advising, setAdvising] = useState(false);
@@ -57,6 +60,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
     try {
       setData(await fetchQuizAnalysis(courseId, quizId));
     } catch (err) {
+      setForbidden(isForbiddenError(err));
       setError((err as Error)?.message || "Không tải được phân tích đề. Vui lòng thử lại.");
     } finally {
       setLoading(false);
@@ -98,7 +102,13 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
   const visible = (data?.questions ?? []).filter((q) => !showFlaggedOnly || q.needsReview);
 
   return (
-    <CourseShell course={course} courseId={courseId} role="TEACHER" backHref="/teacher/content/courses">
+    <CourseShell
+      course={course}
+      courseId={courseId}
+      role="TEACHER"
+      backHref="/teacher/content/courses"
+      pageTitle={data ? `Phân tích đề: ${data.quiz.title}` : "Phân tích đề"}
+    >
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{
@@ -138,6 +148,8 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
               <div key={i} className="h-[220px] animate-pulse rounded-2xl bg-white shadow-xs" />
             ))}
           </div>
+        ) : error && forbidden ? (
+          <AccessDenied variant="inline" message={error} backHref={quizHref} backLabel="Về đề kiểm tra" />
         ) : error ? (
           <div className="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-xs">
             <TriangleAlert className="mx-auto h-9 w-9 text-amber-500" />
@@ -145,7 +157,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
             <button
               type="button"
               onClick={load}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[#0c599e]"
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover"
             >
               <RefreshCw className="h-4 w-4" /> Thử lại
             </button>
@@ -159,7 +171,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
             </p>
             <div className="mx-auto mt-4 h-2 w-full max-w-[280px] overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-[#0f6cbf] transition-all"
+                className="h-full rounded-full bg-brand transition-all"
                 style={{ width: `${Math.min(100, (data.attempts / data.minAttempts) * 100)}%` }}
               />
             </div>
@@ -171,12 +183,21 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
               <Tile label="Tỉ lệ làm đúng trung bình" value={percent(average)} />
               <Tile label="Câu cần xem lại" value={`${data.flagged}/${data.questionCount}`} tone={data.flagged ? "amber" : "emerald"} />
             </div>
+            {/* CS-19: phân bố tổng điểm đề (lượt đầu tiên của mỗi học viên) */}
+            {data.scoreSummary && data.scoreSummary.count > 0 && (
+              <div className="grid gap-4 sm:grid-cols-4">
+                <Tile label={`Điểm trung bình (/${num(data.scoreSummary.maxScore)})`} value={num(data.scoreSummary.mean)} />
+                <Tile label="Trung vị" value={num(data.scoreSummary.median)} />
+                <Tile label="Độ lệch chuẩn" value={num(data.scoreSummary.stdev)} />
+                <Tile label="Thấp nhất – cao nhất" value={`${num(data.scoreSummary.min)} – ${num(data.scoreSummary.max)}`} />
+              </div>
+            )}
 
             {data.flagged > 0 && (
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-[14px] font-bold text-slate-900">
-                    <Sparkles className="h-4 w-4 text-[#0f6cbf]" aria-hidden /> Lời khuyên từ AI
+                    <Sparkles className="h-4 w-4 text-brand" aria-hidden /> Lời khuyên từ AI
                   </p>
                   <p className="mt-0.5 text-[12.5px] text-slate-500" role="status">
                     {advising
@@ -197,7 +218,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
                     type="button"
                     onClick={askAdvice}
                     disabled={advising}
-                    className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-[#0f6cbf] text-white hover:bg-[#0c599e] px-4 text-[13.5px] font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-brand text-white hover:bg-brand-hover px-4 text-[13.5px] font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {advising ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                     {advising ? "Đang phân tích…" : data.advice ? "Cập nhật lời khuyên" : "Xin lời khuyên"}
@@ -221,7 +242,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
                         onClick={() => setOnlyFlagged(option.value)}
                         aria-pressed={onlyFlagged === option.value}
                         className={`h-8 rounded-md px-3 text-[13px] font-semibold transition ${
-                          onlyFlagged === option.value ? "bg-white text-[#0f6cbf] shadow-xs" : "text-slate-500 hover:text-slate-800"
+                          onlyFlagged === option.value ? "bg-white text-brand shadow-xs" : "text-slate-500 hover:text-slate-800"
                         }`}
                       >
                         {option.label}
@@ -232,7 +253,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
               </div>
 
               <details className="border-b border-slate-100 px-5 py-2.5 text-[12.5px] text-slate-600">
-                <summary className="cursor-pointer font-medium text-[#0f6cbf]">Cách đọc số liệu</summary>
+                <summary className="cursor-pointer font-medium text-brand">Cách đọc số liệu</summary>
                 <ul className="mt-2 space-y-1 leading-relaxed">
                   <li><b>Làm đúng</b>: tỉ lệ học viên làm đúng ở lượt đầu tiên.</li>
                   <li><b>Độ phân biệt</b> (−1 đến 1): càng cao càng tách rõ học viên khá và yếu; dưới 0 thường do đáp án hoặc cách hỏi có vấn đề.</li>
@@ -265,6 +286,12 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
       </main>
     </CourseShell>
   );
+}
+
+/** Số điểm dạng "7,25" (tối đa 2 chữ số thập phân) */
+function num(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  return value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 }
 
 function Tile({ label, value, tone = "slate" }: { label: string; value: React.ReactNode; tone?: "slate" | "amber" | "emerald" }) {
@@ -338,7 +365,7 @@ function QuestionRow({ stat, advice, discriminationHint }: { stat: ItemStat; adv
 
       {advice && (
         <p className="mt-3 flex gap-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2.5 text-[13px] leading-relaxed text-slate-700">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0f6cbf]" aria-hidden />
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
           <span>{advice}</span>
         </p>
       )}

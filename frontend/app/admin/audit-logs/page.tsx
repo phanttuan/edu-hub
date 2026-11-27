@@ -21,30 +21,108 @@ import {
 import { fetchAuditLogs } from "@/lib/api/admin-api";
 import type { AdminAuditLog, AdminPage } from "@/lib/types/admin";
 
+/** Nhãn các mã hành động — khớp AuditAction ở backend (common/audit/audit-log.service.ts) (CS-47) */
 const actionLabels: Record<string, string> = {
+  LOGIN_SUCCEEDED: "Đăng nhập thành công",
+  LOGIN_FAILED: "Đăng nhập thất bại",
+  LOGIN_LOCKED_OUT: "Tạm khóa đăng nhập (sai nhiều lần)",
+  LOGOUT: "Đăng xuất",
+  LOGOUT_ALL: "Đăng xuất mọi thiết bị",
+  PASSWORD_CHANGED: "Đổi mật khẩu",
+  PASSWORD_RESET: "Đặt lại mật khẩu (quên mật khẩu)",
+  REFRESH_TOKEN_REUSED: "Phát hiện phiên bị dùng lại",
   USER_STATUS_CHANGED: "Đổi trạng thái tài khoản",
+  USER_ROLE_CHANGED: "Đổi vai trò",
+  USER_INVITED: "Mời / tạo người dùng",
+  USER_FORCE_LOGOUT: "Buộc đăng xuất",
+  USER_FORCE_PASSWORD_RESET: "Buộc đặt lại mật khẩu",
   COURSE_STATUS_CHANGED: "Đổi trạng thái khóa học",
+  COURSE_DELETED: "Xóa khóa học",
+  COURSE_CODE_REGENERATED: "Đổi mã khóa học",
+  ENROLLMENT_REMOVED: "Gỡ học viên khỏi khóa học",
+  ENROLLMENT_RESTORED: "Khôi phục học viên",
+  ENROLLMENT_LEFT: "Học viên rời khóa học",
+  MODULE_DELETED: "Xóa chủ đề",
+  CONTENT_VISIBILITY_CHANGED: "Đổi trạng thái hiển thị nội dung",
+  LESSON_DELETED: "Xóa học liệu",
+  ASSIGNMENT_DELETED: "Xóa bài tập",
+  ASSIGNMENT_REOPENED: "Mở lại bài tập",
+  QUIZ_DELETED: "Xóa đề kiểm tra",
+  QUIZ_UNPUBLISHED: "Gỡ công bố đề kiểm tra",
+  QUIZ_REGRADED: "Chấm lại đề kiểm tra",
+  QUIZ_ATTEMPT_DELETED: "Xóa lượt làm bài",
+  OVERRIDE_CHANGED: "Đổi ngoại lệ học viên",
+  GRADE_DELETED: "Xóa điểm",
+  GRADES_RELEASED: "Công bố điểm",
+  GRADE_RESCALED: "Quy đổi thang điểm",
+  ANNOUNCEMENT_CANCELLED: "Hủy thông báo",
 };
 const entityLabels: Record<string, string> = {
   User: "Tài khoản",
   Course: "Khóa học",
+  Enrollment: "Ghi danh",
+  Module: "Chủ đề",
+  Lesson: "Học liệu",
+  Assignment: "Bài tập",
+  Quiz: "Đề kiểm tra",
+  QuizAttempt: "Lượt làm bài",
+  Grade: "Điểm",
+  GradeItem: "Cột điểm",
+  Announcement: "Thông báo",
+};
+const roleLabels: Record<string, string> = {
+  ADMIN: "Quản trị viên",
+  TEACHER: "Giáo viên",
+  STUDENT: "Học viên",
 };
 type Filters = {
+  search: string;
   action: string;
   entityType: string;
+  entityId: string;
   actorId: string;
   from: string;
   to: string;
   limit: number;
 };
 const emptyFilters: Filters = {
+  search: "",
   action: "",
   entityType: "",
+  entityId: "",
   actorId: "",
   from: "",
   to: "",
   limit: 20,
 };
+
+/** Tên trình duyệt / hệ điều hành ngắn gọn từ User-Agent */
+function describeUserAgent(ua: string | null): string {
+  if (!ua) return "—";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /OPR\//.test(ua)
+      ? "Opera"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Firefox\//.test(ua)
+          ? "Firefox"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Khác";
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /Android/.test(ua)
+      ? "Android"
+      : /iPhone|iPad/.test(ua)
+        ? "iOS"
+        : /Mac OS X/.test(ua)
+          ? "macOS"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
+  return os ? `${browser} · ${os}` : browser;
+}
 function textField(data: unknown, key: string) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const value = (data as Record<string, unknown>)[key];
@@ -67,17 +145,39 @@ function dateBound(date: string, end: boolean) {
     : undefined;
 }
 function AuditDetails({ entry }: { entry: AdminAuditLog }) {
+  const hasStatus = textField(entry.beforeData, "status") || textField(entry.afterData, "status");
+  const fromRole = textField(entry.beforeData, "role");
+  const toRole = textField(entry.afterData, "role");
+  const reason = textField(entry.afterData, "reason");
+  const email = textField(entry.afterData, "email");
+  const method = textField(entry.afterData, "method");
   return (
     <>
-      <p className="font-medium text-slate-700">
-        Trạng thái: {statusLabel(entry, entry.beforeData)}{" "}
-        <span className="mx-1 text-indigo-400">→</span>{" "}
-        {statusLabel(entry, entry.afterData)}
-      </p>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-500">
-        Lý do:{" "}
-        {textField(entry.afterData, "reason") || "Không có lý do được ghi nhận"}
-      </p>
+      {hasStatus && (
+        <p className="font-medium text-slate-700">
+          Trạng thái: {statusLabel(entry, entry.beforeData)}{" "}
+          <span className="mx-1 text-indigo-400">→</span>{" "}
+          {statusLabel(entry, entry.afterData)}
+        </p>
+      )}
+      {toRole && (
+        <p className="font-medium text-slate-700">
+          Vai trò: {fromRole ? `${roleLabels[fromRole] ?? fromRole} → ` : ""}
+          {roleLabels[toRole] ?? toRole}
+        </p>
+      )}
+      {email && <p className="text-sm text-slate-600">Email: {email}</p>}
+      {method && (
+        <p className="text-sm text-slate-600">
+          Cách đăng nhập: {method === "GOOGLE" ? "Google" : method === "PASSWORD" ? "Mật khẩu" : method}
+        </p>
+      )}
+      {reason && (
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-500">Lý do: {reason}</p>
+      )}
+      {!hasStatus && !toRole && !email && !method && !reason && (
+        <p className="text-sm text-slate-400">Không có chi tiết bổ sung</p>
+      )}
     </>
   );
 }
@@ -101,6 +201,8 @@ function AuditLogs() {
     let active = true;
     fetchAuditLogs({
       ...filters,
+      search: filters.search.trim(),
+      entityId: filters.entityId.trim(),
       actorId: filters.actorId.trim(),
       from: dateBound(filters.from, false),
       to: dateBound(filters.to, true),
@@ -135,6 +237,10 @@ function AuditLogs() {
             setFilterError("Ngày kết thúc phải từ ngày bắt đầu trở đi.");
             return;
           }
+          if ([draft.actorId, draft.entityId].some((v) => v.trim() && !/^\d+$/.test(v.trim()))) {
+            setFilterError("ID người thực hiện / ID đối tượng chỉ gồm chữ số.");
+            return;
+          }
           setFilterError("");
           setResult(null);
           setError("");
@@ -142,6 +248,16 @@ function AuditLogs() {
           setFilters({ ...draft });
         }}
       >
+        <label className="min-w-56 flex-[2] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          Tìm kiếm
+          <input
+            className={`${adminInputClass} mt-2 w-full font-normal normal-case tracking-normal`}
+            maxLength={255}
+            placeholder="Tên, email người thực hiện, IP hoặc mã yêu cầu"
+            value={draft.search}
+            onChange={(e) => setDraft({ ...draft, search: e.target.value })}
+          />
+        </label>
         <AdminSelect
           label="Hành động"
           value={draft.action}
@@ -166,6 +282,18 @@ function AuditLogs() {
             })),
           ]}
         />
+        <label className="min-w-36 flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          ID đối tượng
+          <input
+            className={`${adminInputClass} mt-2 w-full font-normal normal-case tracking-normal`}
+            inputMode="numeric"
+            pattern="[0-9]+"
+            maxLength={19}
+            placeholder="Ví dụ: 12"
+            value={draft.entityId}
+            onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
+          />
+        </label>
         <label className="min-w-36 flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
           ID người thực hiện
           <input
@@ -285,6 +413,7 @@ function AuditLogs() {
                       <th>Hành động</th>
                       <th>Đối tượng</th>
                       <th>Chi tiết</th>
+                      <th>Nguồn</th>
                       <th>
                         <span className="sr-only">Xem đầy đủ</span>
                       </th>
@@ -324,6 +453,10 @@ function AuditLogs() {
                           <div className="line-clamp-3">
                             <AuditDetails entry={entry} />
                           </div>
+                        </td>
+                        <td className="whitespace-nowrap text-xs text-slate-500">
+                          <p className="font-mono">{entry.ipAddress || "—"}</p>
+                          <p className="mt-1">{describeUserAgent(entry.userAgent)}</p>
                         </td>
                         <td>
                           <button
@@ -414,14 +547,29 @@ function AuditLogs() {
                 {selected.id}
               </dd>
             </div>
-            {selected.requestId && (
-              <div>
-                <dt>Mã yêu cầu</dt>
-                <dd className="mt-1 break-all font-mono text-slate-700">
-                  {selected.requestId}
-                </dd>
-              </div>
-            )}
+            <div>
+              <dt>Mã yêu cầu</dt>
+              <dd className="mt-1 break-all font-mono text-slate-700">
+                {selected.requestId || "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>Địa chỉ IP</dt>
+              <dd className="mt-1 break-all font-mono text-slate-700">
+                {selected.ipAddress || "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>Trình duyệt</dt>
+              <dd className="mt-1 break-words text-slate-700">
+                {describeUserAgent(selected.userAgent)}
+                {selected.userAgent && (
+                  <span className="mt-1 block break-all font-mono text-[11px] text-slate-500">
+                    {selected.userAgent}
+                  </span>
+                )}
+              </dd>
+            </div>
           </dl>
         </AdminDrawer>
       )}

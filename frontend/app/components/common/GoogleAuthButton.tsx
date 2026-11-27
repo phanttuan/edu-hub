@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from '@/app/components/common/Toast';
-import { safeCallbackPath, saveAuthSession } from '@/lib/auth';
+import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from '@/lib/auth';
 import {
   Sparkles,
   X,
@@ -242,7 +242,7 @@ export function GoogleAuthButton({
         }
       }
 
-      window.location.href = destination;
+      window.location.href = resolvePostLoginDestination(user, destination);
 
     } catch {
       const networkMsg =
@@ -483,7 +483,7 @@ export function GoogleAuthButton({
                 <div
                   className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                     selectedRole === 'TEACHER'
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      ? 'bg-brand text-white shadow-md shadow-blue-600/30'
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
@@ -517,7 +517,7 @@ export function GoogleAuthButton({
                 <div
                   className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                     selectedRole === 'STUDENT'
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      ? 'bg-brand text-white shadow-md shadow-blue-600/30'
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
@@ -597,7 +597,7 @@ export function GoogleAuthButton({
                   type="button"
                   onClick={handleConfirmRegister}
                   disabled={isProcessing}
-                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-blue-600/25 hover:shadow-lg hover:shadow-blue-600/30 active:scale-[0.98] disabled:opacity-60"
+                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-blue-600/25 hover:shadow-lg hover:shadow-blue-600/30 active:scale-[0.98] disabled:opacity-60"
                 >
                   {isProcessing ? (
                     <>
@@ -663,7 +663,7 @@ export function GoogleAuthButton({
               <button
                 type="button"
                 onClick={() => setShowConfigModal(false)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all"
+                className="px-4 py-2 bg-brand hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all"
               >
                 Đã hiểu
               </button>

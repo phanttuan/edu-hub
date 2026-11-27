@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { UserService } from './user.service.js';
 import { UserRole, UserStatus } from '../generated/prisma/enums.js';
 
@@ -31,7 +31,7 @@ describe('UserService', () => {
         updateMany: vi.fn(),
       },
       // Dạng mảng: các câu lệnh đã được tạo sẵn (mock trả về promise) → chờ tất cả
-      $transaction: vi.fn((ops: unknown[]) => Promise.all(ops)),
+      $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg))),
     };
     // Cloudinary / upload chỉ dùng cho ảnh đại diện — không cần trong các test này
     service = new UserService(mockPrisma, {} as any, {} as any);
@@ -84,7 +84,7 @@ describe('UserService', () => {
       // Không xác định được phiên hiện tại → thu hồi mọi phiên
       expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(1), revoked: false },
-        data: { revoked: true },
+        data: expect.objectContaining({ revoked: true }),
       });
     });
 
@@ -134,7 +134,7 @@ describe('UserService', () => {
       expect(mockPrisma.$transaction).toHaveBeenCalledOnce();
       expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(1), revoked: false, id: { not: BigInt(42) } },
-        data: { revoked: true },
+        data: expect.objectContaining({ revoked: true }),
       });
     });
 
@@ -156,12 +156,12 @@ describe('UserService', () => {
 
       expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(1), revoked: false },
-        data: { revoked: true },
+        data: expect.objectContaining({ revoked: true }),
       });
     });
 
     it('should reject change password for Google OAuth accounts with a clear message', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, passwordHash: 'GOOGLE_OAUTH:123456' });
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, passwordHash: null });
 
       await expect(
         service.changePassword(BigInt(1), { currentPassword: 'whatever', newPassword: 'NewSecret456' }),
@@ -170,7 +170,7 @@ describe('UserService', () => {
     });
 
     it('should expose authProvider in profile', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, passwordHash: 'GOOGLE_OAUTH:123456' });
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, passwordHash: null });
       const google = await service.getProfile(BigInt(1));
       expect(google.authProvider).toBe('GOOGLE');
 

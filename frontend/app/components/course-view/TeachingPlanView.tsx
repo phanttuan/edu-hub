@@ -38,6 +38,7 @@ import {
 } from "@/lib/api/learning-content-api";
 import {
   localPlanTime,
+  schedulePlanActivities,
   newPlanItem,
   orderPlanModules,
   planItemIssue,
@@ -57,9 +58,9 @@ import type { LessonTypeKey } from "@/lib/types/learning-content";
 const control =
   "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50";
 const button =
-  "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-[#0f6cbf] focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-brand focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-40";
 const primary =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0c599e] disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40";
 const kinds = { LESSON: "Học liệu", ASSIGNMENT: "Bài tập", QUIZ: "Kiểm tra" };
 const lessonTypes: Record<LessonTypeKey, string> = Object.fromEntries(
   Object.entries(LESSON_TYPE_META).map(([key, value]) => [key, value.label]),
@@ -259,6 +260,14 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     setDirty(true);
     setPending(null);
   }
+  // CS-73: đặt lịch hàng loạt cho bài tập / đề kiểm tra thay vì nhập từng mục
+  const [schedule, setSchedule] = useState({
+    startDate: "",
+    daysPerModule: 7,
+    dueAfterDays: 7,
+    overwrite: false,
+  });
+  const activityCount = modules.reduce((n, m) => n + m.items.filter((i) => i.kind !== "LESSON").length, 0);
   function updateItem(key: string, patch: Partial<TeachingPlanItem>) {
     edit(
       modules.map((m) => ({
@@ -304,7 +313,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       input.moduleCount > 30
     ) {
       setError(
-        "Nhập tên môn, mục tiêu học tập, nội dung chính, đề cương và số chủ đề từ 1 đến 30.",
+        "Nhập tên khóa học, mục tiêu học tập, nội dung chính, đề cương và số chủ đề từ 1 đến 30.",
       );
       return;
     }
@@ -554,7 +563,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
           </button>
         )}
         {busy && !aiWaiting && !modules.length && (
-          <p role="status" className="text-sm text-[#0f6cbf]">
+          <p role="status" className="text-sm text-brand">
             Đang xử lý, vui lòng chờ…
           </p>
         )}
@@ -568,13 +577,13 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
             disabled={locked}
             className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:grid-cols-2"
           >
-            <legend className="sr-only">Thông tin môn học</legend>
+            <legend className="sr-only">Thông tin khóa học</legend>
             <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:col-span-2">
-              <ClipboardList className="h-5 w-5 text-[#0f6cbf]" />
-              <h2 className="font-bold">Thông tin môn học</h2>
+              <ClipboardList className="h-5 w-5 text-brand" />
+              <h2 className="font-bold">Thông tin khóa học</h2>
             </div>
             <label className="text-sm font-medium">
-              Tên môn{required}
+              Tên khóa học{required}
               <input
                 className={control}
                 required
@@ -664,7 +673,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 required
                 rows={7}
                 maxLength={12000}
-                placeholder="Dán đề cương môn học, gồm nội dung từng phần, bài thực hành và cách đánh giá nếu có."
+                placeholder="Dán đề cương khóa học, gồm nội dung từng phần, bài thực hành và cách đánh giá nếu có."
                 value={input.syllabus}
                 onChange={(e) => changeInput({ syllabus: e.target.value })}
               />
@@ -728,13 +737,74 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   value={counts.ASSIGNMENT}
                   tone="amber"
                 />
-                <StatTile label="Kiểm tra" value={counts.QUIZ} tone="violet" />
+                <StatTile label="Đề kiểm tra" value={counts.QUIZ} tone="violet" />
               </div>
               {!plan && (
                 <p className="text-sm text-slate-500">
-                  Chọn thời gian mở và hạn cho từng bài tập, bài kiểm tra. Bài
-                  kiểm tra chưa có câu hỏi sẽ được lưu ở dạng nháp.
+                  Bài tập và đề kiểm tra cần thời gian mở và hạn — đặt từng mục hoặc dùng “Đặt lịch hàng loạt” bên dưới.
+                  Đề kiểm tra chưa có câu hỏi được lưu ở dạng nháp. Học liệu để <strong>Nháp</strong> có thể chưa có
+                  nội dung, liên kết hay tệp: hệ thống tạo bản nháp để bạn điền sau, chỉ học liệu công bố ngay mới phải
+                  đầy đủ.
                 </p>
+              )}
+              {!plan && activityCount > 0 && (
+                <fieldset className="rounded-xl border border-slate-200 bg-slate-50/70 p-4" disabled={locked}>
+                  <legend className="px-1 text-sm font-bold text-slate-800">Đặt lịch hàng loạt</legend>
+                  <div className="grid gap-3 sm:grid-cols-4">
+                    <label className="text-sm font-medium">
+                      Chủ đề đầu tiên mở ngày
+                      <input
+                        className={control}
+                        type="date"
+                        value={schedule.startDate}
+                        onChange={(e) => setSchedule((s) => ({ ...s, startDate: e.target.value }))}
+                      />
+                    </label>
+                    <label className="text-sm font-medium">
+                      Mỗi chủ đề cách nhau (ngày)
+                      <input
+                        className={control}
+                        type="number"
+                        min={0}
+                        max={60}
+                        value={schedule.daysPerModule}
+                        onChange={(e) => setSchedule((s) => ({ ...s, daysPerModule: Number(e.target.value) || 0 }))}
+                      />
+                    </label>
+                    <label className="text-sm font-medium">
+                      Hạn sau khi mở (ngày)
+                      <input
+                        className={control}
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={schedule.dueAfterDays}
+                        onChange={(e) => setSchedule((s) => ({ ...s, dueAfterDays: Number(e.target.value) || 0 }))}
+                      />
+                    </label>
+                    <label className="flex items-end gap-2 pb-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={schedule.overwrite}
+                        onChange={(e) => setSchedule((s) => ({ ...s, overwrite: e.target.checked }))}
+                      />
+                      Ghi đè lịch đã đặt
+                    </label>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={!/^\d{4}-\d{2}-\d{2}$/.test(schedule.startDate)}
+                      onClick={() => edit(schedulePlanActivities(modules, schedule))}
+                    >
+                      Áp lịch cho {activityCount} bài tập / đề kiểm tra
+                    </button>
+                    <span className="text-xs text-slate-500">
+                      Mở lúc 00:00, hạn lúc 23:59 (giờ Việt Nam); có thể chỉnh lại từng mục sau đó.
+                    </span>
+                  </div>
+                </fieldset>
               )}
               {plan?.legacy && (
                 <p className="text-sm text-amber-700">
@@ -757,7 +827,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               )}
             </section>
             <h2 className="flex items-center gap-2 text-lg font-bold">
-              <Layers3 className="h-5 w-5 text-[#0f6cbf]" />
+              <Layers3 className="h-5 w-5 text-brand" />
               {plan
                 ? "Kế hoạch đã áp dụng"
                 : "Xem trước và hoàn thiện nội dung"}
@@ -775,7 +845,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   if (!plan && from) move(from.module, from.item, mi);
                 }}
               >
-                <legend className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-sm font-bold text-[#0f6cbf]">
+                <legend className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-sm font-bold text-brand">
                   Chủ đề {mi + 1}
                 </legend>
                 {plan ? (
@@ -925,7 +995,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                 ) : (
                                   mapping && (
                                     <Link
-                                      className="text-[#0f6cbf] underline"
+                                      className="text-brand underline"
                                       href={`${back}/${item.kind === "LESSON" ? "lessons" : item.kind === "QUIZ" ? "quizzes" : "assignments"}/${mapping.id}`}
                                     >
                                       Mở nội dung hiện tại
@@ -1156,7 +1226,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         <li key={it.key} className="flex flex-wrap items-center gap-x-2 text-sm text-amber-900">
                           <button
                             type="button"
-                            className="font-semibold text-[#0f6cbf] underline-offset-2 hover:underline"
+                            className="font-semibold text-brand underline-offset-2 hover:underline"
                             onClick={() => setEditing(it.key)}
                           >
                             {it.title || "Mục chưa có tiêu đề"}
@@ -1184,7 +1254,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   </p>
                 )}
                 {busy && !aiWaiting && (
-                  <p role="status" className="text-sm text-[#0f6cbf]">
+                  <p role="status" className="text-sm text-brand">
                     Đang xử lý, vui lòng chờ…
                   </p>
                 )}
@@ -1294,7 +1364,7 @@ function PlanItemEditor({
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4">
           <h2 id="plan-item-title" className="text-lg font-bold">
-            Hoàn thiện {item.kind === "QUIZ" ? "bài kiểm tra" : kinds[item.kind].toLowerCase()}
+            Hoàn thiện {item.kind === "QUIZ" ? "đề kiểm tra" : kinds[item.kind].toLowerCase()}
           </h2>
           <button
             className={button}

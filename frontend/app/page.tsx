@@ -11,7 +11,7 @@ import CtaBannerSection from "./components/home/CtaBannerSection";
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#EFF6FF] text-slate-900 selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen flex flex-col bg-[#EFF6FF] text-slate-900 selection:bg-brand selection:text-white">
       <Navbar />
 
       <main className="flex-1">

@@ -16,6 +16,7 @@ export const ATTEMPT_BLOCK_TEXT: Record<AttemptBlockReason, string> = {
   NOT_OPEN: 'Đề kiểm tra chưa đến thời gian mở.',
   PAST_DUE: 'Đã quá hạn làm bài.',
   COURSE_ARCHIVED: 'Khóa học đã lưu trữ (chỉ đọc).',
+  COURSE_CLOSED: 'Khóa học đã kết thúc, không thể bắt đầu lượt mới.',
   NO_QUESTIONS: 'Đề kiểm tra chưa có câu hỏi.',
   NO_ATTEMPTS_LEFT: 'Bạn đã dùng hết số lượt làm bài.',
 };

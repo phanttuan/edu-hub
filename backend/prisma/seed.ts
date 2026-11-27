@@ -1250,6 +1250,13 @@ async function destroyUploadedFiles(courseCodes: string[]) {
 }
 
 async function main() {
+  // CS-41: dữ liệu mẫu có mật khẩu công khai trong repo và xóa / tạo lại các khóa học mẫu → không bao giờ chạy trên production.
+  // Tài khoản quản trị viên thật: `npm run admin:create` (đọc ADMIN_EMAIL / ADMIN_PASSWORD từ biến môi trường).
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ Từ chối chạy seed khi NODE_ENV=production. Dùng "npm run admin:create" để tạo tài khoản quản trị viên.');
+    process.exitCode = 1;
+    return;
+  }
   // --if-changed (dùng cho db:sync tự động khi khởi động): chỉ seed khi DB trống
   // hoặc nội dung file seed đã thay đổi kể từ lần seed trước trên DB này
   if (process.argv.includes('--if-changed')) {

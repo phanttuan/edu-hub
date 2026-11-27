@@ -1,6 +1,7 @@
 import { apiFetch } from "./http-client";
 import type {
   AnnouncementDto,
+  AnnouncementPage,
   CreateAnnouncementPayload,
   UpdateAnnouncementPayload,
 } from "../types/announcement";
@@ -11,12 +12,32 @@ function unwrap<T>(res: { data: T } | T): T {
     : (res as T);
 }
 
+/** Bảng tin thông báo lớp, phân trang theo con trỏ phía máy chủ (CS-37) */
 export async function fetchCourseAnnouncements(
   courseId: string,
-): Promise<AnnouncementDto[]> {
+  params: { before?: string | null; limit?: number; q?: string } = {},
+): Promise<AnnouncementPage> {
+  const query = new URLSearchParams();
+  if (params.before) query.set("before", params.before);
+  if (params.limit) query.set("limit", String(params.limit));
+  if (params.q?.trim()) query.set("q", params.q.trim());
+  const qs = query.toString();
   return unwrap(
-    await apiFetch<{ data: AnnouncementDto[] }>(
-      `/courses/${courseId}/announcements`,
+    await apiFetch<{ data: AnnouncementPage }>(
+      `/courses/${courseId}/announcements${qs ? `?${qs}` : ""}`,
+      { skipAuthRedirect: true },
+    ),
+  );
+}
+
+/** Một bài đăng — mở từ liên kết trong thông báo (CS-37) */
+export async function fetchCourseAnnouncement(
+  courseId: string,
+  announcementId: string,
+): Promise<AnnouncementDto> {
+  return unwrap(
+    await apiFetch<{ data: AnnouncementDto }>(
+      `/courses/${courseId}/announcements/${announcementId}`,
       { skipAuthRedirect: true },
     ),
   );

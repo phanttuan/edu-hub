@@ -15,11 +15,13 @@ import { Prisma, type TeachingPlan } from '../../../generated/prisma/client.js';
 import {
   CourseStatus,
   LessonStatus,
+  NotificationType,
   UserRole,
 } from '../../../generated/prisma/enums.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AI_CONFIG, type AiConfig } from '../../../config/ai.config.js';
 import { CacheService } from '../../../common/redis/cache.service.js';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
 import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { AiService } from '../../ai/ai.service.js';
 import { AiException } from '../../ai/ai.errors.js';
@@ -30,6 +32,10 @@ import { ResourceUploadService } from '../../resource/resource-upload.service.js
 import { CloudinaryService } from '../../resource/cloudinary.service.js';
 import { NotificationService } from '../../notification/notification.service.js';
 import { NotificationMessages } from '../../notification/notification-messages.js';
+import {
+  buildNotificationEventKey,
+  NotificationTarget,
+} from '../../notification/notification.constants.js';
 import { sanitizeRichHtml } from '../../learning-content/utils/html-sanitizer.js';
 import {
   planRecord,
@@ -66,6 +72,11 @@ const json = (value: unknown): Prisma.InputJsonValue =>
 const hash = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const SUGGESTION_TTL_MS = 30 * 60 * 1000;
+/** Khóa chống gọi AI trùng (CS-72) giữ tối đa bấy nhiêu ms — dài hơn thời gian gọi AI lâu nhất */
+const SUGGEST_LOCK_TTL_MS = 3 * 60 * 1000;
+/** Yêu cầu trùng chờ kết quả của lần gọi đang chạy, kiểm tra lại mỗi bấy nhiêu ms */
+const SUGGEST_WAIT_STEP_MS = 1000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const dateOnly = (date: Date | null) =>
   date?.toISOString().slice(0, 10) ?? null;
 const safeHtml = (value: string) =>
@@ -76,8 +87,6 @@ const safeHtml = (value: string) =>
 @Injectable()
 export class TeachingPlanService {
   private readonly logger = new Logger(TeachingPlanService.name);
-  /** Lần gọi AI gợi ý đang chạy theo khóa bộ đệm (trong tiến trình này) — yêu cầu trùng dùng chung kết quả */
-  private readonly suggesting = new Map<string, Promise<{ requestId: string; data: unknown }>>();
   constructor(
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
@@ -91,6 +100,8 @@ export class TeachingPlanService {
     private readonly notifications: NotificationService,
     private readonly cache: CacheService,
     @Inject(AI_CONFIG) private readonly aiConfig: AiConfig,
+    // CS-72: khóa chống gọi AI trùng dùng chung giữa các tiến trình (Redis; không có Redis thì trong bộ nhớ)
+    private readonly locks: RedisLockService,
   ) {}
 
   @Cron('0 * * * *', { waitForCompletion: true })
@@ -169,18 +180,27 @@ export class TeachingPlanService {
             data: TeachingPlanModule[];
           }>(key);
     let result: { requestId: string; data: unknown } | undefined = cached;
+    let fromCall = false;
     if (!result) {
-      let pending = refresh ? undefined : this.suggesting.get(key);
-      if (!pending) {
-        const call = this.ai.generateStructured({ userId, input, operation, source: { courseId: String(courseId) } });
-        pending = call;
-        this.suggesting.set(key, call);
-        void call.catch(() => undefined).finally(() => {
-          if (this.suggesting.get(key) === call) this.suggesting.delete(key);
-        });
-      }
+      const callAi = () =>
+        this.ai.generateStructured({ userId, input, operation, source: { courseId: String(courseId) } });
       try {
-        result = await pending;
+        if (refresh || provider === 'disabled') {
+          result = await callAi();
+          fromCall = true;
+        } else {
+          // CS-72: khóa Redis thay cho Map trong bộ nhớ — bấm hai lần / hai thẻ / hai tiến trình chỉ gọi AI một lần;
+          // yêu cầu đến sau chờ lần gọi đang chạy xong rồi dùng chung kết quả (đã lưu vào bộ đệm).
+          result = await this.suggestOnce(key, async () => {
+            const value = await callAi();
+            const proposal = Array.isArray(value.data) ? validatePlanModules(value.data, input, false) : null;
+            if (proposal) {
+              await this.cache.set(key, { requestId: value.requestId, data: proposal }, SUGGESTION_TTL_MS);
+            }
+            return value;
+          });
+          fromCall = true;
+        }
       } catch (error) {
         if (error instanceof AiException && error.code === 'AI_INPUT_INVALID') {
           throw new BadRequestException(
@@ -205,7 +225,7 @@ export class TeachingPlanService {
       },
       { secret: this.proposalSecret(), algorithm: 'HS256', expiresIn: '24h' },
     );
-    if (!cached && provider !== 'disabled') {
+    if (fromCall && refresh && provider !== 'disabled') {
       await this.cache.set(
         key,
         { requestId: result.requestId, data: proposal },
@@ -218,6 +238,32 @@ export class TeachingPlanService {
       requestId: result.requestId,
       proposalToken,
     };
+  }
+
+  /**
+   * Chạy `call` dưới khóa `key` (CS-72). Khóa đang bị giữ (cùng yêu cầu đang gọi AI ở thẻ / tiến trình khác)
+   * → chờ, đọc kết quả mà lần gọi kia lưu vào bộ đệm; lần kia lỗi / hết hạn khóa thì tự lấy khóa và gọi lại.
+   */
+  private async suggestOnce(
+    key: string,
+    call: () => Promise<{ requestId: string; data: unknown }>,
+  ): Promise<{ requestId: string; data: unknown }> {
+    const lockKey = `${key}:lock`;
+    const deadline = Date.now() + SUGGEST_LOCK_TTL_MS;
+    while (Date.now() < deadline) {
+      const token = await this.locks.tryAcquire(lockKey, SUGGEST_LOCK_TTL_MS);
+      if (token) {
+        try {
+          return await call();
+        } finally {
+          await this.locks.release(lockKey, token);
+        }
+      }
+      await sleep(SUGGEST_WAIT_STEP_MS);
+      const shared = await this.cache.get<{ requestId: string; data: TeachingPlanModule[] }>(key);
+      if (shared) return shared;
+    }
+    throw new ConflictException('Đang có một yêu cầu gợi ý kế hoạch giống hệt chạy quá lâu. Vui lòng thử lại sau.');
   }
 
   async stageFile(
@@ -505,6 +551,8 @@ export class TeachingPlanService {
                       status: LessonStatus.DRAFT,
                     },
                     tx,
+                    // CS-73: mục để nháp được thiếu nội dung / tệp / URL — giáo viên điền sau, công bố khi đủ
+                    { allowIncomplete: item.status === 'DRAFT' },
                   );
                   id = String(lesson.id);
                   for (const token of item.fileTokens ?? [])
@@ -624,38 +672,50 @@ export class TeachingPlanService {
     }
     if (!notify) return;
     try {
-      const mappings = plan.createdMappings as unknown as Mapping[];
-      for (const mapping of mappings.filter((m) => m.published)) {
-        if (mapping.kind === 'LESSON') {
-          const lesson = await this.prisma.lesson.findFirst({
-            where: {
-              id: BigInt(mapping.id),
-              module: { courseId: plan.courseId },
-            },
-            include: { module: { select: { title: true } } },
-          });
-          if (lesson?.status === 'PUBLISHED' && lesson.type !== 'LABEL')
-            await this.notifications.notifyCourseStudents(
-              plan.courseId,
-              NotificationMessages.lessonPublished({
-                ...lesson,
-                moduleTitle: lesson.module.title,
-              }),
-            );
-        } else if (mapping.kind === 'ASSIGNMENT') {
-          const assignment = await this.prisma.assignment.findFirst({
-            where: { id: BigInt(mapping.id), courseId: plan.courseId },
-          });
-          if (assignment?.status === 'PUBLISHED')
-            await this.notifications.notifyCourseStudents(
-              plan.courseId,
-              NotificationMessages.assignmentPublished(assignment),
-            );
-        }
-      }
+      await this.notifyPublished(plan);
     } catch {
       this.logger.warn(`TEACHING_PLAN_NOTIFICATION_FAILED planId=${plan.id}`);
     }
+  }
+
+  /**
+   * CS-33: áp dụng kế hoạch đăng nhiều mục cùng lúc → MỘT thông báo gộp "Giáo viên vừa đăng N nội dung mới"
+   * thay cho mỗi mục một thông báo. Chỉ một mục thì dùng thông báo thường của mục đó.
+   */
+  private async notifyPublished(plan: TeachingPlan) {
+    const mappings = (plan.createdMappings as unknown as Mapping[]).filter((m) => m.published);
+    const ids = (kind: Mapping['kind']) => mappings.filter((m) => m.kind === kind).map((m) => BigInt(m.id));
+    const [lessons, assignments] = await Promise.all([
+      this.prisma.lesson.findMany({
+        where: { id: { in: ids('LESSON') }, module: { courseId: plan.courseId }, status: 'PUBLISHED', type: { not: 'LABEL' } },
+        include: { module: { select: { title: true } } },
+      }),
+      this.prisma.assignment.findMany({
+        where: { id: { in: ids('ASSIGNMENT') }, courseId: plan.courseId, status: 'PUBLISHED' },
+      }),
+    ]);
+    const total = lessons.length + assignments.length;
+    if (total === 0) return;
+    if (total === 1) {
+      const message = lessons.length
+        ? NotificationMessages.lessonPublished({ ...lessons[0], moduleTitle: lessons[0].module.title })
+        : NotificationMessages.assignmentPublished(assignments[0]);
+      await this.notifications.notifyCourseStudents(plan.courseId, message);
+      return;
+    }
+    const parts = [
+      lessons.length ? `${lessons.length} học liệu` : '',
+      assignments.length ? `${assignments.length} bài tập` : '',
+    ].filter(Boolean);
+    const titles = [...lessons, ...assignments].map((x) => x.title);
+    await this.notifications.notifyCourseStudents(plan.courseId, {
+      eventKey: buildNotificationEventKey(`teaching-plan:applied:${plan.id}`),
+      type: assignments.length ? NotificationType.ASSIGNMENT_NEW : NotificationType.LESSON_NEW,
+      title: `Giáo viên vừa đăng ${total} nội dung mới`,
+      message: `${parts.join(' và ')}: ${titles.slice(0, 3).join(', ')}${titles.length > 3 ? '…' : ''}`,
+      targetType: NotificationTarget.COURSE,
+      targetId: plan.courseId,
+    });
   }
 
   private format(plan: TeachingPlan) {

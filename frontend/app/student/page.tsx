@@ -35,7 +35,10 @@ const COURSE_PREVIEW = 3;
 function TodoBadge({ item, now }: { item: StudentTodoItem; now: Date }) {
   if (item.inProgress) return <Badge tone="amber">Đang làm dở</Badge>;
   if (item.opensAt) return <Badge>Chưa mở</Badge>;
-  if (item.overdue) return <Badge tone="rose">Quá hạn · còn nộp trễ</Badge>;
+  if (item.overdue)
+    return (
+      <Badge tone="rose">{item.lateUntil ? `Quá hạn · nộp trễ tới ${dateLabel(item.lateUntil)}` : "Quá hạn · còn nộp trễ"}</Badge>
+    );
   const due = dueBadge(item.dueAt, now);
   return <Badge tone={due.urgent ? "rose" : "slate"}>{due.label}</Badge>;
 }
@@ -87,7 +90,7 @@ export default function StudentDashboardPage() {
   const visibleCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return courses.slice(0, COURSE_PREVIEW);
-    return courses.filter((c) => `${c.name} ${c.courseCode}`.toLowerCase().includes(q));
+    return courses.filter((c) => `${c.name} ${c.courseCode ?? ""}`.toLowerCase().includes(q));
   }, [search, courses]);
 
   // Tiến độ chung: số bài học đã hoàn thành trên tổng số bài học của mọi khóa đang tham gia
@@ -161,13 +164,13 @@ export default function StudentDashboardPage() {
 
       {/* Hàng 1: việc cần làm | điểm mới — hai cột bằng nhau, cùng chiều cao */}
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <DashboardCard title="Việc cần làm" count={stats?.todo}>
+          <DashboardCard title="Việc cần làm" count={stats?.todo} actionHref="/student/todo">
             <PanelState
               loading={loading}
               error={error}
               empty={(data?.todo.length ?? 0) === 0}
               emptyTitle="Bạn đã hoàn thành mọi việc"
-              emptyHint="Bài tập và bài kiểm tra mới sẽ xuất hiện ở đây khi giáo viên công bố."
+              emptyHint="Bài tập và đề kiểm tra mới sẽ xuất hiện ở đây khi giáo viên công bố."
               onRetry={reload}
             />
             {!loading && !error && data && data.todo.length > 0 && (
@@ -181,7 +184,7 @@ export default function StudentDashboardPage() {
                       title={item.title}
                       subtitle={
                         <>
-                          {activityKindLabel(item.kind)} · {item.course.courseCode} ·{" "}
+                          {activityKindLabel(item.kind)} · {item.course.name} ·{" "}
                           {item.opensAt ? `Mở lúc ${dateTimeLabel(item.opensAt)}` : `Hạn ${dateTimeLabel(item.dueAt)}`}
                         </>
                       }
@@ -192,8 +195,8 @@ export default function StudentDashboardPage() {
                 {data.stats.todo > data.todo.length && (
                   <p className="mt-2 border-t border-slate-100 pt-3 text-center text-[12.5px] text-slate-500">
                     Còn {data.stats.todo - data.todo.length} việc khác —{" "}
-                    <Link href="/student/schedule" className="font-semibold text-blue-600 hover:underline">
-                      xem trên lịch
+                    <Link href="/student/todo" className="font-semibold text-blue-600 hover:underline">
+                      xem tất cả
                     </Link>
                   </p>
                 )}
@@ -201,8 +204,11 @@ export default function StudentDashboardPage() {
             )}
           </DashboardCard>
 
+          {/* CS-35: TB = trung bình điểm tổng kết của từng khóa, tính đúng công thức sổ điểm */}
           <DashboardCard
-            title={stats?.averageScore != null ? `Điểm mới có · TB ${scoreLabel(stats.averageScore)}/10` : "Điểm mới có"}
+            title={stats?.averageScore != null ? `Điểm mới có · TB tổng kết ${scoreLabel(stats.averageScore)}/10` : "Điểm mới có"}
+            actionHref="/student/grades"
+            actionLabel="Điểm số"
           >
             <PanelState
               loading={loading}
@@ -222,13 +228,13 @@ export default function StudentDashboardPage() {
                     title={g.title}
                     subtitle={
                       <>
-                        {g.course.courseCode} · {dateLabel(g.gradedAt)}
+                        {g.course.name} · {dateLabel(g.gradedAt)}
                       </>
                     }
                     trailing={
                       <span className="text-[15px] font-extrabold tabular-nums text-emerald-600">
                         {scoreLabel(g.score)}
-                        <span className="text-[12.5px] font-medium text-slate-400"> / {scoreLabel(g.maxScore)}</span>
+                        <span className="text-[12.5px] font-medium text-slate-600"> / {scoreLabel(g.maxScore)}</span>
                       </span>
                     }
                   />
@@ -237,6 +243,30 @@ export default function StudentDashboardPage() {
             )}
           </DashboardCard>
       </div>
+
+      {/* CS-35: bài đã quá hạn / đã đóng mà chưa nộp — không để biến mất khỏi trang tổng quan */}
+      {!loading && !error && data && data.missing.length > 0 && (
+        <div className="mt-5">
+          <DashboardCard title="Thiếu bài" count={stats?.missing} actionHref="/student/todo#thieu-bai">
+            <ul>
+              {data.missing.map((item) => (
+                <RowLink
+                  key={`${item.kind}-${item.id}`}
+                  href={activityHref("student", item)}
+                  leading={<ActivityIcon kind={item.kind} />}
+                  title={item.title}
+                  subtitle={
+                    <>
+                      {activityKindLabel(item.kind)} · {item.course.name} · Hạn {dateTimeLabel(item.dueAt)}
+                    </>
+                  }
+                  trailing={<Badge tone="rose">{item.reason === "CLOSED" ? "Đã đóng" : "Quá hạn"}</Badge>}
+                />
+              ))}
+            </ul>
+          </DashboardCard>
+        </div>
+      )}
 
       {/* Hàng 2: khóa học — thẻ giống hệt trang "Khóa học" */}
       <section className="mt-7">
@@ -264,11 +294,11 @@ export default function StudentDashboardPage() {
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-10 text-center">
             <BookOpen className="mx-auto h-9 w-9 text-slate-300" aria-hidden />
             <p className="mt-2 text-[14px] font-semibold text-slate-700">Bạn chưa tham gia khóa học nào</p>
-            <p className="mt-0.5 text-[12.5px] text-slate-500">Nhập mã mời giáo viên gửi để bắt đầu học.</p>
+            <p className="mt-0.5 text-[12.5px] text-slate-500">Nhập mã khóa học giáo viên gửi để bắt đầu học.</p>
             <button
               type="button"
               onClick={() => setJoinOpen(true)}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" aria-hidden /> Tham gia khóa học
             </button>
@@ -288,7 +318,7 @@ export default function StudentDashboardPage() {
                 <CourseCoverCard
                   key={c.id}
                   href={href}
-                  code={c.courseCode}
+                  code={c.courseCode ?? ""}
                   name={c.name}
                   subtitle={c.owner?.fullName || "Giáo viên"}
                   topRight={

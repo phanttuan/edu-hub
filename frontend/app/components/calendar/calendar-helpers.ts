@@ -1,6 +1,10 @@
 /** Tiện ích ngày giờ dùng chung cho trang Lịch */
 
-import type { CalendarEventDto } from "@/lib/types/calendar";
+import type { CalendarCourseRef, CalendarEventDto } from "@/lib/types/calendar";
+
+export function calendarCourseLabel(course: CalendarCourseRef) {
+  return course.courseCode ? `${course.courseCode} · ${course.name}` : course.name;
+}
 
 export const pad = (n: number) => String(n).padStart(2, "0");
 

@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsDateString,
+  IsEmail,
+  IsIn,
   Matches,
   IsEnum,
   IsInt,
@@ -63,10 +65,49 @@ export class AdminUserStatusDto {
   @IsEnum(UserStatus)
   status: UserStatus;
 
-  @IsString()
+  // Lý do khóa được hiển thị cho chính người dùng ở màn đăng nhập (CS-48) → giới hạn theo cột lock_reason (500)
+  @IsString({ message: 'Lý do phải là chuỗi ký tự' })
   @Transform(trim)
-  @MinLength(1)
-  @MaxLength(1000)
+  @MinLength(1, { message: 'Vui lòng nhập lý do' })
+  @MaxLength(500, { message: 'Lý do tối đa 500 ký tự' })
+  reason: string;
+}
+
+/** Mời / tạo người dùng (CS-48): hệ thống sinh mật khẩu tạm, gửi email, bắt đổi mật khẩu ở lần đăng nhập đầu */
+export class AdminCreateUserDto {
+  @IsEmail({}, { message: 'Email không đúng định dạng (vd: ten@truong.edu.vn)' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @MaxLength(255, { message: 'Email tối đa 255 ký tự' })
+  email: string;
+
+  @IsString({ message: 'Họ và tên phải là chuỗi ký tự' })
+  @Transform(trim)
+  @MinLength(2, { message: 'Họ và tên phải có tối thiểu 2 ký tự' })
+  @MaxLength(100, { message: 'Họ và tên tối đa 100 ký tự' })
+  fullName: string;
+
+  @IsEnum(UserRole, { message: 'Vai trò phải là STUDENT, TEACHER hoặc ADMIN' })
+  role: UserRole;
+}
+
+/** Đổi vai trò người dùng (CS-48) */
+export class AdminUserRoleDto {
+  @IsIn(Object.values(UserRole), { message: 'Vai trò phải là STUDENT, TEACHER hoặc ADMIN' })
+  role: UserRole;
+
+  @IsString({ message: 'Lý do phải là chuỗi ký tự' })
+  @Transform(trim)
+  @MinLength(1, { message: 'Vui lòng nhập lý do' })
+  @MaxLength(1000, { message: 'Lý do tối đa 1000 ký tự' })
+  reason: string;
+}
+
+/** Thao tác cần lý do: buộc đặt lại mật khẩu, buộc đăng xuất (CS-48) */
+export class AdminReasonDto {
+  @IsString({ message: 'Lý do phải là chuỗi ký tự' })
+  @Transform(trim)
+  @MinLength(1, { message: 'Vui lòng nhập lý do' })
+  @MaxLength(1000, { message: 'Lý do tối đa 1000 ký tự' })
   reason: string;
 }
 
@@ -105,4 +146,12 @@ export class AdminAuditLogsQueryDto extends AdminListQueryDto {
   @IsOptional()
   @IsDateString({ strict: true })
   to?: string;
+
+  // Mã đối tượng (vd. id người dùng / khóa học bị tác động)
+  @IsOptional()
+  @IsString()
+  @Transform(trim)
+  @Matches(/^\d+$/)
+  @MaxLength(19)
+  entityId?: string;
 }

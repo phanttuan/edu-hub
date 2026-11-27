@@ -1,15 +1,16 @@
 import { Module } from '@nestjs/common';
-import { PassportModule } from '@nestjs/passport';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { JwtStrategy } from './strategies/jwt.strategy.js';
+import { LoginAttemptService } from './login-attempt.service.js';
+import { AuthMaintenanceService } from './auth-maintenance.service.js';
 import { MailModule } from '../mail/mail.module.js';
 
+// Xác thực request do JwtAuthGuard toàn cục đảm nhận (đăng ký ở AppModule); JwtStrategy của Passport
+// trước đây được đăng ký nhưng không dùng và không kiểm tra thu hồi token → đã bỏ (CS-49).
 @Module({
   imports: [
-    PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -27,7 +28,7 @@ import { MailModule } from '../mail/mail.module.js';
     MailModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [AuthService, JwtStrategy, PassportModule],
+  providers: [AuthService, LoginAttemptService, AuthMaintenanceService],
+  exports: [AuthService],
 })
 export class AuthModule {}

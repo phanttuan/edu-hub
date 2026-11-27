@@ -141,3 +141,18 @@ export async function logoutUser(
     };
   }
 }
+
+/** Trang đổi mật khẩu bắt buộc (tài khoản do quản trị viên tạo / đặt lại — CS-41/CS-48) */
+export const CHANGE_PASSWORD_PATH = '/change-password';
+
+/**
+ * Đích đến sau khi đăng nhập: tài khoản bị buộc đổi mật khẩu luôn qua trang đổi mật khẩu trước
+ * (kèm callbackUrl để quay lại trang định vào). Máy chủ cũng chặn mọi API khác bằng 403 PASSWORD_CHANGE_REQUIRED.
+ */
+export function resolvePostLoginDestination(
+  user: { mustChangePassword?: boolean } | null | undefined,
+  destination: string,
+): string {
+  if (!user?.mustChangePassword) return destination;
+  return `${CHANGE_PASSWORD_PATH}?callbackUrl=${encodeURIComponent(destination)}`;
+}

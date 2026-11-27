@@ -220,7 +220,7 @@ export class LearningFollowUpService {
       (criterion.kind !== 'submission' && !quiz.scoringEnabled)
     ) {
       throw new BadRequestException(
-        'Chọn một bài kiểm tra khác trong cùng module, mở sau khi lưu nhóm và phù hợp tiêu chí đo.',
+        'Chọn một đề kiểm tra khác trong cùng chủ đề, mở sau khi lưu nhóm và phù hợp tiêu chí đo.',
       );
     }
     if (
@@ -231,7 +231,7 @@ export class LearningFollowUpService {
       ).length < 2
     ) {
       throw new BadRequestException(
-        'Bài đo lại cần tối thiểu hai câu đã duyệt nhãn cùng kỹ năng.',
+        'Đề kiểm tra lại cần tối thiểu hai câu đã duyệt nhãn cùng kỹ năng.',
       );
     }
     await this.db.learningFollowUp.updateMany({

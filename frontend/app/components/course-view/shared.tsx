@@ -26,7 +26,7 @@ export function Card({
             centerTitle ? "justify-center" : ""
           }`}
         >
-          {Icon && <Icon className="h-4 w-4 text-[#0f6cbf]" />}
+          {Icon && <Icon className="h-4 w-4 text-brand" />}
           {title}
           {aside && <span className="ml-auto">{aside}</span>}
         </h2>
@@ -117,7 +117,7 @@ export function Pagination({
               type="button"
               onClick={() => onChange(p)}
               aria-current={p === page ? "page" : undefined}
-              className={`${btn} ${p === page ? "bg-[#0f6cbf] text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`${btn} ${p === page ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}
             >
               {p}
             </button>

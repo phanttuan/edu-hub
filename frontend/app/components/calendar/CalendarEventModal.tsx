@@ -1,5 +1,7 @@
 "use client";
 
+import { calendarCourseLabel } from "./calendar-helpers";
+
 import { useEffect, useState } from "react";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import {
@@ -395,7 +397,7 @@ export default function CalendarEventModal({
                 <option value="">-- Chọn khóa học áp dụng --</option>
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.courseCode} - {c.name}
+                    {calendarCourseLabel(c)}
                   </option>
                 ))}
               </select>
@@ -450,7 +452,7 @@ export default function CalendarEventModal({
                 <option value="">Không gắn khóa học</option>
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.courseCode} - {c.name}
+                    {calendarCourseLabel(c)}
                   </option>
                 ))}
               </select>
@@ -539,7 +541,7 @@ export default function CalendarEventModal({
                         onClick={() => setDurationMinutes(mins)}
                         className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                           durationMinutes === mins
-                            ? "bg-blue-600 text-white"
+                            ? "bg-brand text-white"
                             : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                         }`}
                       >
@@ -626,7 +628,7 @@ export default function CalendarEventModal({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition disabled:opacity-50"
+              className="rounded-xl bg-brand px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition disabled:opacity-50"
             >
               {isSubmitting
                 ? "Đang lưu..."

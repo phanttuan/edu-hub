@@ -191,11 +191,22 @@ describe('Module plan validation', () => {
         ),
       ).toThrow();
   });
+  it('CS-73: mục NHÁP được áp dụng khi chưa đủ nội dung / URL / tệp', () => {
+    for (const lessonType of ['PAGE', 'URL', 'FILE', 'FOLDER'])
+      expect(
+        validatePlanModules(
+          modules({ ...lesson(), status: 'DRAFT', lessonType, content: '', externalUrl: '' }),
+          input(),
+          true,
+        )[0].items[0].lessonType,
+      ).toBe(lessonType);
+  });
+
   it('reuses lesson validation for PAGE/LABEL/URL and requires file selections', () => {
     for (const lessonType of ['PAGE', 'LABEL'])
       expect(() =>
         validatePlanModules(
-          modules({ ...lesson(), lessonType, content: '<p></p>' }),
+          modules({ ...lesson(), status: 'PUBLISHED', lessonType, content: '<p></p>' }),
           input(),
           true,
         ),
@@ -221,7 +232,7 @@ describe('Module plan validation', () => {
     for (const lessonType of ['FILE', 'FOLDER']) {
       expect(() =>
         validatePlanModules(
-          modules({ ...lesson(), lessonType }),
+          modules({ ...lesson(), status: 'PUBLISHED', lessonType }),
           input(),
           true,
         ),

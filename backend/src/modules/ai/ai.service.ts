@@ -1,8 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AI_CONFIG, type AiConfig } from '../../config/ai.config.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { RedisThrottlerStorage } from '../../common/redis/redis-throttler.storage.js';
+import { CacheService } from '../../common/redis/cache.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AiException } from './ai.errors.js';
 import { AI_FEATURES, type AiRequest, type AiSource, type AiPrompt } from './ai.types.js';
@@ -31,6 +32,10 @@ const OVERLOAD_RETRY_MS = 1_000;
 const FALLBACK_RESERVE_MS = 15_000;
 /** Trần cứng cho một yêu cầu AI, kể cả khi thao tác xin ngân sách lớn */
 export const MAX_REQUEST_MS = 90_000;
+/** Khóa Redis lưu "model đang tạm nghỉ tới thời điểm …" — dùng chung mọi instance (CS-72) */
+const COOLDOWN_KEY = (model: string) => `ai:model-cooldown:${model}`;
+/** Bản sao trong bộ nhớ tiến trình của trạng thái nghỉ: đủ ngắn để instance khác thấy thay đổi trong vài giây */
+const COOLDOWN_LOCAL_TTL_MS = 2_000;
 /** Thời gian lâu nhất một yêu cầu AI có thể chạy — dùng cho khóa xử lý và việc dọn log treo */
 export const aiRequestCeilingMs = (config: Pick<AiConfig, 'timeoutMs'>) => Math.max(config.timeoutMs, MAX_REQUEST_MS);
 
@@ -50,14 +55,19 @@ function sourceMetadata(source?: AiSource): Record<string, string> | undefined {
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
-  /** Model đang tạm nghỉ → thời điểm được dùng lại (chỉ trong tiến trình này) */
-  private readonly cooldownUntil = new Map<string, number>();
+  /**
+   * Trạng thái "cho model nghỉ" (CS-72): lưu trong Redis qua CacheService (TTL = thời gian nghỉ) để mọi instance
+   * cùng bỏ qua model vừa hết quota / không dùng được. Không cấu hình Redis hoặc Redis lỗi → CacheService tự
+   * dùng bộ nhớ tiến trình; không có CacheService (kiểm thử đơn vị dựng tay) → Map cục bộ.
+   */
+  private readonly localCooldown = new Map<string, number>();
 
   constructor(
     @Inject(AI_CONFIG) private readonly config: AiConfig,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AI_THROTTLE) private readonly quota: RedisThrottlerStorage,
+    @Optional() @Inject(CacheService) private readonly cache?: CacheService,
   ) {}
 
   async generateStructured<TInput, TOutput>(request: AiRequest<TInput, TOutput>): Promise<{ data: TOutput; requestId: string }> {
@@ -114,7 +124,7 @@ export class AiService {
 
     const log = await this.createLog({ ...logBase, source, status: 'STARTED' });
     // Chuỗi model theo thứ tự ưu tiên; model đang tạm nghỉ đứng sau cùng thay vì bị bỏ hẳn
-    const models = this.modelChain();
+    const { models, resting } = await this.modelChain();
     // Thao tác có đầu ra dài được xin thêm thời gian cho mỗi model: không vì trả lời dài mà bị coi là model chậm
     const perModelMs = Math.max(this.config.attemptTimeoutMs, operation.attemptTimeoutMs ?? 0);
     // Thao tác tự xin ngân sách lớn → hạn chót chung đủ cho model đầu dùng trọn ngân sách đó mà vẫn còn chỗ
@@ -169,13 +179,13 @@ export class AiService {
             signal: attempt.signal,
           });
           trackUsage(result.usage, result.resolvedModel);
-          // Model vừa trả lời kịp → không còn lý do để tạm nghỉ
-          this.cooldownUntil.delete(model);
+          // Model vừa trả lời kịp → không còn lý do để tạm nghỉ (chỉ xóa khi đang nghỉ: tránh một lệnh Redis mỗi lần gọi)
+          if (resting.has(model)) await this.clearCooldown(model);
         } catch (error) {
           trackUsage(error instanceof AiProviderError ? error.usage : undefined, error instanceof AiProviderError ? error.resolvedModel : undefined);
           if (controller.signal.aborted || Date.now() >= deadline) throw new AiException('AI_TIMEOUT');
           if (attempt.signal.aborted && hasNext) {
-            this.coolDown(model, SLOW_MODEL_COOLDOWN_MS);
+            await this.coolDown(model, SLOW_MODEL_COOLDOWN_MS);
             this.logger.warn(`AI_MODEL_SLOW requestId=${log.id} model=${model} budgetMs=${budgetMs} to=${models[modelIndex + 1]}`);
             modelIndex++;
             attemptsOnModel = 0;
@@ -196,10 +206,10 @@ export class AiService {
             continue;
           }
           // Hết quota / vẫn quá tải / model không dùng được → chuyển ngay sang model kế tiếp thay vì thử lại model cũ
-          if (error.retryable) this.coolDown(model, error.retryAfterMs);
+          if (error.retryable) await this.coolDown(model, error.retryAfterMs);
           else if (error.httpStatus === 403 || error.httpStatus === 404) {
             this.logger.warn(`AI_MODEL_UNUSABLE requestId=${log.id} model=${model} httpStatus=${error.httpStatus}`);
-            this.coolDown(model, UNUSABLE_MODEL_COOLDOWN_MS);
+            await this.coolDown(model, UNUSABLE_MODEL_COOLDOWN_MS);
           }
           if (modelIndex < models.length - 1) {
             this.logger.warn(`AI_MODEL_FALLBACK requestId=${log.id} from=${model} to=${models[modelIndex + 1]}`);
@@ -262,18 +272,44 @@ export class AiService {
    * Thứ tự model cho một yêu cầu: model sẵn sàng theo thứ tự cấu hình; model đang tạm nghỉ xếp sau cùng,
    * cái sắp hết thời gian nghỉ đứng trước (nhiều khả năng dùng lại được nhất khi mọi model cùng nghỉ).
    */
-  private modelChain(): string[] {
+  private async modelChain(): Promise<{ models: string[]; resting: Set<string> }> {
     const models = this.config.models.length ? this.config.models : [this.config.model];
+    const untilList = await Promise.all(models.map((name) => this.cooldownUntil(name)));
     const now = Date.now();
-    const until = (name: string) => this.cooldownUntil.get(name) ?? 0;
+    const untilOf = new Map(models.map((name, i) => [name, untilList[i]]));
+    const until = (name: string) => untilOf.get(name) ?? 0;
     const ready = models.filter((name) => until(name) <= now);
     const resting = models.filter((name) => until(name) > now).sort((a, b) => until(a) - until(b));
-    return [...ready, ...resting];
+    return { models: [...ready, ...resting], resting: new Set(resting) };
   }
 
-  private coolDown(model: string, retryAfterMs?: number) {
+  /** Thời điểm model được dùng lại (0 = đang sẵn sàng). Lỗi đọc Redis → coi như sẵn sàng, không chặn yêu cầu */
+  private async cooldownUntil(model: string): Promise<number> {
+    if (!this.cache) {
+      const until = this.localCooldown.get(model) ?? 0;
+      if (until && until <= Date.now()) this.localCooldown.delete(model);
+      return until;
+    }
+    const until = await this.cache.get<number>(COOLDOWN_KEY(model), { localTtlMs: COOLDOWN_LOCAL_TTL_MS }).catch(() => undefined);
+    return typeof until === 'number' ? until : 0;
+  }
+
+  private async coolDown(model: string, retryAfterMs?: number) {
     const ms = Math.min(Math.max(retryAfterMs ?? MODEL_COOLDOWN_MS, 1_000), 3_600_000);
-    this.cooldownUntil.set(model, Date.now() + ms);
+    const until = Date.now() + ms;
+    if (!this.cache) {
+      this.localCooldown.set(model, until);
+      return;
+    }
+    await this.cache.set(COOLDOWN_KEY(model), until, ms, { localTtlMs: COOLDOWN_LOCAL_TTL_MS }).catch(() => undefined);
+  }
+
+  private async clearCooldown(model: string) {
+    if (!this.cache) {
+      this.localCooldown.delete(model);
+      return;
+    }
+    await this.cache.del(COOLDOWN_KEY(model)).catch(() => undefined);
   }
 
   private async createLog(data: Prisma.AiRequestLogUncheckedCreateInput) {

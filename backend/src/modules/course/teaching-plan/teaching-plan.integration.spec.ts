@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
 import {
   afterAll,
   beforeAll,
@@ -118,6 +119,7 @@ describe.skipIf(!databaseUrl)('Teaching plan PostgreSQL transactions', () => {
       notifications as unknown as NotificationService,
       new CacheService(),
       readAiConfig({}),
+      new RedisLockService(),
     );
   });
   beforeEach(async () => {
@@ -249,7 +251,7 @@ describe.skipIf(!databaseUrl)('Teaching plan PostgreSQL transactions', () => {
     expect(
       await db.assignment.count({ where: { courseId, status: 'PUBLISHED' } }),
     ).toBe(1);
-    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(2);
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(1); // CS-33: gộp một thông báo
   });
 
   it('rolls back modules, drafts, grades, dates and baseline when quiz creation fails', async () => {

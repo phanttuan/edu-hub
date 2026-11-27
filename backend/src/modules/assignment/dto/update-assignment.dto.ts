@@ -62,5 +62,26 @@ export class UpdateAssignmentDto {
   @IsDateString({}, { message: 'Hạn nộp (dueAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
   @IsNotEmpty({ message: 'Hạn nộp (dueAt) không được để trống' })
   dueAt?: string;
+
+  /**
+   * CS-04: hạn chót nhận bài trễ (cut-off). null = bỏ hạn chót (nhận bài trễ tới khi đóng).
+   * Phải ≥ dueAt; chỉ có ý nghĩa khi allowLateSubmission = true.
+   */
+  @IsOptional()
+  @IsDateString({}, { message: 'Hạn chót nhận bài trễ (cutoffAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  cutoffAt?: string | null;
+
+  /** CS-05: công bố điểm thủ công — học viên chỉ thấy điểm khi giáo viên bấm "Công bố điểm" */
+  @IsOptional()
+  @IsBoolean({ message: 'Tùy chọn công bố điểm thủ công phải là true/false' })
+  manualGradeRelease?: boolean;
+
+  /**
+   * CS-02: khi đổi thang điểm mà đã có điểm — true: quy đổi điểm cũ theo tỉ lệ (ghi lịch sử);
+   * false/không gửi: chặn (409) để giáo viên chọn rõ ràng.
+   */
+  @IsOptional()
+  @IsBoolean({ message: 'Tùy chọn quy đổi điểm (rescale) phải là true/false' })
+  rescale?: boolean;
 }
 

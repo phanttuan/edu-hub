@@ -4,6 +4,7 @@ import "./globals.css";
 import SmoothScrollHandler from "./components/common/SmoothScrollHandler";
 import ToastProvider from "./components/common/Toast";
 import NavigationProgress from "./components/common/NavigationProgress";
+import SessionSync from "./components/common/SessionSync";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -36,9 +37,11 @@ export default function RootLayout({
       data-scroll-behavior="smooth"
       className={`${plusJakartaSans.variable} ${dancingScript.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans bg-white text-slate-900 selection:bg-blue-600 selection:text-white">
+      <body className="min-h-full flex flex-col font-sans bg-white text-slate-900 selection:bg-brand selection:text-white">
         <SmoothScrollHandler />
         <NavigationProgress />
+        {/* CS-57: đăng xuất ở một tab → các tab khác cũng rời khu vực cần đăng nhập */}
+        <SessionSync />
         <ToastProvider>
           <ConfirmProvider>{children}</ConfirmProvider>
         </ToastProvider>

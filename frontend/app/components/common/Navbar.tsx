@@ -195,7 +195,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                       className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
                     />
                   ) : (
-                    <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="w-7 h-7 rounded-full bg-brand text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
                       {currentUser?.fullName ? currentUser.fullName.charAt(0).toUpperCase() : "U"}
                     </div>
                   )}
@@ -223,7 +223,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                           className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200"
                         />
                       ) : (
-                        <div className="w-10 h-10 rounded-full bg-blue-600 text-white font-bold text-sm flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-full bg-brand text-white font-bold text-sm flex items-center justify-center shrink-0">
                           {currentUser?.fullName ? currentUser.fullName.charAt(0).toUpperCase() : "U"}
                         </div>
                       )}
@@ -303,7 +303,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                 {pathname !== "/register" && (
                   <Link
                     href="/register"
-                    className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-full transition-colors duration-500 shadow-md shadow-blue-600/30"
+                    className="px-5 py-2 text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-full transition-colors duration-500 shadow-md shadow-brand/30"
                   >
                     Đăng ký
                   </Link>
@@ -354,7 +354,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                       className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200"
                     />
                   ) : (
-                    <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-brand text-white font-bold text-xs flex items-center justify-center shrink-0">
                       {currentUser?.fullName ? currentUser.fullName.charAt(0).toUpperCase() : "U"}
                     </div>
                   )}
@@ -416,7 +416,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                   <Link
                     href="/register"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="w-full text-center py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-full shadow-sm shadow-blue-500/30"
+                    className="w-full text-center py-2.5 text-sm font-semibold text-white bg-brand rounded-full shadow-sm shadow-blue-500/30"
                   >
                     Đăng ký
                   </Link>

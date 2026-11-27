@@ -7,9 +7,8 @@ import type { AiService } from '../../ai/ai.service.js';
 import { LearningAnalysisService } from './learning-analysis.service.js';
 import { LearningFollowUpService } from './learning-follow-up.service.js';
 
-const isolatedUrl =
-  process.env.LEARNING_ANALYSIS_TEST_DATABASE_URL ||
-  (process.env.CI === 'true' ? process.env.DATABASE_URL : undefined);
+// Vitest sets this URL after validating the dedicated test database name.
+const isolatedUrl = process.env.LEARNING_ANALYSIS_TEST_DATABASE_URL || process.env.DATABASE_URL;
 
 describe.skipIf(!isolatedUrl)('learning analysis PostgreSQL', () => {
   let db: PrismaService;
@@ -34,11 +33,9 @@ describe.skipIf(!isolatedUrl)('learning analysis PostgreSQL', () => {
     const target = new URL(isolatedUrl!);
     if (
       !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
-      !/^\/classroom_hub_(?:learning_analysis_test(?:_[a-z0-9_]+)?|test)$/.test(
-        target.pathname,
-      )
+      !decodeURIComponent(target.pathname).endsWith('_test')
     ) {
-      throw new Error('Use an isolated localhost Classroom Hub test database');
+      throw new Error('Use a dedicated localhost database ending in _test');
     }
     db = new PrismaService(new ConfigService({ DATABASE_URL: isolatedUrl }));
     await db.$connect();
@@ -79,10 +76,12 @@ describe.skipIf(!isolatedUrl)('learning analysis PostgreSQL', () => {
   afterAll(async () => {
     if (!db) return;
     try {
-      if (courseId !== undefined)
+      if (courseId !== undefined) {
+        await db.quizAttempt.deleteMany({ where: { quiz: { courseId }, studentId } });
         await db.course.deleteMany({
           where: { id: courseId, ownerId: teacherId },
         });
+      }
       const ids = [teacherId, studentId].filter((id) => id !== undefined);
       await db.user.deleteMany({ where: { id: { in: ids } } });
     } finally {

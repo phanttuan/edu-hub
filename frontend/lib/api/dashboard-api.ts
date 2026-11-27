@@ -4,7 +4,7 @@ import { apiFetch } from "./http-client";
 
 export interface DashboardCourseRef {
   id: string;
-  courseCode: string;
+  courseCode: string | null;
   name: string;
 }
 
@@ -32,8 +32,20 @@ export interface StudentTodoItem {
   opensAt: string | null;
   /** Bài tập đã quá hạn nhưng còn được nộp trễ */
   overdue: boolean;
+  /** Nộp trễ được tới lúc này (null: tới khi giáo viên đóng bài) */
+  lateUntil: string | null;
   /** Đề kiểm tra đang làm dở */
   inProgress: boolean;
+}
+
+/** Học viên: bài đã quá hạn / đã đóng mà chưa nộp, không còn nộp được (CS-35 "Thiếu bài") */
+export interface StudentMissingItem {
+  kind: DashboardActivityKind;
+  id: string;
+  title: string;
+  course: DashboardCourseRef;
+  dueAt: string;
+  reason: "CLOSED" | "PAST_DUE";
 }
 
 export interface StudentRecentGrade {
@@ -52,15 +64,20 @@ export interface StudentDashboard {
   stats: {
     courses: number;
     todo: number;
+    /** Số bài thiếu (quá hạn / đã đóng mà chưa nộp) */
+    missing: number;
     /** Bài tập đã nộp + đề kiểm tra đã làm, trên tổng số đã công bố trong các khóa học đang tham gia */
     completedActivities: number;
     totalActivities: number;
     gradedItems: number;
-    /** Thang 10; null khi chưa có điểm nào */
+    /** Trung bình điểm tổng kết (thang 10) của các khóa học có điểm, tính theo công thức sổ điểm; null khi chưa có */
     averageScore: number | null;
+    averageCourseCount: number;
+    /** Sự kiện + hạn bài tập / đề kiểm tra trong 7 ngày tới */
     upcomingEvents: number;
   };
   todo: StudentTodoItem[];
+  missing: StudentMissingItem[];
   recentGrades: StudentRecentGrade[];
   events: DashboardEvent[];
 }
@@ -94,6 +111,8 @@ export interface TeacherDashboard {
     openActivities: number;
     /** Số bài học / bài tập / đề kiểm tra còn ở trạng thái nháp */
     drafts: number;
+    /** Sự kiện + hạn bài tập / đề kiểm tra trong 7 ngày tới */
+    upcomingEvents: number;
   };
   toGrade: TeacherToGradeItem[];
   drafts: TeacherDraftItem[];
@@ -122,4 +141,84 @@ export type Dashboard = StudentDashboard | TeacherDashboard | AdminDashboard;
 export async function fetchDashboard<T extends Dashboard>(): Promise<T> {
   const res = await apiFetch<{ data: T }>("/dashboard/me");
   return res.data;
+}
+
+/* ───────────────────────── Trang tổng hợp nhiều khóa học (CS-55) ───────────────────────── */
+
+/** Học viên: trang "Việc cần làm" */
+export interface StudentTodoPage {
+  todo: StudentTodoItem[];
+  missing: StudentMissingItem[];
+}
+
+export interface StudentGradeItem {
+  gradeItemId: string;
+  kind: DashboardActivityKind;
+  activityId: string;
+  title: string;
+  dueAt: string;
+  maxScore: string;
+  /** null: chưa có điểm hoặc điểm chưa được công bố */
+  score: string | null;
+  scoreOn10: string | null;
+  gradedAt: string | null;
+  /** Bài tập công bố điểm thủ công, giáo viên chưa công bố */
+  pendingRelease: boolean;
+}
+
+export interface StudentCourseGrades {
+  course: DashboardCourseRef & { status: "ACTIVE" | "CLOSED" | "ARCHIVED" };
+  assignmentWeight: string;
+  quizWeight: string;
+  assignmentAvg: string | null;
+  quizAvg: string | null;
+  finalScore: string | null;
+  weightNormalized: boolean;
+  gradedCount: number;
+  itemCount: number;
+  items: StudentGradeItem[];
+}
+
+/** Học viên: trang "Điểm số" */
+export interface StudentGradesPage {
+  averageScore: number | null;
+  averageCourseCount: number;
+  courses: StudentCourseGrades[];
+}
+
+export interface GradingSubmission {
+  id: string;
+  student: { id: string; fullName: string };
+  submittedAt: string;
+  isLate: boolean;
+}
+
+export interface GradingQueueItem {
+  id: string;
+  title: string;
+  course: DashboardCourseRef;
+  dueAt: string;
+  pending: number;
+  late: number;
+  oldestSubmittedAt: string;
+  submissions: GradingSubmission[];
+}
+
+/** Giáo viên: trang "Cần chấm" */
+export interface TeacherGradingPage {
+  total: number;
+  assignments: GradingQueueItem[];
+}
+
+// skipAuthRedirect: 403 hiện khối "Không có quyền" tại chỗ (CS-51), không chuyển trang
+export async function fetchStudentTodo(): Promise<StudentTodoPage> {
+  return (await apiFetch<{ data: StudentTodoPage }>("/dashboard/me/todo", { skipAuthRedirect: true })).data;
+}
+
+export async function fetchStudentGrades(): Promise<StudentGradesPage> {
+  return (await apiFetch<{ data: StudentGradesPage }>("/dashboard/me/grades", { skipAuthRedirect: true })).data;
+}
+
+export async function fetchTeacherGrading(): Promise<TeacherGradingPage> {
+  return (await apiFetch<{ data: TeacherGradingPage }>("/dashboard/me/grading", { skipAuthRedirect: true })).data;
 }

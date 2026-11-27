@@ -37,7 +37,8 @@ function RegisterFormContent() {
   // Nhận vai trò ban đầu từ URL param
   const initialRoleParam = searchParams.get("role")?.toUpperCase();
   const [role, setRole] = useState<RoleKey>(
-    initialRoleParam === "STUDENT" ? "STUDENT" : "TEACHER",
+    // CS-43: mặc định Học viên; chỉ chọn sẵn Giáo viên khi liên kết ghi rõ ?role=teacher
+    initialRoleParam === "TEACHER" ? "TEACHER" : "STUDENT",
   );
 
   // Trạng thái Form & Bước (form | otp)
@@ -391,7 +392,7 @@ function RegisterFormContent() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col pt-16 selection:bg-blue-600 selection:text-white">
+    <div className="relative min-h-screen flex flex-col pt-16 selection:bg-brand selection:text-white">
       {/* 1. Header chung với trang chủ */}
       <Navbar forceSolid={true} />
 
@@ -451,7 +452,7 @@ function RegisterFormContent() {
                     errorMessage.includes("đã được đăng ký")) && (
                     <Link
                       href={`/login${email ? `?email=${encodeURIComponent(email)}` : ""}`}
-                      className="shrink-0 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-all shadow-sm shadow-blue-600/20 active:scale-95 whitespace-nowrap"
+                      className="shrink-0 px-3.5 py-1.5 bg-brand hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-all shadow-sm shadow-blue-600/20 active:scale-95 whitespace-nowrap"
                     >
                       Đăng nhập ngay
                     </Link>
@@ -464,18 +465,8 @@ function RegisterFormContent() {
                 <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
                   <button
                     type="button"
-                    onClick={() => setRole("TEACHER")}
-                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "TEACHER"
-                      ? "bg-white text-blue-600 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                      }`}
-                  >
-                    <GraduationCap className="w-4 h-4 shrink-0" />
-                    <span>Giáo viên</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setRole("STUDENT")}
+                    aria-pressed={role === "STUDENT"}
                     className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "STUDENT"
                       ? "bg-white text-blue-600 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -484,7 +475,25 @@ function RegisterFormContent() {
                     <BookOpenCheck className="w-4 h-4 shrink-0" />
                     <span>Học viên</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setRole("TEACHER")}
+                    aria-pressed={role === "TEACHER"}
+                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${role === "TEACHER"
+                      ? "bg-white text-blue-600 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                      }`}
+                  >
+                    <GraduationCap className="w-4 h-4 shrink-0" />
+                    <span>Giáo viên</span>
+                  </button>
                 </div>
+                {role === "TEACHER" && (
+                  <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                    Cơ sở đào tạo có thể chỉ cho phép email trường tự đăng ký vai trò Giáo viên. Nếu bị từ chối,
+                    hãy đăng ký Học viên hoặc nhờ quản trị viên cấp quyền Giáo viên.
+                  </p>
+                )}
               </div>
 
               {/* Form nhập thông tin */}
@@ -693,7 +702,7 @@ function RegisterFormContent() {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
+                  className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
                 >
                   {isLoading ? (
                     <>
@@ -822,7 +831,7 @@ function RegisterFormContent() {
                 type="button"
                 onClick={() => triggerVerifyOtp()}
                 disabled={isVerifyingOtp || otpDigits.join("").length !== 6 || expirySeconds === 0}
-                className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99]"
+                className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99]"
               >
                 {isVerifyingOtp ? (
                   <>
@@ -900,7 +909,7 @@ function RegisterFormContent() {
               <button
                 type="button"
                 onClick={continueAfterRegister}
-                className="w-full py-3 px-4 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all hover:shadow-lg hover:shadow-blue-600/30"
+                className="w-full py-3 px-4 text-sm font-semibold rounded-xl bg-brand text-white hover:bg-blue-700 shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all hover:shadow-lg hover:shadow-blue-600/30"
               >
                 <span>Tiếp tục khám phá</span>
               </button>

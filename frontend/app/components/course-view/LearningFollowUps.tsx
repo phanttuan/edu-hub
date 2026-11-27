@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { requestLearning as request, type LearningQuiz as Quiz } from "./QuizLearningTools";
 import LearningAiText, { openLearningSection, type LearningModule } from "./LearningAiText";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 
 export interface LearningFinding {
   key: string;
@@ -90,10 +91,10 @@ function FollowUpComparison({ group }: { group: Group }) {
   const after = paired.reduce((total, row) => total + (row.result ?? 0), 0) / paired.length;
   return <figure className="mt-4 rounded-lg bg-slate-50 p-3">
     <figcaption className="font-semibold">{submission
-      ? `Tỷ lệ nộp trước và sau · ${measured.length}/${group.members.length} học viên đã nộp bài kiểm tra lại`
+      ? `Tỷ lệ nộp trước và sau · ${measured.length}/${group.members.length} học viên đã làm đề kiểm tra lại`
       : `Kết quả trước và sau · ${paired.length}/${group.members.length} học viên có đủ kết quả`}</figcaption>
     <div className="mt-3 flex gap-5">
-      {[{ label: "Lúc phát hiện", value: before, color: "bg-slate-400" }, { label: "Kiểm tra lại", value: after, color: "bg-blue-600" }].map(({ label, value, color }) =>
+      {[{ label: "Lúc phát hiện", value: before, color: "bg-slate-400" }, { label: "Kiểm tra lại", value: after, color: "bg-brand" }].map(({ label, value, color }) =>
         <div key={label} className="space-y-1 text-center">
           <p className="font-semibold">{percent.format(value)}</p>
           <div className="flex h-20 items-end justify-center" aria-hidden="true">
@@ -123,6 +124,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [activeGroup, setActiveGroup] = useState<string>();
+  const confirm = useConfirm();
 
   useEffect(() => {
     let active = true;
@@ -180,7 +182,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                 </div>
                 {suggestion && <div className="space-y-1.5 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-3 text-slate-800">
                   <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                    <Sparkles size={15} aria-hidden="true" className="text-[#0f6cbf]" /> AI gợi ý
+                    <Sparkles size={15} aria-hidden="true" className="text-brand" /> AI gợi ý
                   </p>
                   <p className="leading-relaxed"><LearningAiText text={suggestion.action} modules={modules} /></p>
                 </div>}
@@ -224,7 +226,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                       document.getElementById("learning-follow-ups")?.scrollIntoView({ block: "start" });
                       setTracking(null);
                       await refresh();
-                      setNotice("Đã lưu nhóm. Bạn có thể chọn bài kiểm tra lại.");
+                      setNotice("Đã lưu nhóm. Bạn có thể chọn đề kiểm tra lại.");
                     });
                   }}>
                     <label className="grid gap-1 text-sm font-semibold">Việc sẽ làm
@@ -274,7 +276,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                 <ChevronDown size={16} className="shrink-0 text-slate-500 group-open/follow-up:rotate-180" aria-hidden="true" />
                 <span className="min-w-0 flex-1 basis-48">{group.title}</span>
                 <span className="rounded-full bg-white px-2 py-1 text-xs text-slate-700">{group.members.length} học viên</span>
-                {!group.quizId && <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">Cần chọn bài kiểm tra lại</span>}
+                {!group.quizId && <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">Cần chọn đề kiểm tra lại</span>}
               </summary>
               <div className="space-y-4 border-t border-slate-200 p-4">
                 <div className="grid gap-3 lg:grid-cols-2">
@@ -288,17 +290,24 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                     </div>}
                   </section>
                   <section className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-3">
-                    <h4 className="font-semibold text-slate-950">Bài kiểm tra lại</h4>
+                    <h4 className="font-semibold text-slate-950">Đề kiểm tra lại</h4>
                     {linkedQuiz && <p className="font-medium text-slate-800">{linkedQuiz.title}</p>}
-                    <p className="text-sm text-slate-700">Mục tiêu · {submission ? "Nộp bài kiểm tra lại" : `Đạt từ ${percent.format(group.criterion.threshold)}`}</p>
+                    <p className="text-sm text-slate-700">Mục tiêu · {submission ? "Làm đề kiểm tra lại" : `Đạt từ ${percent.format(group.criterion.threshold)}`}</p>
                     {!options.length && <p className="text-sm text-slate-600">Chưa có đề phù hợp. Tạo một đề trong chủ đề này rồi quay lại để gắn vào nhóm.</p>}
                     <div className="flex flex-wrap items-center gap-2">
-                      {options.length > 0 && <select aria-label="Chọn bài kiểm tra lại" className={`${input} max-w-full`}
-                        value={group.quizId ?? ""} disabled={busy} onChange={(event) => {
-                          const selectedQuiz = event.target.value;
+                      {options.length > 0 && <select aria-label="Chọn đề kiểm tra lại" className={`${input} max-w-full`}
+                        value={group.quizId ?? ""} disabled={busy} onChange={async (event) => {
+                          const select = event.target;
+                          const selectedQuiz = select.value;
                           const hasResults = group.quizId && group.members.some(({ status }) => status !== "MISSING");
-                          if (hasResults && !window.confirm("Nhóm đã có kết quả với đề hiện tại. Đổi sang đề khác thì kết quả được tính lại theo đề mới. Tiếp tục?")) {
-                            event.target.value = group.quizId ?? "";
+                          // CS-57: hộp xác nhận dùng chung thay cho window.confirm
+                          if (hasResults && !(await confirm({
+                            title: "Đổi đề kiểm tra lại?",
+                            message: "Nhóm đã có kết quả với đề hiện tại. Đổi sang đề khác thì kết quả được tính lại theo đề mới.",
+                            confirmText: "Đổi đề",
+                            tone: "warning",
+                          }))) {
+                            select.value = group.quizId ?? "";
                             return;
                           }
                           if (selectedQuiz) void run(async () => {
@@ -306,7 +315,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                             await refresh();
                           });
                         }}>
-                        <option value="" disabled>Chọn bài kiểm tra lại</option>
+                        <option value="" disabled>Chọn đề kiểm tra lại</option>
                         {options.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                       </select>}
                     </div>
@@ -316,7 +325,7 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                   <h4 className="font-semibold text-slate-950">Kết quả của nhóm</h4>
                   <p className="text-xs text-slate-600">
                     {resultNote}
-                    {" "}Bài kiểm tra lại mở theo quyền của đề.
+                    {" "}Đề kiểm tra lại mở theo cài đặt của đề.
                   </p>
                   {group.quizId && <ul aria-label="Tổng hợp trạng thái" className="flex flex-wrap gap-2">
                     {Object.entries(statuses).map(([key, { label, tone }]) => {

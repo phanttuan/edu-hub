@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AttemptStatus } from '../../../generated/prisma/enums.js';
 import { AiService } from '../../ai/ai.service.js';
@@ -7,6 +8,7 @@ import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { ADVICE_MAX_QUESTIONS, ADVICE_PROMPT_VERSION, itemAdviceOperation } from './item-advice.operation.js';
 import {
   analyzeItems,
+  summarizeScores,
   MIN_ATTEMPTS_FOR_DISCRIMINATION,
   MIN_FIRST_ATTEMPTS,
   type FirstAttempt,
@@ -65,13 +67,17 @@ function statsHash(stats: ItemStat[], attempts: number) {
  */
 @Injectable()
 export class ItemAnalysisService {
-  /** Đề đang được xin lời khuyên (chỉ trong tiến trình này) — chặn bấm hai lần / hai thẻ trình duyệt */
-  private readonly advising = new Set<string>();
+  /** Khóa "đang xin lời khuyên" theo đề — dùng chung mọi tiến trình qua Redis (CS-72) */
+  private readonly locks: RedisLockService;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AiService) private readonly ai: AiService,
-  ) {}
+    // Tùy chọn để unit test cũ không phải truyền; thiếu thì dùng khóa trong bộ nhớ
+    @Optional() @Inject(RedisLockService) locks?: RedisLockService,
+  ) {
+    this.locks = locks ?? new RedisLockService();
+  }
 
   private async compute(courseId: bigint, quizId: bigint) {
     const quiz = await this.prisma.quiz.findFirst({
@@ -79,7 +85,7 @@ export class ItemAnalysisService {
       select: {
         id: true,
         title: true,
-        quizQuestions: { orderBy: { orderIndex: 'asc' }, select: { id: true, orderIndex: true, questionSnapshot: true } },
+        quizQuestions: { orderBy: { orderIndex: 'asc' }, select: { id: true, orderIndex: true, questionSnapshot: true, maxScore: true } },
       },
     });
     if (!quiz) throw new NotFoundException('Đề kiểm tra không tồn tại trong khóa học này');
@@ -138,6 +144,11 @@ export class ItemAnalysisService {
       minAttempts: MIN_FIRST_ATTEMPTS,
       minAttemptsForDiscrimination: MIN_ATTEMPTS_FOR_DISCRIMINATION,
       questionCount: questions.length,
+      // CS-19: thống kê tổng điểm đề (lượt đầu tiên của mỗi học viên)
+      scoreSummary: {
+        ...summarizeScores(firstAttempts.map((a) => a.totalScore)),
+        maxScore: quiz.quizQuestions.reduce((sum, q) => sum + Number(q.maxScore), 0),
+      },
       sufficient,
       flagged,
       questions: stats,
@@ -155,16 +166,15 @@ export class ItemAnalysisService {
   }
 
   async advise(courseId: bigint, quizId: bigint, userId: bigint) {
-    const lock = quizId.toString();
-    if (this.advising.has(lock)) {
-      throw new ConflictException('Đang lấy lời khuyên cho đề này. Vui lòng chờ trong giây lát.');
-    }
-    this.advising.add(lock);
-    try {
-      return await this.adviseOnce(courseId, quizId, userId);
-    } finally {
-      this.advising.delete(lock);
-    }
+    // Chặn bấm hai lần / hai thẻ trình duyệt / hai instance máy chủ (CS-72). TTL dài hơn lần gọi AI lâu nhất.
+    return this.locks.withLock(
+      `quiz-advice:${quizId}`,
+      5 * 60_000,
+      () => this.adviseOnce(courseId, quizId, userId),
+      () => {
+        throw new ConflictException('Đang lấy lời khuyên cho đề này. Vui lòng chờ trong giây lát.');
+      },
+    );
   }
 
   private async adviseOnce(courseId: bigint, quizId: bigint, userId: bigint) {

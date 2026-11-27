@@ -1,12 +1,23 @@
 "use client";
 
+import QuestionContent from "@/components/content/QuestionContent";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, CheckSquare, ChevronLeft, ChevronRight, CloudOff, Flag, Loader2, Save, Send, Timer } from "lucide-react";
+import { AlertTriangle, Check, CheckSquare, ChevronLeft, ChevronRight, CloudOff, Flag, Loader2, Save, Send, Timer, WifiOff } from "lucide-react";
 import type { AttemptAnswerInput, AttemptInProgressDto, AttemptQuestionDto } from "@/lib/types/quiz";
-import { fetchQuizAttempt, formatQuizApiError, saveQuizAnswers, submitQuizAttempt } from "@/lib/api/quiz-api";
+import {
+  fetchQuizAttempt,
+  formatQuizApiError,
+  isAttemptEndedError,
+  isRetryableSaveError,
+  saveQuizAnswers,
+  submitQuizAttempt,
+} from "@/lib/api/quiz-api";
+import { isForbiddenError } from "@/lib/api/http-client";
 import { formatCountdown } from "@/lib/quiz-utils";
-import { formatDateTime, formatScore } from "@/lib/assignment-utils";
+import { formatScore } from "@/lib/assignment-utils";
+import { formatDateTime } from "@/lib/format-date";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import { toast } from "@/app/components/common/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
@@ -22,6 +33,42 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 
 /** Số câu hỏi mỗi trang trong trang làm bài */
 const QUESTIONS_PER_PAGE = 10;
+/** Giãn cách thử lưu lại: 1 s, 2 s, 4 s… tối đa 30 s (CS-16) */
+const RETRY_MAX_MS = 30_000;
+
+/** Bản dự phòng trên máy cho các đáp án chưa được máy chủ xác nhận (CS-16) */
+interface AnswerBackup {
+  answers: Record<string, string[]>;
+  changedAt: number | null;
+}
+
+const backupKeyOf = (attemptId: string) => `quiz-answers:${attemptId}`;
+
+function readBackup(attemptId: string): AnswerBackup | null {
+  try {
+    const raw = window.localStorage.getItem(backupKeyOf(attemptId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AnswerBackup;
+    return parsed && typeof parsed.answers === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBackup(attemptId: string, backup: AnswerBackup | null) {
+  try {
+    if (!backup || Object.keys(backup.answers).length === 0) window.localStorage.removeItem(backupKeyOf(attemptId));
+    else window.localStorage.setItem(backupKeyOf(attemptId), JSON.stringify(backup));
+  } catch {
+    // Trình duyệt chặn lưu trữ (chế độ riêng tư) → chỉ còn cơ chế thử lại trong phiên
+  }
+}
+
+const sameChoices = (a: string[] | undefined, b: string[] | undefined) => {
+  const x = [...(a ?? [])].sort().join(",");
+  const y = [...(b ?? [])].sort().join(",");
+  return x === y;
+};
 
 /**
  * Trang làm bài: toàn bộ câu hỏi trên một trang, lưu nháp tự động mỗi khi đổi đáp án,
@@ -37,6 +84,10 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
 
   const [attempt, setAttempt] = useState<AttemptInProgressDto | null>(null);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
+  // CS-16: mất kết nối (trình duyệt báo offline hoặc lưu thất bại vì mạng) → băng cảnh báo nổi bật
+  // Băng chỉ hiện sau khi tải xong lượt nên giá trị khởi tạo từ navigator không gây lệch khi hydrate
+  const [connectionLost, setConnectionLost] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -70,7 +121,17 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     });
   };
   const offsetRef = useRef(0);
+  // Câu đã đổi nhưng chưa gửi đi
   const dirtyRef = useRef<Set<string>>(new Set());
+  // Câu đã đổi nhưng máy chủ chưa xác nhận (gồm cả câu đang gửi) → giữ trong localStorage tới khi lưu xong
+  const unconfirmedRef = useRef<Set<string>>(new Set());
+  const answersRef = useRef<Record<string, string[]>>({});
+  // CS-16: mỗi lúc chỉ một yêu cầu lưu; mỗi yêu cầu có số thứ tự để bỏ qua kết quả cũ khi cập nhật giao diện
+  const inFlightRef = useRef<Promise<boolean> | null>(null);
+  const seqRef = useRef(0);
+  const retryRef = useRef<{ attempts: number; timer?: number }>({ attempts: 0 });
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
+  const endedRef = useRef(false);
   const saveTimerRef = useRef<number | undefined>(undefined);
   const submittedRef = useRef(false);
   // Thời điểm (giờ máy chủ) học viên đổi đáp án lần cuối → gửi kèm khi lưu để máy chủ từ chối đáp án chọn sau hạn
@@ -85,10 +146,11 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       .then((res) => {
         if (!active) return;
         if (res.mode === "RESULT") {
-          // Lượt đã chốt → cờ "xem lại sau" không còn dùng, dọn khỏi localStorage
+          // Lượt đã chốt → cờ "xem lại sau" và bản dự phòng đáp án không còn dùng, dọn khỏi localStorage
           try {
             window.localStorage.removeItem(flagsKey);
           } catch {}
+          writeBackup(attemptId, null);
           router.replace(resultPath);
           return;
         }
@@ -96,9 +158,30 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
         // Áp offset ngay từ đầu (không đợi tick 1 s đầu tiên của đồng hồ)
         setNow(Date.now() + offsetRef.current);
         setAttempt(res.attempt);
-        setAnswers(Object.fromEntries(res.attempt.questions.map((q) => [q.id, q.selectedChoiceIds])));
+        const server: Record<string, string[]> = Object.fromEntries(res.attempt.questions.map((q) => [q.id, q.selectedChoiceIds]));
+        // CS-16: lần trước đóng tab khi còn đáp án chưa lưu được → khôi phục từ bản dự phòng rồi gửi lại
+        const backup = readBackup(attemptId);
+        let restored = 0;
+        if (backup) {
+          for (const [id, choiceIds] of Object.entries(backup.answers)) {
+            if (!(id in server) || sameChoices(server[id], choiceIds)) continue;
+            server[id] = choiceIds;
+            dirtyRef.current.add(id);
+            unconfirmedRef.current.add(id);
+            restored++;
+          }
+          if (backup.changedAt) lastChangedAtRef.current = backup.changedAt;
+          if (!restored) writeBackup(attemptId, null);
+        }
+        answersRef.current = server;
+        setAnswers(server);
+        if (restored) toast.info("Đã khôi phục đáp án chưa lưu", `${restored} câu được lưu tạm trên máy này đang được gửi lại.`);
       })
-      .catch((err) => active && setError(formatQuizApiError(err, "Không tải được lượt làm bài")));
+      .catch((err) => {
+        if (!active) return;
+        setForbidden(isForbiddenError(err));
+        setError(formatQuizApiError(err, "Không tải được lượt làm bài"));
+      });
     return () => {
       active = false;
     };
@@ -121,27 +204,94 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
   const answeredCount = useMemo(() => Object.values(answers).filter((ids) => ids.length > 0).length, [answers]);
   const total = attempt?.questions.length ?? 0;
 
-  // ===================== Lưu nháp =====================
-  const flushSave = useCallback(async () => {
-    if (!attempt || submittedRef.current) return;
+  // ===================== Lưu nháp (CS-16) =====================
+  // Bản mới nhất của đáp án + bản dự phòng trên máy cho các câu máy chủ chưa xác nhận
+  useEffect(() => {
+    answersRef.current = answers;
+    if (!attempt || endedRef.current) return;
+    const pending = Object.fromEntries([...unconfirmedRef.current].map((id) => [id, answers[id] ?? []]));
+    writeBackup(attemptId, { answers: pending, changedAt: lastChangedAtRef.current });
+  }, [answers, attempt, attemptId]);
+
+  const scheduleRetry = useCallback(() => {
+    const state = retryRef.current;
+    window.clearTimeout(state.timer);
+    const delay = Math.min(RETRY_MAX_MS, 1_000 * 2 ** state.attempts);
+    state.attempts += 1;
+    state.timer = window.setTimeout(() => {
+      state.timer = undefined;
+      void flushRef.current();
+    }, delay);
+  }, []);
+
+  /**
+   * Gửi các câu đã đổi. Mỗi lúc một yêu cầu: đang có yêu cầu thì đợi xong rồi gửi phần còn lại.
+   * Lỗi mạng / máy chủ tạm lỗi → giữ câu ở trạng thái chưa lưu, tự thử lại có giãn cách và ngay khi có mạng.
+   * Trả true khi mọi câu đã được lưu.
+   */
+  const flushSave = useCallback(async (): Promise<boolean> => {
+    while (inFlightRef.current) await inFlightRef.current;
+    if (!attempt || submittedRef.current || endedRef.current) return !dirtyRef.current.size;
     const ids = [...dirtyRef.current];
-    if (!ids.length) return;
+    if (!ids.length) return true;
     dirtyRef.current.clear();
-    const payload: AttemptAnswerInput[] = ids.map((id) => ({ attemptQuestionId: id, choiceIds: answers[id] ?? [] }));
+    const sent = Object.fromEntries(ids.map((id) => [id, answersRef.current[id] ?? []]));
+    const payload: AttemptAnswerInput[] = ids.map((id) => ({ attemptQuestionId: id, choiceIds: sent[id] }));
     const answeredAt = lastChangedAtRef.current !== null ? new Date(lastChangedAtRef.current).toISOString() : undefined;
+    const seq = ++seqRef.current;
     setSaveState("saving");
-    try {
-      await saveQuizAnswers(courseId, quizId, attemptId, payload, answeredAt);
-      setSaveState("saved");
-      setSavedAt(new Date());
-    } catch (err) {
-      ids.forEach((id) => dirtyRef.current.add(id));
-      setSaveState("error");
-      const msg = formatQuizApiError(err, "");
-      // Lượt đã kết thúc (hết giờ ở máy chủ) → sang kết quả
-      if (/kết thúc/i.test(msg)) router.replace(resultPath);
-    }
-  }, [attempt, answers, courseId, quizId, attemptId, router, resultPath]);
+    const request = (async () => {
+      try {
+        await saveQuizAnswers(courseId, quizId, attemptId, payload, answeredAt);
+        // Câu không bị đổi tiếp trong lúc gửi → đã chắc chắn lưu, bỏ khỏi bản dự phòng
+        for (const id of ids) {
+          if (!dirtyRef.current.has(id) && sameChoices(answersRef.current[id], sent[id])) unconfirmedRef.current.delete(id);
+        }
+        writeBackup(attemptId, {
+          answers: Object.fromEntries([...unconfirmedRef.current].map((id) => [id, answersRef.current[id] ?? []])),
+          changedAt: lastChangedAtRef.current,
+        });
+        retryRef.current.attempts = 0;
+        window.clearTimeout(retryRef.current.timer);
+        retryRef.current.timer = undefined;
+        setConnectionLost(false);
+        // Chỉ yêu cầu mới nhất được cập nhật nhãn trạng thái
+        if (seq === seqRef.current) {
+          setSaveState(dirtyRef.current.size ? "saving" : "saved");
+          setSavedAt(new Date());
+        }
+        return true;
+      } catch (err) {
+        ids.forEach((id) => dirtyRef.current.add(id));
+        // Máy chủ trả mã ATTEMPT_ENDED (409): hết giờ / giáo viên đóng đề → sang trang kết quả
+        if (isAttemptEndedError(err)) {
+          endedRef.current = true;
+          writeBackup(attemptId, null);
+          toast.info("Lượt làm bài đã kết thúc", formatQuizApiError(err, "Các đáp án đã lưu trước đó vẫn được chấm."));
+          router.replace(resultPath);
+          return false;
+        }
+        setSaveState("error");
+        if (isRetryableSaveError(err)) {
+          setConnectionLost(true);
+          scheduleRetry();
+        } else {
+          toast.error("Không lưu được đáp án", formatQuizApiError(err, "Vui lòng tải lại trang."));
+        }
+        return false;
+      }
+    })();
+    inFlightRef.current = request;
+    const ok = await request;
+    inFlightRef.current = null;
+    // Học viên đổi thêm câu trong lúc gửi → gửi tiếp ngay (vẫn tuần tự)
+    if (ok && dirtyRef.current.size) return flushRef.current();
+    return ok;
+  }, [attempt, courseId, quizId, attemptId, router, resultPath, scheduleRetry]);
+
+  useEffect(() => {
+    flushRef.current = flushSave;
+  }, [flushSave]);
 
   useEffect(() => {
     if (!dirtyRef.current.size) return;
@@ -150,12 +300,31 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     return () => window.clearTimeout(saveTimerRef.current);
   }, [answers, flushSave]);
 
+  // Có mạng trở lại → gửi ngay (bỏ chờ giãn cách); mất mạng → hiện băng cảnh báo
+  useEffect(() => {
+    const onOnline = () => {
+      window.clearTimeout(retryRef.current.timer);
+      retryRef.current = { attempts: 0 };
+      if (dirtyRef.current.size) void flushRef.current();
+      else setConnectionLost(false);
+    };
+    const onOffline = () => setConnectionLost(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    const retry = retryRef.current;
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.clearTimeout(retry.timer);
+    };
+  }, []);
+
   // ===================== Chặn rời trang khi đang làm bài =====================
   /** Hộp thoại xác nhận dùng chung cho mọi cách rời trang (link, mục lục, nút quay lại) */
   const confirmLeave = useCallback(
     () =>
       confirm({
-        title: "Bạn đang làm bài kiểm tra",
+        title: "Bạn đang làm đề kiểm tra",
         message: (
           <>
             Bài làm <b>chưa được nộp</b>. Nếu rời trang, đồng hồ vẫn tiếp tục đếm; hết giờ hệ thống sẽ tự nộp với các đáp án
@@ -178,6 +347,8 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     // 1. Đóng tab / tải lại / gõ URL khác → hộp thoại của trình duyệt
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (!submittedRef.current) e.preventDefault();
+      // Còn câu chưa lưu → thử gửi lần cuối (đáp án vẫn nằm trong bản dự phòng trên máy nếu không kịp)
+      if (dirtyRef.current.size) void flushRef.current();
     };
     // 2. Bấm vào bất kỳ link nội bộ nào (logo, menu, đường dẫn trên banner) → hỏi trước khi chuyển
     const onClickCapture = (e: MouseEvent) => {
@@ -217,13 +388,14 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     // Hết giờ theo đồng hồ máy chủ → không nhận thêm lựa chọn (máy chủ cũng sẽ từ chối)
     if (submittedRef.current || now === null || remainMs <= 0) return;
     // Mốc giờ máy chủ của tick gần nhất (sớm hơn thực tế tối đa 1 s → không bao giờ "trễ" hơn lúc chọn)
-    lastChangedAtRef.current = now;
+      lastChangedAtRef.current = now;
     setAnswers((prev) => {
       const current = prev[q.id] ?? [];
       let next: string[];
       if (q.snapshot.questionType === "SINGLE") next = current[0] === choiceId ? [] : [choiceId];
       else next = current.includes(choiceId) ? current.filter((id) => id !== choiceId) : [...current, choiceId];
       dirtyRef.current.add(q.id);
+      unconfirmedRef.current.add(q.id);
       return { ...prev, [q.id]: next };
     });
   };
@@ -238,6 +410,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       window.clearTimeout(saveTimerRef.current);
       // Máy chủ chỉ chấm đáp án đã lưu nháp → xả các câu chưa kịp lưu (debounce) trước khi chốt lượt
       await flushSave();
+      if (endedRef.current) return;
       if (dirtyRef.current.size && !auto) {
         // Lưu thất bại (mất mạng) và còn thời gian → không chốt, để học viên thử lại cho khỏi mất câu vừa chọn
         setSubmitting(false);
@@ -250,9 +423,12 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
         try {
           window.localStorage.removeItem(flagsKey);
         } catch {}
+        writeBackup(attemptId, null);
         toast.success(
           auto ? "Hết giờ — bài đã được nộp tự động" : "Nộp bài thành công",
-          `Điểm: ${formatScore(result.totalScore)}/${formatScore(result.totalMaxScore)} · đúng ${result.correctCount}/${result.questionCount} câu`,
+          result.answersRevealed
+            ? `Điểm: ${formatScore(result.totalScore)}/${formatScore(result.totalMaxScore)} · đúng ${result.correctCount}/${result.questionCount} câu`
+            : `Điểm: ${formatScore(result.totalScore)}/${formatScore(result.totalMaxScore)}`,
         );
         router.replace(resultPath);
       } catch (err) {
@@ -355,8 +531,15 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     saveState === "saving" ? (
       <span className="flex items-center gap-1.5 text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang lưu…</span>
     ) : saveState === "error" ? (
-      <button type="button" onClick={() => void flushSave()} className="flex items-center gap-1.5 text-red-600 hover:underline">
-        <CloudOff className="h-3.5 w-3.5" /> Lưu thất bại — bấm để thử lại
+      <button
+        type="button"
+        onClick={() => {
+          retryRef.current.attempts = 0;
+          void flushSave();
+        }}
+        className="flex items-center gap-1.5 text-red-600 hover:underline"
+      >
+        <CloudOff className="h-3.5 w-3.5" /> Chưa lưu được — đang tự thử lại (bấm để thử ngay)
       </button>
     ) : savedAt ? (
       <span className="flex items-center gap-1.5 text-emerald-700"><Check className="h-3.5 w-3.5" /> Đã lưu {savedAt.toLocaleTimeString("vi-VN")}</span>
@@ -365,7 +548,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     );
 
   return (
-    <CourseShell course={course} role="STUDENT" backHref="/student/content" beforeNavigate={confirmLeave}>
+    <CourseShell course={course} role="STUDENT" backHref="/student/content" beforeNavigate={confirmLeave} pageTitle="Đang làm bài">
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{ icon: CheckSquare, primary: course?.name ?? "Khóa học", primaryHref: coursePath, secondary: "Đề kiểm tra", secondaryHref: quizPath }}
@@ -378,15 +561,43 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
       </div>
 
       <main className="page-enter mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-        {error ? (
+        {error && forbidden ? (
+          <AccessDenied variant="inline" message={error} backHref={quizPath} backLabel="Về trang đề kiểm tra" />
+        ) : error ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
         ) : !attempt ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
-            <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
+            <Loader2 className="h-6 w-6 animate-spin text-brand" />
           </div>
         ) : (
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-4">
+              {/* CS-16: băng "mất kết nối" nổi bật — đáp án vẫn được giữ trên máy và tự gửi lại */}
+              {connectionLost && (
+                <div
+                  role="alert"
+                  className="sticky top-2 z-20 flex items-start gap-3 rounded-xl border border-red-300 bg-red-600 px-4 py-3 text-[13.5px] text-white shadow-lg"
+                >
+                  <WifiOff className="mt-0.5 h-5 w-5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">Mất kết nối tới máy chủ</p>
+                    <p className="text-red-50">
+                      Đáp án bạn chọn vẫn được giữ trên máy này và sẽ tự gửi lại khi có mạng. Đừng đóng trang cho tới khi thấy
+                      &quot;Đã lưu&quot;.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retryRef.current.attempts = 0;
+                      void flushSave();
+                    }}
+                    className="shrink-0 rounded-lg bg-white/15 px-3 py-1.5 text-[12.5px] font-semibold hover:bg-white/25"
+                  >
+                    Thử lại ngay
+                  </button>
+                </div>
+              )}
               {urgent && (
                 <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
                   <AlertTriangle className="h-4.5 w-4.5 shrink-0 text-amber-600" />
@@ -405,9 +616,9 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                     className={`rounded-2xl border bg-white shadow-xs transition ${flagged ? "border-amber-300 ring-2 ring-amber-100" : "border-slate-200/90"}`}
                   >
                     <div className={`flex items-start gap-3 border-b px-5 py-3.5 ${flagged ? "border-amber-100 bg-amber-50/50" : "border-slate-100"}`}>
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#0f6cbf] text-[13px] font-bold text-white">{idx + 1}</span>
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand text-[13px] font-bold text-white">{idx + 1}</span>
                       <div className="min-w-0 flex-1">
-                        <p className="whitespace-pre-wrap text-[15px] font-semibold leading-relaxed text-slate-900">{q.snapshot.content}</p>
+                        <QuestionContent content={q.snapshot.content} className="text-[15px] font-semibold leading-relaxed text-slate-900" />
                         <p className="mt-1 text-[12px] text-slate-500">
                           {multiple ? "Chọn tất cả đáp án đúng" : "Chọn một đáp án"} · {formatScore(q.maxScore)} điểm
                         </p>
@@ -440,7 +651,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                           <label
                             key={c.id}
                             className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition ${
-                              active ? "border-[#0f6cbf] bg-blue-50/60 ring-2 ring-blue-100" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                              active ? "border-brand bg-blue-50/60 ring-2 ring-blue-100" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
                             }`}
                           >
                             <input
@@ -452,7 +663,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                                 // Radio: bấm lại để bỏ chọn
                                 if (!multiple && active) choose(q, c.id);
                               }}
-                              className="mt-0.5 h-4 w-4 shrink-0 border-slate-300 text-[#0f6cbf] focus:ring-[#0f6cbf]"
+                              className="mt-0.5 h-4 w-4 shrink-0 border-slate-300 text-brand focus:ring-brand"
                             />
                             <span className="w-5 shrink-0 text-[13px] font-semibold text-slate-400">{String.fromCharCode(65 + cIdx)}.</span>
                             <span className="min-w-0 flex-1 whitespace-pre-wrap text-[14px] text-slate-800">{c.content}</span>
@@ -485,7 +696,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                   <button
                     type="button"
                     onClick={() => goToPage(currentPage + 1)}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e]"
+                    className="flex items-center gap-1.5 rounded-lg bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover"
                   >
                     Trang sau <ChevronRight className="h-4 w-4" />
                   </button>
@@ -494,7 +705,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                     type="button"
                     disabled={submitting}
                     onClick={handleSubmitClick}
-                    className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-6 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e] disabled:opacity-60"
+                    className="flex items-center gap-2 rounded-lg bg-brand px-6 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover disabled:opacity-60"
                   >
                     {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Nộp bài
                   </button>
@@ -505,7 +716,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
             <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">
               <section className={`rounded-2xl border p-5 shadow-xs ${urgent ? "border-amber-200 bg-amber-50" : "border-slate-200/90 bg-white"}`}>
                 <p className="flex items-center gap-2 text-[13px] font-semibold text-slate-600">
-                  <Timer className="h-4 w-4 text-[#0f6cbf]" /> Thời gian còn lại
+                  <Timer className="h-4 w-4 text-brand" /> Thời gian còn lại
                 </p>
                 <p className={`mt-1 font-mono text-[34px] font-extrabold tabular-nums leading-none ${urgent ? "text-amber-700" : "text-slate-900"}`}>
                   {formatCountdown(remainMs)}
@@ -521,7 +732,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                   </p>
                 </div>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-[#0f6cbf] transition-all" style={{ width: `${total ? (answeredCount / total) * 100 : 0}%` }} />
+                  <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${total ? (answeredCount / total) * 100 : 0}%` }} />
                 </div>
                 <div className="mt-3 grid grid-cols-6 gap-1.5">
                   {attempt.questions.map((q, idx) => {
@@ -534,7 +745,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                         onClick={() => scrollTo(q.id, idx)}
                         title={`Câu ${idx + 1}${done ? " — đã trả lời" : ""}${flagged ? " — đánh dấu xem lại" : ""}`}
                         className={`relative h-8 rounded-md text-[12px] font-semibold transition ${
-                          done ? "bg-[#0f6cbf] text-white hover:bg-[#0c599e]" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          done ? "bg-brand text-white hover:bg-brand-hover" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                         } ${flagged ? "ring-2 ring-amber-400 ring-offset-1" : ""}`}
                       >
                         {idx + 1}
@@ -554,7 +765,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                 type="button"
                 disabled={submitting}
                 onClick={handleSubmitClick}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Nộp bài
               </button>

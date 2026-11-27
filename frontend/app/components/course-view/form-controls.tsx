@@ -19,12 +19,12 @@ export function Fieldset({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-6 py-4 text-left text-[16px] font-bold text-slate-900 hover:text-[#0f6cbf]"
+        className="flex w-full items-center gap-2 px-6 py-4 text-left text-[16px] font-bold text-slate-900 hover:text-brand"
       >
         {open ? (
-          <ChevronDown className="h-5 w-5 text-[#0f6cbf]" />
+          <ChevronDown className="h-5 w-5 text-brand" />
         ) : (
-          <ChevronRight className="h-5 w-5 text-[#0f6cbf]" />
+          <ChevronRight className="h-5 w-5 text-brand" />
         )}
         {title}
       </button>
@@ -90,7 +90,7 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0f6cbf] focus:ring-[#0f6cbf]"
+        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
       />
       <span>
         {label}

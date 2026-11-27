@@ -177,7 +177,7 @@ const SECTIONS: LegalSection[] = [
           quả đánh giá do giáo viên và đơn vị đào tạo quyết định.
         </li>
         <li>
-          Bài kiểm tra được chấm tự động theo đáp án giáo viên thiết lập; giáo viên có thể điều chỉnh điểm và mọi thay đổi
+          Đề kiểm tra được chấm tự động theo đáp án giáo viên thiết lập. Giáo viên có thể điều chỉnh điểm và mọi thay đổi
           được lưu trong lịch sử điểm.
         </li>
         <li>

@@ -23,6 +23,8 @@ import {
 import type { AssignmentDto } from "@/lib/types/assignment";
 import type { MySubmissionResponse } from "@/lib/types/submission";
 import { fetchAssignmentDetail } from "@/lib/api/assignment-api";
+import { isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import { fetchMySubmission, saveSubmission } from "@/lib/api/submission-api";
 import { BLOCK_REASON_TEXT, formatDateTime, timeRemainingLabel } from "@/lib/assignment-utils";
 import { fileTypeLabel, formatFileSize } from "@/lib/lesson-types";
@@ -59,6 +61,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
   const [assignment, setAssignment] = useState<AssignmentDto | null>(null);
   const [mine, setMine] = useState<MySubmissionResponse | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
 
   const [content, setContent] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -80,7 +83,11 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
         setMine(m);
         setContent(m.submission?.content ?? "");
       })
-      .catch((err) => active && setLoadError((err as Error)?.message || "Không tải được bài tập"));
+      .catch((err) => {
+        if (!active) return;
+        setForbidden(isForbiddenError(err));
+        setLoadError((err as Error)?.message || "Không tải được bài tập");
+      });
     return () => {
       active = false;
     };
@@ -215,6 +222,11 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
     const remain = timeRemainingLabel(assignment.dueAt, null);
     stats.push({ dot: remain.tone === "danger" ? "rose" : remain.tone === "warning" ? "amber" : "sky", label: remain.text });
     if (window_?.wouldBeLate) stats.push({ dot: "rose", label: "Sẽ được đánh dấu Nộp trễ" });
+    // CS-04: hạn chót nhận bài trễ
+    if (assignment.allowLateSubmission && assignment.cutoffAt) {
+      stats.push({ dot: "amber", label: `Nhận bài trễ tới ${formatDateTime(assignment.cutoffAt)}` });
+    }
+    if (assignment.hasPersonalDeadline) stats.push({ dot: "sky", label: "Hạn riêng của bạn" });
     stats.push(dirty ? { dot: "rose", label: "Có thay đổi chưa lưu" } : { dot: "emerald", label: isEdit ? "Đang chỉnh sửa bài nộp" : "Bài nộp mới" });
     return stats;
   };
@@ -222,7 +234,13 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
   const blocked = mine && !mine.window.canSubmit;
 
   return (
-    <CourseShell course={course} role="STUDENT" backHref="/student/content" activeModuleId={assignment?.moduleId}>
+    <CourseShell
+      course={course}
+      role="STUDENT"
+      backHref="/student/content"
+      activeModuleId={assignment?.moduleId}
+      pageTitle={assignment?.title}
+    >
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{
@@ -246,11 +264,13 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
       </div>
 
       <main className="page-enter mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-        {loadError ? (
+        {loadError && forbidden ? (
+          <AccessDenied variant="inline" message={loadError} backHref={coursePath} backLabel="Về trang khóa học" />
+        ) : loadError ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{loadError}</div>
         ) : !assignment || !mine ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
-            <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
+            <Loader2 className="h-6 w-6 animate-spin text-brand" />
           </div>
         ) : blocked ? (
           <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-xs">
@@ -264,7 +284,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
             <button
               type="button"
               onClick={() => router.push(assignmentPath)}
-              className="mt-5 rounded-xl bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e]"
+              className="mt-5 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover"
             >
               Về trang bài tập
             </button>
@@ -354,7 +374,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                       </div>
                     ) : existingFile ? (
                       <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white text-[#0f6cbf] ring-1 ring-slate-200">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white text-brand ring-1 ring-slate-200">
                           <FileText className="h-5 w-5" />
                         </span>
                         <span className="min-w-0 flex-1">
@@ -396,10 +416,10 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                         }}
                         onClick={() => fileInputRef.current?.click()}
                         className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-8 text-center transition ${
-                          dragOver ? "border-[#0f6cbf] bg-blue-50" : "border-slate-300 bg-slate-50/60 hover:border-[#0f6cbf] hover:bg-blue-50/40"
+                          dragOver ? "border-brand bg-blue-50" : "border-slate-300 bg-slate-50/60 hover:border-brand hover:bg-blue-50/40"
                         }`}
                       >
-                        <UploadCloud className="h-8 w-8 text-[#0f6cbf]" />
+                        <UploadCloud className="h-8 w-8 text-brand" />
                         <p className="text-[14px] font-semibold text-slate-800">Kéo thả tệp vào đây hoặc bấm để chọn</p>
                         <p className="text-[12.5px] text-slate-500">
                           PDF, Word, Excel, PowerPoint, ảnh, .zip… — tối đa {formatFileSize(mine.rules.maxFileBytes)}
@@ -411,7 +431,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                               e.stopPropagation();
                               setRemoveExistingFile(false);
                             }}
-                            className="mt-1 text-[12.5px] font-semibold text-[#0f6cbf] hover:underline"
+                            className="mt-1 text-[12.5px] font-semibold text-brand hover:underline"
                           >
                             Giữ lại tệp cũ “{submission.file.fileName}”
                           </button>
@@ -442,7 +462,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e] disabled:opacity-60"
+                  className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover disabled:opacity-60"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : isEdit ? <Save className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                   {isEdit ? "Lưu bài nộp" : "Nộp bài"}
@@ -461,7 +481,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
             <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">
               <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
                 <p className="flex items-center gap-2 text-[13.5px] font-bold text-slate-800">
-                  <CalendarClock className="h-4 w-4 text-[#0f6cbf]" /> Thời hạn
+                  <CalendarClock className="h-4 w-4 text-brand" /> Thời hạn
                 </p>
                 <dl className="mt-3 space-y-2 text-[13px]">
                   <div className="flex justify-between gap-3">
@@ -511,7 +531,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSave()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : isEdit ? <Save className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                   {isEdit ? "Lưu bài nộp" : "Nộp bài"}

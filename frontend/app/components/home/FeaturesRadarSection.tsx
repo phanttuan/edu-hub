@@ -235,7 +235,7 @@ export default function FeaturesRadarSection() {
               <div>
                 <Link
                   href="#roles"
-                  className="inline-flex items-center gap-2.5 px-6 py-2.5 sm:py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[15px] shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
+                  className="inline-flex items-center gap-2.5 px-6 py-2.5 sm:py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-[15px] shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
                 >
                   <span>Khám phá tất cả tính năng</span>
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

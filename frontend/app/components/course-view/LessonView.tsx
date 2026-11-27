@@ -35,6 +35,10 @@ import RichContent from "@/components/content/RichContent";
 import { toast } from "@/app/components/common/Toast";
 import { readableLessonFile } from "@/lib/lesson-files";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
+import AccessDenied from "@/app/components/common/AccessDenied";
+import { isForbiddenError } from "@/lib/api/http-client";
+import { fetchCourseAssignments } from "@/lib/api/assignment-api";
+import { fetchCourseQuizzes } from "@/lib/api/quiz-api";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 
 interface LessonViewProps {
@@ -53,7 +57,7 @@ function Card({ title, icon: Icon, children, className = "" }: { title?: string;
     <section className={`rounded-2xl border border-slate-200/90 bg-white shadow-xs ${className}`}>
       {title && (
         <h2 className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 text-[14px] font-bold text-slate-800">
-          {Icon && <Icon className="h-4 w-4 text-[#0f6cbf]" />}
+          {Icon && <Icon className="h-4 w-4 text-brand" />}
           {title}
         </h2>
       )}
@@ -91,7 +95,7 @@ function EmbeddedFile({ resource }: { resource: ResourceDto }) {
   if (!url)
     return (
       <div className="grid h-[70vh] place-items-center">
-        <Loader2 className="h-7 w-7 animate-spin text-[#0f6cbf]" />
+        <Loader2 className="h-7 w-7 animate-spin text-brand" />
       </div>
     );
 
@@ -121,7 +125,7 @@ function DownloadButton({ resource, compact }: { resource: ResourceDto; compact?
       className={
         compact
           ? "grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-          : "flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e]"
+          : "flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover"
       }
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -130,14 +134,60 @@ function DownloadButton({ resource, compact }: { resource: ResourceDto; compact?
   );
 }
 
+/**
+ * CS-28: quyền cho iframe nhúng liên kết ngoài. Trang khác nguồn được giữ nguồn của chính nó (allow-same-origin —
+ * YouTube, Google Docs… cần) vì vẫn bị chính sách cùng nguồn của trình duyệt cách ly khỏi EduHub; trang CÙNG nguồn
+ * với EduHub thì không bao giờ được allow-same-origin (kết hợp allow-scripts sẽ thoát được sandbox).
+ */
+function embedSandbox(url: string): string {
+  const base = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation';
+  try {
+    const sameOrigin = typeof window === 'undefined' || new URL(url).origin === window.location.origin;
+    return sameOrigin ? base : base + ' allow-same-origin';
+  } catch {
+    return base;
+  }
+}
+
 export default function LessonView({ courseId, lessonId, role, backHref }: LessonViewProps) {
   const router = useRouter();
   const coursePath = coursePathOf(role, courseId);
   const { course, reload } = useCourseContent(courseId);
   const [lesson, setLesson] = useState<LessonDto | null>(null);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
   const [preview, setPreview] = useState<ResourceDto | null>(null);
   const [savingProgress, setSavingProgress] = useState(false);
+  // CS-29: "Hoạt động trước / tiếp theo" đi qua cả bài tập và đề kiểm tra (chung dãy thứ tự trong chủ đề)
+  const [activities, setActivities] = useState<{ id: string; moduleId: string; order: number; title: string; href: string }[]>([]);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchCourseAssignments(courseId).catch(() => []),
+      fetchCourseQuizzes(courseId).catch(() => []),
+    ]).then(([assignments, quizzes]) => {
+      if (!active) return;
+      setActivities([
+        ...assignments.map((x) => ({
+          id: `assignment-${x.id}`,
+          moduleId: x.moduleId,
+          order: x.orderIndex,
+          title: x.title,
+          href: `${coursePathOf(role, courseId)}/assignments/${x.id}`,
+        })),
+        ...quizzes.map((x) => ({
+          id: `quiz-${x.id}`,
+          moduleId: x.moduleId,
+          order: x.orderIndex ?? 0,
+          title: x.title,
+          href: `${coursePathOf(role, courseId)}/quizzes/${x.id}`,
+        })),
+      ]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [courseId, role]);
   const [downloadingAll, setDownloadingAll] = useState(false);
 
   useEffect(() => {
@@ -149,7 +199,12 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         if (l.type === "LABEL") router.replace(`${coursePath}#module-section-${l.moduleId}`);
         else setLesson(l);
       })
-      .catch((err) => active && setError((err as Error)?.message || "Không tải được nội dung"));
+      .catch((err) => {
+        if (!active) return;
+        // CS-51: 403 (bài chưa công bố / đã bị gỡ khỏi khóa) → khối "Không có quyền" tại chỗ
+        setForbidden(isForbiddenError(err));
+        setError((err as Error)?.message || "Không tải được nội dung");
+      });
     return () => {
       active = false;
     };
@@ -162,7 +217,15 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
   const settings = lesson?.settings ?? {};
   const files = lesson?.resources ?? [];
 
-  const sequence = course?.modules.flatMap((m) => m.lessons.filter((l) => l.type !== "LABEL")) ?? [];
+  const sequence =
+    course?.modules.flatMap((m) =>
+      [
+        ...m.lessons
+          .filter((l) => l.type !== "LABEL")
+          .map((l) => ({ id: l.id, order: l.orderIndex, title: l.title, href: `${coursePath}/lessons/${l.id}` })),
+        ...activities.filter((x) => x.moduleId === m.id),
+      ].sort((x, y) => x.order - y.order),
+    ) ?? [];
   const index = sequence.findIndex((l) => l.id === lessonId);
   const prev = index > 0 ? sequence[index - 1] : undefined;
   const next = index >= 0 && index < sequence.length - 1 ? sequence[index + 1] : undefined;
@@ -277,7 +340,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
           <div className={showPageAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
             <article className="rounded-2xl border border-slate-200/90 bg-white px-6 py-8 shadow-xs sm:px-8 lg:px-10 lg:py-10">
               {lesson.description && (
-                <div className="mb-8 rounded-xl border-l-4 border-[#0f6cbf] bg-blue-50/60 px-5 py-4">
+                <div className="mb-8 rounded-xl border-l-4 border-brand bg-blue-50/60 px-5 py-4">
                   <RichContent html={lesson.description} className="!text-[14.5px] text-slate-700" />
                 </div>
               )}
@@ -297,7 +360,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                             e.preventDefault();
                             document.getElementById(h.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
                           }}
-                          className={`block border-l-2 border-transparent py-1.5 pr-4 text-[13px] text-slate-600 transition hover:border-[#0f6cbf] hover:bg-blue-50/50 hover:text-[#0f6cbf] ${
+                          className={`block border-l-2 border-transparent py-1.5 pr-4 text-[13px] text-slate-600 transition hover:border-brand hover:bg-blue-50/50 hover:text-brand ${
                             h.level === 1 ? "pl-4 font-semibold" : h.level === 2 ? "pl-4" : "pl-8"
                           }`}
                         >
@@ -450,7 +513,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                   <button
                     onClick={downloadAll}
                     disabled={downloadingAll}
-                    className="flex items-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                    className="flex items-center gap-2 rounded-xl bg-brand px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                   >
                     {downloadingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                     Tải tất cả
@@ -477,7 +540,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                           <td className="px-5 py-3">
                             <button
                               onClick={() => setPreview(r)}
-                              className="flex items-center gap-3 text-left text-[14px] font-semibold text-[#0f6cbf] hover:underline"
+                              className="flex items-center gap-3 text-left text-[14px] font-semibold text-brand hover:underline"
                             >
                               <FileText className="h-5 w-5 shrink-0 text-sky-600" />
                               <span className="break-all">{r.fileName}</span>
@@ -532,19 +595,28 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     href={url}
                     target={sameTab ? undefined : "_blank"}
                     rel="noopener noreferrer"
-                    className="mt-7 inline-flex items-center gap-2 rounded-xl bg-[#0f6cbf] px-7 py-3 text-[15px] font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-[#0c599e]"
+                    className="mt-7 inline-flex items-center gap-2 rounded-xl bg-brand px-7 py-3 text-[15px] font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-brand-hover"
                   >
                     Mở liên kết <ExternalLink className="h-4 w-4" />
                   </a>
-                  <p className="mt-3 text-[12.5px] text-slate-400">
+                  <p className="mt-3 text-[12.5px] text-slate-600">
                     {sameTab ? "Liên kết mở ngay trong tab này" : "Liên kết mở trong tab mới"}
                   </p>
                 </div>
               </Card>
               {display === "EMBED" && (
                 <Card className="overflow-hidden">
-                  <iframe src={url} title={lesson.title} className="h-[75vh] w-full" />
-                  <p className="border-t border-slate-100 px-5 py-2.5 text-center text-[12px] text-slate-400">
+                  {/* CS-28: cách ly trang ngoài — không truy cập cookie / DOM của EduHub, không điều hướng trang cha,
+                      không gửi địa chỉ trang khóa học sang trang đích */}
+                  <iframe
+                    src={url}
+                    title={lesson.title}
+                    className="h-[75vh] w-full"
+                    sandbox={embedSandbox(url)}
+                    referrerPolicy="no-referrer"
+                    allow="fullscreen"
+                  />
+                  <p className="border-t border-slate-100 px-5 py-2.5 text-center text-[12px] text-slate-600">
                     Nếu nội dung không hiển thị, trang đích có thể chặn nhúng — hãy dùng nút &quot;Mở liên kết&quot;.
                   </p>
                 </Card>
@@ -570,14 +642,26 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
   };
 
   return (
-    <CourseShell course={course} courseId={courseId} role={role} backHref={backHref} activeModuleId={lesson?.moduleId} activeLessonId={lessonId}>
-      {error ? (
+    <CourseShell
+      course={course}
+      courseId={courseId}
+      role={role}
+      backHref={backHref}
+      activeModuleId={lesson?.moduleId}
+      activeLessonId={lessonId}
+      pageTitle={lesson?.title}
+    >
+      {error && forbidden ? (
+        <main className="mx-auto max-w-3xl px-4 py-6">
+          <AccessDenied variant="inline" message={error} backHref={coursePath} backLabel="Về trang khóa học" />
+        </main>
+      ) : error ? (
         <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
         </main>
       ) : !lesson || !meta ? (
         <main className="mx-auto grid max-w-[1440px] place-items-center px-4 py-24">
-          <Loader2 className="h-7 w-7 animate-spin text-[#0f6cbf]" />
+          <Loader2 className="h-7 w-7 animate-spin text-brand" />
         </main>
       ) : (
         <>
@@ -611,26 +695,26 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
                 {prev ? (
                   <Link
-                    href={`${coursePath}/lessons/${prev.id}`}
-                    className="group rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs transition hover:border-[#0f6cbf]"
+                    href={prev.href}
+                    className="group rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs transition hover:border-brand"
                   >
-                    <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
+                    <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-600">
                       <ArrowLeft className="h-3.5 w-3.5" /> Hoạt động trước
                     </p>
-                    <p className="mt-1 truncate text-[15px] font-semibold text-slate-800 group-hover:text-[#0f6cbf]">{prev.title}</p>
+                    <p className="mt-1 truncate text-[15px] font-semibold text-slate-800 group-hover:text-brand">{prev.title}</p>
                   </Link>
                 ) : (
                   <span />
                 )}
                 {next && (
                   <Link
-                    href={`${coursePath}/lessons/${next.id}`}
-                    className="group rounded-2xl border border-slate-200 bg-white px-5 py-4 text-right shadow-xs transition hover:border-[#0f6cbf]"
+                    href={next.href}
+                    className="group rounded-2xl border border-slate-200 bg-white px-5 py-4 text-right shadow-xs transition hover:border-brand"
                   >
-                    <p className="flex items-center justify-end gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
+                    <p className="flex items-center justify-end gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-600">
                       Hoạt động tiếp theo <ArrowRight className="h-3.5 w-3.5" />
                     </p>
-                    <p className="mt-1 truncate text-[15px] font-semibold text-slate-800 group-hover:text-[#0f6cbf]">{next.title}</p>
+                    <p className="mt-1 truncate text-[15px] font-semibold text-slate-800 group-hover:text-brand">{next.title}</p>
                   </Link>
                 )}
               </div>

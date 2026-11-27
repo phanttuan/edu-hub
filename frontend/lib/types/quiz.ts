@@ -3,6 +3,14 @@ export type QuestionTypeKey = 'SINGLE' | 'MULTIPLE';
 /** Cách tính điểm vào sổ khi được làm nhiều lượt */
 export type AttemptGradingMethod = 'HIGHEST' | 'LATEST' | 'AVERAGE';
 export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'GRADED';
+/** Thời điểm học viên được xem đáp án đúng (CS-14) */
+export type AnswerReviewMode = 'NEVER' | 'AFTER_LAST_ATTEMPT' | 'AFTER_CLOSE';
+
+export const ANSWER_REVIEW_LABEL: Record<AnswerReviewMode, string> = {
+  NEVER: 'Không hiện đáp án',
+  AFTER_LAST_ATTEMPT: 'Sau lượt làm cuối cùng',
+  AFTER_CLOSE: 'Sau khi đề đóng',
+};
 
 /** Tóm tắt lượt làm của chính học viên gắn kèm đề (danh sách trên trang khóa học) */
 export interface QuizMyAttemptsDto {
@@ -40,6 +48,8 @@ export interface QuizQuestionDto {
   questionId: string;
   orderIndex: number;
   maxScore: string;
+  /** Câu đã được chấm lại kiểu "cho điểm tất cả" (CS-11); maxScore "0.00" = câu đã bị loại */
+  creditAll?: boolean;
   questionSnapshot: QuizQuestionSnapshot;
   createdAt: string;
 }
@@ -54,6 +64,7 @@ export interface QuizAttemptStatsDto {
  * `questions` chỉ xuất hiện với giáo viên — học viên không bao giờ nhận mảng này.
  */
 export interface QuizDto {
+  hiddenFromCourse?: boolean;
   id: string;
   courseId: string;
   moduleId: string;
@@ -65,10 +76,15 @@ export interface QuizDto {
   durationMinutes?: number | null;
   maxAttempts: number;
   scoringEnabled: boolean;
-  showAnswersAfterSubmit: boolean;
+  /** Thời điểm cho học viên xem đáp án đúng (CS-14) */
+  answerReview: AnswerReviewMode;
+  /** Cho học viên xem lại các lựa chọn mình đã chọn sau khi nộp (CS-14) */
+  allowResponseReview: boolean;
   attemptGrading: AttemptGradingMethod;
   shuffleQuestions: boolean;
   shuffleChoices: boolean;
+  /** Thứ tự trong chủ đề — chung một dãy với bài học và bài tập (CS-25) */
+  orderIndex?: number;
   status: QuizStatus;
   publishedAt?: string | null;
   gradeItemId?: string | null;
@@ -91,6 +107,7 @@ export type AttemptBlockReason =
   | 'NOT_OPEN'
   | 'PAST_DUE'
   | 'COURSE_ARCHIVED'
+  | 'COURSE_CLOSED'
   | 'NO_QUESTIONS'
   | 'NO_ATTEMPTS_LEFT';
 
@@ -100,7 +117,52 @@ export interface AttemptWindowDto {
   isPastDue: boolean;
   attemptsUsed: number;
   attemptsLeft: number;
+  /** Số lượt tối đa của học viên này (đã cộng lượt thêm riêng — CS-15) */
+  maxAttempts?: number;
+  /** Hạn đóng áp dụng cho học viên này (hạn riêng nếu có) */
+  dueAt?: string;
   inProgressAttemptId: string | null;
+}
+
+/** Ngoại lệ riêng của một học viên (CS-15) */
+export interface QuizOverrideValue {
+  extraAttempts: number;
+  extraMinutes: number;
+  dueAt: string | null;
+}
+
+export interface QuizOverrideDto extends QuizOverrideValue {
+  id: string;
+  studentId: string;
+  student?: { id: string; fullName: string; email: string; avatarUrl?: string | null };
+  updatedAt: string;
+}
+
+export interface UpsertQuizOverridePayload {
+  extraAttempts?: number;
+  extraMinutes?: number;
+  dueAt?: string | null;
+  acknowledgeAnswerExposure?: boolean;
+}
+
+/** 'REVEALED' = đã được xem đáp án; 'PENDING' = đề cho xem nhưng chưa tới lúc; 'HIDDEN' = không cho xem */
+export type AnswerVisibility = 'REVEALED' | 'PENDING' | 'HIDDEN';
+
+/** Chấm lại một câu hỏi của đề đã có lượt làm (CS-11) */
+export type RegradeMode = 'CHANGE_ANSWER' | 'CREDIT_ALL' | 'DROP';
+
+export interface RegradeQuestionPayload {
+  mode: RegradeMode;
+  correctChoiceIds?: string[];
+  reason?: string;
+}
+
+export interface RegradeQuestionResult {
+  mode: RegradeMode;
+  regradedAttempts: number;
+  changedAttempts: number;
+  affectedStudents: number;
+  manualGradesKept: number;
 }
 
 export interface AttemptSummaryDto {
@@ -120,6 +182,12 @@ export interface MyQuizAttemptsResponse {
   /** Giáo viên đã sửa tay điểm này trong sổ điểm */
   gradeOverridden?: boolean;
   attemptGrading: AttemptGradingMethod;
+  answerReview?: AnswerReviewMode;
+  allowResponseReview?: boolean;
+  /** Trạng thái xem đáp án của học viên này */
+  answerVisibility?: AnswerVisibility;
+  /** Ngoại lệ giáo viên cấp riêng (CS-15) */
+  override?: QuizOverrideValue | null;
   inProgressDeadlineAt: string | null;
   serverTime: string;
 }
@@ -151,12 +219,17 @@ export interface AttemptInProgressDto {
 }
 
 export interface AttemptResultQuestionDto extends AttemptQuestionDto {
-  isCorrect: boolean;
-  awardedScore: string;
+  /** null khi đáp án chưa được công bố (chỉ cho xem lại lựa chọn của mình — CS-14) */
+  isCorrect: boolean | null;
+  awardedScore: string | null;
   /** Chỉ có khi đề cho xem đáp án hoặc người xem là giáo viên */
   correctChoiceIds?: string[];
   /** Giải thích vì sao đáp án đúng — công bố cùng lúc với đáp án (null nếu câu không có lời giải thích) */
   explanation?: string | null;
+  /** Câu đã được chấm lại kiểu "cho điểm tất cả" (CS-11) */
+  creditAll?: boolean;
+  /** Câu đã bị loại khỏi đề (điểm tối đa 0 — CS-11) */
+  dropped?: boolean;
 }
 
 /** Kết quả lượt đã nộp */
@@ -172,9 +245,12 @@ export interface AttemptResultDto {
   totalMaxScore: string;
   correctCount: number;
   questionCount: number;
+  answerReview?: AnswerReviewMode;
   answersRevealed: boolean;
-  /** Đề cho xem đáp án nhưng học viên còn lượt làm — đáp án hiện sau lượt cuối hoặc khi đề đóng */
+  /** Đề cho xem đáp án nhưng chưa tới lúc (còn lượt làm / đề chưa đóng) */
   answersPending?: boolean;
+  /** Được xem lại câu hỏi và lựa chọn của mình (CS-14) */
+  responsesVisible?: boolean;
   questions: AttemptResultQuestionDto[];
   /** Chỉ có khi giáo viên xem */
   student?: { id: string; fullName: string; email: string; avatarUrl?: string | null } | null;
@@ -200,6 +276,8 @@ export interface TeacherAttemptRowDto {
   /** Giáo viên đã sửa tay điểm này trong sổ điểm */
   gradeOverridden?: boolean;
   lastSubmittedAt: string | null;
+  /** Ngoại lệ riêng (CS-15) */
+  override?: (QuizOverrideValue & { updatedAt?: string }) | null;
 }
 
 /** GET …/attempts (giáo viên) */
@@ -213,6 +291,11 @@ export interface TeacherAttemptListResponse {
   };
   window: AttemptWindowDto;
   attemptGrading: AttemptGradingMethod;
+  answerReview?: AnswerReviewMode;
+  quizStatus?: QuizStatus;
+  durationMinutes?: number | null;
+  maxAttempts?: number;
+  dueAt?: string;
   totalMaxScore: string | null;
   rows: TeacherAttemptRowDto[];
   /** Giờ máy chủ lúc trả dữ liệu → tính lệch đồng hồ cho nhãn "Đang mở / Đã hết hạn" */
@@ -228,7 +311,8 @@ export interface CreateQuizPayload {
   durationMinutes?: number;
   maxAttempts?: number;
   scoringEnabled?: boolean;
-  showAnswersAfterSubmit?: boolean;
+  answerReview?: AnswerReviewMode;
+  allowResponseReview?: boolean;
   attemptGrading?: AttemptGradingMethod;
   shuffleQuestions?: boolean;
   shuffleChoices?: boolean;
@@ -243,10 +327,16 @@ export interface UpdateQuizPayload {
   durationMinutes?: number;
   maxAttempts?: number;
   scoringEnabled?: boolean;
-  showAnswersAfterSubmit?: boolean;
+  answerReview?: AnswerReviewMode;
+  allowResponseReview?: boolean;
   attemptGrading?: AttemptGradingMethod;
   shuffleQuestions?: boolean;
   shuffleChoices?: boolean;
+  /**
+   * CS-12: xác nhận vẫn tăng lượt / gia hạn dù đã có học viên được xem đáp án.
+   * Thiếu xác nhận → máy chủ trả 409 với `errors.code = "ANSWERS_EXPOSED"`.
+   */
+  acknowledgeAnswerExposure?: boolean;
 }
 
 export interface AddQuizQuestionPayload {
@@ -307,6 +397,15 @@ export interface QuestionBankQuestionDto {
   sourceLesson?: { id: string; title: string } | null;
   /** Mục tiêu học tập mà câu hỏi đo lường */
   objective?: QuestionObjectiveDto | null;
+}
+
+/** Một trang ngân hàng câu hỏi (CS-17) */
+export interface QuestionBankPage {
+  items: QuestionBankQuestionDto[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 export interface QuestionObjectiveDto {

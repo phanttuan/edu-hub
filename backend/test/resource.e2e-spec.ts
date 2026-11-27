@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -9,10 +9,13 @@ import {
   UserRole,
   UserStatus,
   LessonStatus,
+  LessonType,
   EnrollmentStatus,
   ResourceParent,
 } from '../src/generated/prisma/enums.js';
 import bcrypt from 'bcryptjs';
+import { ResourceUploadService } from '../src/modules/resource/resource-upload.service.js';
+import { CloudinaryService } from '../src/modules/resource/cloudinary.service.js';
 
 describe('Resource Preview & Download Endpoints (E2E)', () => {
   let app: INestApplication;
@@ -73,7 +76,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
       ),
     };
 
-    // Sinh viên 1 (tham gia môn)
+    // Học viên 1 (tham gia môn)
     const student = await prisma.user.create({
       data: {
         email: `student_res_${now}@eduhub.com`,
@@ -91,7 +94,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
       ),
     };
 
-    // Sinh viên 2 (không tham gia môn)
+    // Học viên 2 (không tham gia môn)
     const unenrolled = await prisma.user.create({
       data: {
         email: `unenrolled_res_${now}@eduhub.com`,
@@ -123,7 +126,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
     });
     courseId = course.id;
 
-    // Sinh viên 1 tham gia môn học
+    // Học viên 1 tham gia môn học
     await prisma.enrollment.create({
       data: {
         courseId,
@@ -145,6 +148,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
     const pubLesson = await prisma.lesson.create({
       data: {
         moduleId,
+        type: LessonType.FILE,
         title: 'Bài học đã công bố',
         content: 'Nội dung',
         orderIndex: 1,
@@ -219,7 +223,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('2. Sinh viên chưa tham gia khóa học -> 403 Forbidden', async () => {
+  it('2. Học viên chưa tham gia khóa học -> 403 Forbidden', async () => {
     const res = await request(app.getHttpServer())
       .get(`/resources/${publishedResourceId}/preview`)
       .set('Authorization', `Bearer ${unenrolledUser.token}`);
@@ -227,7 +231,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
     expect(res.status).toBe(403);
   });
 
-  it('3. Sinh viên xem tài liệu của bài học PUBLISHED -> 200 OK với signed preview URL', async () => {
+  it('3. Học viên xem tài liệu của bài học PUBLISHED -> 200 OK với signed preview URL', async () => {
     const res = await request(app.getHttpServer())
       .get(`/resources/${publishedResourceId}/preview`)
       .set('Authorization', `Bearer ${studentUser.token}`);
@@ -240,7 +244,7 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
     expect(res.body.data.url).not.toContain('attachment=true');
   });
 
-  it('4. Sinh viên xem tài liệu của bài học DRAFT -> 403 Forbidden', async () => {
+  it('4. Học viên xem tài liệu của bài học DRAFT -> 403 Forbidden', async () => {
     const res = await request(app.getHttpServer())
       .get(`/resources/${draftResourceId}/preview`)
       .set('Authorization', `Bearer ${studentUser.token}`);
@@ -291,6 +295,32 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
       .set('Authorization', `Bearer ${teacherUser.token}`);
 
     expect(res.status).toBe(404);
+  });
+
+  it('lưu tiêu đề và thay tệp cùng giao dịch, giữ nguyên khi công bố không còn tệp', async () => {
+    const url = `/lessons/${publishedLessonId}/file-content`;
+    const server = app.getHttpServer();
+    const teacher = `Bearer ${teacherUser.token}`;
+    const savedBefore = await prisma.lesson.findUniqueOrThrow({ where: { id: publishedLessonId } });
+    const removeLast = JSON.stringify({ lesson: { title: 'Không được lưu' }, remove: [publishedResourceId.toString()] });
+    await request(server).patch(url).set('Authorization', teacher).field('payload', removeLast).expect(400);
+    expect(await prisma.lesson.findUnique({ where: { id: publishedLessonId } })).toMatchObject({ title: savedBefore.title });
+    expect(await prisma.resource.findUnique({ where: { id: publishedResourceId } })).not.toBeNull();
+
+    const prepared = vi.spyOn(app.get(ResourceUploadService), 'prepareLessonFiles').mockResolvedValue([
+      { storageKey: 'raw:classroom-hub/tests/replacement.txt', fileName: 'replacement.txt', size: 10, mimeType: 'text/plain' },
+    ]);
+    const destroy = vi.spyOn(app.get(CloudinaryService), 'destroyMany').mockResolvedValue(undefined);
+    try {
+      const payload = JSON.stringify({ lesson: { title: 'Tệp mới' }, remove: [publishedResourceId.toString()] });
+      const saved = await request(server).patch(url).set('Authorization', teacher).field('payload', payload)
+        .attach('files', Buffer.from('hello test'), 'replacement.txt').expect(200);
+      expect(saved.body.data).toMatchObject({ title: 'Tệp mới', resources: [{ fileName: 'replacement.txt' }] });
+      expect(await prisma.resource.findUnique({ where: { id: publishedResourceId } })).toBeNull();
+    } finally {
+      prepared.mockRestore();
+      destroy.mockRestore();
+    }
   });
 });
 

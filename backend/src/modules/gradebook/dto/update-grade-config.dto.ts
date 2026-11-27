@@ -1,4 +1,5 @@
-import { IsNotEmpty, IsNumber, Max, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { GradeAggregation } from '../../../generated/prisma/enums.js';
 
 export class UpdateGradeConfigDto {
   @IsNotEmpty({ message: 'Trọng số bài tập (assignmentWeight) không được để trống' })
@@ -18,4 +19,14 @@ export class UpdateGradeConfigDto {
   @Min(0, { message: 'Trọng số đề kiểm tra không được nhỏ hơn 0%' })
   @Max(100, { message: 'Trọng số đề kiểm tra không được lớn hơn 100%' })
   quizWeight!: number;
+
+  /** CS-01: hoạt động đã quá hạn / đã đóng mà chưa có điểm tính là 0 trong điểm chính thức */
+  @IsOptional()
+  @IsBoolean({ message: 'Tùy chọn tính bài thiếu là 0 (missingAsZero) phải là true/false' })
+  missingAsZero?: boolean;
+
+  /** CS-07: cách gộp đầu điểm trong nhóm — MEAN_OF_PERCENT (trung bình tỉ lệ) | TOTAL_POINTS (theo tổng điểm) */
+  @IsOptional()
+  @IsEnum(GradeAggregation, { message: 'Cách tính điểm nhóm (aggregation) phải là MEAN_OF_PERCENT hoặc TOTAL_POINTS' })
+  aggregation?: GradeAggregation;
 }

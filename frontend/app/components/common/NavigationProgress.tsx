@@ -64,7 +64,7 @@ export default function NavigationProgress() {
       className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-[3px]"
     >
       <div
-        className={`h-full bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.6)] ${
+        className={`h-full bg-brand shadow-[0_0_8px_rgba(37,99,235,0.6)] ${
           phase === "loading"
             ? "animate-[navProgress_8s_cubic-bezier(0.1,0.7,0.3,1)_forwards]"
             : "w-full opacity-0 transition-opacity duration-300"

@@ -56,7 +56,8 @@ export function generateOtpEmailHtml({
       'Vui lòng sử dụng mã bảo mật dưới đây để hoàn tất đăng nhập vào hệ thống <strong style="color: #2563eb; font-weight: 700;">EduHub</strong>:';
   }
 
-  const defaultPreview = `Đây là mã xác thực EduHub của bạn: ${otp}. Mã có hiệu lực trong ${expiresInMinutes} phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.`;
+  // Không đưa mã vào đoạn xem trước: nó hiện ngay trên màn hình khóa / danh sách hộp thư (CS-49)
+  const defaultPreview = `Mã xác thực EduHub của bạn có hiệu lực trong ${expiresInMinutes} phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.`;
   const preview = previewText || defaultPreview;
 
   return `

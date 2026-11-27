@@ -214,5 +214,53 @@ describe('gradebook-calculator (Decimal arithmetic)', () => {
     expect(result.rows[0].assignmentAvg).toBe('9.00');
     expect(result.rows[0].finalScore).toBeNull();
   });
-});
 
+  describe('CS-01 / CS-07', () => {
+    const items = [
+      { id: '1', category: GradeCategory.ASSIGNMENT, sourceId: '1', title: 'BT nhỏ', maxScore: new Prisma.Decimal(5), status: ActivityStatus.PUBLISHED, dueAt: new Date('2026-10-01T00:00:00Z') },
+      { id: '2', category: GradeCategory.ASSIGNMENT, sourceId: '2', title: 'Đồ án', maxScore: new Prisma.Decimal(100), status: ActivityStatus.PUBLISHED, dueAt: new Date('2026-10-02T00:00:00Z') },
+      { id: '3', category: GradeCategory.ASSIGNMENT, sourceId: '3', title: 'BT chưa tới hạn', maxScore: new Prisma.Decimal(10), status: ActivityStatus.PUBLISHED, dueAt: new Date('2026-12-01T00:00:00Z') },
+    ];
+    const students = [{ id: 's', fullName: 'A', email: 'a@x', avatarUrl: null, joinedAt: new Date() }];
+    const base = {
+      assignmentWeight: new Prisma.Decimal(100),
+      quizWeight: new Prisma.Decimal(0),
+      items,
+      students,
+      now: new Date('2026-11-01T00:00:00Z'),
+    };
+
+    it('TOTAL_POINTS: tổng điểm đạt / tổng điểm tối đa', () => {
+      const r = calculateGradebookMatrix({
+        ...base,
+        aggregation: 'TOTAL_POINTS',
+        grades: [
+          { gradeItemId: '1', studentId: 's', score: new Prisma.Decimal(5), gradingMethod: GradingMethod.MANUAL, gradedAt: new Date() },
+          { gradeItemId: '2', studentId: 's', score: new Prisma.Decimal(50), gradingMethod: GradingMethod.MANUAL, gradedAt: new Date() },
+        ],
+      });
+      // (5 + 50) / (5 + 100) × 10 = 5.24; trung bình tỉ lệ sẽ là (10 + 5) / 2 = 7.5
+      expect(r.rows[0].assignmentAvg).toBe('5.24');
+    });
+
+    it('missingAsZero: bài quá hạn chưa có điểm = 0 trong điểm chính thức; tạm tính chỉ gồm bài đã chấm; bài chưa tới hạn không tính', () => {
+      const grades = [{ gradeItemId: '1', studentId: 's', score: new Prisma.Decimal(5), gradingMethod: GradingMethod.MANUAL, gradedAt: new Date() }];
+      const off = calculateGradebookMatrix({ ...base, grades });
+      expect(off.rows[0].finalScore).toBe('10.00');
+      expect(off.rows[0].missingItemIds).toEqual(['2']);
+      const on = calculateGradebookMatrix({ ...base, grades, missingAsZero: true });
+      expect(on.rows[0].finalScore).toBe('5.00');
+      expect(on.rows[0].provisional.finalScore).toBe('10.00');
+    });
+
+    it('hạn riêng còn hiệu lực → chưa tính là thiếu', () => {
+      const r = calculateGradebookMatrix({
+        ...base,
+        grades: [],
+        missingAsZero: true,
+        dueOverrides: new Map([['s:2', new Date('2026-12-31T00:00:00Z')]]),
+      });
+      expect(r.rows[0].missingItemIds).toEqual(['1']);
+    });
+  });
+});

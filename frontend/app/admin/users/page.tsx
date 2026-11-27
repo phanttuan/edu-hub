@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, LoaderCircle, SearchX, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, KeyRound, LoaderCircle, LogOut, SearchX, ShieldCheck, UserPlus } from "lucide-react";
 import AdminDrawer from "../components/AdminDrawer";
 import AdminSelect from "../components/AdminSelect";
 import { AdminPageHeader } from "../components/admin-shared";
@@ -18,6 +18,10 @@ import {
   fetchAdminUsers,
   fetchAdminUser,
   changeAdminUserStatus,
+  changeAdminUserRole,
+  createAdminUser,
+  forceAdminUserLogout,
+  forceAdminUserPasswordReset,
 } from "@/lib/api/admin-api";
 import type { AdminPage, AdminUser } from "@/lib/types/admin";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -64,6 +68,7 @@ function Content({
   const [toast, setToast] = useState("");
   const [mutationError, setMutationError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
@@ -127,6 +132,19 @@ function Content({
   return (
     <>
       <AdminPageHeader kind="users" total={result?.meta.total} />
+      <div className="mb-3 flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            setMutationError("");
+            setInviteOpen(true);
+          }}
+          className="flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+        >
+          <UserPlus className="h-4 w-4" />
+          Mời người dùng
+        </button>
+      </div>
       <div className="mb-5 flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200/70 bg-white/90 p-4 shadow-sm shadow-slate-200/30">
         <AdminSelect
           label="Vai trò"
@@ -347,6 +365,16 @@ function Content({
                   <RoleBadge role={detail.role} />
                 </p>
                 <StatusBadge status={detail.status} />
+                {detail.status === "LOCKED" && detail.lockReason && (
+                  <p className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-800">
+                    Lý do khóa (người dùng thấy khi đăng nhập): {detail.lockReason}
+                  </p>
+                )}
+                {detail.mustChangePassword && (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                    Người dùng phải đổi mật khẩu tạm ở lần đăng nhập kế tiếp.
+                  </p>
+                )}
                 <p className="text-sm text-slate-500">
                   Tạo: {new Date(detail.createdAt).toLocaleString("vi-VN")}
                 </p>
@@ -358,21 +386,45 @@ function Content({
                     <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
                     <p>
                       Tài khoản quản trị viên chỉ đọc. Không thể thay đổi trạng
-                      thái.
+                      thái, vai trò hay phiên đăng nhập.
                     </p>
                   </div>
                 ) : (
-                  <StatusForm
-                    key={`${detail.id}:${detail.status}`}
-                    detail={detail}
-                    onReload={reload}
-                    onSuccess={(message) => {
-                      setMutationError("");
-                      setToast(message);
-                    }}
-                    onError={setMutationError}
-                    onPendingChange={setSaving}
-                  />
+                  <>
+                    <StatusForm
+                      key={`${detail.id}:${detail.status}`}
+                      detail={detail}
+                      onReload={reload}
+                      onSuccess={(message) => {
+                        setMutationError("");
+                        setToast(message);
+                      }}
+                      onError={setMutationError}
+                      onPendingChange={setSaving}
+                    />
+                    <RoleForm
+                      key={`role:${detail.id}:${detail.role}`}
+                      detail={detail}
+                      onReload={reload}
+                      onSuccess={(message) => {
+                        setMutationError("");
+                        setToast(message);
+                      }}
+                      onError={setMutationError}
+                      onPendingChange={setSaving}
+                    />
+                    <SessionActions
+                      key={`session:${detail.id}:${detail.updatedAt}`}
+                      detail={detail}
+                      onReload={reload}
+                      onSuccess={(message) => {
+                        setMutationError("");
+                        setToast(message);
+                      }}
+                      onError={setMutationError}
+                      onPendingChange={setSaving}
+                    />
+                  </>
                 )}
               </>
             ) : (
@@ -381,8 +433,293 @@ function Content({
           </AdminDrawer>
         )}
       </div>
+      {inviteOpen && (
+        <AdminDrawer title="Mời người dùng" busy={saving} onClose={() => setInviteOpen(false)}>
+          <InviteForm
+            onPendingChange={setSaving}
+            onDone={(message) => {
+              setInviteOpen(false);
+              setMutationError("");
+              setToast(message);
+              reload();
+            }}
+          />
+        </AdminDrawer>
+      )}
       <Toast message={toast} />
     </>
+  );
+}
+
+type ActionProps = {
+  detail: AdminUser;
+  onReload: () => void;
+  onSuccess: (message: string) => void;
+  onError: (message: string) => void;
+  onPendingChange: (pending: boolean) => void;
+};
+
+const primaryButtonClass =
+  "flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50";
+
+/** Mời / tạo người dùng (CS-48): hệ thống gửi mật khẩu tạm qua email, bắt đổi ở lần đăng nhập đầu */
+function InviteForm({
+  onPendingChange,
+  onDone,
+}: {
+  onPendingChange: (pending: boolean) => void;
+  onDone: (message: string) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [role, setRole] = useState<AdminUser["role"]>("STUDENT");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      className="space-y-4"
+      noValidate
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const trimmedEmail = email.trim();
+        const trimmedName = fullName.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+          setError("Email chưa đúng định dạng (vd: ten@truong.edu.vn).");
+          return;
+        }
+        if (trimmedName.length < 2 || trimmedName.length > 100) {
+          setError("Họ và tên cần từ 2 đến 100 ký tự.");
+          return;
+        }
+        setError("");
+        setPending(true);
+        onPendingChange(true);
+        try {
+          await createAdminUser({ email: trimmedEmail, fullName: trimmedName, role });
+          onDone(`Đã tạo tài khoản và gửi email mời tới ${trimmedEmail}.`);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Không thể mời người dùng");
+        } finally {
+          setPending(false);
+          onPendingChange(false);
+        }
+      }}
+    >
+      <p className="text-sm leading-relaxed text-slate-600">
+        Hệ thống tạo tài khoản với mật khẩu tạm ngẫu nhiên và gửi qua email. Người dùng phải đổi mật khẩu ở lần
+        đăng nhập đầu tiên.
+      </p>
+      <label className="block text-sm font-medium text-slate-700" htmlFor="invite-email">
+        Email
+      </label>
+      <input
+        id="invite-email"
+        type="email"
+        className={`${adminInputClass} w-full`}
+        value={email}
+        maxLength={255}
+        disabled={pending}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+      <label className="block text-sm font-medium text-slate-700" htmlFor="invite-name">
+        Họ và tên
+      </label>
+      <input
+        id="invite-name"
+        className={`${adminInputClass} w-full`}
+        value={fullName}
+        maxLength={100}
+        disabled={pending}
+        onChange={(e) => setFullName(e.target.value)}
+      />
+      <AdminSelect
+        label="Vai trò"
+        value={role}
+        disabled={pending}
+        onChange={(value) => setRole(value as AdminUser["role"])}
+        options={Object.entries(roleLabels).map(([value, label]) => ({ value, label }))}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <button className={primaryButtonClass} disabled={pending} type="submit">
+        {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+        Gửi lời mời
+      </button>
+    </form>
+  );
+}
+
+/** Đổi vai trò (CS-48) */
+function RoleForm({ detail, onReload, onSuccess, onError, onPendingChange }: ActionProps) {
+  const confirm = useConfirm();
+  const options = Object.entries(roleLabels).filter(([value]) => value !== detail.role);
+  const [role, setRole] = useState<AdminUser["role"]>((options[0]?.[0] ?? "STUDENT") as AdminUser["role"]);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!reason.trim()) {
+          setError("Vui lòng nhập lý do.");
+          return;
+        }
+        setError("");
+        setPending(true);
+        onPendingChange(true);
+        try {
+          if (
+            !(await confirm({
+              title: "Xác nhận đổi vai trò",
+              message: (
+                <>
+                  <strong>{detail.fullName}</strong>: {roleLabels[detail.role]} → {roleLabels[role]}.<br />
+                  Người dùng sẽ phải tải lại trang để dùng quyền mới.
+                </>
+              ),
+              confirmText: "Đổi vai trò",
+              tone: "warning",
+            }))
+          )
+            return;
+          await changeAdminUserRole(detail.id, role, reason.trim());
+          onSuccess("Đã đổi vai trò.");
+          onReload();
+        } catch (err) {
+          onError(err instanceof Error ? err.message : "Không thể đổi vai trò");
+          onReload();
+        } finally {
+          setPending(false);
+          onPendingChange(false);
+        }
+      }}
+    >
+      <p className="text-sm font-bold text-slate-900">Đổi vai trò</p>
+      <AdminSelect
+        label="Vai trò mới"
+        value={role}
+        disabled={pending}
+        onChange={(value) => setRole(value as AdminUser["role"])}
+        options={options.map(([value, label]) => ({ value, label }))}
+      />
+      <label className="block text-sm" htmlFor="role-reason">
+        Lý do (bắt buộc)
+      </label>
+      <textarea
+        id="role-reason"
+        className={`${adminInputClass} min-h-20 w-full resize-y`}
+        value={reason}
+        maxLength={1000}
+        disabled={pending}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <button className={primaryButtonClass} disabled={pending} type="submit">
+        {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
+        Đổi vai trò
+      </button>
+    </form>
+  );
+}
+
+/** Buộc đặt lại mật khẩu / buộc đăng xuất mọi thiết bị (CS-48) */
+function SessionActions({ detail, onReload, onSuccess, onError, onPendingChange }: ActionProps) {
+  const confirm = useConfirm();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  async function run(kind: "reset" | "logout") {
+    if (!reason.trim()) {
+      setError("Vui lòng nhập lý do.");
+      return;
+    }
+    setError("");
+    setPending(true);
+    onPendingChange(true);
+    try {
+      const ok = await confirm({
+        title: kind === "reset" ? "Buộc đặt lại mật khẩu" : "Buộc đăng xuất mọi thiết bị",
+        message:
+          kind === "reset" ? (
+            <>
+              Mật khẩu hiện tại của <strong>{detail.fullName}</strong> sẽ mất hiệu lực. Hệ thống gửi mật khẩu tạm tới{" "}
+              {detail.email} và đăng xuất mọi thiết bị.
+            </>
+          ) : (
+            <>
+              <strong>{detail.fullName}</strong> sẽ bị đăng xuất trên mọi thiết bị đang dùng.
+            </>
+          ),
+        confirmText: "Xác nhận",
+        tone: "warning",
+      });
+      if (!ok) return;
+      if (kind === "reset") {
+        await forceAdminUserPasswordReset(detail.id, reason.trim());
+        onSuccess(`Đã đặt lại mật khẩu và gửi mật khẩu tạm tới ${detail.email}.`);
+      } else {
+        const result = await forceAdminUserLogout(detail.id, reason.trim());
+        onSuccess(`Đã đăng xuất ${result.revokedSessions} phiên đăng nhập.`);
+      }
+      setReason("");
+      onReload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Không thể thực hiện thao tác");
+    } finally {
+      setPending(false);
+      onPendingChange(false);
+    }
+  }
+  return (
+    <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
+      <p className="text-sm font-bold text-slate-900">Mật khẩu và phiên đăng nhập</p>
+      <label className="block text-sm" htmlFor="session-reason">
+        Lý do (bắt buộc, ghi vào nhật ký)
+      </label>
+      <textarea
+        id="session-reason"
+        className={`${adminInputClass} min-h-20 w-full resize-y`}
+        value={reason}
+        maxLength={1000}
+        disabled={pending}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          className={`${adminButtonClass} flex min-h-11 items-center justify-center gap-2`}
+          disabled={pending || detail.status === "LOCKED"}
+          title={detail.status === "LOCKED" ? "Mở khóa tài khoản trước khi đặt lại mật khẩu" : undefined}
+          onClick={() => run("reset")}
+        >
+          <KeyRound className="h-4 w-4" />
+          Buộc đặt lại mật khẩu
+        </button>
+        <button
+          type="button"
+          className={`${adminButtonClass} flex min-h-11 items-center justify-center gap-2`}
+          disabled={pending}
+          onClick={() => run("logout")}
+        >
+          <LogOut className="h-4 w-4" />
+          Buộc đăng xuất
+        </button>
+      </div>
+    </div>
   );
 }
 function StatusForm({
@@ -461,14 +798,14 @@ function StatusForm({
         />
       </div>
       <label className="block text-sm" htmlFor="admin-reason">
-        Lý do (bắt buộc)
+        Lý do (bắt buộc{status === "LOCKED" ? " — người dùng thấy lý do này khi đăng nhập và qua email" : ""})
       </label>
       <textarea
         id="admin-reason"
         className={`${adminInputClass} min-h-28 w-full resize-y`}
         placeholder="Nhập lý do thay đổi trạng thái…"
         value={reason}
-        maxLength={1000}
+        maxLength={500}
         required
         disabled={pending}
         aria-describedby={error ? "status-error" : undefined}

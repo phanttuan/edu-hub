@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
 import { toast } from "../components/common/Toast";
-import { safeCallbackPath, saveAuthSession } from "@/lib/auth";
+import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
 
@@ -162,7 +162,8 @@ function LoginFormContent() {
         }
       }
 
-      window.location.href = destination;
+      // Tài khoản do quản trị viên tạo / đặt lại mật khẩu: phải đổi mật khẩu trước (CS-41/CS-48)
+      window.location.href = resolvePostLoginDestination(user, destination);
     } catch {
       const networkError =
         "Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng hoặc thử lại sau.";
@@ -173,7 +174,7 @@ function LoginFormContent() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col pt-16 selection:bg-blue-600 selection:text-white">
+    <div className="relative min-h-screen flex flex-col pt-16 selection:bg-brand selection:text-white">
       {/* 1. Header chung với trang chủ */}
       <Navbar forceSolid={true} />
 
@@ -322,7 +323,7 @@ function LoginFormContent() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2 active:scale-[0.99]"
+              className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2 active:scale-[0.99]"
             >
               {isLoading ? (
                 <>

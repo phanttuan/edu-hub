@@ -92,6 +92,7 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
       findMany: vi.fn(async ({ where }: { where: { status: string } }) =>
         status === where.status ? [row()] : [],
       ),
+      count: vi.fn(async ({ where }: { where: { status: string } }) => (status === where.status ? 1 : 0)),
       findFirst: vi.fn(
         async ({ where }: { where: { id: bigint; courseId: bigint } }) =>
           where.id === 100n && where.courseId === 1n ? row() : null,
@@ -165,8 +166,9 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
         recipientIds: [20n],
         eventKey: buildAnnouncementEventKey(100n),
         type: 'ANNOUNCEMENT_NEW',
-        targetType: 'COURSE',
-        targetId: 1n,
+        targetType: 'ANNOUNCEMENT',
+        targetId: 100n,
+        courseId: 1n,
       }),
     );
   });
@@ -185,7 +187,7 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
       .get(path)
       .set('Authorization', auth('20'))
       .expect(200);
-    expect(response.body.data).toEqual([]);
+    expect(response.body.data).toEqual({ items: [], nextCursor: null, total: 0 });
     await request(app.getHttpServer())
       .patch(`${path}/100`)
       .set('Authorization', auth())
@@ -204,7 +206,8 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
         .get(path)
         .set('Authorization', auth(id))
         .expect(200);
-      expect(response.body.data).toHaveLength(1);
+      expect(response.body.data.items).toHaveLength(1);
+      expect(response.body.data.items[0]).toMatchObject({ id: '100', author: { fullName: 'Giáo viên' } });
     }
     await request(app.getHttpServer())
       .post(path)
@@ -292,5 +295,15 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
       .set('Authorization', auth())
       .expect(404);
     await request(app.getHttpServer()).get(path).expect(401);
+    // CS-37: phân trang — tham số sai bị chặn bởi DTO
+    await request(app.getHttpServer()).get(`${path}?limit=0`).set('Authorization', auth('20')).expect(400);
+    await request(app.getHttpServer()).get(`${path}?before=abc`).set('Authorization', auth('20')).expect(400);
+  });
+
+  it('CS-37: mở đúng một bài đăng theo id (đích của thông báo)', async () => {
+    const res = await request(app.getHttpServer()).get(`${path}/100`).set('Authorization', auth('20')).expect(200);
+    expect(res.body.data).toMatchObject({ id: '100', title: 'Thông báo' });
+    await request(app.getHttpServer()).get(`${path}/999`).set('Authorization', auth('20')).expect(404);
+    await request(app.getHttpServer()).get(`${path}/100`).set('Authorization', auth('22')).expect(403);
   });
 });

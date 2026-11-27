@@ -26,7 +26,13 @@ describe('QuizService', () => {
       findMany: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+      aggregate: ReturnType<typeof vi.fn>;
     };
+    lesson: { aggregate: ReturnType<typeof vi.fn> };
+    assignment: { aggregate: ReturnType<typeof vi.fn> };
+    grade: { count: ReturnType<typeof vi.fn> };
+    gradeHistory: { count: ReturnType<typeof vi.fn> };
     quizQuestion: {
       create: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
@@ -81,7 +87,9 @@ describe('QuizService', () => {
     durationMinutes: 45,
     maxAttempts: 1,
     scoringEnabled: true,
-    showAnswersAfterSubmit: false,
+    answerReview: 'NEVER' as const,
+    allowResponseReview: true,
+    orderIndex: 1,
     attemptGrading: 'HIGHEST' as const,
     shuffleQuestions: false,
     shuffleChoices: false,
@@ -115,9 +123,15 @@ describe('QuizService', () => {
         create: vi.fn(),
         findFirst: vi.fn(),
         findMany: vi.fn(),
+        findUnique: vi.fn().mockResolvedValue({ status: 'DRAFT' }),
         update: vi.fn(),
         delete: vi.fn(),
+        aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
       },
+      lesson: { aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: 2 } }) },
+      assignment: { aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: 3 } }) },
+      grade: { count: vi.fn().mockResolvedValue(0) },
+      gradeHistory: { count: vi.fn().mockResolvedValue(0) },
       quizQuestion: {
         create: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
@@ -183,7 +197,7 @@ describe('QuizService', () => {
           dueAt: '2026-11-05T23:59:59.000Z',
         }),
       ).rejects.toThrow(
-        'Topic (moduleId) không tồn tại hoặc không thuộc khóa học này',
+        'Chủ đề (moduleId) không tồn tại hoặc không thuộc khóa học này',
       );
     });
 
@@ -217,6 +231,10 @@ describe('QuizService', () => {
           title: 'Kiểm tra 1',
           scoringEnabled: true,
           status: ActivityStatus.DRAFT,
+          answerReview: 'NEVER',
+          allowResponseReview: true,
+          // CS-25: cuối dãy chung (bài học 2, bài tập 3) → 4
+          orderIndex: 4,
         }),
       });
       expect(prisma.gradeItem.create).toHaveBeenCalledWith({
@@ -435,7 +453,8 @@ describe('QuizService', () => {
       expect(prisma.quiz.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: quizId },
-          data: { module: { connect: { id: 51n } } },
+          // CS-25: chuyển chủ đề → cuối dãy thứ tự của chủ đề mới
+          data: { module: { connect: { id: 51n } }, orderIndex: 4 },
         }),
       );
       expect(result.moduleId).toBe('51');
@@ -607,7 +626,7 @@ describe('QuizService', () => {
         },
       });
       expect(prisma.quiz.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { status: ActivityStatus.PUBLISHED } }),
+        expect.objectContaining({ data: { status: ActivityStatus.PUBLISHED, hiddenFromCourse: false, closedAt: null } }),
       );
       expect(result.status).toBe(ActivityStatus.PUBLISHED);
     });
@@ -724,11 +743,17 @@ describe('QuizService', () => {
       expect(result.id).toBe('100');
     });
 
-    it('should throw ConflictException when deleting PUBLISHED quiz', async () => {
+    it('should delete a PUBLISHED quiz without attempts (CS-13)', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.PUBLISHED, title: 'x', moduleId, publishedAt: null });
+      await expect(service.remove(courseId, quizId)).resolves.toEqual({ id: '100' });
+    });
+
+    it('should throw ConflictException when deleting a quiz that has attempts (CS-63)', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
         id: quizId,
         status: ActivityStatus.PUBLISHED,
       });
+      prisma.quizAttempt.count.mockResolvedValue(3);
 
       await expect(service.remove(courseId, quizId)).rejects.toThrow(
         ConflictException,
@@ -937,6 +962,8 @@ describe('QuizService', () => {
         expect.objectContaining({
           where: {
             courseId,
+            hiddenFromCourse: false,
+            module: { hiddenFromCourse: false },
             status: {
               in: [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED],
             },
@@ -977,7 +1004,7 @@ describe('QuizService', () => {
       expect(prisma.quiz.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { courseId, status: ActivityStatus.DRAFT },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         }),
       );
       expect(prisma.enrollment.count).toHaveBeenCalledWith({

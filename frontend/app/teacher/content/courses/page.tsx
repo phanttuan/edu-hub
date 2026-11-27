@@ -15,28 +15,33 @@ import TeacherShell from "../../components/TeacherShell";
 import {
   fetchTeacherCourses,
 } from "@/lib/api/course-api";
-import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
+import { COURSE_STATUS_LABEL, type BackendCourseStatus, type CourseDto } from "@/lib/types/course";
 import KebabMenu from "@/components/ui/KebabMenu";
 import { useCourseActions } from "../../components/useCourseActions";
 
-/** "current" = mọi khóa học chưa lưu trữ (Đang mở + Ngừng nhận học viên) — mặc định, giống "All (except removed)" của Moodle */
+/** "current" = mọi khóa học chưa lưu trữ (Đang diễn ra + Đã kết thúc) — mặc định, giống "All (except removed)" của Moodle */
 type CourseFilter = "current" | BackendCourseStatus;
 
-const STATUS_LABEL: Record<BackendCourseStatus, string> = {
-  ACTIVE: "Đang mở",
-  CLOSED: "Ngừng nhận học viên",
-  ARCHIVED: "Đã lưu trữ",
-};
+const STATUS_LABEL = COURSE_STATUS_LABEL;
+/** Số khóa mỗi trang — tìm kiếm và phân trang chạy ở máy chủ (CS-27) */
+const PAGE_SIZE = 12;
 
 export default function TeacherCoursesPage() {
   const [topSearch, setTopSearch] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<CourseFilter>("current");
-  const [sort, setSort] = useState<"name" | "newest">("name");
+  const [sort, setSort] = useState<"name" | "newest" | "updated">("updated");
   const [view, setView] = useState<"grid" | "list">("grid");
 
   const [courses, setCourses] = useState<CourseDto[]>([]);
   const [loading, setLoading] = useState(true);
+  // CS-27: lỗi tải hiện rõ kèm nút thử lại, không giả làm "chưa có khóa học"
+  const [loadError, setLoadError] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Toast tự ẩn sau 2,5 giây; id mới mỗi lần gọi để toast liên tiếp vẫn đặt lại thời gian
   const [toast, setToast] = useState<{ message: string; id: number } | null>(null);
@@ -48,70 +53,71 @@ export default function TeacherCoursesPage() {
   }, [toast]);
   const showToast = (message: string) => setToast((prev) => ({ message, id: (prev?.id ?? 0) + 1 }));
 
+  // Từ khóa gõ xong 300ms mới gửi máy chủ (tìm theo tên / mã khóa học phía máy chủ)
+  const rawSearch = (query || topSearch).trim();
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setSearch(rawSearch);
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [rawSearch]);
 
-  // Tải danh sách môn học (Course) của giáo viên từ Backend
-  const loadCourses = async () => {
-    // status "all": backend mặc định ẩn khóa học đã lưu trữ → phải lấy cả để xem / khôi phục
-    const res = await fetchTeacherCourses({ status: "all", limit: 50 });
-    return res?.items ?? [];
-  };
-
+  // CS-27: tìm kiếm + lọc trạng thái + phân trang ở máy chủ (trước đây lấy 50 khóa rồi lọc ở trình duyệt)
   useEffect(() => {
     let isActive = true;
-
-    loadCourses()
-      .then((items) => {
-        if (isActive) setCourses(items);
+    void Promise.resolve().then(() => {
+      if (!isActive) return;
+      setLoading(true);
+      setLoadError("");
+    });
+    Promise.all([
+      fetchTeacherCourses({
+        // Không truyền status = máy chủ mặc định ẩn khóa đã lưu trữ
+        status: statusFilter === "current" ? undefined : statusFilter,
+        search: search || undefined,
+        page,
+        limit: PAGE_SIZE,
+      }),
+      fetchTeacherCourses({ status: "ARCHIVED", limit: 1 }),
+    ])
+      .then(([res, archived]) => {
+        if (!isActive) return;
+        setCourses(res?.items ?? []);
+        setTotal(res?.meta?.total ?? 0);
+        setTotalPages(Math.max(1, res?.meta?.totalPages ?? 1));
+        setArchivedCount(archived?.meta?.total ?? 0);
       })
-      .catch(() => {
-        if (isActive) setCourses([]);
+      .catch((err) => {
+        if (!isActive) return;
+        setCourses([]);
+        setLoadError((err as Error)?.message || "Không tải được danh sách khóa học");
       })
       .finally(() => {
         if (isActive) setLoading(false);
       });
-
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [statusFilter, search, page, reloadKey]);
 
-  const refreshData = async () => {
-    try {
-      setCourses(await loadCourses());
-    } catch {
-      showToast("Không thể tải lại danh sách khóa học");
-    }
-  };
+  const refreshData = async () => setReloadKey((k) => k + 1);
 
   // Menu 3 chấm + hộp thoại tạo / sửa khóa học (dùng chung với trang tổng quan)
   const courseActions = useCourseActions({ notify: showToast, onChanged: refreshData });
 
-  // Bộ lọc khóa học
+  // Sắp xếp trong trang hiện tại (máy chủ trả theo lần cập nhật gần nhất)
   const filtered = useMemo(() => {
-    const q = (query || topSearch).trim().toLowerCase();
-    let list = [...courses];
-    if (statusFilter === "current") {
-      list = list.filter((c) => c.status !== "ARCHIVED");
-    } else {
-      list = list.filter((c) => c.status === statusFilter);
-    }
-    if (q) {
-      list = list.filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          c.courseCode.toLowerCase().includes(q) ||
-          c.description?.toLowerCase().includes(q)
-      );
-    }
+    const list = [...courses];
     if (sort === "name") {
       list.sort((a, b) => a.name.localeCompare(b.name, "vi"));
     } else if (sort === "newest") {
       list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     return list;
-  }, [courses, query, topSearch, statusFilter, sort]);
+  }, [courses, sort]);
 
-  const archivedCount = courses.filter((c) => c.status === "ARCHIVED").length;
   const viewingArchived = statusFilter === "ARCHIVED";
 
   return (
@@ -141,7 +147,7 @@ export default function TeacherCoursesPage() {
           </div>
           <button
             onClick={courseActions.openCreate}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-[14px] font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700"
           >
             <Plus className="h-4 w-4" /> Tạo khóa học mới
           </button>
@@ -154,7 +160,7 @@ export default function TeacherCoursesPage() {
               Tổng quan về khóa học
             </h2>
             <div className="text-[12px] text-slate-500">
-              Hiển thị <span className="font-bold text-slate-800">{filtered.length}</span> khóa học
+              Tìm thấy <span className="font-bold text-slate-800">{total}</span> khóa học
             </div>
           </div>
 
@@ -162,7 +168,10 @@ export default function TeacherCoursesPage() {
             {/* Filter trạng thái môn học */}
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as CourseFilter)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as CourseFilter);
+                setPage(1);
+              }}
               className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-700 outline-none focus:border-blue-500"
             >
               <option value="current">Tất cả (trừ đã lưu trữ)</option>
@@ -187,11 +196,12 @@ export default function TeacherCoursesPage() {
             {/* Sắp xếp */}
             <select
               value={sort}
-              onChange={(e) => setSort(e.target.value as "name" | "newest")}
+              onChange={(e) => setSort(e.target.value as "name" | "newest" | "updated")}
               className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-blue-500"
             >
               <option value="name">Tên khóa học (A → Z)</option>
               <option value="newest">Mới tạo gần đây</option>
+              <option value="updated">Cập nhật gần đây</option>
             </select>
 
             {/* Dạng hiển thị Card / List */}
@@ -201,7 +211,7 @@ export default function TeacherCoursesPage() {
                 title="Hiển thị dạng lưới"
                 className={`flex h-10 items-center gap-1.5 px-3 text-[13px] font-semibold ${
                   view === "grid"
-                    ? "bg-blue-600 text-white"
+                    ? "bg-brand text-white"
                     : "bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -212,7 +222,7 @@ export default function TeacherCoursesPage() {
                 title="Hiển thị dạng danh sách"
                 className={`flex h-10 items-center gap-1.5 px-3 text-[13px] font-semibold ${
                   view === "list"
-                    ? "bg-blue-600 text-white"
+                    ? "bg-brand text-white"
                     : "bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -246,6 +256,17 @@ export default function TeacherCoursesPage() {
             <div className="h-9 w-9 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
             <p className="mt-3 text-sm font-medium text-slate-500">Đang tải danh sách khóa học...</p>
           </div>
+        ) : loadError ? (
+          <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 py-12 text-center">
+            <h3 className="text-base font-bold text-rose-800">Không tải được danh sách khóa học</h3>
+            <p className="mt-1 max-w-md text-sm text-rose-700">{loadError}</p>
+            <button
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-4 rounded-xl bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
+            >
+              Thử lại
+            </button>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
             <div className="grid h-16 w-16 place-items-center rounded-2xl bg-blue-50 text-3xl">
@@ -257,16 +278,16 @@ export default function TeacherCoursesPage() {
             <p className="mt-1 max-w-sm text-sm text-slate-500">
               {viewingArchived
                 ? "Khóa học bạn lưu trữ sẽ xuất hiện ở đây và có thể khôi phục bất cứ lúc nào."
-                : query
+                : search
                   ? "Không tìm thấy khóa học phù hợp với bộ lọc hiện tại."
-                  : courses.length > 0
+                  : statusFilter !== "current"
                     ? "Không có khóa học nào ở trạng thái này."
                     : "Chưa có khóa học nào được tạo. Hãy tạo khóa học đầu tiên để bắt đầu xây dựng bài học."}
             </p>
             <button
               hidden={viewingArchived}
               onClick={courseActions.openCreate}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" /> Tạo khóa học mới
             </button>
@@ -287,7 +308,7 @@ export default function TeacherCoursesPage() {
                     course.status !== "ACTIVE" && (
                       <span
                         className={`rounded-md px-2.5 py-1 text-[11px] font-bold backdrop-blur-md ${
-                          course.status === "ARCHIVED" ? "bg-slate-200/90 text-slate-700" : "bg-amber-300/90 text-amber-900"
+                          course.status === "ARCHIVED" ? "bg-slate-200/90 text-slate-700" : "bg-slate-700/80 text-white"
                         }`}
                       >
                         {STATUS_LABEL[course.status]}
@@ -301,7 +322,7 @@ export default function TeacherCoursesPage() {
                       triggerClassName="grid h-8 w-8 place-items-center rounded-lg bg-black/20 text-white backdrop-blur-md transition hover:bg-black/40"
                     />
                   }
-                  bannerNote={`${course._count?.modules ?? 0} chủ đề`}
+                  bannerNote={`${course._count?.modules ?? 0} chủ đề${course.status === "ACTIVE" && course.joinEnabled === false ? " · Tạm ngừng nhận học viên" : ""}`}
                 >
                   <CourseAccessFooter href={href} studentCount={course._count?.enrollments ?? 0} />
                 </CourseCoverCard>
@@ -346,6 +367,28 @@ export default function TeacherCoursesPage() {
               </div>
             ))}
           </div>
+        )}
+
+        {!loading && !loadError && totalPages > 1 && (
+          <nav className="mt-6 flex items-center justify-center gap-3 text-[13px]" aria-label="Phân trang khóa học">
+            <button
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              ← Trang trước
+            </button>
+            <span className="text-slate-600">
+              Trang <strong>{page}</strong> / {totalPages}
+            </span>
+            <button
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={page >= totalPages}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Trang sau →
+            </button>
+          </nav>
         )}
 
         {courseActions.modal}

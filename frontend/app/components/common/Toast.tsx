@@ -338,8 +338,8 @@ function SingleToast({
       default:
         return {
           wrapperBorder: "border-blue-200/90 shadow-[0_16px_36px_rgba(37,99,235,0.16)]",
-          iconBg: "bg-blue-600 text-white shadow-md shadow-blue-600/30",
-          progressColor: "bg-blue-600",
+          iconBg: "bg-brand text-white shadow-md shadow-brand/30",
+          progressColor: "bg-brand",
           badgeBg: "bg-blue-50 text-blue-700 border-blue-200",
           defaultIcon: <Info className="w-5 h-5" />,
         };

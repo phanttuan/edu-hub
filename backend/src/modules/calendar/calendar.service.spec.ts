@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
@@ -44,7 +44,10 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
       },
     };
     service = new CalendarService(prisma);
+    // Mốc "hiện tại" cố định trước các sự kiện trong test (chỉ giả Date, không giả bộ hẹn giờ)
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date('2026-10-01T00:00:00.000Z'));
   });
+  afterEach(() => vi.useRealTimers());
 
   describe('Jira 135: Course Event Creation & Duration Rules', () => {
     it('creates a COURSE event when teacher owns an ACTIVE course and sets endAt = startAt when withoutDuration is true', async () => {
@@ -108,7 +111,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         expect.objectContaining({
           type: 'EVENT_NEW',
           title: 'Sự kiện mới: Họp lớp đầu kỳ',
-          message: 'Thứ Tư 28/10/2026 · 16:00 · Địa điểm: Phòng A101',
+          message: 'Thứ Tư 28/10/2026 · 16:00 (GMT+7) · Địa điểm: Phòng A101',
           targetType: 'CALENDAR_EVENT',
           targetId: 100n,
         }),
@@ -122,6 +125,37 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         withoutDuration: true,
       });
       expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+    });
+
+    it('CS-37: tạo sự kiện khóa học đã kết thúc (ghi bù) → không gửi "Sự kiện mới"', async () => {
+      vi.setSystemTime(new Date('2026-11-01T00:00:00.000Z'));
+      const notifications = { notifyCourseStudents: vi.fn().mockResolvedValue(2) };
+      const withNotifications = new CalendarService(prisma, notifications as unknown as NotificationService);
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, ownerId: 10n, status: CourseStatus.ACTIVE });
+      prisma.calendarEvent.create.mockImplementation(async ({ data }: any) => ({
+        id: 101n,
+        ...data,
+        course: { id: 1n, name: 'Lập trình Web', courseCode: 'WEB301' },
+        tagCourse: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }));
+      await withNotifications.createEvent(teacherOwner, {
+        title: 'Buổi học bù đã dạy',
+        scope: CalendarEventScope.COURSE,
+        courseId: '1',
+        startAt: '2026-10-28T09:00:00.000Z',
+        durationMinutes: 90,
+      });
+      expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+    });
+
+    it('CS-37: quá trần số sự kiện → báo lỗi rõ ràng thay vì cắt im lặng', async () => {
+      prisma.course.findMany.mockResolvedValue([]);
+      prisma.calendarEvent.findMany.mockResolvedValue(Array.from({ length: 2001 }, (_, i) => ({ id: BigInt(i + 1) })));
+      await expect(
+        service.listEvents(teacherOwner, { from: '2026-01-01T00:00:00.000Z', to: '2026-12-31T00:00:00.000Z' }),
+      ).rejects.toThrow(/sự kiện/);
     });
 
     it('getEvent: học viên đang học xem được sự kiện khóa học; người ngoài / lịch cá nhân người khác → 404', async () => {
@@ -194,6 +228,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
       };
       let notifications: {
         notifyCourseStudents: ReturnType<typeof vi.fn>;
+        notifyScheduleChanged: ReturnType<typeof vi.fn>;
         retract: ReturnType<typeof vi.fn>;
         updateContent: ReturnType<typeof vi.fn>;
       };
@@ -202,6 +237,7 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
       beforeEach(() => {
         notifications = {
           notifyCourseStudents: vi.fn().mockResolvedValue(1),
+          notifyScheduleChanged: vi.fn().mockResolvedValue(1),
           retract: vi.fn().mockResolvedValue(1),
           updateContent: vi.fn().mockResolvedValue(0),
         };
@@ -221,15 +257,39 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         }));
       });
 
-      it('đổi giờ trong cùng khóa → không gửi mới / thu hồi, chỉ cập nhật nội dung thông báo đã gửi', async () => {
+      it('CS-31: đổi giờ trong cùng khóa → thông báo MỚI "đã thay đổi" + cập nhật nội dung thông báo cũ', async () => {
         prisma.calendarEvent.findUnique.mockResolvedValue(base);
         await svc.updateEvent(teacherOwner, 300n, { startAt: '2026-11-21T02:00:00.000Z', durationMinutes: 60 });
         expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
         expect(notifications.retract).not.toHaveBeenCalled();
         expect(notifications.updateContent).toHaveBeenCalledWith(expect.any(String), {
           title: 'Sự kiện mới: Seminar',
-          message: 'Thứ Bảy 21/11/2026 · 09:00 – 10:00',
+          message: 'Thứ Bảy 21/11/2026 · 09:00 – 10:00 (GMT+7)',
         });
+        expect(notifications.notifyScheduleChanged).toHaveBeenCalledWith({
+          courseId: 1n,
+          targetType: 'CALENDAR_EVENT',
+          targetId: 300n,
+          changeKey: '2026-11-21T02:00:00.000Z|2026-11-21T03:00:00.000Z|',
+          title: 'Sự kiện đã thay đổi: Seminar',
+          message: expect.stringContaining('Thời gian mới: Thứ Bảy 21/11/2026 · 09:00 – 10:00 (GMT+7)'),
+        });
+      });
+
+      it('CS-31: chỉ đổi tiêu đề / mô tả → sửa ngầm, không gửi thông báo mới', async () => {
+        prisma.calendarEvent.findUnique.mockResolvedValue(base);
+        await svc.updateEvent(teacherOwner, 300n, { title: 'Seminar khoa học', description: '<p>Mới</p>' });
+        expect(notifications.updateContent).toHaveBeenCalled();
+        expect(notifications.notifyScheduleChanged).not.toHaveBeenCalled();
+        expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+      });
+
+      it('CS-31: đổi địa điểm → thông báo "đã thay đổi" ghi địa điểm mới', async () => {
+        prisma.calendarEvent.findUnique.mockResolvedValue(base);
+        await svc.updateEvent(teacherOwner, 300n, { location: 'B2-201' });
+        expect(notifications.notifyScheduleChanged).toHaveBeenCalledWith(
+          expect.objectContaining({ message: expect.stringContaining('Địa điểm mới: B2-201') }),
+        );
       });
 
       it('lịch cá nhân → sự kiện khóa học: báo cho học viên khóa đó', async () => {
@@ -246,18 +306,31 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(2n, expect.objectContaining({ type: 'EVENT_NEW' }));
       });
 
-      it('sự kiện khóa học → lịch cá nhân: thu hồi, không gửi mới', async () => {
+      it('sự kiện khóa học chưa diễn ra → lịch cá nhân: thu hồi, học viên khóa cũ nhận "đã hủy"', async () => {
         prisma.calendarEvent.findUnique.mockResolvedValue(base);
         await svc.updateEvent(teacherOwner, 300n, { scope: CalendarEventScope.PERSONAL });
         expect(notifications.retract).toHaveBeenCalledWith({ targetType: 'CALENDAR_EVENT', targetId: 300n, courseId: 1n });
-        expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+        expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(1);
+        expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(1n, expect.objectContaining({ type: 'EVENT_CANCELLED' }));
       });
 
-      it('xóa sự kiện khóa học → thu hồi thông báo đã gửi cho học viên', async () => {
+      it('CS-31: xóa sự kiện chưa diễn ra → thu hồi thông báo cũ và gửi "Sự kiện đã bị hủy"', async () => {
         prisma.calendarEvent.findUnique.mockResolvedValue(base);
         await svc.deleteEvent(teacherOwner, 300n);
         expect(prisma.calendarEvent.delete).toHaveBeenCalledWith({ where: { id: 300n } });
         expect(notifications.retract).toHaveBeenCalledWith({ targetType: 'CALENDAR_EVENT', targetId: 300n, courseId: 1n });
+        expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(
+          1n,
+          expect.objectContaining({ type: 'EVENT_CANCELLED', title: 'Sự kiện đã bị hủy: Seminar', targetType: null }),
+        );
+      });
+
+      it('xóa sự kiện đã diễn ra → chỉ thu hồi, không báo hủy', async () => {
+        vi.setSystemTime(new Date('2026-12-01T00:00:00.000Z'));
+        prisma.calendarEvent.findUnique.mockResolvedValue(base);
+        await svc.deleteEvent(teacherOwner, 300n);
+        expect(notifications.retract).toHaveBeenCalled();
+        expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
       });
 
       it('sự kiện khóa học do người khác tạo: chủ khóa học vẫn xóa được, admin thì không', async () => {

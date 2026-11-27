@@ -88,10 +88,10 @@ export function validatePlanInput(raw: unknown): TeachingPlanInput {
       'mainTopics',
       'moduleCount',
     ],
-    'thông tin môn học',
+    'thông tin khóa học',
   );
   return {
-    subjectName: text(v.subjectName, 255, 'tên môn', true),
+    subjectName: text(v.subjectName, 255, 'tên khóa học', true),
     description: text(v.description, 2000, 'mô tả'),
     audience: text(v.audience, 500, 'đối tượng'),
     syllabus: text(v.syllabus, 12000, 'đề cương bắt buộc', true),
@@ -116,7 +116,7 @@ export function validateSuggestionInput(raw: unknown): TeachingPlanInput {
     /^(.)\1+$/su.test(compact)
   ) {
     invalid(
-      'đề cương gửi AI cần ít nhất 40 ký tự không tính khoảng trắng và mô tả rõ nội dung môn học',
+      'đề cương gửi AI cần ít nhất 40 ký tự không tính khoảng trắng và mô tả rõ nội dung khóa học',
     );
   }
   return input;
@@ -227,19 +227,24 @@ export function validatePlanModules(
           if (!fileType && item.fileTokens?.length)
             invalid('loại học liệu không nhận tệp');
           if (applying) {
-            const fields = buildLessonFields(item.lessonType, {
-              title: item.title,
-              content: item.content,
-              externalUrl: item.externalUrl,
-            });
+            // CS-73: mục để NHÁP được áp dụng khi chưa đủ nội dung / URL / tệp (tạo bản nháp, giáo viên điền sau);
+            // mục công bố ngay vẫn phải đầy đủ
+            const draft = item.status === 'DRAFT';
+            const fields = buildLessonFields(
+              item.lessonType,
+              {
+                title: item.title,
+                content: item.content,
+                externalUrl: item.externalUrl,
+              },
+              { draft },
+            );
             item.content = fields.content;
             item.externalUrl = fields.externalUrl ?? '';
-            if (
-              fileType &&
-              (!item.fileTokens?.length ||
-                (item.lessonType === 'FILE' && item.fileTokens.length !== 1))
-            )
-              invalid('chọn tệp bắt buộc');
+            if (item.lessonType === 'FILE' && (item.fileTokens?.length ?? 0) > 1)
+              invalid('học liệu Tệp chỉ nhận 1 tệp');
+            if (fileType && !draft && !item.fileTokens?.length)
+              invalid('chọn tệp bắt buộc khi công bố');
           }
         } else {
           if (

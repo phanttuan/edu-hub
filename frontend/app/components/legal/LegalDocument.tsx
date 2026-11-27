@@ -78,7 +78,7 @@ export default function LegalDocument({
 }) {
   const other = DOCUMENTS.find((d) => d.href !== current)!;
   return (
-    <div className="flex min-h-screen flex-col bg-[#EFF6FF] text-slate-900 selection:bg-blue-600 selection:text-white">
+    <div className="flex min-h-screen flex-col bg-[#EFF6FF] text-slate-900 selection:bg-brand selection:text-white">
       <Navbar />
 
       {/* ===== Phần đầu: ảnh nền + lớp phủ xanh đậm, nội dung căn giữa ===== */}
@@ -165,7 +165,7 @@ export default function LegalDocument({
               {sections.map((s, index) => (
                 <section key={s.id} id={s.id} className="scroll-mt-24 border-b border-slate-100 py-8 last:border-0">
                   <h2 className="flex items-start gap-3.5 text-[21px] font-extrabold leading-snug tracking-tight text-slate-900 sm:text-[23px]">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-600 text-[15px] font-bold tabular-nums text-white shadow-sm shadow-blue-600/30">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-[15px] font-bold tabular-nums text-white shadow-sm shadow-brand/30">
                       {index + 1}
                     </span>
                     <span className="pt-0.5">{s.title}</span>
@@ -187,7 +187,7 @@ export default function LegalDocument({
                   <other.Icon className="h-[22px] w-[22px]" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[12px] font-bold uppercase tracking-wider text-slate-400">Văn bản liên quan</span>
+                  <span className="block text-[12px] font-bold uppercase tracking-wider text-slate-500">Văn bản liên quan</span>
                   <span className="mt-0.5 block text-[16px] font-extrabold tracking-tight text-slate-900 group-hover:text-blue-700">
                     {other.label}
                   </span>
@@ -201,7 +201,7 @@ export default function LegalDocument({
                   <LifeBuoy className="h-[22px] w-[22px]" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[12px] font-bold uppercase tracking-wider text-slate-400">Hỗ trợ</p>
+                  <p className="text-[12px] font-bold uppercase tracking-wider text-slate-500">Hỗ trợ</p>
                   <p className="mt-0.5 text-[16px] font-extrabold tracking-tight text-slate-900">Cần giải đáp thêm?</p>
                   <p className="mt-0.5 text-[14px] leading-relaxed text-slate-600">
                     Có câu hỏi hoặc muốn thực hiện quyền của mình, vui lòng <ContactLine />.

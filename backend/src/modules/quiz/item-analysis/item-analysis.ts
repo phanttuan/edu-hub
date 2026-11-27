@@ -85,15 +85,58 @@ const round = (value: number, digits = 3) => Math.round(value * 10 ** digits) / 
  * Chia nhóm cao / thấp theo tổng điểm. Trả null khi chưa đủ lượt hoặc mọi lượt cùng điểm
  * (khi đó không có "khá" và "yếu" để so sánh).
  */
-function scoreGroups(attempts: FirstAttempt[]): { upper: Set<string>; lower: Set<string> } | null {
+export function scoreGroups(attempts: FirstAttempt[]): { upper: Set<string>; lower: Set<string> } | null {
   if (attempts.length < MIN_ATTEMPTS_FOR_DISCRIMINATION) return null;
-  // Cùng điểm thì xếp theo mã lượt làm (so sánh số, không so chuỗi) để kết quả ổn định giữa các lần tính
-  const sorted = [...attempts].sort((a, b) => b.totalScore - a.totalScore || Number(a.attemptId) - Number(b.attemptId));
+  const sorted = [...attempts].sort((a, b) => b.totalScore - a.totalScore);
   if (sorted[0].totalScore === sorted[sorted.length - 1].totalScore) return null;
   const size = Math.max(1, Math.round(attempts.length * GROUP_RATIO));
+  // CS-19: lấy cả nhóm đồng điểm ở ranh giới 27% thay vì cắt theo mã lượt làm — ai vào nhóm cao / thấp
+  // chỉ phụ thuộc điểm, không phụ thuộc thứ tự nộp bài.
+  const upperCut = sorted[size - 1].totalScore;
+  const lowerCut = sorted[sorted.length - size].totalScore;
+  let upper: FirstAttempt[];
+  let lower: FirstAttempt[];
+  if (upperCut > lowerCut) {
+    upper = attempts.filter((a) => a.totalScore >= upperCut);
+    lower = attempts.filter((a) => a.totalScore <= lowerCut);
+  } else {
+    // Nhóm đồng điểm trải qua cả hai ranh giới → bỏ nhóm đó, chỉ so phần cao hơn hẳn với phần thấp hơn hẳn
+    upper = attempts.filter((a) => a.totalScore > upperCut);
+    lower = attempts.filter((a) => a.totalScore < upperCut);
+  }
+  if (!upper.length || !lower.length) return null;
   return {
-    upper: new Set(sorted.slice(0, size).map((a) => a.attemptId)),
-    lower: new Set(sorted.slice(-size).map((a) => a.attemptId)),
+    upper: new Set(upper.map((a) => a.attemptId)),
+    lower: new Set(lower.map((a) => a.attemptId)),
+  };
+}
+
+export interface ScoreSummary {
+  /** Số lượt (mỗi học viên một lượt đầu tiên) */
+  count: number;
+  mean: number | null;
+  median: number | null;
+  /** Độ lệch chuẩn tổng thể (chia cho n) */
+  stdev: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+/** Trung bình, trung vị, độ lệch chuẩn của tổng điểm đề (CS-19) */
+export function summarizeScores(scores: number[]): ScoreSummary {
+  const n = scores.length;
+  if (!n) return { count: 0, mean: null, median: null, stdev: null, min: null, max: null };
+  const sorted = [...scores].sort((a, b) => a - b);
+  const mean = sorted.reduce((s, v) => s + v, 0) / n;
+  const median = n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+  const variance = sorted.reduce((s, v) => s + (v - mean) ** 2, 0) / n;
+  return {
+    count: n,
+    mean: round(mean, 2),
+    median: round(median, 2),
+    stdev: round(Math.sqrt(variance), 2),
+    min: sorted[0],
+    max: sorted[n - 1],
   };
 }
 

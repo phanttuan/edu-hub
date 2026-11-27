@@ -21,7 +21,8 @@ export default function CourseCoverCard({
   children,
 }: {
   href: string;
-  code: string;
+  /** Mã khóa học — chỉ giáo viên thấy (CS-22); bỏ trống ở giao diện học viên */
+  code?: string;
   name: string;
   /** Dòng phụ dưới tên: giáo viên phụ trách hoặc mô tả */
   subtitle?: React.ReactNode;
@@ -54,7 +55,7 @@ export default function CourseCoverCard({
         <div className="relative z-10 flex h-full flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
             <span className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-md bg-white/20 px-2.5 py-1 text-[11px] font-bold backdrop-blur-md">{code}</span>
+              {code && <span className="rounded-md bg-white/20 px-2.5 py-1 text-[11px] font-bold backdrop-blur-md">{code}</span>}
               {badges}
             </span>
             {topRight}
@@ -89,7 +90,7 @@ export function CourseProgressFooter({ href, percent }: { href: string; percent:
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
         <div
-          className={`h-full transition-all duration-300 ${percent === 100 ? "bg-emerald-500" : "bg-blue-600"}`}
+          className={`h-full transition-all duration-300 ${percent === 100 ? "bg-emerald-500" : "bg-brand"}`}
           style={{ width: `${percent}%` }}
         />
       </div>

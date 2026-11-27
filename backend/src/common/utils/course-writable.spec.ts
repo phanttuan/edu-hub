@@ -19,9 +19,9 @@ describe('assertCourseWritable', () => {
     await expect(assertCourseWritable(prisma, 1n, { creating: true })).rejects.toThrow(/lưu trữ/);
   });
 
-  it('CLOSED: chặn tạo mới nhưng vẫn cho quản lý hoạt động sẵn có (BR-EDU-023)', async () => {
+  it('CLOSED (đã kết thúc): chặn tạo mới nhưng vẫn cho sửa / chấm hoạt động sẵn có (CS-21)', async () => {
     const prisma = prismaWith({ status: CourseStatus.CLOSED });
-    await expect(assertCourseWritable(prisma, 1n, { creating: true })).rejects.toThrow(/đã đóng/);
+    await expect(assertCourseWritable(prisma, 1n, { creating: true })).rejects.toThrow(/đã kết thúc/);
     await expect(assertCourseWritable(prisma, 1n)).resolves.toBeUndefined();
   });
 

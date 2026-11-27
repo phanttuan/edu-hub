@@ -2,35 +2,52 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Archive, Eye, Loader2, Lock, Pencil, RotateCcw, X } from "lucide-react";
-import { createCourse, updateCourse, updateCourseStatus } from "@/lib/api/course-api";
+import { AlertCircle, Archive, Eye, Flag, KeyRound, Loader2, Pencil, RotateCcw, Trash2, UserCheck, UserX, X } from "lucide-react";
+import {
+  createCourse,
+  deleteCourse,
+  regenerateCourseCode,
+  updateCourse,
+  updateCourseStatus,
+} from "@/lib/api/course-api";
 import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useConfirm, type ConfirmOptions } from "@/components/ui/ConfirmDialog";
 import type { KebabMenuItem } from "@/components/ui/KebabMenu";
 
-/** Thao tác theo trạng thái lớp — dùng chung cho dạng lưới và dạng danh sách */
+/** Thao tác theo trạng thái khóa học — dùng chung cho dạng lưới và dạng danh sách */
 function buildCourseActions(
   course: CourseDto,
   h: {
     open: (c: CourseDto) => void;
     edit: (c: CourseDto) => void;
     changeStatus: (c: CourseDto, target: BackendCourseStatus) => void;
+    toggleJoin: (c: CourseDto) => void;
+    regenerateCode: (c: CourseDto) => void;
+    remove: (c: CourseDto) => void;
   },
 ): KebabMenuItem[] {
   const archived = course.status === "ARCHIVED";
+  const active = course.status === "ACTIVE";
+  const joinEnabled = course.joinEnabled !== false;
+  // CS-21: nhận học viên (joinEnabled) tách khỏi trạng thái; CLOSED = "Đã kết thúc"
   return [
     { label: "Vào khóa học", icon: Eye, onClick: () => h.open(course) },
     { label: "Chỉnh sửa", icon: Pencil, onClick: () => h.edit(course), hidden: archived },
-    { label: "Ngừng nhận học viên", icon: Lock, onClick: () => h.changeStatus(course, "CLOSED"), hidden: course.status !== "ACTIVE" },
-    { label: "Nhận học viên trở lại", icon: RotateCcw, onClick: () => h.changeStatus(course, "ACTIVE"), hidden: course.status !== "CLOSED" },
+    { label: "Tạm ngừng nhận học viên", icon: UserX, onClick: () => h.toggleJoin(course), hidden: !active || !joinEnabled },
+    { label: "Nhận học viên trở lại", icon: UserCheck, onClick: () => h.toggleJoin(course), hidden: !active || joinEnabled },
+    { label: "Đổi mã khóa học", icon: KeyRound, onClick: () => h.regenerateCode(course), hidden: !active },
+    { label: "Kết thúc khóa học", icon: Flag, onClick: () => h.changeStatus(course, "CLOSED"), hidden: !active },
+    { label: "Mở lại khóa học", icon: RotateCcw, onClick: () => h.changeStatus(course, "ACTIVE"), hidden: course.status !== "CLOSED" },
     { label: "Lưu trữ", icon: Archive, tone: "warning", onClick: () => h.changeStatus(course, "ARCHIVED"), hidden: archived },
     { label: "Khôi phục khóa học", icon: RotateCcw, tone: "success", onClick: () => h.changeStatus(course, "ACTIVE"), hidden: !archived },
+    { label: "Xóa khóa học", icon: Trash2, tone: "danger", onClick: () => h.remove(course), hidden: archived },
   ];
 }
 
 /**
  * Thao tác của giáo viên với khóa học — dùng chung cho trang "Khóa học" và trang tổng quan để menu 3 chấm
- * trên thẻ khóa học giống hệt nhau ở mọi nơi: vào khóa học, chỉnh sửa, ngừng / nhận học viên, lưu trữ, khôi phục.
+ * trên thẻ khóa học giống hệt nhau ở mọi nơi: vào khóa học, chỉnh sửa, nhận / tạm ngừng nhận học viên, đổi mã,
+ * kết thúc, lưu trữ, khôi phục, xóa.
  *  - `actionsFor(course)`: các mục cho KebabMenu;
  *  - `openCreate()`: mở hộp thoại tạo khóa học mới;
  *  - `modal`: hộp thoại tạo / sửa, đặt một lần trong trang.
@@ -99,22 +116,24 @@ export function useCourseActions({
     }
   };
 
-  // Đổi trạng thái lớp theo quy tắc backend: Hoạt động ⇄ Đã đóng, mọi trạng thái → Lưu trữ,
-  // Lưu trữ chỉ khôi phục về Hoạt động. Lớp không bị xóa cứng để giữ bài nộp và điểm số.
+  // Đổi trạng thái khóa học theo quy tắc backend (CS-21): Đang diễn ra ⇄ Đã kết thúc, mọi trạng thái → Lưu trữ,
+  // Lưu trữ chỉ khôi phục về Đang diễn ra.
   const handleChangeStatus = async (course: CourseDto, target: BackendCourseStatus) => {
     const name = <strong className="text-slate-800">{course.name}</strong>;
     const dialogs: Record<string, ConfirmOptions & { done: string }> = {
       CLOSED: {
         tone: "warning",
-        icon: Lock,
-        title: "Ngừng nhận học viên mới?",
+        icon: Flag,
+        title: "Kết thúc khóa học?",
         message: (
           <>
-            {name} sẽ ngừng nhận học viên mới tham gia bằng mã. Học viên hiện tại vẫn học và xem nội dung bình thường.
+            {name} sẽ chuyển sang <strong>Đã kết thúc</strong>: không tạo được hoạt động mới và không nhận học viên mới.
+            Học viên hiện tại vẫn xem lại nội dung, bài làm và điểm; bạn vẫn chấm bài, sửa điểm và chỉnh nội dung đã có.
+            Nếu chỉ muốn khóa mã tham gia, hãy dùng &quot;Tạm ngừng nhận học viên&quot;.
           </>
         ),
-        confirmText: "Ngừng nhận học viên",
-        done: "Đã ngừng nhận học viên mới",
+        confirmText: "Kết thúc khóa học",
+        done: "Khóa học đã chuyển sang Đã kết thúc",
       },
       ARCHIVED: {
         tone: "warning",
@@ -141,10 +160,10 @@ export function useCourseActions({
           : {
               tone: "primary",
               icon: RotateCcw,
-              title: "Nhận học viên trở lại?",
-              message: <>Học viên có thể tham gia lại {name} bằng mã khóa học.</>,
-              confirmText: "Nhận học viên",
-              done: "Học viên đã có thể tham gia bằng mã khóa học",
+              title: "Mở lại khóa học?",
+              message: <>{name} sẽ trở lại Đang diễn ra: tạo được hoạt động mới và (nếu đang bật) nhận học viên bằng mã.</>,
+              confirmText: "Mở lại",
+              done: "Khóa học đã trở lại Đang diễn ra",
             },
     };
     const { done, ...dialog } = dialogs[target];
@@ -159,10 +178,98 @@ export function useCourseActions({
     }
   };
 
+  /** CS-21: bật / tắt nhận học viên mới bằng mã — không ảnh hưởng học viên hiện tại hay việc giao bài */
+  const handleToggleJoin = async (course: CourseDto) => {
+    const enable = course.joinEnabled === false;
+    const name = <strong className="text-slate-800">{course.name}</strong>;
+    const ok = await confirm(
+      enable
+        ? {
+            tone: "primary",
+            icon: UserCheck,
+            title: "Nhận học viên trở lại?",
+            message: <>Học viên có thể tham gia {name} bằng mã khóa học.</>,
+            confirmText: "Nhận học viên",
+          }
+        : {
+            tone: "warning",
+            icon: UserX,
+            title: "Tạm ngừng nhận học viên mới?",
+            message: (
+              <>
+                Mã khóa học của {name} tạm không dùng được để tham gia. Học viên hiện tại vẫn học và nộp bài bình thường,
+                bạn vẫn giao bài tập, đề kiểm tra như cũ.
+              </>
+            ),
+            confirmText: "Tạm ngừng",
+          },
+    );
+    if (!ok) return;
+    try {
+      await updateCourse(course.id, { joinEnabled: enable });
+      notify(enable ? "Học viên đã có thể tham gia bằng mã khóa học" : "Đã tạm ngừng nhận học viên mới");
+      await onChanged();
+    } catch (err) {
+      notify((err as Error)?.message || "Không thể thay đổi việc nhận học viên");
+    }
+  };
+
+  /** CS-22: đổi mã khi mã bị lộ — mã cũ hết hiệu lực ngay */
+  const handleRegenerateCode = async (course: CourseDto) => {
+    const ok = await confirm({
+      tone: "warning",
+      icon: KeyRound,
+      title: "Đổi mã khóa học?",
+      message: (
+        <>
+          Mã hiện tại <strong className="font-mono text-slate-800">{course.courseCode}</strong> sẽ hết hiệu lực ngay. Học
+          viên đang học không bị ảnh hưởng; người chưa tham gia cần mã mới.
+        </>
+      ),
+      confirmText: "Đổi mã",
+    });
+    if (!ok) return;
+    try {
+      const updated = await regenerateCourseCode(course.id);
+      notify(`Mã khóa học mới: ${updated.courseCode}`);
+      await onChanged();
+    } catch (err) {
+      notify((err as Error)?.message || "Không đổi được mã khóa học");
+    }
+  };
+
+  /** CS-22: xóa khóa tạo nhầm — máy chủ từ chối (409) nếu đã có dữ liệu học tập */
+  const handleDelete = async (course: CourseDto) => {
+    const ok = await confirm({
+      tone: "danger",
+      icon: Trash2,
+      title: "Xóa khóa học?",
+      message: (
+        <>
+          <strong className="text-slate-800">{course.name}</strong> cùng toàn bộ chủ đề, học liệu và hoạt động sẽ bị xóa
+          vĩnh viễn. Chỉ xóa được khóa chưa có bài nộp, lượt làm, điểm hay tiến độ của học viên — khóa đã dùng thì hãy
+          kết thúc hoặc lưu trữ.
+        </>
+      ),
+      confirmText: "Xóa vĩnh viễn",
+    });
+    if (!ok) return;
+    try {
+      await deleteCourse(course.id);
+      notify("Đã xóa khóa học");
+      await onChanged();
+    } catch (err) {
+      notify((err as Error)?.message || "Không xóa được khóa học");
+    }
+  };
+
   const handlers = {
     open: (course: CourseDto) => router.push(`/teacher/content/courses/${course.id}`),
     edit: handleOpenEditModal,
     changeStatus: handleChangeStatus,
+    toggleJoin: handleToggleJoin,
+    regenerateCode: handleRegenerateCode,
+    remove: handleDelete,
   };
 
   const modal = createOpen ? (
@@ -251,7 +358,7 @@ export function useCourseActions({
                   type="button"
                   disabled={isSaving}
                   onClick={handleSaveCourse}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60 transition"
+                  className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60 transition"
                 >
                   {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{isSaving ? "Đang lưu..." : "Lưu"}</span>

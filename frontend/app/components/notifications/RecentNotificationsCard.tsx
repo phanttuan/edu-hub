@@ -90,7 +90,7 @@ export default function RecentNotificationsCard({
                     </span>
                   </span>
                   <span className="mt-0.5 line-clamp-1 text-[12.5px] text-slate-500">
-                    {item.course ? `${item.course.courseCode} · ` : ""}
+                    {item.course ? `${item.course.courseCode ?? item.course.name} · ` : ""}
                     {item.message}
                   </span>
                 </span>

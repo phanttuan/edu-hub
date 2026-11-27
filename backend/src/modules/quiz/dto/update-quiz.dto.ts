@@ -69,11 +69,25 @@ export class UpdateQuizDto {
   @IsBoolean({ message: 'Tùy chọn chấm điểm phải là true/false' })
   scoringEnabled?: boolean;
 
+  /** Thời điểm cho học viên xem đáp án đúng (CS-14) */
   @IsOptional()
-  @IsBoolean({
-    message: 'Tùy chọn hiện đáp án sau khi nộp phải là true/false',
+  @IsIn(['NEVER', 'AFTER_LAST_ATTEMPT', 'AFTER_CLOSE'], {
+    message: 'Chế độ xem đáp án (answerReview) phải là NEVER, AFTER_LAST_ATTEMPT hoặc AFTER_CLOSE',
   })
-  showAnswersAfterSubmit?: boolean;
+  answerReview?: 'NEVER' | 'AFTER_LAST_ATTEMPT' | 'AFTER_CLOSE';
+
+  /** Cho học viên xem lại các lựa chọn mình đã chọn sau khi nộp (CS-14) */
+  @IsOptional()
+  @IsBoolean({ message: 'Tùy chọn cho xem lại bài đã làm (allowResponseReview) phải là true/false' })
+  allowResponseReview?: boolean;
+
+  /**
+   * CS-12: xác nhận vẫn tăng lượt / gia hạn dù đã có học viên được xem đáp án
+   * (thiếu xác nhận → 409 kèm mã ANSWERS_EXPOSED).
+   */
+  @IsOptional()
+  @IsBoolean({ message: 'Xác nhận (acknowledgeAnswerExposure) phải là true/false' })
+  acknowledgeAnswerExposure?: boolean;
 
   /** Cách tính điểm vào sổ khi làm nhiều lượt — đổi được cả sau khi xuất bản (điểm được tính lại) */
   @IsOptional()

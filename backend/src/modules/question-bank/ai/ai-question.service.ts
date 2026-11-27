@@ -6,8 +6,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service.js';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { AiDraftStatus, CourseStatus, LessonType, UserRole } from '../../../generated/prisma/enums.js';
 import { AiService } from '../../ai/ai.service.js';
@@ -89,15 +91,19 @@ function formatDraft(row: DraftRow) {
 @Injectable()
 export class AiQuestionService {
   private readonly logger = new Logger(AiQuestionService.name);
-  /** Giáo viên đang có một lần sinh câu hỏi chạy dở (chỉ trong tiến trình này) */
-  private readonly generating = new Set<bigint>();
+  /** Khóa "giáo viên đang có một lần sinh câu hỏi chạy dở" — dùng chung mọi tiến trình qua Redis (CS-72) */
+  private readonly locks: RedisLockService;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(QuestionBankService) private readonly bank: QuestionBankService,
     @Inject(CloudinaryService) private readonly cloudinary: CloudinaryService,
-  ) {}
+    // Tùy chọn để unit test cũ không phải truyền; thiếu thì dùng khóa trong bộ nhớ
+    @Optional() @Inject(RedisLockService) locks?: RedisLockService,
+  ) {
+    this.locks = locks ?? new RedisLockService();
+  }
 
   /** Bài học phải thuộc khóa học do chính giáo viên này phụ trách (quản trị viên không sinh câu hỏi) */
   private async ownedLesson(userId: bigint, lessonId: bigint) {
@@ -226,15 +232,15 @@ export class AiQuestionService {
 
   async generate(userId: bigint, lessonId: bigint, dto: GenerateAiQuestionsDto) {
     // Mỗi giáo viên chỉ chạy một lần sinh tại một thời điểm: bấm liên tiếp không tải / đọc tệp và gọi AI chồng nhau
-    if (this.generating.has(userId)) {
-      throw new ConflictException('Đang sinh câu hỏi cho yêu cầu trước của bạn. Vui lòng chờ hoàn tất.');
-    }
-    this.generating.add(userId);
-    try {
-      return await this.generateOnce(userId, lessonId, dto);
-    } finally {
-      this.generating.delete(userId);
-    }
+    // Khóa trên Redis (CS-72) để hai instance máy chủ cũng không chạy chồng; TTL dài hơn lần sinh lâu nhất
+    return this.locks.withLock(
+      `ai-question-generate:${userId}`,
+      10 * 60_000,
+      () => this.generateOnce(userId, lessonId, dto),
+      () => {
+        throw new ConflictException('Đang sinh câu hỏi cho yêu cầu trước của bạn. Vui lòng chờ hoàn tất.');
+      },
+    );
   }
 
   private async generateOnce(userId: bigint, lessonId: bigint, dto: GenerateAiQuestionsDto) {

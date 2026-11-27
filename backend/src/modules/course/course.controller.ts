@@ -129,7 +129,8 @@ export class CourseController {
   @UseGuards(CourseMemberGuard)
   async getCourseDetail(@Req() req: RequestWithCourseContext) {
     const courseId = req.course!.id;
-    return this.courseService.findOne(courseId);
+    // Học viên không thấy mã khóa học (CS-22)
+    return this.courseService.findOne(courseId, req.user!.role as UserRole);
   }
 
   /**
@@ -213,7 +214,40 @@ export class CourseController {
     @Param('userId') userIdParam: string,
   ) {
     const studentId = parseBigIntParam(userIdParam, 'Mã người dùng (userId)');
-    return this.courseService.restoreMember(req.course!.id, studentId);
+    return this.courseService.restoreMember(req.course!.id, studentId, BigInt(req.user!.id));
+  }
+
+  /** Học viên tự rời khóa học (CS-22) — bài nộp, điểm được giữ; tham gia lại được bằng mã nếu khóa còn nhận */
+  @Post(':courseId/leave')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.STUDENT)
+  async leaveCourse(
+    @Req() req: RequestWithUser,
+    @Param('courseId') courseIdParam: string,
+  ) {
+    return this.courseService.leaveCourse(
+      BigInt(req.user!.id),
+      parseBigIntParam(courseIdParam, 'Mã khóa học (courseId)'),
+    );
+  }
+
+  /** Đổi mã khóa học (CS-22): mã cũ hết hiệu lực ngay, học viên đang học không bị ảnh hưởng */
+  @Post(':courseId/code/regenerate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  async regenerateCourseCode(@Req() req: RequestWithCourseContext) {
+    const data = await this.courseService.regenerateCourseCode(req.course!.id, BigInt(req.user!.id));
+    return { message: 'Đã đổi mã khóa học. Mã cũ không còn dùng được để tham gia.', data };
+  }
+
+  /** Xóa khóa học tạo nhầm — chỉ khi chưa có dữ liệu học tập (CS-22, CS-63) */
+  @Delete(':courseId')
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  async deleteCourse(@Req() req: RequestWithCourseContext) {
+    return this.courseService.deleteCourse(req.course!.id, BigInt(req.user!.id));
   }
 }
 

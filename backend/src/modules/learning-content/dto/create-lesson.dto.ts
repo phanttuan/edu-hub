@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { LessonStatus, LessonType } from '../../../generated/prisma/enums.js';
 import { LessonSettingsDto } from './lesson-settings.dto.js';
 
@@ -34,7 +34,8 @@ export class CreateLessonDto {
   @IsOptional()
   settings?: LessonSettingsDto;
 
-  @IsEnum(LessonStatus, { message: 'Trạng thái không hợp lệ' })
+  // CS-29: ARCHIVED không có ngữ nghĩa với bài học → chỉ nhận Nháp / Công bố
+  @IsIn([LessonStatus.DRAFT, LessonStatus.PUBLISHED], { message: 'Trạng thái chỉ được là DRAFT (ẩn) hoặc PUBLISHED (hiện)' })
   @IsOptional()
   status?: LessonStatus;
 }

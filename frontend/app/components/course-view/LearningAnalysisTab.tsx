@@ -71,7 +71,7 @@ function ratio(numerator: number, denominator: number) {
   return denominator ? `${numerator}/${denominator} · ${percent.format(100 * numerator / denominator)}%` : "Chưa có dữ liệu";
 }
 
-function ProgressBar({ value, total, color = "bg-blue-600" }: {
+function ProgressBar({ value, total, color = "bg-brand" }: {
   value: number; total: number; color?: string;
 }) {
   return (
@@ -232,7 +232,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
             </>}
             {!report && <h2 className="text-xl font-bold text-slate-950">Tình hình học tập của lớp</h2>}
           </div>
-          <button type="button" className={`${button} border-transparent bg-[#0f6cbf] text-white enabled:hover:bg-[#0c599e]`}
+          <button type="button" className={`${button} border-transparent bg-brand text-white enabled:hover:bg-brand-hover`}
             onClick={() => void refresh()} disabled={busy || report?.processing || (!report && !error)}>
             <Sparkles size={16} aria-hidden="true" /> Cập nhật &amp; phân tích
           </button>
@@ -240,12 +240,12 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
         {observations.length > 0 && (
           <section className="mx-3 mt-4 overflow-hidden rounded-xl border border-blue-100 bg-white sm:mx-5">
             <h3 className="flex items-center gap-2.5 bg-blue-50/60 px-4 py-3 text-sm font-semibold text-slate-900">
-              <Sparkles size={17} aria-hidden="true" className="text-[#0f6cbf]" /> Nhận xét của AI
+              <Sparkles size={17} aria-hidden="true" className="text-brand" /> Nhận xét của AI
             </h3>
             <ul className="space-y-2.5 px-4 py-4 text-sm leading-relaxed text-slate-700 sm:px-5">
               {observations.map((observation, index) => (
                 <li key={index} className="flex items-baseline gap-2.5">
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#0f6cbf]/60" />
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand/60" />
                   <span className="min-w-0"><LearningAiText text={observation} modules={modules} /></span>
                 </li>
               ))}
@@ -254,7 +254,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
               <div className="grid gap-3 border-t border-blue-100 bg-blue-50/40 p-4 md:grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
                 {otherSuggestions.map((suggestion) => (
                   <article key={suggestion.evidenceId} className="min-w-0 space-y-2 rounded-lg border border-blue-100 bg-white p-3 text-sm leading-relaxed text-slate-700">
-                    {evidence.has(suggestion.evidenceId) && <p className="text-xs font-medium text-[#0f6cbf]">
+                    {evidence.has(suggestion.evidenceId) && <p className="text-xs font-medium text-brand">
                       {evidence.get(suggestion.evidenceId)?.title}
                     </p>}
                     <h4 className="font-semibold text-slate-900"><LearningAiText text={suggestion.finding} modules={modules} /></h4>

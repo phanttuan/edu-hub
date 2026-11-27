@@ -167,8 +167,8 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
                         </ul>
                       </div>}
                       {open && !moduleId && <div>
-                        <h4 className="font-semibold text-slate-950">Kết quả làm lại bài kiểm tra</h4>
-                        {member.retakes.length === 0 && <p className="mt-1 text-xs text-slate-600">Cần ít nhất hai lượt đã chấm trong cùng bài kiểm tra.</p>}
+                        <h4 className="font-semibold text-slate-950">Kết quả làm lại đề kiểm tra</h4>
+                        {member.retakes.length === 0 && <p className="mt-1 text-xs text-slate-600">Cần ít nhất hai lượt đã chấm trong cùng đề kiểm tra.</p>}
                         <ul className="mt-2 space-y-2">
                           {member.retakes.map((item, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
                             <span>{item.title}</span>

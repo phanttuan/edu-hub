@@ -66,11 +66,20 @@ export class CreateQuizDto {
   @IsBoolean({ message: 'Tùy chọn chấm điểm phải là true/false' })
   scoringEnabled?: boolean;
 
+  /**
+   * Thời điểm cho học viên xem đáp án đúng (CS-14): không bao giờ / sau lượt cuối của học viên / sau khi đề đóng.
+   * Mặc định NEVER.
+   */
   @IsOptional()
-  @IsBoolean({
-    message: 'Tùy chọn hiện đáp án sau khi nộp phải là true/false',
+  @IsIn(['NEVER', 'AFTER_LAST_ATTEMPT', 'AFTER_CLOSE'], {
+    message: 'Chế độ xem đáp án (answerReview) phải là NEVER, AFTER_LAST_ATTEMPT hoặc AFTER_CLOSE',
   })
-  showAnswersAfterSubmit?: boolean;
+  answerReview?: 'NEVER' | 'AFTER_LAST_ATTEMPT' | 'AFTER_CLOSE';
+
+  /** Cho học viên xem lại các lựa chọn mình đã chọn (không kèm đáp án đúng) sau khi nộp (CS-14). Mặc định true. */
+  @IsOptional()
+  @IsBoolean({ message: 'Tùy chọn cho xem lại bài đã làm (allowResponseReview) phải là true/false' })
+  allowResponseReview?: boolean;
 
   /** Cách tính điểm vào sổ khi làm nhiều lượt (mặc định HIGHEST) */
   @IsOptional()

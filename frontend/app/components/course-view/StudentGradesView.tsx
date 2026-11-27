@@ -22,6 +22,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import { fetchMyCourseGrades } from "@/lib/api/gradebook-api";
 import type { GradeHistoryEntryDto, MyCourseGradeItemDto, MyCourseGradesResponse } from "@/lib/types/gradebook";
 import { formatDateTime } from "@/lib/assignment-utils";
@@ -51,7 +53,7 @@ function rankOf(score?: string | null): { label: string; cls: string } | null {
   const v = Number(score);
   if (v >= 9) return { label: "Xuất sắc", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
   if (v >= 8) return { label: "Giỏi", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-  if (v >= 6.5) return { label: "Khá", cls: "bg-blue-50 text-[#0f6cbf] border-blue-200" };
+  if (v >= 6.5) return { label: "Khá", cls: "bg-blue-50 text-brand border-blue-200" };
   if (v >= 5) return { label: "Trung bình", cls: "bg-amber-50 text-amber-700 border-amber-200" };
   return { label: "Chưa đạt", cls: "bg-rose-50 text-rose-700 border-rose-200" };
 }
@@ -99,6 +101,7 @@ type GroupKey = "ASSIGNMENT" | "QUIZ";
 export default function StudentGradesView({ courseId, coursePath }: StudentGradesViewProps) {
   const [data, setData] = useState<MyCourseGradesResponse | null>(null);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<{ item: MyCourseGradeItemDto; tab: DetailTab } | null>(null);
   const [formulaOpen, setFormulaOpen] = useState(false);
@@ -127,7 +130,9 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
         if (active && res) setData(res);
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Không tải được điểm của bạn");
+        if (!active) return;
+        setForbidden(isForbiddenError(err));
+        setError(err instanceof Error ? err.message : "Không tải được điểm của bạn");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -142,10 +147,13 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
   if (loading) {
     return (
       <div className="rounded-xl border border-slate-200/90 bg-white p-12 text-center shadow-xs">
-        <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-[#0f6cbf]" />
+        <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-brand" />
         <p className="text-sm font-medium text-slate-600">Đang tải điểm số của bạn...</p>
       </div>
     );
+  }
+  if (error && forbidden) {
+    return <AccessDenied variant="inline" message={error} backHref={coursePath} backLabel="Về trang khóa học" />;
   }
   if (error || !data || !weights) {
     return (
@@ -184,16 +192,16 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
             <Link
               href={hrefOf(item)}
               onClick={(e) => e.stopPropagation()}
-              className="font-semibold text-[#0f6cbf] hover:underline"
+              className="font-semibold text-brand hover:underline"
             >
               {item.title}
             </Link>
-            <span className="mt-0.5 block text-[11.5px] text-slate-400">
+            <span className="mt-0.5 block text-[11.5px] text-slate-600">
               {windowLabel(item, now)} · hạn {formatDateTime(item.dueAt)}
             </span>
             {feedback && (
               <span className="mt-1 flex items-start gap-1.5 text-[12px] text-slate-500">
-                <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0f6cbf]" />
+                <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
                 <span className="line-clamp-1 italic">{feedback}</span>
               </span>
             )}
@@ -205,8 +213,21 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
             {item.grade ? (
               <>
                 <span className={`font-semibold ${scoreToneClass(item.grade.scoreOn10)}`}>{item.grade.score}</span>
-                <span className="text-[11px] text-slate-400"> / {Number(item.maxScore)}</span>
+                <span className="text-[11px] text-slate-600"> / {Number(item.maxScore)}</span>
               </>
+            ) : item.gradeHidden ? (
+              // CS-05: giáo viên chưa công bố điểm
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-slate-500">
+                <Clock className="h-3 w-3" /> Chờ công bố
+              </span>
+            ) : item.missing ? (
+              // CS-01: quá hạn / đã đóng mà chưa có điểm
+              <span
+                className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11.5px] font-semibold text-rose-700"
+                title={config.missingAsZero ? "Được tính 0 điểm trong điểm tổng kết chính thức" : "Chưa tính vào điểm tổng kết"}
+              >
+                Thiếu bài{config.missingAsZero ? " · tính 0" : ""}
+              </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-slate-500">
                 <Clock className="h-3 w-3" /> Chưa chấm
@@ -295,7 +316,7 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
     return (
       <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex items-center gap-2 border-b border-slate-200 pb-4">
-          <Award className="h-5 w-5 text-[#0f6cbf]" />
+          <Award className="h-5 w-5 text-brand" />
           <h3 className="text-[18px] font-bold text-slate-900">Báo cáo điểm cá nhân</h3>
         </div>
         <div className="mt-4 rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center">
@@ -312,14 +333,14 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
         {/* Tên khóa, giáo viên, trạng thái đã có ở banner khóa học phía trên → không lặp lại */}
         <div className="flex items-center gap-2">
-          <Award className="h-5 w-5 text-[#0f6cbf]" />
+          <Award className="h-5 w-5 text-brand" />
           <h3 className="text-[18px] font-bold text-slate-900">Báo cáo điểm cá nhân</h3>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setFormulaOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0f6cbf] bg-white px-3 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-brand bg-white px-3 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
           >
             <Calculator className="h-4 w-4" />
             Cách tính điểm
@@ -335,18 +356,25 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
         }`}
       >
         <div className="flex items-center gap-4 rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-4">
-          <div className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full border-4 border-[#0f6cbf]/15 bg-white">
-            <span className={`text-[22px] font-extrabold tabular-nums ${summary.finalScore ? "text-[#0f6cbf]" : "text-slate-300"}`}>
+          <div className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full border-4 border-brand/15 bg-white">
+            <span className={`text-[22px] font-extrabold tabular-nums ${summary.finalScore ? "text-brand" : "text-slate-300"}`}>
               {summary.finalScore ?? "–"}
             </span>
           </div>
           <div className="min-w-0">
-            <p className="text-[12.5px] font-semibold text-slate-500">Điểm tổng kết (thang 10)</p>
+            <p className="text-[12.5px] font-semibold text-slate-500">
+              {config.missingAsZero ? "Điểm tổng kết chính thức (thang 10)" : "Điểm tổng kết (thang 10)"}
+            </p>
+            {config.missingAsZero && summary.provisional && (
+              <p className="text-[12px] text-slate-500" title="Chỉ tính các bài đã có điểm">
+                Tạm tính (chỉ bài đã chấm): <b className="tabular-nums">{summary.provisional.finalScore ?? "–"}</b>
+              </p>
+            )}
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               {rank ? (
                 <span className={`rounded-md border px-2 py-0.5 text-[12px] font-bold ${rank.cls}`}>{rank.label}</span>
               ) : (
-                <span className="text-[12.5px] text-slate-400">Chưa có điểm</span>
+                <span className="text-[12.5px] text-slate-600">Chưa có điểm</span>
               )}
               {provisional && (
                 <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11.5px] font-semibold text-amber-700" title="Còn đầu điểm chưa chấm, điểm có thể thay đổi">
@@ -389,7 +417,7 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
             <span className="text-[14px] font-semibold text-slate-400">/{summary.itemCount} đầu điểm</span>
           </p>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-[#0f6cbf] transition-all" style={{ width: `${gradedPct}%` }} />
+            <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${gradedPct}%` }} />
           </div>
         </div>
       </div>
@@ -434,11 +462,11 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
                             >
                               <span className="min-w-0 flex-1">
                                 <span className="block text-[13.5px] font-semibold leading-snug text-slate-800">{item.title}</span>
-                                <span className="mt-0.5 block text-[11.5px] text-slate-400">
+                                <span className="mt-0.5 block text-[11.5px] text-slate-600">
                                   {windowLabel(item, now)} · hạn {formatDateTime(item.dueAt)}
                                 </span>
                                 {feedback && (
-                                  <span className="mt-1 flex items-center gap-1 text-[11.5px] font-medium text-[#0f6cbf]">
+                                  <span className="mt-1 flex items-center gap-1 text-[11.5px] font-medium text-brand">
                                     <MessageSquareText className="h-3.5 w-3.5" /> Có nhận xét
                                   </span>
                                 )}
@@ -447,10 +475,10 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
                                 <span className="shrink-0 text-right">
                                   <span className={`block text-[16px] font-extrabold tabular-nums ${scoreToneClass(item.grade.scoreOn10)}`}>
                                     {item.grade.score}
-                                    <span className="text-[11px] font-semibold text-slate-400">/{Number(item.maxScore)}</span>
+                                    <span className="text-[11px] font-semibold text-slate-600">/{Number(item.maxScore)}</span>
                                   </span>
                                   {Number(item.maxScore) !== 10 && (
-                                    <span className="block text-[11px] tabular-nums text-slate-400">thang 10: {item.grade.scoreOn10}</span>
+                                    <span className="block text-[11px] tabular-nums text-slate-600">thang 10: {item.grade.scoreOn10}</span>
                                   )}
                                 </span>
                               ) : (
@@ -465,7 +493,7 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
                 </div>
               ),
             )}
-            <div className="flex items-center gap-1.5 border-t-2 border-slate-200 bg-blue-50/60 px-3.5 py-3 text-[13.5px] font-bold text-[#0f6cbf]">
+            <div className="flex items-center gap-1.5 border-t-2 border-slate-200 bg-blue-50/60 px-3.5 py-3 text-[13.5px] font-bold text-brand">
               <Award className="h-4 w-4" /> Tổng kết khóa học
               <span className="ml-auto text-[15px] tabular-nums">{summary.finalScore ?? "-"}</span>
             </div>
@@ -506,7 +534,7 @@ export default function StudentGradesView({ courseId, coursePath }: StudentGrade
           </tbody>
           {data.items.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-slate-200 bg-blue-50/60 font-bold text-[#0f6cbf]">
+              <tr className="border-t-2 border-slate-200 bg-blue-50/60 font-bold text-brand">
                 <td className="border-r border-slate-200 px-4 py-3">
                   <span className="inline-flex items-center gap-1.5">
                     <Award className="h-4 w-4" /> Tổng kết khóa học
@@ -557,7 +585,7 @@ function SummaryTile({ icon: Icon, iconCls, label, value, sub }: { icon: LucideI
         <p className="text-[12.5px] font-semibold text-slate-500">{label}</p>
       </div>
       <p className={`mt-1.5 text-[22px] font-extrabold tabular-nums ${value ? scoreToneClass(value) : "text-slate-300"}`}>{value ?? "–"}</p>
-      <p className="text-[11.5px] text-slate-400">{sub}</p>
+      <p className="text-[11.5px] text-slate-600">{sub}</p>
     </div>
   );
 }
@@ -583,7 +611,7 @@ function IconAction({
       title={label}
       aria-label={label}
       className={`grid h-8 w-8 place-items-center rounded-lg transition disabled:cursor-default disabled:text-slate-300 disabled:hover:bg-transparent ${
-        tone === "blue" ? "text-[#0f6cbf] hover:bg-blue-50" : "text-slate-600 hover:bg-slate-100"
+        tone === "blue" ? "text-brand hover:bg-blue-50" : "text-slate-600 hover:bg-slate-100"
       }`}
     >
       <Icon className="h-4 w-4" />
@@ -713,7 +741,7 @@ export function GradeItemModal({
         href && (
           <Link
             href={href}
-            className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+            className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
           >
             <ExternalLink className="h-4 w-4" />
             {isQuiz ? "Mở đề kiểm tra" : "Mở bài tập"}
@@ -727,7 +755,7 @@ export function GradeItemModal({
           {g ? (
             <>
               <span className={`text-[20px] font-extrabold ${scoreToneClass(g.scoreOn10)}`}>{g.score}</span>
-              <span className="text-[12px] text-slate-400"> / {Number(item.maxScore)}</span>
+              <span className="text-[12px] text-slate-600"> / {Number(item.maxScore)}</span>
             </>
           ) : (
             <span className="text-[14px] font-semibold text-slate-400">Chưa chấm</span>
@@ -749,14 +777,14 @@ export function GradeItemModal({
           </InfoCell>
         )}
         <InfoCell label="Trọng số">
-          <span className="text-[20px] font-extrabold text-[#0f6cbf]">{weight ? fmtPct(weight.weight) : "–"}</span>
+          <span className="text-[20px] font-extrabold text-brand">{weight ? fmtPct(weight.weight) : "–"}</span>
         </InfoCell>
       </div>
 
       {g && (
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-[12.5px] text-slate-600">
           <span className="inline-flex items-center gap-1.5">
-            {g.gradingMethod === "AUTO" ? <Sparkles className="h-3.5 w-3.5 text-violet-500" /> : <UserRound className="h-3.5 w-3.5 text-[#0f6cbf]" />}
+            {g.gradingMethod === "AUTO" ? <Sparkles className="h-3.5 w-3.5 text-violet-500" /> : <UserRound className="h-3.5 w-3.5 text-brand" />}
             {g.gradingMethod === "AUTO" ? "Chấm tự động" : `Chấm bởi ${g.gradedBy ?? "giáo viên"}`}
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -783,7 +811,7 @@ export function GradeItemModal({
             type="button"
             onClick={() => setTab(key)}
             className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] font-semibold transition ${
-              tab === key ? "border-[#0f6cbf] text-[#0f6cbf]" : "border-transparent text-slate-500 hover:text-slate-800"
+              tab === key ? "border-brand text-brand" : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
             <Icon className="h-4 w-4" />
@@ -795,9 +823,9 @@ export function GradeItemModal({
       <div className="pt-4">
         {tab === "feedback" ? (
           g?.feedback ? (
-            <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#0f6cbf] bg-white p-4">
+            <div className="rounded-xl border border-slate-200 border-l-4 border-l-brand bg-white p-4">
               <RichContent html={g.feedback} className="!text-[13.5px] leading-relaxed text-slate-700" />
-              <p className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[12px] text-slate-400">
+              <p className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[12px] text-slate-600">
                 <UserRound className="h-3.5 w-3.5" />
                 {g.gradedBy ?? (g.gradingMethod === "AUTO" ? "Hệ thống" : "Giáo viên")} · {formatDateTime(g.gradedAt)}
               </p>
@@ -848,7 +876,7 @@ export function HistoryTimeline({ entries }: { entries: GradeHistoryEntryDto[] }
           <li key={h.id} className="relative">
             <span
               className={`absolute -left-[27px] top-3 h-3 w-3 rounded-full border-2 border-white ring-2 ${
-                idx === 0 ? "bg-[#0f6cbf] ring-blue-100" : "bg-slate-300 ring-slate-100"
+                idx === 0 ? "bg-brand ring-blue-100" : "bg-slate-300 ring-slate-100"
               }`}
             />
             <div className="rounded-xl border border-slate-200 px-3.5 py-2.5">
@@ -880,11 +908,12 @@ export function HistoryTimeline({ entries }: { entries: GradeHistoryEntryDto[] }
                   )}
                   {/* Dòng mới nhất là điểm hiện tại — trừ khi đó là lần xóa điểm */}
                   {idx === 0 && !removed && (
-                    <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-[#0f6cbf]">Hiện tại</span>
+                    <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand">Hiện tại</span>
                   )}
                 </span>
-                <span className="text-[12px] tabular-nums text-slate-400">{formatDateTime(h.changedAt)}</span>
+                <span className="text-[12px] tabular-nums text-slate-600">{formatDateTime(h.changedAt)}</span>
               </div>
+              {h.actorName && (
               <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-slate-500">
                 <span
                   className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ${
@@ -895,8 +924,9 @@ export function HistoryTimeline({ entries }: { entries: GradeHistoryEntryDto[] }
                   {h.actorName}
                 </span>
                 {h.reason && <span>{h.reason}</span>}
-                {feedbackChanged && !first && <span className="text-[#0f6cbf]">· cập nhật nhận xét</span>}
+                {feedbackChanged && !first && <span className="text-brand">· cập nhật nhận xét</span>}
               </p>
+              )}
             </div>
           </li>
         );
@@ -915,13 +945,24 @@ function FormulaModal({ data, effA, effQ, onClose }: { data: MyCourseGradesRespo
   if (q !== null && effQ > 0) parts.push(`${q} × ${fmtPct(effQ)}`);
 
   return (
-    <GradeModal icon={Calculator} iconCls="bg-blue-50 text-[#0f6cbf]" title="Cách tính điểm tổng kết" subtitle={`${data.course.courseCode} · ${data.course.name}`} onClose={onClose} width="max-w-lg">
+    <GradeModal icon={Calculator} iconCls="bg-blue-50 text-brand" title="Cách tính điểm tổng kết" subtitle={data.course.name} onClose={onClose} width="max-w-lg">
       <ol className="space-y-3 text-[13.5px] text-slate-700">
         <Step n={1} title="Quy đổi từng đầu điểm về thang 10">
           Điểm thang 10 = Điểm đạt ÷ Thang điểm × 10. Ví dụ 88/100 → 8.80.
         </Step>
-        <Step n={2} title="Tính trung bình từng nhóm">
-          Trung bình cộng các đầu điểm <strong>đã chấm</strong> trong nhóm Bài tập và nhóm Đề kiểm tra. Đầu điểm chưa chấm chưa được tính.
+        <Step n={2} title="Tính điểm từng nhóm">
+          {config.aggregation === "TOTAL_POINTS" ? (
+            <>
+              Điểm nhóm = <strong>tổng điểm đạt ÷ tổng điểm tối đa × 10</strong> (bài nhiều điểm có ảnh hưởng lớn hơn).
+            </>
+          ) : (
+            <>
+              Trung bình cộng điểm thang 10 của các đầu điểm trong nhóm (mỗi bài có ảnh hưởng như nhau).
+            </>
+          )}{" "}
+          {config.missingAsZero
+            ? "Hoạt động đã quá hạn hoặc đã đóng mà chưa có điểm được tính 0 (điểm chính thức); điểm tạm tính chỉ gồm bài đã chấm."
+            : "Đầu điểm chưa chấm chưa được tính."}
         </Step>
         <Step n={3} title="Nhân trọng số do giáo viên cấu hình">
           Bài tập <strong>{fmtPct(Number(config.assignmentWeight))}</strong> · Đề kiểm tra <strong>{fmtPct(Number(config.quizWeight))}</strong>. Nếu một nhóm chưa có điểm, nhóm còn lại tạm tính
@@ -933,7 +974,7 @@ function FormulaModal({ data, effA, effQ, onClose }: { data: MyCourseGradesRespo
         <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Điểm của bạn</p>
         {summary.finalScore ? (
           <p className="mt-1 text-[15px] font-semibold tabular-nums text-slate-800">
-            {parts.join(" + ")} = <span className="text-[20px] font-extrabold text-[#0f6cbf]">{summary.finalScore}</span>
+            {parts.join(" + ")} = <span className="text-[20px] font-extrabold text-brand">{summary.finalScore}</span>
           </p>
         ) : (
           <p className="mt-1 text-[13.5px] text-slate-500">Chưa có đầu điểm nào được chấm.</p>
@@ -951,7 +992,7 @@ function FormulaModal({ data, effA, effQ, onClose }: { data: MyCourseGradesRespo
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#0f6cbf] text-[12px] font-bold text-white">{n}</span>
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand text-[12px] font-bold text-white">{n}</span>
       <div>
         <p className="font-semibold text-slate-900">{title}</p>
         <p className="mt-0.5 text-[13px] text-slate-600">{children}</p>

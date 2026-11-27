@@ -10,7 +10,7 @@ export const roleLabels = {
 export const userStatusLabels = { ACTIVE: "Hoạt động", LOCKED: "Bị khóa" };
 export const courseStatusLabels = {
   ACTIVE: "Đang hoạt động",
-  CLOSED: "Đã đóng",
+  CLOSED: "Đã kết thúc",
   ARCHIVED: "Đã lưu trữ",
 };
 export function RoleBadge({ role }: { role: AdminUser["role"] }) {
@@ -67,7 +67,7 @@ export function AdminPageHeader({
     },
     classes: {
       title: "Quản lý khóa học",
-      description: "Theo dõi lớp học. Giữ mọi hoạt động trong tầm kiểm soát.",
+      description: "Theo dõi khóa học. Giữ mọi hoạt động trong tầm kiểm soát.",
       entity: "Khóa học",
       icon: GraduationCap,
     },
@@ -110,7 +110,7 @@ export function AdminPageHeader({
             <p className="text-3xl font-bold tabular-nums tracking-tight">
               {total === undefined ? "—" : total.toLocaleString("vi-VN")}
             </p>
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="mt-1 text-[11px] text-slate-600">
               {config.entity} phù hợp bộ lọc
             </p>
           </div>

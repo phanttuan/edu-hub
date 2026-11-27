@@ -20,6 +20,7 @@ import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { AddQuizQuestionDto } from './dto/add-quiz-question.dto.js';
 import { UpdateQuizQuestionDto } from './dto/update-quiz-question.dto.js';
 import { ReplaceQuizQuestionsDto } from './dto/replace-quiz-questions.dto.js';
+import { AcknowledgeExposureDto } from './dto/acknowledge-exposure.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -96,7 +97,7 @@ export class QuizController {
     return { message: 'Lấy chi tiết đề kiểm tra thành công', data };
   }
 
-  /** Cập nhật cấu hình đề (chỉ DRAFT); hỗ trợ đổi moduleId khi kéo-thả topic */
+  /** Cập nhật cấu hình đề; hỗ trợ đổi moduleId khi kéo-thả sang chủ đề khác */
   @Patch(':quizId')
   @UseGuards(RolesGuard, CourseOwnerGuard)
   @Roles(UserRole.TEACHER)
@@ -146,7 +147,10 @@ export class QuizController {
     return { message: 'Đóng đề kiểm tra thành công', data };
   }
 
-  /** Mở lại đề CLOSED → PUBLISHED (chỉ khi chưa có lượt nào bị chốt do đóng đề) */
+  /**
+   * Mở lại đề CLOSED → PUBLISHED (chỉ khi chưa có lượt nào bị chốt do đóng đề).
+   * Body tùy chọn `{ acknowledgeAnswerExposure: true }` khi máy chủ cảnh báo đã có học viên xem đáp án (CS-12).
+   */
   @Post(':quizId/reopen')
   @UseGuards(RolesGuard, CourseOwnerGuard)
   @Roles(UserRole.TEACHER)
@@ -154,15 +158,34 @@ export class QuizController {
   async reopenQuiz(
     @Req() req: RequestWithCourseContext,
     @Param('quizId') quizIdParam: string,
+    @Body() body: AcknowledgeExposureDto,
   ) {
     const data = await this.quizService.reopen(
       req.course!.id,
       parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      body?.acknowledgeAnswerExposure,
     );
     return { message: 'Mở lại đề kiểm tra thành công', data };
   }
 
-  /** Xóa đề kiểm tra (chỉ DRAFT) */
+  /** Gỡ công bố PUBLISHED → DRAFT khi chưa có lượt làm nào (CS-13) */
+  @Post(':quizId/unpublish')
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  @HttpCode(HttpStatus.OK)
+  async unpublishQuiz(
+    @Req() req: RequestWithCourseContext,
+    @Param('quizId') quizIdParam: string,
+  ) {
+    const data = await this.quizService.unpublish(
+      req.course!.id,
+      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      BigInt(req.user!.id),
+    );
+    return { message: 'Đã gỡ công bố, đề kiểm tra trở về nháp', data };
+  }
+
+  /** Xóa đề kiểm tra: đề nháp, hoặc đề chưa có lượt làm / điểm nào (CS-13) */
   @Delete(':quizId')
   @UseGuards(RolesGuard, CourseOwnerGuard)
   @Roles(UserRole.TEACHER)
@@ -173,6 +196,7 @@ export class QuizController {
     const data = await this.quizService.remove(
       req.course!.id,
       parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      BigInt(req.user!.id),
     );
     return { message: 'Xóa đề kiểm tra thành công', data };
   }

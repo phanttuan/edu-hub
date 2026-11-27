@@ -12,7 +12,7 @@ export default function AdminTopbar({
   onSearchChange,
   onMenu,
   profile,
-  placeholder = "Tìm kiếm người dùng, khóa học...",
+  placeholder = "Lọc trong trang này…",
 }: {
   searchQuery?: string;
   onSearchChange?: (v: string) => void;
@@ -66,12 +66,12 @@ export default function AdminTopbar({
               aria-label="Tìm kiếm"
               maxLength={255}
               placeholder={placeholder}
-              className="h-11 w-full rounded-xl border border-slate-200/60 bg-slate-50 pl-11 pr-4 text-[14px] text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-50"
+              className="h-11 w-full rounded-xl border border-slate-200/60 bg-slate-50 pl-11 pr-4 text-[14px] text-slate-700 outline-none transition placeholder:text-slate-500 focus:border-brand/40 focus:bg-white focus:ring-4 focus:ring-brand-soft"
             />
           </div>
         ) : (
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-            <ShieldCheck className="h-4 w-4 text-indigo-500" />
+            <ShieldCheck className="h-4 w-4 text-brand" />
             Quản trị hệ thống
           </div>
         )}
@@ -98,7 +98,7 @@ export default function AdminTopbar({
                   {profile.fullName}
                 </span>
                 <span className="block text-[12px] leading-tight text-slate-500">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-500">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
                     <ShieldCheck className="h-3 w-3" />
                     Quản trị viên
                   </span>
@@ -113,7 +113,7 @@ export default function AdminTopbar({
                   <p className="text-xs font-semibold text-slate-800">
                     {profile.fullName}
                   </p>
-                  <p className="mt-1 truncate text-xs text-slate-400">
+                  <p className="mt-1 truncate text-xs text-slate-500">
                     {profile.email}
                   </p>
                 </div>

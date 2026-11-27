@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, IsIn, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsString, IsIn, IsOptional, MaxLength } from 'class-validator';
 import { UserRole } from '../../../generated/prisma/enums.js';
 import { SELF_REGISTER_ROLES } from './register.dto.js';
 
@@ -8,9 +8,10 @@ export class GoogleRegisterDto {
   @MaxLength(4096, { message: 'Google ID Token không hợp lệ.' })
   idToken: string;
 
-  @IsNotEmpty({ message: 'Vai trò người dùng không được để trống.' })
+  // CS-43: mặc định Học viên
+  @IsOptional()
   @IsIn(SELF_REGISTER_ROLES, {
     message: 'Vai trò người dùng phải là TEACHER hoặc STUDENT.',
   })
-  role: UserRole;
+  role: UserRole = UserRole.STUDENT;
 }

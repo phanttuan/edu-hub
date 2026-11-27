@@ -33,7 +33,7 @@ const COURSE_PREVIEW = 3;
 
 const STATUS_LABEL: Record<BackendCourseStatus, string> = {
   ACTIVE: "Đang mở",
-  CLOSED: "Ngừng nhận học viên",
+  CLOSED: "Đã kết thúc",
   ARCHIVED: "Đã lưu trữ",
 };
 
@@ -121,19 +121,26 @@ export default function TeacherDashboardPage() {
           hint={stats ? (stats.drafts > 0 ? "Học viên chưa nhìn thấy" : "Mọi nội dung đã xuất bản") : undefined}
           loading={loading}
         />
-        <StatTile icon={PenLine} tone="rose" value={stats?.toGrade ?? 0} label="Bài nộp chờ chấm" loading={loading} />
+        <StatTile
+          icon={PenLine}
+          tone="rose"
+          value={stats?.toGrade ?? 0}
+          label="Bài nộp chờ chấm"
+          href="/teacher/grading"
+          loading={loading}
+        />
         <StatTile
           icon={ClipboardList}
           tone="violet"
           value={stats?.openActivities ?? 0}
-          label="Bài tập / kiểm tra đang mở"
+          label="Bài tập / đề kiểm tra đang mở"
           loading={loading}
         />
       </StatGrid>
 
       {/* Hàng 1: chờ chấm | hạn sắp tới — hai cột bằng nhau, cùng chiều cao */}
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <DashboardCard title="Bài nộp chờ chấm" count={stats?.toGrade}>
+          <DashboardCard title="Bài nộp chờ chấm" count={stats?.toGrade} actionHref="/teacher/grading" actionLabel="Cần chấm">
             <PanelState
               loading={loading}
               error={error}
@@ -230,7 +237,7 @@ export default function TeacherDashboardPage() {
             <p className="mt-0.5 text-[12.5px] text-slate-500">Tạo khóa học đầu tiên để bắt đầu soạn nội dung.</p>
             <Link
               href="/teacher/content/courses"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" aria-hidden /> Tạo khóa học
             </Link>
@@ -249,7 +256,7 @@ export default function TeacherDashboardPage() {
                 <CourseCoverCard
                   key={c.id}
                   href={href}
-                  code={c.courseCode}
+                  code={c.courseCode ?? ""}
                   name={c.name}
                   subtitle={c.description || STATUS_LABEL[c.status]}
                   muted={c.status === "ARCHIVED"}

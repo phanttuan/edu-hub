@@ -1,13 +1,18 @@
 name: ci
 
+# CS-65: chạy trên cả main và develop, và trên mọi pull request (không chỉ PR vào develop)
 on:
   push:
-    branches: [develop]
+    branches: [main, develop]
   pull_request:
-    branches: [develop]
 
 permissions:
   contents: read
+
+# Đẩy commit mới lên cùng nhánh / PR thì hủy lượt chạy cũ
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend-check:
@@ -19,6 +24,7 @@ jobs:
 
     env:
       NODE_ENV: test
+      # Tên cơ sở dữ liệu phải kết thúc bằng _test — vitest.test-db.ts từ chối chạy nếu không (CS-64)
       DATABASE_URL: postgresql://test:test@localhost:5432/classroom_hub_test?schema=public
       JWT_SECRET: ci_access_secret_for_tests_only_1234567890
       JWT_REFRESH_SECRET: ci_refresh_secret_for_tests_only_1234567890
@@ -59,8 +65,13 @@ jobs:
       - name: Check TypeScript including specs
         run: npx tsc --noEmit --incremental false
 
-      - name: Run specs
+      - name: Run unit and integration specs
         run: npm test
+
+      # 9 file kiểm thử đầu-cuối (test/*.e2e-spec.ts) chạy trên cùng cơ sở dữ liệu _test của service Postgres.
+      # pretest:e2e tự chạy prepare-test-db (migrate deploy) và prisma generate.
+      - name: Run e2e specs
+        run: npm run test:e2e
 
       - name: Build backend
         run: npm run build
@@ -87,5 +98,52 @@ jobs:
       - name: Lint frontend
         run: npm run lint
 
+      # next-env.d.ts và kiểu route nằm trong .gitignore → sinh trước, rồi mới kiểm tra kiểu toàn bộ dự án
+      - name: Generate Next.js types
+        run: npx next typegen
+
+      - name: Check TypeScript
+        run: npx tsc --noEmit
+
       - name: Build frontend
         run: npm run build
+
+  # Kiểm tra lỗ hổng phụ thuộc. CHỈ BÁO CÁO, không chặn merge (continue-on-error): cây phụ thuộc hiện có lỗ hổng
+  # mức high / critical mà bản sửa cần nâng phiên bản (vd. next, multer, body-parser) — việc nâng phải làm và kiểm thử
+  # riêng, không để mọi PR bị đỏ vì lý do không liên quan. Kết quả ghi vào Job Summary của lượt chạy.
+  # Khi cây phụ thuộc đã sạch mức high, bỏ continue-on-error để chặn lỗ hổng mới.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, frontend]
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # npm audit chỉ cần package-lock.json, không cần cài node_modules. Chỉ xét phụ thuộc chạy thật (bỏ devDependencies).
+      - name: npm audit (production dependencies, high+)
+        run: |
+          set -o pipefail
+          {
+            echo "### npm audit — ${{ matrix.package }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          npm audit --omit=dev --audit-level=high 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=npm audit (${{ matrix.package }})::Có lỗ hổng mức high trở lên trong phụ thuộc production — xem Job Summary"
+          fi
+          exit "$status"

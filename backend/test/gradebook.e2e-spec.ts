@@ -22,7 +22,7 @@ import { Prisma } from '../src/generated/prisma/client.js';
 
 /**
  * Sổ điểm: giáo viên sửa điểm thủ công (upsert Grade + GradeHistory), ghi đè điểm quiz không bị chấm lại,
- * xuất CSV / Excel; sinh viên chỉ xem điểm của mình (IDOR → 404).
+ * xuất CSV / Excel; học viên chỉ xem điểm của mình (IDOR → 404).
  */
 describe('Gradebook (E2E)', () => {
   let app: INestApplication;
@@ -115,6 +115,11 @@ describe('Gradebook (E2E)', () => {
 
   afterAll(async () => {
     if (courseId) {
+      // CS-63: bài nộp, lượt làm, điểm, lịch sử điểm là Restrict → xóa con trước cha rồi mới xóa khóa học
+      await prisma.gradeHistory.deleteMany({ where: { gradeItem: { courseId } } });
+      await prisma.grade.deleteMany({ where: { gradeItem: { courseId } } });
+      await prisma.resource.deleteMany({ where: { submission: { assignment: { courseId } } } });
+      await prisma.submission.deleteMany({ where: { assignment: { courseId } } });
       await prisma.quizAttempt.deleteMany({ where: { quiz: { courseId } } });
       await prisma.course.deleteMany({ where: { id: courseId } });
     }
@@ -153,7 +158,7 @@ describe('Gradebook (E2E)', () => {
     expect(histories.some((h) => h.oldScore?.toFixed(2) === '8.50' && h.newScore?.toFixed(2) === '9.00')).toBe(true);
   });
 
-  it('2. Validate & phân quyền: quá thang điểm 400; đầu điểm nháp 409; sinh viên ngoài khóa 404; giáo viên khác / sinh viên gọi → 404', async () => {
+  it('2. Validate & phân quyền: quá thang điểm 400; đầu điểm nháp 409; học viên ngoài khóa 404; giáo viên khác / học viên gọi → 404', async () => {
     const server = app.getHttpServer();
     expect((await request(server).patch(cell(assignmentItemId, student.id)).set(auth(teacher)).send({ score: 10.5 })).status).toBe(400);
     expect((await request(server).patch(cell(assignmentItemId, student.id)).set(auth(teacher)).send({ score: -1 })).status).toBe(400);
@@ -206,7 +211,7 @@ describe('Gradebook (E2E)', () => {
     expect(listRow).toMatchObject({ gradeScore: '3.50', gradeOverridden: true, bestScore: '4.00' });
   });
 
-  it('4. Xuất sổ điểm: CSV có BOM + tên sinh viên; Excel là tệp xlsx hợp lệ; định dạng lạ → 400', async () => {
+  it('4. Xuất sổ điểm: CSV có BOM + tên học viên; Excel là tệp xlsx hợp lệ; định dạng lạ → 400', async () => {
     const server = app.getHttpServer();
     const csv = await request(server).get(`${base()}/export?format=csv`).set(auth(teacher));
     expect(csv.status).toBe(200);
@@ -218,7 +223,7 @@ describe('Gradebook (E2E)', () => {
     expect(text).toContain('Bài tập E2E (/10)');
     // Khóa có cả bài tập lẫn đề kiểm tra → đủ hai cột TB với trọng số gọn (không "50.00%")
     expect(text).toContain('TB Bài tập (50%)');
-    expect(text).toContain('TB Kiểm tra (50%)');
+    expect(text).toContain('TB Đề kiểm tra (50%)');
     expect(text).not.toContain('Nháp'); // đầu điểm nháp không xuất
 
     const xlsx = await request(server).get(`${base()}/export?format=xlsx`).set(auth(teacher)).buffer(true).parse((res, cb) => {
@@ -233,17 +238,18 @@ describe('Gradebook (E2E)', () => {
     expect((await request(server).get(`${base()}/export?format=pdf`).set(auth(teacher))).status).toBe(400);
   });
 
-  it('5. Sinh viên xem điểm của mình: có điểm, nhận xét, lịch sử, TB lớp; không thấy đầu điểm nháp; sinh viên khác / giáo viên → 404', async () => {
+  it('5. Học viên xem điểm của mình: có điểm, nhận xét, lịch sử, TB lớp; không thấy đầu điểm nháp; học viên khác / giáo viên → 404', async () => {
     const server = app.getHttpServer();
     const me = await request(server).get(`${base()}/me`).set(auth(student));
     expect(me.status).toBe(200);
     expect(me.body.data.course.id).toBe(courseId.toString());
+    expect(me.body.data.course).not.toHaveProperty('courseCode');
     expect(me.body.data.items.map((i: { id: string }) => i.id).sort()).toEqual([assignmentItemId.toString(), quizItemId.toString()].sort());
     const asg = me.body.data.items.find((i: { id: string }) => i.id === assignmentItemId.toString());
     expect(asg.grade).toMatchObject({ score: '9.00', scoreOn10: '9.00' });
     expect(asg.grade.feedback).toContain('Làm tốt');
     expect(asg.history.length).toBeGreaterThanOrEqual(2);
-    // Lớp chỉ có 2 sinh viên (< 5) → không công bố trung bình lớp, tránh suy ra điểm bạn cùng lớp
+    // Lớp chỉ có 2 học viên (< 5) → không công bố trung bình lớp, tránh suy ra điểm bạn cùng lớp
     expect(asg.classAverage).toBeNull();
     expect(asg.classAverageHidden).toBe(true);
     expect(me.body.data.classAverages).toMatchObject({ assignmentAvg: null, quizAvg: null, finalScore: null, minGradedStudents: 5 });
@@ -264,7 +270,7 @@ describe('Gradebook (E2E)', () => {
     const server = app.getHttpServer();
 
     // Bài tập: xóa điểm 9.00 của student
-    const del = await request(server).delete(`${cell(assignmentItemId, student.id)}?reason=Nhập nhầm`).set(auth(teacher));
+    const del = await request(server).delete(cell(assignmentItemId, student.id)).set(auth(teacher)).send({ reason: 'Nhập nhầm' });
     expect(del.status).toBe(200);
     expect(del.body.data.current).toBeNull();
     const hist = del.body.data.history as { oldScore: string | null; newScore: string | null; reason: string }[];
@@ -274,7 +280,7 @@ describe('Gradebook (E2E)', () => {
     expect(sub.status).toBe(SubmissionStatus.SUBMITTED);
     // Xóa lần nữa → 404 (không còn điểm)
     expect((await request(server).delete(cell(assignmentItemId, student.id)).set(auth(teacher))).status).toBe(404);
-    // Sinh viên vẫn thấy lịch sử của đầu điểm đã bị xóa điểm
+    // Học viên vẫn thấy lịch sử của đầu điểm đã bị xóa điểm
     const me = await request(server).get(`${base()}/me`).set(auth(student));
     const asg = me.body.data.items.find((i: { id: string }) => i.id === assignmentItemId.toString());
     expect(asg.grade).toBeNull();
@@ -286,12 +292,12 @@ describe('Gradebook (E2E)', () => {
     expect(g.gradingMethod).toBe(GradingMethod.AUTO);
     expect(g.score.toFixed(2)).toBe('4.00');
 
-    // Phân quyền: sinh viên / giáo viên khác → 404
+    // Phân quyền: học viên / giáo viên khác → 404
     expect((await request(server).delete(cell(quizItemId, student.id)).set(auth(student))).status).toBe(404);
     expect((await request(server).delete(cell(quizItemId, student.id)).set(auth(otherTeacher))).status).toBe(404);
   });
 
-  it('7. Nhập điểm cho sinh viên chưa nộp bài: hiện ở trang bài tập của sinh viên + danh sách bài nộp; không hạ được thang điểm dưới điểm đã chấm', async () => {
+  it('7. Nhập điểm cho học viên chưa nộp bài: hiện ở trang bài tập của học viên + danh sách bài nộp; không hạ được thang điểm dưới điểm đã chấm', async () => {
     const server = app.getHttpServer();
     const item = await prisma.gradeItem.findUniqueOrThrow({ where: { id: assignmentItemId }, select: { assignmentId: true } });
     const asgId = item.assignmentId!.toString();
@@ -304,7 +310,7 @@ describe('Gradebook (E2E)', () => {
     expect(mine.body.data.submission).toBeNull();
     expect(mine.body.data.grade).toMatchObject({ score: '8.00' });
     // Đã có điểm → không nộp bài online nữa (tránh điểm lệch bài làm)
-    expect(mine.body.data.window).toMatchObject({ canSubmit: false, reason: 'GRADED' });
+    expect(mine.body.data.window).toMatchObject({ canSubmit: false, reason: 'GRADE_RECORDED' });
     const late = await request(server)
       .put(`/courses/${courseId}/assignments/${asgId}/submission`)
       .set(auth(student2))
@@ -320,5 +326,64 @@ describe('Gradebook (E2E)', () => {
     const lower = await request(server).patch(`/courses/${courseId}/assignments/${asgId}`).set(auth(teacher)).send({ maxScore: 5 });
     expect(lower.status).toBe(409);
     expect((await prisma.gradeItem.findUniqueOrThrow({ where: { id: assignmentItemId } })).maxScore.toFixed(2)).toBe('10.00');
+  });
+
+  it('8. CS-05 / CS-01 / CS-02: công bố điểm thủ công, cho 0 học viên chưa nộp, quy đổi thang điểm', async () => {
+    const server = app.getHttpServer();
+    const now = Date.now();
+    const asg = await prisma.assignment.create({
+      data: {
+        courseId, moduleId, createdBy: teacher.id, title: 'Bài công bố sau', maxScore: new Prisma.Decimal(10),
+        openAt: new Date(now - 2 * DAY), dueAt: new Date(now - DAY), status: ActivityStatus.PUBLISHED, publishedAt: new Date(),
+        manualGradeRelease: true,
+      },
+    });
+    const itemId = (await prisma.gradeItem.create({
+      data: { courseId, category: GradeCategory.ASSIGNMENT, assignmentId: asg.id, maxScore: new Prisma.Decimal(10) },
+    })).id;
+    const asgUrl = `/courses/${courseId}/assignments/${asg.id}`;
+    const gradeNotifications = () =>
+      prisma.notification.count({ where: { recipientId: student.id, type: 'GRADE_POSTED', targetId: asg.id } });
+
+    expect((await request(server).patch(cell(itemId, student.id)).set(auth(teacher)).send({ score: 7, feedback: 'Khá' })).status).toBe(200);
+    expect((await request(server).patch(cell(itemId, student.id)).set(auth(teacher)).send({ score: 7.5 })).status).toBe(200);
+    // Chưa công bố → học viên không thấy điểm ở sổ điểm lẫn trang bài tập, chưa có thông báo
+    const me = await request(server).get(`${base()}/me`).set(auth(student));
+    const hidden = me.body.data.items.find((i: { id: string }) => i.id === itemId.toString());
+    expect(hidden).toMatchObject({ gradeHidden: true, grade: null, history: [] });
+    const page = await request(server).get(`${asgUrl}/submission`).set(auth(student));
+    expect(page.body.data).toMatchObject({ grade: null, gradeHidden: true });
+    expect(await gradeNotifications()).toBe(0);
+
+    // CS-01: cho 0 học viên chưa nộp (student2)
+    const fill = await request(server).post(`${base()}/items/${itemId}/fill-missing-zero`).set(auth(teacher));
+    expect(fill.status).toBe(200);
+    expect(fill.body.data.created).toBe(1);
+    const zero = await prisma.grade.findFirstOrThrow({ where: { gradeItemId: itemId, studentId: student2.id } });
+    expect(zero.score.toFixed(2)).toBe('0.00');
+
+    // Công bố → mỗi học viên một thông báo; công bố lần hai → 409
+    const rel = await request(server).post(`${asgUrl}/release-grades`).set(auth(teacher));
+    expect(rel.status).toBe(200);
+    expect(rel.body.data.gradesReleasedAt).toBeTruthy();
+    expect(await gradeNotifications()).toBe(1);
+    expect((await request(server).post(`${asgUrl}/release-grades`).set(auth(teacher))).status).toBe(409);
+    const after = await request(server).get(`${base()}/me`).set(auth(student));
+    const shown = after.body.data.items.find((i: { id: string }) => i.id === itemId.toString());
+    expect(shown.grade).toMatchObject({ score: '7.50' });
+    // CS-06: lịch sử của học viên chỉ có điểm cũ → mới, không có nhận xét / lý do / người sửa
+    expect(Object.keys(shown.history[0]).sort()).toEqual(['changedAt', 'id', 'newScore', 'oldScore']);
+
+    // Sửa điểm sau khi công bố → thu hồi thông báo cũ, vẫn chỉ còn một thông báo
+    expect((await request(server).patch(cell(itemId, student.id)).set(auth(teacher)).send({ score: 8 })).status).toBe(200);
+    expect(await gradeNotifications()).toBe(1);
+
+    // CS-02: đổi thang 10 → 20 khi đã có điểm: không chọn → 409; rescale → điểm nhân đôi
+    expect((await request(server).patch(asgUrl).set(auth(teacher)).send({ maxScore: 20 })).status).toBe(409);
+    const rescale = await request(server).patch(asgUrl).set(auth(teacher)).send({ maxScore: 20, rescale: true });
+    expect(rescale.status).toBe(200);
+    const scaled = await prisma.grade.findFirstOrThrow({ where: { gradeItemId: itemId, studentId: student.id } });
+    expect(scaled.score.toFixed(2)).toBe('16.00');
+    expect((await prisma.gradeItem.findUniqueOrThrow({ where: { id: itemId } })).maxScore.toFixed(2)).toBe('20.00');
   });
 });

@@ -26,6 +26,7 @@ import {
   downloadCourseGradebook,
   fetchCourseGradebook,
   deleteCourseGrade,
+  fillMissingWithZero,
   fetchGradeHistory,
   updateCourseGrade,
   updateCourseGradeConfig,
@@ -37,6 +38,8 @@ import type {
   GradebookStudentRowDto,
   GradeHistoryEntryDto,
 } from "@/lib/types/gradebook";
+import { isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import { formatDateTime } from "@/lib/assignment-utils";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 
@@ -81,8 +84,20 @@ function finalBadgeClass(scoreOn10Str: string | null | undefined): string {
   const val = Number(scoreOn10Str);
   if (Number.isNaN(val)) return "bg-slate-100 text-slate-700";
   if (val >= 8) return "bg-emerald-50 text-emerald-700 border border-emerald-200";
-  if (val >= 5) return "bg-blue-50 text-[#0f6cbf] border border-blue-200";
+  if (val >= 5) return "bg-blue-50 text-brand border border-blue-200";
   return "bg-rose-50 text-rose-700 border border-rose-200";
+}
+
+/** CS-07: mô tả công thức đang dùng — hiện ngay trên sổ điểm */
+function formulaText(config: GradebookMatrixResponse["config"]): string {
+  const group =
+    config.aggregation === "TOTAL_POINTS"
+      ? "Điểm nhóm = tổng điểm đạt ÷ tổng điểm tối đa × 10"
+      : "Điểm nhóm = trung bình điểm thang 10 của từng bài";
+  const missing = config.missingAsZero
+    ? "bài quá hạn / đã đóng chưa có điểm tính 0 (điểm chính thức)"
+    : "chỉ tính đầu điểm đã chấm";
+  return `${group}; ${missing}.`;
 }
 
 export default function CourseGradebookTab({
@@ -95,6 +110,11 @@ export default function CourseGradebookTab({
   const [data, setData] = useState<GradebookMatrixResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
+  // CS-10: chỉ hiện học viên có bài nộp chờ chấm
+  const [pendingOnly, setPendingOnly] = useState(false);
+  // CS-01: cột đang chạy "cho 0 học viên chưa nộp"
+  const [fillingItemId, setFillingItemId] = useState<string | null>(null);
 
   // Thanh công cụ kiểu Moodle 5.3 Grader Report
   const [searchQuery, setSearchQuery] = useState("");
@@ -106,6 +126,8 @@ export default function CourseGradebookTab({
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [assignmentWeightInput, setAssignmentWeightInput] = useState("50");
   const [quizWeightInput, setQuizWeightInput] = useState("50");
+  const [missingAsZeroInput, setMissingAsZeroInput] = useState(false);
+  const [aggregationInput, setAggregationInput] = useState<GradebookMatrixResponse["config"]["aggregation"]>("MEAN_OF_PERCENT");
   const [configError, setConfigError] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -132,6 +154,7 @@ export default function CourseGradebookTab({
       const res = await fetchCourseGradebook(courseId);
       setData(res);
     } catch (err) {
+      setForbidden(isForbiddenError(err));
       setError(
         err instanceof Error ? err.message : "Không tải được sổ điểm khóa học",
       );
@@ -149,6 +172,8 @@ export default function CourseGradebookTab({
     if (!data) return;
     setAssignmentWeightInput(String(Number(data.config.assignmentWeight)));
     setQuizWeightInput(String(Number(data.config.quizWeight)));
+    setMissingAsZeroInput(Boolean(data.config.missingAsZero));
+    setAggregationInput(data.config.aggregation ?? "MEAN_OF_PERCENT");
     setConfigError("");
     setConfigModalOpen(true);
   };
@@ -175,9 +200,11 @@ export default function CourseGradebookTab({
       await updateCourseGradeConfig(courseId, {
         assignmentWeight: wA,
         quizWeight: wQ,
+        missingAsZero: missingAsZeroInput,
+        aggregation: aggregationInput,
       });
       setConfigModalOpen(false);
-      onToast("Đã cập nhật cấu hình trọng số và tính lại điểm tổng kết");
+      onToast("Đã cập nhật cách tính điểm và tính lại điểm tổng kết");
       await loadGradebook();
     } catch (err) {
       setConfigError(
@@ -335,6 +362,33 @@ export default function CourseGradebookTab({
     }
   };
 
+  // ===================== CS-01: cho 0 học viên chưa nộp =====================
+  const handleFillMissing = async (item: GradebookItemDto) => {
+    const missingCount = (data?.rows ?? []).filter((r) => r.missingItemIds?.includes(item.id) && !r.pendingItemIds?.includes(item.id)).length;
+    const ok = await confirm({
+      tone: "warning",
+      title: "Cho 0 điểm học viên chưa nộp?",
+      message: (
+        <>
+          Khoảng <b>{missingCount}</b> học viên chưa có điểm ở <b>{item.title}</b> (đã quá hạn, chưa nộp / chưa làm) sẽ được ghi 0 điểm,
+          kèm lịch sử. Học viên đang chờ chấm hoặc còn hạn riêng được bỏ qua.
+        </>
+      ),
+      confirmText: "Cho 0 điểm",
+    });
+    if (!ok) return;
+    setFillingItemId(item.id);
+    try {
+      const res = await fillMissingWithZero(courseId, item.id);
+      onToast(res.created > 0 ? `Đã cho 0 điểm ${res.created} học viên chưa nộp` : "Không có học viên nào cần cho 0 điểm");
+      await loadGradebook();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Không thể cho 0 điểm");
+    } finally {
+      setFillingItemId(null);
+    }
+  };
+
   // ===================== Xuất sổ điểm =====================
   const handleExport = async (format: GradebookExportFormat) => {
     if (exporting) return;
@@ -373,25 +427,26 @@ export default function CourseGradebookTab({
   const filteredRows = useMemo(() => {
     const rows = [...(data?.rows ?? [])];
     const q = searchQuery.trim().toLowerCase();
-    const matched = q
+    const searched = q
       ? rows.filter(
           (r) =>
             r.student.fullName.toLowerCase().includes(q) ||
             r.student.email.toLowerCase().includes(q),
         )
       : rows;
+    const matched = pendingOnly ? searched.filter((r) => (r.pendingItemIds?.length ?? 0) > 0) : searched;
 
     matched.sort((a, b) => {
       const cmp = a.student.fullName.localeCompare(b.student.fullName, "vi");
       return sortAsc ? cmp : -cmp;
     });
     return matched;
-  }, [data, searchQuery, sortAsc]);
+  }, [data, searchQuery, sortAsc, pendingOnly]);
 
   if (loading) {
     return (
       <div className="rounded-xl border border-slate-200/90 bg-white p-12 text-center shadow-xs">
-        <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-[#0f6cbf]" />
+        <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-brand" />
         <p className="text-sm font-medium text-slate-600">
           Đang tải dữ liệu sổ điểm khóa học...
         </p>
@@ -399,6 +454,9 @@ export default function CourseGradebookTab({
     );
   }
 
+  if (error && forbidden) {
+    return <AccessDenied variant="inline" message={error} onRetry={() => void loadGradebook()} />;
+  }
   if (error || !data) {
     return (
       <div className="rounded-xl border border-slate-200/90 bg-white p-8 text-center shadow-xs">
@@ -408,7 +466,7 @@ export default function CourseGradebookTab({
         <button
           type="button"
           onClick={() => void loadGradebook()}
-          className="mt-3 rounded-lg bg-[#0f6cbf] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0c599e]"
+          className="mt-3 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover"
         >
           Thử lại
         </button>
@@ -422,13 +480,34 @@ export default function CourseGradebookTab({
         ? `${coursePath}/assignments/${item.sourceId}`
         : `${coursePath}/quizzes/${item.sourceId}`;
     return (
-      <Link
-        href={href}
-        className="line-clamp-1 font-semibold text-[#0f6cbf] hover:underline"
-        title={item.title}
-      >
-        {item.title}
-      </Link>
+      <>
+        <Link
+          href={href}
+          className="line-clamp-1 font-semibold text-brand hover:underline"
+          title={item.title}
+        >
+          {item.title}
+        </Link>
+        {item.gradesHidden && (
+          <span
+            className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700"
+            title="Bài tập công bố điểm thủ công — học viên chưa thấy điểm cột này"
+          >
+            Chưa công bố
+          </span>
+        )}
+        {canEdit && data?.rows.some((r) => r.missingItemIds?.includes(item.id) && !r.grades[item.id]) && (
+          <button
+            type="button"
+            onClick={() => void handleFillMissing(item)}
+            disabled={fillingItemId !== null}
+            className="mt-0.5 block w-full text-right text-[11px] font-semibold text-rose-600 hover:underline disabled:opacity-60"
+            title="Ghi 0 điểm cho mọi học viên chưa nộp / chưa làm của cột này"
+          >
+            {fillingItemId === item.id ? "Đang ghi…" : "Cho 0 bài thiếu"}
+          </button>
+        )}
+      </>
     );
   };
 
@@ -436,6 +515,8 @@ export default function CourseGradebookTab({
   const renderGradeCell = (item: GradebookItemDto, row: GradebookStudentRowDto) => {
     const cell = row.grades[item.id];
     const overridden = item.category === "QUIZ" && cell?.gradingMethod === "MANUAL";
+    const pending = !cell && row.pendingItemIds?.includes(item.id);
+    const missing = !cell && !pending && row.missingItemIds?.includes(item.id);
     const content = cell ? (
       <span className="inline-flex items-center gap-1">
         {overridden && (
@@ -445,7 +526,16 @@ export default function CourseGradebookTab({
           />
         )}
         <span className={`font-semibold ${scoreToneClass(cell.scoreOn10)}`}>{cell.score}</span>
-        <span className="text-[11px] text-slate-400">/ {Number(item.maxScore)}</span>
+        <span className="text-[11px] text-slate-600">/ {Number(item.maxScore)}</span>
+      </span>
+    ) : pending ? (
+      <span className="text-[12px] font-semibold text-amber-700" title="Đã nộp bài, chờ chấm">Chờ chấm</span>
+    ) : missing ? (
+      <span
+        className="text-[12px] font-semibold text-rose-600"
+        title={data.config.missingAsZero ? "Quá hạn chưa có điểm — tính 0 trong điểm chính thức" : "Quá hạn chưa có điểm"}
+      >
+        Thiếu{data.config.missingAsZero ? " (0)" : ""}
       </span>
     ) : (
       <span className="text-slate-400">-</span>
@@ -467,12 +557,12 @@ export default function CourseGradebookTab({
           aria-label={`${cell ? "Sửa" : "Nhập"} điểm ${item.title} của ${row.student.fullName}`}
           className={`group/cell inline-flex min-w-[112px] items-center whitespace-nowrap justify-end gap-1.5 rounded-lg border px-2.5 py-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-200 ${
             cell
-              ? "border-slate-200 bg-white hover:border-[#0f6cbf] hover:bg-blue-50"
-              : "border-dashed border-slate-300 bg-slate-50/60 text-slate-400 hover:border-[#0f6cbf] hover:bg-blue-50 hover:text-[#0f6cbf]"
+              ? "border-slate-200 bg-white hover:border-brand hover:bg-blue-50"
+              : "border-dashed border-slate-300 bg-slate-50/60 text-slate-400 hover:border-brand hover:bg-blue-50 hover:text-brand"
           }`}
         >
-          {cell ? content : <span className="text-[12px] font-medium">Nhập điểm</span>}
-          <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-hover/cell:text-[#0f6cbf]" />
+          {cell || pending || missing ? content : <span className="text-[12px] font-medium">Nhập điểm</span>}
+          <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-hover/cell:text-brand" />
         </button>
       </td>
     );
@@ -492,7 +582,7 @@ export default function CourseGradebookTab({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <Award className="h-5 w-5 text-[#0f6cbf]" />
+            <Award className="h-5 w-5 text-brand" />
             <h3 className="text-[18px] font-bold text-slate-900">
               Báo cáo sổ điểm
             </h3>
@@ -505,7 +595,7 @@ export default function CourseGradebookTab({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm học viên theo tên hoặc email..."
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[13px] text-slate-800 outline-none transition focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100"
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[13px] text-slate-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-blue-100"
             />
           </div>
 
@@ -517,7 +607,7 @@ export default function CourseGradebookTab({
                 setCategoryFilter(e.target.value as CategoryFilter)
               }
               aria-label="Lọc nhóm đầu điểm"
-              className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 outline-none focus:border-[#0f6cbf]"
+              className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 outline-none focus:border-brand"
             >
               <option value="ALL">Tất cả đầu điểm</option>
               <option value="ASSIGNMENT">
@@ -526,6 +616,17 @@ export default function CourseGradebookTab({
               <option value="QUIZ">Chỉ Đề kiểm tra ({quizItems.length})</option>
             </select>
           )}
+
+          {/* CS-10: bộ lọc "chờ chấm" */}
+          <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={pendingOnly}
+              onChange={(e) => setPendingOnly(e.target.checked)}
+              className="h-4 w-4 accent-brand"
+            />
+            Có bài chờ chấm ({data.rows.filter((r) => (r.pendingItemIds?.length ?? 0) > 0).length})
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -538,18 +639,18 @@ export default function CourseGradebookTab({
                 ? "Khóa học đã lưu trữ, không thể đổi trọng số"
                 : "Cấu hình trọng số điểm"
             }
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0f6cbf] bg-white px-3 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-brand bg-white px-3 text-[13px] font-semibold text-brand transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Settings className="h-4 w-4" />
-            <span>Cấu hình trọng số</span>
+            <span>Cách tính điểm</span>
           </button>
 
-          <div className="inline-flex overflow-hidden rounded-lg border border-[#0f6cbf]">
+          <div className="inline-flex overflow-hidden rounded-lg border border-brand">
             <button
               type="button"
               onClick={() => void handleExport("csv")}
               disabled={exporting !== null}
-              className="inline-flex h-9 items-center gap-1.5 bg-[#0f6cbf] px-3.5 text-[13px] font-semibold text-white transition hover:bg-[#0c599e] disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 bg-brand px-3.5 text-[13px] font-semibold text-white transition hover:bg-brand-hover disabled:opacity-60"
             >
               {exporting === "csv" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               <span>Xuất CSV</span>
@@ -558,7 +659,7 @@ export default function CourseGradebookTab({
               type="button"
               onClick={() => void handleExport("xlsx")}
               disabled={exporting !== null}
-              className="inline-flex h-9 items-center gap-1.5 border-l border-white/30 bg-[#0f6cbf] px-3.5 text-[13px] font-semibold text-white transition hover:bg-[#0c599e] disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 border-l border-white/30 bg-brand px-3.5 text-[13px] font-semibold text-white transition hover:bg-brand-hover disabled:opacity-60"
             >
               {exporting === "xlsx" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
               <span>Xuất Excel</span>
@@ -570,10 +671,10 @@ export default function CourseGradebookTab({
       {/* Một dòng chú thích ngắn: cách sửa điểm + cách tính (chi tiết đầy đủ ở "Cấu hình trọng số") */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3.5 py-2 text-[12.5px] text-slate-600">
         <span className="flex items-center gap-1.5">
-          {canEdit ? <Pencil className="h-3.5 w-3.5 shrink-0 text-[#0f6cbf]" /> : <Info className="h-3.5 w-3.5 shrink-0 text-[#0f6cbf]" />}
+          {canEdit ? <Pencil className="h-3.5 w-3.5 shrink-0 text-brand" /> : <Info className="h-3.5 w-3.5 shrink-0 text-brand" />}
           <span>
             {canEdit && data.items.length > 0 && <>Bấm vào ô điểm để nhập hoặc sửa. </>}
-            Điểm nhóm và tổng kết quy đổi về thang 10, chỉ tính đầu điểm đã chấm.
+            {formulaText(data.config)}
           </span>
         </span>
         <span className="font-medium text-slate-500">
@@ -627,7 +728,7 @@ export default function CourseGradebookTab({
                   </div>
                 </th>
               )}
-              <th className="z-10 sm:sticky sm:right-0 border-l border-slate-200 bg-[#f1f6fc] px-4 py-2.5 text-right text-[#0f6cbf] shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
+              <th className="z-10 sm:sticky sm:right-0 border-l border-slate-200 bg-[#f1f6fc] px-4 py-2.5 text-right text-brand shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
                 Tổng kết
               </th>
             </tr>
@@ -638,10 +739,10 @@ export default function CourseGradebookTab({
                 <button
                   type="button"
                   onClick={() => setSortAsc((prev) => !prev)}
-                  className="inline-flex items-center gap-1 font-bold text-slate-700 hover:text-[#0f6cbf]"
+                  className="inline-flex items-center gap-1 font-bold text-slate-700 hover:text-brand"
                 >
                   <span>Họ và tên / Email</span>
-                  <ArrowUpDown className="h-3.5 w-3.5 text-[#0f6cbf]" />
+                  <ArrowUpDown className="h-3.5 w-3.5 text-brand" />
                 </button>
               </th>
 
@@ -653,7 +754,7 @@ export default function CourseGradebookTab({
                       className="min-w-[140px] border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-right"
                     >
                       {renderItemLink(item)}
-                      <span className="mt-0.5 block text-[11px] font-normal text-slate-400">
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-600">
                         Thang {Number(item.maxScore)}
                       </span>
                     </th>
@@ -675,13 +776,13 @@ export default function CourseGradebookTab({
                       className="min-w-[140px] border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-right"
                     >
                       {renderItemLink(item)}
-                      <span className="mt-0.5 block text-[11px] font-normal text-slate-400">
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-600">
                         Thang {Number(item.maxScore)}
                       </span>
                     </th>
                   ))}
                   <th className="min-w-[130px] border-r border-slate-200 bg-[#f8f6fd] px-3 py-2.5 text-right font-bold text-violet-800">
-                    <span className="block">∑ TB Kiểm tra</span>
+                    <span className="block">∑ TB Đề kiểm tra</span>
                     <span className="mt-0.5 block text-[11px] font-normal text-violet-600/80">
                       Thang 10 ({groupWeight("QUIZ")}%)
                     </span>
@@ -689,10 +790,10 @@ export default function CourseGradebookTab({
                 </>
               )}
 
-              <th className="z-10 min-w-[130px] sm:sticky sm:right-0 sm:min-w-[155px] border-l border-slate-200 bg-[#f1f6fc] px-4 py-2.5 text-right font-bold text-[#0f6cbf] shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
+              <th className="z-10 min-w-[130px] sm:sticky sm:right-0 sm:min-w-[155px] border-l border-slate-200 bg-[#f1f6fc] px-4 py-2.5 text-right font-bold text-brand shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
                 <span className="block">∑ Điểm tổng kết</span>
                 <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
-                  Thang 10
+                  {data.config.missingAsZero ? "Chính thức · thang 10" : "Thang 10"}
                 </span>
               </th>
             </tr>
@@ -737,7 +838,7 @@ export default function CourseGradebookTab({
                       </div>
                       {/* Email đặt dưới tên (kiểu Moodle) để nhường chỗ cho các cột điểm */}
                       <span className="min-w-0">
-                        <span className="block truncate font-semibold text-[#0f6cbf]">
+                        <span className="block truncate font-semibold text-brand">
                           {row.student.fullName}
                         </span>
                         <span className="hidden truncate text-[11.5px] text-slate-500 sm:block">
@@ -788,6 +889,11 @@ export default function CourseGradebookTab({
                         >
                           {row.finalScore}
                         </span>
+                        {data.config.missingAsZero && row.provisional?.finalScore && row.provisional.finalScore !== row.finalScore && (
+                          <span className="mt-0.5 text-[10.5px] font-medium text-slate-500" title="Điểm tạm tính: chỉ các bài đã chấm">
+                            Tạm tính {row.provisional.finalScore}
+                          </span>
+                        )}
                         {row.weightNormalized && hasBothCategories && (
                           <span
                             title="Một nhóm đầu điểm chưa có điểm nên nhóm còn lại được chuẩn hóa trọng số về 100%"
@@ -847,7 +953,7 @@ export default function CourseGradebookTab({
                 </>
               )}
 
-              <td className="z-10 sm:sticky sm:right-0 border-l border-slate-200 bg-[#f1f6fc] px-4 py-3 text-right tabular-nums text-[#0f6cbf] shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
+              <td className="z-10 sm:sticky sm:right-0 border-l border-slate-200 bg-[#f1f6fc] px-4 py-3 text-right tabular-nums text-brand shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
                 {data.averages.finalScore ?? "-"}
               </td>
             </tr>
@@ -948,9 +1054,9 @@ export default function CourseGradebookTab({
                             <>
                               <p className="text-[16px] font-extrabold tabular-nums text-slate-800">
                                 {editingCell.score}
-                                <span className="text-[12px] font-semibold text-slate-400"> / {Number(editing.item.maxScore)}</span>
+                                <span className="text-[12px] font-semibold text-slate-600"> / {Number(editing.item.maxScore)}</span>
                               </p>
-                              <p className="text-[11px] text-slate-400">
+                              <p className="text-[11px] text-slate-600">
                                 {editingCell.gradingMethod === "AUTO" ? "Tự động" : "Thủ công"} · {formatDateTime(editingCell.gradedAt)}
                               </p>
                             </>
@@ -976,7 +1082,7 @@ export default function CourseGradebookTab({
                           </button>
                           <div
                             className={`flex flex-1 items-center rounded-xl border bg-white px-3.5 transition focus-within:ring-2 ${
-                              editError ? "border-rose-300 focus-within:ring-rose-100" : "border-slate-300 focus-within:border-[#0f6cbf] focus-within:ring-blue-100"
+                              editError ? "border-rose-300 focus-within:ring-rose-100" : "border-slate-300 focus-within:border-brand focus-within:ring-blue-100"
                             }`}
                           >
                             <input
@@ -1060,7 +1166,7 @@ export default function CourseGradebookTab({
                       <div>
                         <label className="mb-1.5 flex items-center justify-between text-[13px] font-semibold text-slate-700">
                           Nhận xét
-                          <span className="text-[11.5px] font-normal text-slate-400">Học viên nhìn thấy</span>
+                          <span className="text-[11.5px] font-normal text-slate-600">Học viên nhìn thấy</span>
                         </label>
                         <textarea
                           value={feedbackInput}
@@ -1072,7 +1178,7 @@ export default function CourseGradebookTab({
                           // Khóa khi đang tải / tải lỗi: tránh gõ rồi bị nhận xét tải về đè, hoặc ghi đè nhận xét chưa thấy
                           disabled={historyLoading || historyFailed}
                           placeholder={historyFailed ? "Không tải được nhận xét hiện tại — đóng và mở lại để sửa nhận xét" : "Để trống nếu không có nhận xét"}
-                          className="w-full resize-y rounded-xl border border-slate-300 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-800 outline-none transition focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                          className="w-full resize-y rounded-xl border border-slate-300 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
                         />
                       </div>
 
@@ -1081,7 +1187,7 @@ export default function CourseGradebookTab({
                         <div>
                           <label className="mb-1.5 flex items-center justify-between text-[13px] font-semibold text-slate-700">
                             Lý do sửa
-                            <span className="text-[11.5px] font-normal text-slate-400">Lưu vào lịch sử điểm</span>
+                            <span className="text-[11.5px] font-normal text-slate-600">Lưu vào lịch sử điểm</span>
                           </label>
                           <input
                             type="text"
@@ -1089,7 +1195,7 @@ export default function CourseGradebookTab({
                             maxLength={255}
                             onChange={(e) => setReasonInput(e.target.value)}
                             placeholder="VD: Cộng điểm câu hỏi lỗi, phúc khảo..."
-                            className="h-11 w-full rounded-xl border border-slate-300 px-3.5 text-[13.5px] text-slate-800 outline-none transition focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100"
+                            className="h-11 w-full rounded-xl border border-slate-300 px-3.5 text-[13.5px] text-slate-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-blue-100"
                           />
                         </div>
                       )}
@@ -1098,16 +1204,16 @@ export default function CourseGradebookTab({
                       {(editingCell || historyLoading || (history?.length ?? 0) > 0) && (
                         <div>
                           <p className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-slate-700">
-                            <History className="h-4 w-4 text-[#0f6cbf]" />
+                            <History className="h-4 w-4 text-brand" />
                             Lịch sử điểm
                             {history && <span className="font-normal text-slate-400">({history.length})</span>}
                           </p>
                           {historyLoading ? (
-                            <p className="flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-3 text-[12.5px] text-slate-400">
+                            <p className="flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-3 text-[12.5px] text-slate-600">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang tải...
                             </p>
                           ) : !history || history.length === 0 ? (
-                            <p className="rounded-xl border border-dashed border-slate-200 px-3.5 py-3 text-center text-[12.5px] text-slate-400">
+                            <p className="rounded-xl border border-dashed border-slate-200 px-3.5 py-3 text-center text-[12.5px] text-slate-600">
                               Chưa có thay đổi nào.
                             </p>
                           ) : (
@@ -1121,7 +1227,7 @@ export default function CourseGradebookTab({
                                   <li key={h.id} className="relative">
                                     <span
                                       className={`absolute -left-[23px] top-3 h-2.5 w-2.5 rounded-full border-2 border-white ring-2 ${
-                                        idx === 0 ? "bg-[#0f6cbf] ring-blue-100" : "bg-slate-300 ring-slate-100"
+                                        idx === 0 ? "bg-brand ring-blue-100" : "bg-slate-300 ring-slate-100"
                                       }`}
                                     />
                                     <div className="rounded-xl border border-slate-200 px-3 py-2">
@@ -1152,7 +1258,7 @@ export default function CourseGradebookTab({
                                             </span>
                                           )}
                                         </span>
-                                        <span className="text-[11.5px] tabular-nums text-slate-400">{formatDateTime(h.changedAt)}</span>
+                                        <span className="text-[11.5px] tabular-nums text-slate-600">{formatDateTime(h.changedAt)}</span>
                                       </div>
                                       <p className="mt-0.5 text-[12px] text-slate-500">
                                         <span className="font-semibold text-slate-600">{h.actorName}</span>
@@ -1206,7 +1312,7 @@ export default function CourseGradebookTab({
                         type="submit"
                         // Chờ tải xong nhận xét / lịch sử hiện tại rồi mới cho lưu
                         disabled={savingGrade || historyLoading}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#0c599e] disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-brand-hover disabled:opacity-60"
                       >
                         {savingGrade ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                         Lưu điểm
@@ -1235,12 +1341,12 @@ export default function CourseGradebookTab({
               ref={configDialogRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Cấu hình trọng số điểm khóa học"
+              aria-label="Cách tính điểm khóa học"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h4 className="text-[16px] font-bold text-slate-900">
-                  Cấu hình trọng số điểm khóa học
+                  Cách tính điểm khóa học
                 </h4>
                 <button
                   type="button"
@@ -1277,7 +1383,7 @@ export default function CourseGradebookTab({
                         setQuizWeightInput(String(q));
                         setConfigError("");
                       }}
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-[#0f6cbf] hover:bg-blue-50 hover:text-[#0f6cbf]"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-brand hover:bg-blue-50 hover:text-brand"
                     >
                       {a}% / {q}%
                     </button>
@@ -1299,7 +1405,7 @@ export default function CourseGradebookTab({
                         setAssignmentWeightInput(e.target.value);
                         setConfigError("");
                       }}
-                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 outline-none focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100"
+                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 outline-none focus:border-brand focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
                   <div>
@@ -1316,7 +1422,7 @@ export default function CourseGradebookTab({
                         setQuizWeightInput(e.target.value);
                         setConfigError("");
                       }}
-                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 outline-none focus:border-[#0f6cbf] focus:ring-2 focus:ring-blue-100"
+                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 outline-none focus:border-brand focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
                 </div>
@@ -1355,6 +1461,39 @@ export default function CourseGradebookTab({
                   )}
                 </div>
 
+                {/* CS-07: cách gộp đầu điểm trong nhóm */}
+                <div>
+                  <label className="mb-1 block text-[13px] font-semibold text-slate-700" htmlFor="gb-aggregation">
+                    Cách tính điểm nhóm
+                  </label>
+                  <select
+                    id="gb-aggregation"
+                    value={aggregationInput}
+                    onChange={(e) => setAggregationInput(e.target.value as typeof aggregationInput)}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-brand"
+                  >
+                    <option value="MEAN_OF_PERCENT">Trung bình tỉ lệ — mỗi bài nặng như nhau</option>
+                    <option value="TOTAL_POINTS">Theo tổng điểm — bài nhiều điểm nặng hơn</option>
+                  </select>
+                </div>
+
+                {/* CS-01: bài thiếu tính 0 */}
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[13px] text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={missingAsZeroInput}
+                    onChange={(e) => setMissingAsZeroInput(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-brand"
+                  />
+                  <span>
+                    <b>Bài quá hạn / đã đóng chưa có điểm tính 0</b>
+                    <span className="mt-0.5 block text-[12px] text-slate-500">
+                      Sổ điểm hiện hai con số: điểm chính thức (thiếu = 0) và điểm tạm tính (chỉ bài đã chấm). Học viên được gia hạn riêng
+                      chưa bị tính 0 cho tới hạn của họ.
+                    </span>
+                  </span>
+                </label>
+
                 {configError && (
                   <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600">
                     {configError}
@@ -1372,7 +1511,7 @@ export default function CourseGradebookTab({
                   <button
                     type="submit"
                     disabled={savingConfig}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                   >
                     {savingConfig && (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

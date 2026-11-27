@@ -1,6 +1,6 @@
 import { toStrictNumber } from '../../../common/utils/strict-number.js';
 import { Transform } from 'class-transformer';
-import { IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import {
   FEEDBACK_MAX_LENGTH,
   FEEDBACK_TOO_LONG_MESSAGE,
@@ -19,4 +19,12 @@ export class GradeSubmissionDto {
   @IsString({ message: 'Nhận xét phải là chuỗi' })
   @MaxLength(FEEDBACK_MAX_LENGTH, { message: FEEDBACK_TOO_LONG_MESSAGE })
   feedback?: string;
+
+  /**
+   * CS-09: thời điểm nộp (submittedAt) của bài nộp giáo viên đang xem. Học viên đã nộp lại sau đó
+   * → 409 "bài nộp vừa thay đổi, hãy tải lại". Không gửi → không kiểm tra (tương thích ngược).
+   */
+  @IsOptional()
+  @IsDateString({}, { message: 'Phiên bản bài nộp (expectedSubmittedAt) phải là ngày giờ ISO 8601' })
+  expectedSubmittedAt?: string;
 }

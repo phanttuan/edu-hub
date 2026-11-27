@@ -89,7 +89,7 @@ export class AuthController {
 
   /**
    * Đăng nhập tài khoản
-   * Giới hạn Rate Limit: 5 lần / phút (Chống brute-force)
+   * Giới hạn Rate Limit: 5 lần / phút theo nguồn gửi; thêm bộ đếm sai theo email (10 lần → khóa tạm, CS-42)
    */
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
@@ -148,10 +148,11 @@ export class AuthController {
   /**
    * Đăng xuất hệ thống (Thu hồi phiên, vô hiệu hóa Refresh Token & xóa sạch HttpOnly Cookie)
    * - Hỗ trợ đăng xuất thiết bị hiện tại (mặc định)
-   * - Hỗ trợ đăng xuất toàn bộ thiết bị qua body { allDevices: true }
+   * - Hỗ trợ đăng xuất toàn bộ thiết bị qua body { allDevices: true } — chỉ khi token còn hiệu lực (CS-49)
    * - Nhận diện token linh hoạt từ HttpOnly Cookie, Authorization Header hoặc Request Body
    */
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(

@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useEffect, useState } from "react";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { createPortal } from "react-dom";
@@ -31,7 +32,7 @@ import {
 } from "lucide-react";
 import type { CalendarEventDto } from "@/lib/types/calendar";
 import { deleteCalendarEvent, updateCalendarEvent } from "@/lib/api/calendar-api";
-import { deadlineActionLabel, eventSpan } from "./calendar-helpers";
+import { calendarCourseLabel, deadlineActionLabel, eventSpan } from "./calendar-helpers";
 import RichContent from "@/components/content/RichContent";
 
 interface CalendarEventDetailModalProps {
@@ -56,7 +57,7 @@ type Kind = "ASSIGNMENT" | "QUIZ" | "COURSE" | "PERSONAL" | "TASK";
 const KIND_META: Record<Kind, { label: string; header: string; icon: LucideIcon }> = {
   ASSIGNMENT: { label: "Bài tập", header: "from-rose-500 to-rose-600", icon: ClipboardList },
   QUIZ: { label: "Đề kiểm tra", header: "from-violet-500 to-violet-600", icon: ListChecks },
-  COURSE: { label: "Sự kiện khóa học", header: "from-[#0f6cbf] to-[#0c599e]", icon: Users },
+  COURSE: { label: "Sự kiện khóa học", header: "from-brand to-brand-hover", icon: Users },
   PERSONAL: { label: "Sự kiện cá nhân", header: "from-emerald-500 to-emerald-600", icon: User },
   TASK: { label: "Việc cần làm", header: "from-amber-500 to-amber-600", icon: CheckCircle2 },
 };
@@ -306,12 +307,12 @@ export default function CalendarEventDetailModal({
               <InfoLine icon={kind === "PERSONAL" || kind === "TASK" ? Tag : BookOpen}>
                 {kind === "PERSONAL" || kind === "TASK" ? "Gắn với " : ""}
                 {courseLink ? (
-                  <Link href={courseLink} onClick={onClose} className="font-semibold text-[#0f6cbf] hover:underline">
-                    {linkedCourse.courseCode} · {linkedCourse.name}
+                  <Link href={courseLink} onClick={onClose} className="font-semibold text-brand hover:underline">
+                    {calendarCourseLabel(linkedCourse)}
                   </Link>
                 ) : (
                   <span className="font-semibold text-slate-800">
-                    {linkedCourse.courseCode} · {linkedCourse.name}
+                    {calendarCourseLabel(linkedCourse)}
                   </span>
                 )}
               </InfoLine>
@@ -321,7 +322,7 @@ export default function CalendarEventDetailModal({
               <InfoLine icon={Link2}>
                 {linked.type === "LESSON" ? "Bài học" : linked.type === "ASSIGNMENT" ? "Bài tập" : "Đề kiểm tra"}:{" "}
                 {linkedHref ? (
-                  <Link href={linkedHref} onClick={onClose} className="font-semibold text-[#0f6cbf] hover:underline">
+                  <Link href={linkedHref} onClick={onClose} className="font-semibold text-brand hover:underline">
                     {linked.title}
                   </Link>
                 ) : (
@@ -362,7 +363,7 @@ export default function CalendarEventDetailModal({
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
                 <div
-                  className="h-full rounded-full bg-[#0f6cbf]"
+                  className="h-full rounded-full bg-brand"
                   style={{ width: `${act.stats.total ? Math.round((act.stats.done / act.stats.total) * 100) : 0}%` }}
                 />
               </div>
@@ -458,7 +459,7 @@ export default function CalendarEventDetailModal({
               <Link
                 href={courseLink}
                 onClick={onClose}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0f6cbf] bg-white px-3.5 py-2 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand bg-white px-3.5 py-2 text-[13px] font-semibold text-brand transition hover:bg-blue-50"
               >
                 <BookOpen className="h-4 w-4" /> Mở khóa học
               </Link>
@@ -468,7 +469,7 @@ export default function CalendarEventDetailModal({
               <Link
                 href={sourceHref}
                 onClick={onClose}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#0c599e]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-brand-hover"
               >
                 {goLabel} <ArrowRight className="h-4 w-4" />
               </Link>

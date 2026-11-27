@@ -9,6 +9,16 @@
   color-scheme: light;
 }
 
+/* CS-52: màu thương hiệu dùng chung — nút chính, liên kết, mục đang chọn.
+   Dùng class Tailwind bg-brand / hover:bg-brand-hover / text-brand / text-brand-foreground / bg-brand-soft
+   thay cho mã màu viết tay (#0f6cbf) hay blue-600. Nút AI cũng dùng màu này (đặc, không tím). */
+@theme {
+  --color-brand: #0f6cbf;
+  --color-brand-hover: #0c599e;
+  --color-brand-foreground: #ffffff;
+  --color-brand-soft: #e8f1fa;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -264,7 +274,7 @@ input::-webkit-credentials-auto-fill-button {
 .rich-content h3 { font-size: 1.2em; font-weight: 700; line-height: 1.35; margin-top: 1em; color: #0f172a; }
 .rich-content h4 { font-size: 1.05em; font-weight: 700; margin-top: 0.9em; color: #0f172a; }
 .rich-content > :first-child { margin-top: 0; }
-.rich-content a { color: #0f6cbf; text-decoration: underline; text-underline-offset: 2px; }
+.rich-content a { color: var(--color-brand); text-decoration: underline; text-underline-offset: 2px; }
 .rich-content a.attachment-link {
   display: inline-flex;
   align-items: center;
@@ -274,7 +284,7 @@ input::-webkit-credentials-auto-fill-button {
   border-radius: 0.5rem;
   background-color: #f8fafc;
   border: 1px solid #cbd5e1;
-  color: #0f6cbf;
+  color: var(--color-brand);
   font-weight: 600;
   font-size: 0.9em;
   text-decoration: none !important;

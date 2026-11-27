@@ -6,27 +6,28 @@ import {
   Post,
   Body,
   Req,
-  UseGuards,
   UseInterceptors,
   UploadedFile,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { UserService, AVATAR_MAX_BYTES } from './user.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { AdminWritable } from '../common/decorators/admin-writable.decorator.js';
+import { AllowPendingPasswordChange } from '../common/decorators/password-change.decorator.js';
 import type { RequestWithUser } from '../common/interfaces/request-with-user.interface.js';
 
+// Xác thực: JwtAuthGuard toàn cục (CS-49)
 @AdminWritable()
-@UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   @Get('me')
+  @AllowPendingPasswordChange()
   async getProfile(@Req() req: RequestWithUser) {
     const userId = BigInt(req.user!.id);
     return this.userService.getProfile(userId);
@@ -49,6 +50,9 @@ export class UserController {
   }
 
   @Post('me/change-password')
+  @AllowPendingPasswordChange()
+  // Hạn mức riêng (CS-49): chặn dò mật khẩu hiện tại bằng một phiên đăng nhập bị chiếm
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   async changePassword(@Req() req: RequestWithUser, @Body() dto: ChangePasswordDto) {
     const userId = BigInt(req.user!.id);

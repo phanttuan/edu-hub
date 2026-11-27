@@ -2,6 +2,7 @@ import {
   IsEmail,
   IsIn,
   IsNotEmpty,
+  IsOptional,
   IsString,
   MinLength,
   MaxLength,
@@ -46,9 +47,10 @@ export class RegisterDto {
   })
   password: string;
 
-  @IsNotEmpty({ message: 'Vai trò người dùng không được để trống.' })
+  // CS-43: mặc định Học viên; Giáo viên chỉ khi email thuộc TEACHER_SIGNUP_DOMAINS (hoặc biến này để trống)
+  @IsOptional()
   @IsIn(SELF_REGISTER_ROLES, {
     message: 'Vai trò người dùng phải là TEACHER hoặc STUDENT.',
   })
-  role: UserRole;
+  role: UserRole = UserRole.STUDENT;
 }

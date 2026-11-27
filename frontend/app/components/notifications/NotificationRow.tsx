@@ -229,7 +229,7 @@ export default function NotificationRow({
               )}
               {item.course && (
                 <span className="max-w-[180px] truncate font-semibold text-slate-500" title={item.course.name}>
-                  {item.course.courseCode}
+                  {item.course.courseCode ?? item.course.name}
                 </span>
               )}
               {unavailable && <span className="italic text-slate-400">Nội dung không còn khả dụng</span>}
@@ -244,7 +244,7 @@ export default function NotificationRow({
           </span>
         </span>
         {!item.isRead && (
-          <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-blue-600" aria-label="Chưa đọc" />
+          <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-label="Chưa đọc" />
         )}
       </button>
 

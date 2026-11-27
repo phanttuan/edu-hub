@@ -24,12 +24,12 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         <p className="mt-2 text-[14px] leading-relaxed text-slate-500">
           Trang này không hiển thị được. Bạn hãy thử lại; nếu vẫn lỗi, vui lòng quay lại sau ít phút.
         </p>
-        {error.digest && <p className="mt-2 text-[12px] text-slate-400">Mã lỗi: {error.digest}</p>}
+        {error.digest && <p className="mt-2 text-[12px] text-slate-500">Mã lỗi: {error.digest}</p>}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={reset}
-            className="rounded-xl bg-blue-600 px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
+            className="rounded-xl bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm shadow-brand/30 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-soft"
           >
             Thử lại
           </button>

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { PrismaService } from '../database/prisma.service.js';
 import { UserService } from './user.service.js';
 import { UserRole, UserStatus } from '../generated/prisma/enums.js';
@@ -67,10 +67,10 @@ describe('UserService Real DB Integration Test', () => {
 
     // Xác minh hash trong DB thật
     const dbRecord = await prisma.user.findUnique({ where: { id: testUserId } });
-    const matchesNew = await bcrypt.compare(newPassword, dbRecord!.passwordHash);
+    const matchesNew = await bcrypt.compare(newPassword, dbRecord!.passwordHash!);
     expect(matchesNew).toBe(true);
 
-    const matchesOld = await bcrypt.compare(initialPassword, dbRecord!.passwordHash);
+    const matchesOld = await bcrypt.compare(initialPassword, dbRecord!.passwordHash!);
     expect(matchesOld).toBe(false);
   });
 });

@@ -10,8 +10,12 @@ export interface AdminQuery {
   limit: number;
 }
 export interface AdminAuditQuery {
+  /** Tên / email người thực hiện, IP hoặc mã yêu cầu (CS-47) */
+  search?: string;
   action?: string;
   entityType?: string;
+  /** Mã đối tượng bị tác động */
+  entityId?: string;
   actorId?: string;
   from?: string;
   to?: string;
@@ -58,6 +62,40 @@ export async function changeAdminCourseStatus(
     await apiFetch<{ data: CourseDto }>(`/admin/courses/${id}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status, reason }),
+    })
+  ).data;
+}
+
+/** Mời / tạo người dùng: mật khẩu tạm gửi qua email, bắt đổi ở lần đăng nhập đầu (CS-48) */
+export async function createAdminUser(payload: { email: string; fullName: string; role: AdminUser["role"] }) {
+  return (
+    await apiFetch<{ data: AdminUser }>(`/admin/users`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    })
+  ).data;
+}
+export async function changeAdminUserRole(id: string, role: AdminUser["role"], reason: string) {
+  return (
+    await apiFetch<{ data: AdminUser }>(`/admin/users/${id}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role, reason }),
+    })
+  ).data;
+}
+export async function forceAdminUserPasswordReset(id: string, reason: string) {
+  return (
+    await apiFetch<{ data: AdminUser }>(`/admin/users/${id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    })
+  ).data;
+}
+export async function forceAdminUserLogout(id: string, reason: string) {
+  return (
+    await apiFetch<{ data: { revokedSessions: number } }>(`/admin/users/${id}/logout`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
     })
   ).data;
 }

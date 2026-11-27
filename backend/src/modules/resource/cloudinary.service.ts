@@ -258,6 +258,34 @@ export class CloudinaryService {
     await Promise.all(storageKeys.map((key) => this.destroy(key)));
   }
 
+  /**
+   * Liệt kê public_id ảnh nội dung (delivery type upload) dưới `prefix` được tải lên trước `olderThan` —
+   * dùng cho tác vụ dọn ảnh mồ côi (CS-29). Tối đa `limit` ảnh mỗi lần; lỗi chỉ ghi log, trả mảng rỗng.
+   */
+  async listContentImages(prefix: string, olderThan: Date, limit = 2000): Promise<string[]> {
+    if (!this.configured) return [];
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    try {
+      do {
+        const page = (await cloudinary.api.resources({
+          type: 'upload',
+          resource_type: 'image',
+          prefix,
+          max_results: 500,
+          ...(cursor ? { next_cursor: cursor } : {}),
+        })) as { resources: { public_id: string; created_at: string }[]; next_cursor?: string };
+        for (const r of page.resources) {
+          if (Date.parse(r.created_at) < olderThan.getTime()) ids.push(r.public_id);
+        }
+        cursor = page.next_cursor;
+      } while (cursor && ids.length < limit);
+    } catch (error) {
+      this.logger.warn(`Không liệt kê được ảnh nội dung ${prefix}: ${(error as Error).message}`);
+    }
+    return ids.slice(0, limit);
+  }
+
   /** Xóa ảnh chèn trong nội dung (delivery type upload — công khai). Lỗi chỉ ghi log */
   async destroyContentImages(publicIds: string[]): Promise<void> {
     if (!this.configured || !publicIds.length) return;

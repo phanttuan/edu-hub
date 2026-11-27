@@ -1,13 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { LessonStatus } from '../../../generated/prisma/enums.js';
 import { LessonSettingsDto } from './lesson-settings.dto.js';
 
 /** Giống CreateLessonDto nhưng không có `type` — loại bài không đổi được sau khi tạo (như Moodle) */
 export class UpdateLessonDto {
-  /** Chuyển bài học sang topic khác trong cùng khóa học (kéo thả trên trang khóa học) */
-  @IsString({ message: 'Mã topic phải là chuỗi' })
-  @Matches(/^[1-9]\d*$/, { message: 'Mã topic không hợp lệ' })
+  /** Chuyển bài học sang chủ đề khác trong cùng khóa học (kéo thả trên trang khóa học) */
+  @IsString({ message: 'Mã chủ đề phải là chuỗi' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã chủ đề không hợp lệ' })
   @IsOptional()
   moduleId?: string;
 
@@ -36,7 +36,8 @@ export class UpdateLessonDto {
   @IsOptional()
   settings?: LessonSettingsDto;
 
-  @IsEnum(LessonStatus, { message: 'Trạng thái không hợp lệ' })
+  // CS-29: ARCHIVED không có ngữ nghĩa với bài học → chỉ nhận Nháp / Công bố
+  @IsIn([LessonStatus.DRAFT, LessonStatus.PUBLISHED], { message: 'Trạng thái chỉ được là DRAFT (ẩn) hoặc PUBLISHED (hiện)' })
   @IsOptional()
   status?: LessonStatus;
 }

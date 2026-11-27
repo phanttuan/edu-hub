@@ -4,11 +4,16 @@ import { useEffect, useState } from "react";
 import {
   Award,
   BookOpen,
+  CalendarClock,
   CalendarDays,
+  CalendarX,
   ClipboardCheck,
   FileText,
+  Inbox,
   Info,
   Megaphone,
+  UserPlus,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import type { NotificationAudience, NotificationItem, NotificationType } from "../types/notification";
@@ -24,38 +29,47 @@ export interface NotificationTypeMeta {
 
 export const NOTIFICATION_TYPE_META: Record<NotificationType, NotificationTypeMeta> = {
   ASSIGNMENT_NEW: { label: "Bài tập", Icon: FileText, tone: "bg-orange-100 text-orange-600", chip: "bg-orange-50 text-orange-700" },
-  QUIZ_NEW: { label: "Kiểm tra", Icon: ClipboardCheck, tone: "bg-violet-100 text-violet-600", chip: "bg-violet-50 text-violet-700" },
+  QUIZ_NEW: { label: "Đề kiểm tra", Icon: ClipboardCheck, tone: "bg-violet-100 text-violet-600", chip: "bg-violet-50 text-violet-700" },
   LESSON_NEW: { label: "Học liệu", Icon: BookOpen, tone: "bg-sky-100 text-sky-600", chip: "bg-sky-50 text-sky-700" },
   ANNOUNCEMENT_NEW: { label: "Thông báo lớp", Icon: Megaphone, tone: "bg-blue-100 text-blue-600", chip: "bg-blue-50 text-blue-700" },
   EVENT_NEW: { label: "Sự kiện", Icon: CalendarDays, tone: "bg-teal-100 text-teal-600", chip: "bg-teal-50 text-teal-700" },
   GRADE_POSTED: { label: "Điểm số", Icon: Award, tone: "bg-emerald-100 text-emerald-600", chip: "bg-emerald-50 text-emerald-700" },
   SYSTEM_ALERT: { label: "Hệ thống", Icon: Info, tone: "bg-slate-100 text-slate-600", chip: "bg-slate-100 text-slate-600" },
+  // CS-31 / CS-32: các loại thông báo mới
+  ACTIVITY_UPDATED: { label: "Đổi lịch", Icon: CalendarClock, tone: "bg-amber-100 text-amber-600", chip: "bg-amber-50 text-amber-700" },
+  EVENT_CANCELLED: { label: "Hủy sự kiện", Icon: CalendarX, tone: "bg-rose-100 text-rose-600", chip: "bg-rose-50 text-rose-700" },
+  SUBMISSION_NEW: { label: "Bài nộp mới", Icon: Inbox, tone: "bg-orange-100 text-orange-600", chip: "bg-orange-50 text-orange-700" },
+  ENROLLMENT_NEW: { label: "Học viên mới", Icon: UserPlus, tone: "bg-indigo-100 text-indigo-600", chip: "bg-indigo-50 text-indigo-700" },
+  ENROLLMENT_UPDATED: { label: "Tham gia khóa học", Icon: Users, tone: "bg-slate-100 text-slate-600", chip: "bg-slate-100 text-slate-700" },
 };
 
-/** Thứ tự các bộ lọc loại trên trang Thông báo */
+/** Thứ tự các bộ lọc loại trên trang Thông báo (chỉ hiện loại mà người xem có thông báo) */
 export const NOTIFICATION_TYPE_ORDER: NotificationType[] = [
   "ANNOUNCEMENT_NEW",
+  "SUBMISSION_NEW",
+  "ENROLLMENT_NEW",
   "ASSIGNMENT_NEW",
   "QUIZ_NEW",
   "LESSON_NEW",
   "EVENT_NEW",
+  "ACTIVITY_UPDATED",
+  "EVENT_CANCELLED",
   "GRADE_POSTED",
+  "ENROLLMENT_UPDATED",
   "SYSTEM_ALERT",
 ];
 
-/**
- * Câu chữ theo vai trò. Học viên nhận thông báo khi giáo viên đăng nội dung / chấm điểm;
- * hiện chưa có nghiệp vụ nào gửi thông báo cho giáo viên nên câu chữ không hứa hẹn loại thông báo cụ thể.
- */
+/** Câu chữ theo vai trò: học viên nhận nội dung / điểm / đổi lịch; giáo viên nhận bài nộp mới và học viên tham gia (CS-32) */
 export const NOTIFICATION_COPY: Record<NotificationAudience, { subtitle: string; empty: string }> = {
   student: {
-    subtitle: "Bài tập, đề kiểm tra, học liệu, sự kiện, thông báo lớp và điểm số mới từ các khóa học của bạn.",
+    subtitle:
+      "Bài tập, đề kiểm tra, học liệu, sự kiện, thay đổi lịch, thông báo lớp và điểm số mới từ các khóa học của bạn.",
     empty:
-      "Khi giáo viên đăng bài tập, đề kiểm tra, học liệu, sự kiện, thông báo lớp hoặc chấm điểm, bạn sẽ nhận được thông báo tại đây.",
+      "Khi giáo viên đăng bài tập, đề kiểm tra, học liệu, sự kiện, thông báo lớp, đổi lịch hoặc chấm điểm, bạn sẽ nhận được thông báo tại đây.",
   },
   teacher: {
-    subtitle: "Các thông báo gửi tới tài khoản giáo viên của bạn.",
-    empty: "Bạn chưa có thông báo nào. Thông báo gửi tới tài khoản của bạn sẽ hiển thị tại đây.",
+    subtitle: "Bài nộp mới và học viên tham gia các khóa học bạn phụ trách.",
+    empty: "Bạn chưa có thông báo nào. Khi học viên nộp bài hoặc tham gia khóa học, thông báo sẽ hiển thị tại đây.",
   },
 };
 
@@ -67,12 +81,22 @@ export const notificationsPageHref = (audience: NotificationAudience) => `/${aud
  * null khi nội dung không còn mở được (đã xóa / ẩn / đã rời khóa học — BR-EDU-142).
  */
 export function notificationHref(n: NotificationItem, audience: NotificationAudience): string | null {
+  // Sự kiện đã bị hủy (đã xóa) → mở trang Lịch để xem lại lịch mới
+  if (n.type === "EVENT_CANCELLED") return `/${audience}/schedule`;
   if (!n.targetAvailable || !n.targetType || !n.targetId) return null;
   const courseBase = n.course ? `/${audience}/content/courses/${n.course.id}` : null;
   switch (n.targetType) {
     case "COURSE":
+      // Giáo viên: học viên mới tham gia → mở thẳng tab Thành viên
+      if (audience === "teacher" && (n.type === "ENROLLMENT_NEW" || n.type === "ENROLLMENT_UPDATED")) {
+        return `/${audience}/content/courses/${n.targetId}?tab=members`;
+      }
       return `/${audience}/content/courses/${n.targetId}`;
+    case "ANNOUNCEMENT":
+      // CS-37: dẫn tới đúng bài đăng trong bảng tin của khóa học
+      return courseBase && `${courseBase}?announcement=${n.targetId}`;
     case "ASSIGNMENT":
+      // Giáo viên: bài nộp mới (SUBMISSION_NEW) → trang bài tập, nơi có danh sách bài nộp để chấm
       return courseBase && `${courseBase}/assignments/${n.targetId}`;
     case "QUIZ":
       // Điểm đề kiểm tra do giáo viên sửa trong sổ điểm chỉ hiện ở tab "Điểm số" của khóa học

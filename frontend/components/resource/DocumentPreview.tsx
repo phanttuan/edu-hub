@@ -393,7 +393,7 @@ export default function DocumentPreview({
                 <button
                   onClick={handleDownload}
                   disabled={downloading}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition flex items-center space-x-1.5"
+                  className="px-4 py-2 text-sm font-medium text-white bg-brand hover:bg-blue-700 rounded-lg transition flex items-center space-x-1.5"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Tải file về máy</span>
@@ -484,7 +484,7 @@ export default function DocumentPreview({
                   <button
                     onClick={handleDownload}
                     disabled={downloading}
-                    className="w-full py-3 px-5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition flex items-center justify-center space-x-2 shadow-sm"
+                    className="w-full py-3 px-5 text-sm font-semibold text-white bg-brand hover:bg-blue-700 rounded-xl transition flex items-center justify-center space-x-2 shadow-sm"
                   >
                     <Download className="h-4 w-4" />
                     <span>{downloading ? 'Đang chuẩn bị tải về...' : 'Tải file xuống máy'}</span>
@@ -521,7 +521,7 @@ export default function DocumentPreview({
             <button
               onClick={handleDownload}
               disabled={downloading || !previewData?.url}
-              className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition flex items-center space-x-1.5 shadow-sm disabled:opacity-50"
+              className="px-4 py-2 text-sm font-semibold text-white bg-brand hover:bg-blue-700 rounded-xl transition flex items-center space-x-1.5 shadow-sm disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
               <span>{downloading ? 'Đang tải...' : 'Tải xuống'}</span>

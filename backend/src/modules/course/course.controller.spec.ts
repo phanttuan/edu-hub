@@ -111,7 +111,7 @@ describe('CourseController', () => {
       service.findOne.mockResolvedValue(course);
 
       const result = await controller.getCourseDetail(req);
-      expect(service.findOne).toHaveBeenCalledWith(1n);
+      expect(service.findOne).toHaveBeenCalledWith(1n, expect.anything());
       expect(result).toEqual(course);
     });
   });

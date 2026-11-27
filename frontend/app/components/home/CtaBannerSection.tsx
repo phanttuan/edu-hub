@@ -56,7 +56,7 @@ export default function CtaBannerSection() {
               <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-4">
                 <Link
                   href="/register"
-                  className="inline-flex items-center gap-2 px-6 sm:px-7 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all hover:translate-y-[-1px] group"
+                  className="inline-flex items-center gap-2 px-6 sm:px-7 py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all hover:translate-y-[-1px] group"
                 >
                   <span>Đăng ký miễn phí</span>
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

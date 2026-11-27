@@ -92,7 +92,7 @@ export default function RolesSection() {
                 onClick={() => setActiveRole("teacher")}
                 className={`w-full flex items-center justify-between p-4 sm:p-4.5 rounded-2xl text-left transition-all duration-400 cursor-pointer ${
                   activeRole === "teacher"
-                    ? "bg-blue-600 text-white shadow-lg shadow-blue-500/25 ring-2 ring-blue-600 scale-[1.02]"
+                    ? "bg-brand text-white shadow-lg shadow-blue-500/25 ring-2 ring-brand scale-[1.02]"
                     : "bg-white text-slate-700 hover:bg-slate-50 border border-slate-200/80 shadow-xs hover:border-blue-300 hover:translate-x-1.5"
                 }`}
               >
@@ -135,7 +135,7 @@ export default function RolesSection() {
                 onClick={() => setActiveRole("student")}
                 className={`w-full flex items-center justify-between p-4 sm:p-4.5 rounded-2xl text-left transition-all duration-400 cursor-pointer ${
                   activeRole === "student"
-                    ? "bg-blue-600 text-white shadow-lg shadow-blue-500/25 ring-2 ring-blue-600 scale-[1.02]"
+                    ? "bg-brand text-white shadow-lg shadow-blue-500/25 ring-2 ring-brand scale-[1.02]"
                     : "bg-white text-slate-700 hover:bg-slate-50 border border-slate-200/80 shadow-xs hover:border-blue-300 hover:translate-x-1.5"
                 }`}
               >
@@ -217,7 +217,7 @@ export default function RolesSection() {
                 <div className="pt-2 sm:pt-2.5 flex justify-center">
                   <Link
                     href={current.buttonHref}
-                    className="inline-flex items-center gap-2 px-7 py-2.5 sm:py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
+                    className="inline-flex items-center gap-2 px-7 py-2.5 sm:py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
                   >
                     <span>{current.buttonText}</span>
                     <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

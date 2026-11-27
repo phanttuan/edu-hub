@@ -40,7 +40,7 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
               key={t.id}
               onClick={() => setTab(t.id)}
               className={`border-b-2 px-3 pb-3 text-[14px] font-semibold transition ${
-                tab === t.id ? "border-[#0f6cbf] text-[#0f6cbf]" : "border-transparent text-slate-500 hover:text-slate-800"
+                tab === t.id ? "border-brand text-brand" : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
               {t.label}
@@ -53,7 +53,7 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Tìm kiếm"
-            className="h-9 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm outline-none focus:border-[#0f6cbf]"
+            className="h-9 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm outline-none focus:border-brand"
           />
         </div>
       </div>
@@ -85,7 +85,7 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
               className={`group relative flex flex-col items-center rounded-xl border p-4 text-center transition ${
                 disabled
                   ? "cursor-not-allowed border-slate-100 bg-slate-50/60"
-                  : "cursor-pointer border-slate-200 hover:border-[#0f6cbf] hover:shadow-md"
+                  : "cursor-pointer border-slate-200 hover:border-brand hover:shadow-md"
               }`}
               onClick={disabled ? undefined : handleItemClick}
               role={disabled ? undefined : "button"}
@@ -100,7 +100,7 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
               <div className={`grid h-14 w-14 place-items-center rounded-2xl ${item.iconClass} ${disabled ? "opacity-50" : ""}`}>
                 <Icon className="h-7 w-7" />
               </div>
-              <p className={`mt-3 text-[14px] font-semibold ${disabled ? "text-slate-400" : "text-slate-800 group-hover:text-[#0f6cbf]"}`}>
+              <p className={`mt-3 text-[14px] font-semibold ${disabled ? "text-slate-400" : "text-slate-800 group-hover:text-brand"}`}>
                 {item.label}
               </p>
               {disabled && (
@@ -114,7 +114,7 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
                   e.stopPropagation();
                   setInfo(info?.key === item.key ? null : item);
                 }}
-                className="mt-2 text-[12.5px] font-medium text-slate-400 hover:text-[#0f6cbf]"
+                className="mt-2 text-[12.5px] font-medium text-slate-400 hover:text-brand"
               >
                 Thông tin
               </button>
@@ -137,21 +137,21 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
             {info.type ? (
               <button
                 onClick={() => onSelect(info.type!)}
-                className="mt-2.5 rounded-lg bg-[#0f6cbf] px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-[#0c599e]"
+                className="mt-2.5 rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover"
               >
                 Thêm
               </button>
             ) : info.key === "assign" && onSelectAssign ? (
               <button
                 onClick={() => onSelectAssign()}
-                className="mt-2.5 rounded-lg bg-[#0f6cbf] px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-[#0c599e]"
+                className="mt-2.5 rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover"
               >
                 Tạo bài tập
               </button>
             ) : info.key === "quiz" && onSelectQuiz ? (
               <button
                 onClick={() => onSelectQuiz()}
-                className="mt-2.5 rounded-lg bg-[#0f6cbf] px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-[#0c599e]"
+                className="mt-2.5 rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover"
               >
                 Tạo đề kiểm tra
               </button>

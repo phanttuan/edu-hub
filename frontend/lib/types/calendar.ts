@@ -9,7 +9,7 @@ export type DurationMode = 'WITHOUT_DURATION' | 'UNTIL' | 'DURATION_MINUTES';
 export interface CalendarCourseRef {
   id: string;
   name: string;
-  courseCode: string;
+  courseCode: string | null;
 }
 
 export type LinkedActivityType = 'LESSON' | 'ASSIGNMENT' | 'QUIZ';

@@ -1,5 +1,6 @@
 "use client";
 
+import QuestionContent from "@/components/content/QuestionContent";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchQuizAttemptResult } from "@/lib/api/quiz-api";
@@ -67,7 +68,8 @@ export default function LearningQuizReview({ courseId, review }: { courseId: str
             const selectedChoices = question.snapshot.choices.filter(({ id }) => selectedIds.has(id));
             const correctChoices = question.snapshot.choices.filter(({ id }) => correctIds.has(id));
             return <li key={question.id} className="rounded-lg border border-slate-200 bg-white p-3">
-              <p className="mb-2 font-semibold text-slate-950">Câu {question.orderIndex} · {question.snapshot.content}</p>
+              <p className="mb-1 font-semibold text-slate-950">Câu {question.orderIndex}</p>
+              <QuestionContent content={question.snapshot.content} className="mb-2 text-slate-950" />
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-md bg-rose-50 p-2 text-rose-900">
                   <p className="mb-1 text-xs font-semibold">Học viên đã chọn</p>

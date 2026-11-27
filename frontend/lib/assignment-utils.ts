@@ -75,8 +75,11 @@ export const BLOCK_REASON_TEXT: Record<SubmissionBlockReason, string> = {
   CLOSED: 'Giáo viên đã đóng bài tập, không nhận bài nộp nữa.',
   NOT_OPEN: 'Bài tập chưa đến thời gian mở nộp bài.',
   PAST_DUE: 'Đã quá hạn nộp bài và bài tập này không cho phép nộp trễ.',
+  PAST_CUTOFF: 'Đã qua hạn chót nhận bài nộp trễ.',
   COURSE_ARCHIVED: 'Khóa học đã lưu trữ (chỉ đọc), không thể nộp bài.',
+  COURSE_CLOSED: 'Khóa học đã kết thúc, không thể nộp bài.',
   GRADED: 'Bài nộp đã được chấm điểm nên không thể thay đổi.',
+  GRADE_RECORDED: 'Giáo viên đã ghi điểm cho bài tập này nên không nhận bài nộp trực tuyến nữa.',
 };
 
 /** Mô tả ngắn hình thức nộp bài giáo viên cho phép */

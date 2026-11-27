@@ -588,6 +588,13 @@ async function seedAccounts() {
 }
 
 async function main() {
+  // CS-41: dữ liệu mẫu có mật khẩu công khai trong repo và xóa / tạo lại các khóa học mẫu → không bao giờ chạy trên production.
+  // Tài khoản quản trị viên thật: `npm run admin:create` (đọc ADMIN_EMAIL / ADMIN_PASSWORD từ biến môi trường).
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ Từ chối chạy seed khi NODE_ENV=production. Dùng "npm run admin:create" để tạo tài khoản quản trị viên.');
+    process.exitCode = 1;
+    return;
+  }
   if (process.argv.includes('--remove')) {
     const removed = await removeDemo();
     console.log(removed ? `🧹 Đã gỡ lớp demo ${CODE}.` : `ℹ️  Không có lớp demo ${CODE} để gỡ.`);

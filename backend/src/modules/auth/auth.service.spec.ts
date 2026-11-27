@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service.js';
 
 describe('Auth locked account regression (mocked dependencies)', () => {
@@ -103,7 +103,7 @@ describe('Auth locked account regression (mocked dependencies)', () => {
     );
     expect(db.refreshToken.updateMany).toHaveBeenCalledWith({
       where: { id: 3n, revoked: false },
-      data: { revoked: true },
+      data: { revoked: true, revokedAt: expect.any(Date) },
     });
     expect(db.refreshToken.create).not.toHaveBeenCalled();
     expect(res.cookie).not.toHaveBeenCalled();

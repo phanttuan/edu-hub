@@ -39,6 +39,43 @@ export function useDashboard<T extends Dashboard>() {
   return { data, loading, error, reload };
 }
 
+/**
+ * Tải dữ liệu một trang tổng hợp (CS-55: Điểm số, Việc cần làm, Cần chấm).
+ * Trả nguyên lỗi để trang phân biệt 403 (khối "Không có quyền") với lỗi thường (nút "Thử lại").
+ */
+export function usePageData<T>(loader: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    loader()
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setError(null);
+      })
+      .catch((err) => {
+        if (active) setError(err ?? new Error("Không tải được dữ liệu."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loader, attempt]);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  return { data, loading, error, reload };
+}
+
 /** "Thứ Hai, 10 tháng 11, 2026" theo giờ máy người dùng; rỗng cho tới khi chạy ở trình duyệt (tránh lệch SSR) */
 export function useTodayLabel(): string {
   const [label, setLabel] = useState("");

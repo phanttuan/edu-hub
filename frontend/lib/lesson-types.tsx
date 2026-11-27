@@ -40,7 +40,7 @@ export const CHOOSER_ITEMS: ChooserItem[] = [
     type: null,
     category: "activity",
     label: "Đề kiểm tra",
-    summary: "Bài kiểm tra trắc nghiệm có thời gian, chấm điểm tự động.",
+    summary: "Đề kiểm tra trắc nghiệm có thời gian, chấm điểm tự động.",
     icon: CheckSquare,
     iconClass: "bg-pink-50 text-pink-600",
   },

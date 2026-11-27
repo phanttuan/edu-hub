@@ -179,7 +179,7 @@ export function ForgotPasswordModal({
                 onDone?.(email.trim());
                 onClose();
               }}
-              className="w-full py-3 text-[15px] font-semibold rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 cursor-pointer transition"
+              className="w-full py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 cursor-pointer transition"
             >
               Đăng nhập ngay
             </button>
@@ -202,7 +202,7 @@ export function ForgotPasswordModal({
               </h3>
               <p className="text-[14.5px] text-slate-500 leading-relaxed max-w-[360px] mx-auto">
                 {step === "email" ? (
-                  "Nhập email tài khoản của bạn, chúng tôi sẽ gửi mã xác thực 6 số để đặt lại mật khẩu."
+                  "Nhập email tài khoản của bạn, chúng tôi sẽ gửi mã xác thực 6 số để đặt lại mật khẩu. Tài khoản đăng nhập bằng Google cũng dùng cách này để đặt mật khẩu đầu tiên."
                 ) : (
                   <>
                     Nhập mã 6 số vừa gửi tới <span className="font-semibold text-slate-700">{email.trim()}</span> (hiệu
@@ -335,7 +335,7 @@ export function ForgotPasswordModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-1/2 py-3 text-[15px] font-semibold rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-1/2 py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading ? "Đang xử lý..." : step === "email" ? "Gửi mã" : "Đặt lại mật khẩu"}
               </button>

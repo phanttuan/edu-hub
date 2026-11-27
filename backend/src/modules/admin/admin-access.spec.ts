@@ -233,7 +233,6 @@ describe('Admin HTTP access (real guards, mocked database)', () => {
       2n,
       expect.objectContaining({ status: 'LOCKED', reason: 'Support' }),
       1n,
-      requestId,
     );
     await request(app.getHttpServer())
       .patch('/admin/courses/3/status')

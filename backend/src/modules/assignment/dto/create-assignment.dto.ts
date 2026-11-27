@@ -73,4 +73,17 @@ export class CreateAssignmentDto {
   )
   @IsNotEmpty({ message: 'Hạn nộp (dueAt) không được để trống' })
   dueAt!: string;
+
+  /**
+   * CS-04: hạn chót nhận bài trễ (cut-off). Trống = nhận bài trễ tới khi giáo viên đóng.
+   * Phải ≥ dueAt; chỉ có ý nghĩa khi allowLateSubmission = true.
+   */
+  @IsOptional()
+  @IsDateString({}, { message: 'Hạn chót nhận bài trễ (cutoffAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  cutoffAt?: string | null;
+
+  /** CS-05: công bố điểm thủ công — học viên chỉ thấy điểm khi giáo viên bấm "Công bố điểm" */
+  @IsOptional()
+  @IsBoolean({ message: 'Tùy chọn công bố điểm thủ công phải là true/false' })
+  manualGradeRelease?: boolean;
 }

@@ -30,7 +30,7 @@ const steps: WorkflowStep[] = [
     title: "Tạo khóa học",
     desc: "Khởi tạo và quản lý khóa học",
     icon: <Presentation className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
-    color: "bg-blue-600",
+    color: "bg-brand",
     numColor: "text-blue-600",
     shadowColor: "shadow-blue-500/25",
     xPercent: 5.83, // 70 / 1200

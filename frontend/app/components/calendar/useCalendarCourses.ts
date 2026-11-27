@@ -21,7 +21,7 @@ export function useCalendarCourses() {
         setCourses(
           list
             .filter((c) => c.status !== "ARCHIVED")
-            .map((c) => ({ id: c.id, name: c.name, courseCode: c.courseCode })),
+            .map((c) => ({ id: c.id, name: c.name, courseCode: c.courseCode ?? "" })),
         );
       })
       .catch(() => {

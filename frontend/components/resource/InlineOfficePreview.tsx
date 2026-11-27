@@ -95,7 +95,7 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
       {status === "loading" && (
         <div className="grid h-[40vh] place-items-center text-slate-500">
           <span className="flex items-center gap-2 text-[13px]">
-            <Loader2 className="h-5 w-5 animate-spin text-[#0f6cbf]" /> Đang tải tài liệu {kind === "docx" ? "Word" : "bảng tính"}…
+            <Loader2 className="h-5 w-5 animate-spin text-brand" /> Đang tải tài liệu {kind === "docx" ? "Word" : "bảng tính"}…
           </span>
         </div>
       )}
@@ -120,7 +120,7 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
                     type="button"
                     onClick={() => setActiveSheet(name)}
                     className={`rounded-md px-2.5 py-1 text-[12px] font-semibold ${
-                      activeSheet === name ? "bg-[#0f6cbf] text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                      activeSheet === name ? "bg-brand text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
                     }`}
                   >
                     {name}

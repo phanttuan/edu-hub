@@ -31,7 +31,7 @@ export default function StudentSchedulePage() {
       activeId="schedule"
       searchValue={searchValue}
       onSearchChange={setSearchValue}
-      searchPlaceholder="Tìm kiếm sự kiện, môn học..."
+      searchPlaceholder="Lọc sự kiện theo tên, khóa học..."
     >
       <Suspense fallback={null}>
         <ScheduleCalendar searchValue={searchValue} />

@@ -56,7 +56,7 @@ export default function ModuleObjectives({
     <div className="mx-3 mt-3 mb-1 rounded-xl border border-blue-100 bg-blue-50/40 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-[13px] font-bold text-slate-800">
-          <Target className="h-4 w-4 text-[#0f6cbf]" aria-hidden />
+          <Target className="h-4 w-4 text-brand" aria-hidden />
           Mục tiêu học tập
           {objectives.length > 0 && <span className="font-medium text-slate-500">({objectives.length})</span>}
         </p>
@@ -64,7 +64,7 @@ export default function ModuleObjectives({
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-100/70"
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-brand transition hover:bg-blue-100/70"
           >
             {objectives.length ? <Pencil className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             {objectives.length ? "Chỉnh sửa" : "Thêm mục tiêu"}
@@ -261,7 +261,7 @@ function ObjectivesEditor({
         <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-              <Sparkles className="h-4 w-4 text-[#0f6cbf]" aria-hidden />
+              <Sparkles className="h-4 w-4 text-brand" aria-hidden />
               Gợi ý từ nội dung bài học
             </p>
             <button
@@ -269,7 +269,7 @@ function ObjectivesEditor({
               onClick={askAi}
               disabled={suggesting || saving || full}
               title={full ? "Chủ đề đã đủ số mục tiêu tối đa" : undefined}
-              className="flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] text-white hover:bg-[#0c599e] px-3 py-1.5 text-[12.5px] font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-lg bg-brand text-white hover:bg-brand-hover px-3 py-1.5 text-[12.5px] font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60"
             >
               {suggesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               {suggesting ? "Đang gợi ý…" : suggestions.length ? "Gợi ý lại" : "Gợi ý"}
@@ -304,7 +304,7 @@ function ObjectivesEditor({
                       type="button"
                       onClick={() => accept(s)}
                       disabled={full}
-                      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50 disabled:opacity-40"
+                      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-semibold text-brand transition hover:bg-blue-50 disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" /> Thêm
                     </button>
@@ -317,7 +317,7 @@ function ObjectivesEditor({
                   type="button"
                   onClick={acceptAll}
                   disabled={full}
-                  className="flex items-center gap-1 text-[12px] font-semibold text-[#0f6cbf] hover:underline disabled:opacity-40"
+                  className="flex items-center gap-1 text-[12px] font-semibold text-brand hover:underline disabled:opacity-40"
                 >
                   <Check className="h-3.5 w-3.5" /> Thêm tất cả
                 </button>
@@ -395,7 +395,7 @@ function ObjectivesEditor({
             type="button"
             onClick={() => addRow()}
             disabled={full}
-            className="mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-brand transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="h-4 w-4" /> Thêm mục tiêu
           </button>
@@ -417,7 +417,7 @@ function ObjectivesEditor({
           type="button"
           onClick={save}
           disabled={saving}
-          className="flex items-center gap-1.5 rounded-lg bg-[#0f6cbf] px-5 py-2 text-[13.5px] font-semibold text-white shadow-sm transition hover:bg-[#0c599e] disabled:opacity-60"
+          className="flex items-center gap-1.5 rounded-lg bg-brand px-5 py-2 text-[13.5px] font-semibold text-white shadow-sm transition hover:bg-brand-hover disabled:opacity-60"
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" />}
           {saving ? "Đang lưu…" : "Lưu mục tiêu"}

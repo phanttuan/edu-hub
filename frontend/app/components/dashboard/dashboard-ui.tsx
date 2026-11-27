@@ -67,7 +67,7 @@ export function StatTile({
           {loading ? <span className="inline-block h-6 w-10 animate-pulse rounded bg-slate-200 align-middle" /> : value}
         </span>
         <span className="mt-1.5 block text-[13px] leading-snug text-slate-500">{label}</span>
-        {hint && !loading && <span className="mt-0.5 block text-[11.5px] font-medium text-slate-400">{hint}</span>}
+        {hint && !loading && <span className="mt-0.5 block text-[11.5px] font-medium text-slate-600">{hint}</span>}
       </span>
     </>
   );
@@ -179,7 +179,7 @@ export function PanelState({
 
 const KIND_META: Record<DashboardActivityKind, { label: string; tone: Tone; Icon: LucideIcon }> = {
   ASSIGNMENT: { label: "Bài tập", tone: "blue", Icon: FileText },
-  QUIZ: { label: "Bài kiểm tra", tone: "violet", Icon: ClipboardCheck },
+  QUIZ: { label: "Đề kiểm tra", tone: "violet", Icon: ClipboardCheck },
 };
 
 export const activityKindLabel = (kind: DashboardActivityKind) => KIND_META[kind].label;

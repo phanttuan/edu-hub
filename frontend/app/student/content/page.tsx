@@ -15,7 +15,7 @@ import { fetchMyCourseProgress } from "@/lib/api/learning-content-api";
 import JoinCourseModal from "../components/JoinCourseModal";
 import StudentCourseMenu from "../components/StudentCourseMenu";
 import { toast } from "@/app/components/common/Toast";
-import type { CourseDto } from "@/lib/types/course";
+import { COURSE_STATUS_LABEL, type CourseDto } from "@/lib/types/course";
 
 export default function StudentContentPage() {
   const [topSearch, setTopSearch] = useState("");
@@ -25,6 +25,9 @@ export default function StudentContentPage() {
   const [view, setView] = useState<"grid" | "list">("grid");
   const [courses, setCourses] = useState<CourseProgressSummaryDto[]>([]);
   const [loading, setLoading] = useState(true);
+  // CS-27: lỗi tải không được hiện như "chưa có khóa học" — hiện lỗi kèm nút thử lại
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [joinOpen, setJoinOpen] = useState(false);
 
   // Tham gia lớp bằng mã → tải lại tiến độ (một request) để lớp mới hiện lên đầu danh sách
@@ -43,14 +46,16 @@ export default function StudentContentPage() {
 
     async function loadData() {
       setLoading(true);
+      setLoadError("");
       try {
-        // Một request lấy tiến độ mọi lớp đang học (backend tổng hợp, không N+1)
+        // Một request lấy tiến độ mọi khóa đang học (backend tổng hợp, không N+1)
         const list = await fetchMyCourseProgress();
         if (!isActive) return;
         setCourses(list);
-      } catch {
+      } catch (err) {
         if (!isActive) return;
         setCourses([]);
+        setLoadError((err as Error)?.message || "Không tải được danh sách khóa học");
       } finally {
         if (isActive) {
           setLoading(false);
@@ -63,7 +68,7 @@ export default function StudentContentPage() {
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [reloadKey]);
 
   const filtered = useMemo(() => {
     const q = (query || topSearch).trim().toLowerCase();
@@ -72,13 +77,13 @@ export default function StudentContentPage() {
       list = list.filter((c) => (c.progressPercent || 0) < 100);
     } else if (statusFilter === "completed") {
       list = list.filter((c) => (c.progressPercent || 0) === 100);
+    } else if (statusFilter === "ACTIVE" || statusFilter === "CLOSED" || statusFilter === "ARCHIVED") {
+      // CS-27: lọc theo trạng thái khóa học (đang diễn ra / đã kết thúc / lưu trữ)
+      list = list.filter((c) => c.status === statusFilter);
     }
     if (q) {
       list = list.filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          c.courseCode.toLowerCase().includes(q) ||
-          c.owner?.fullName?.toLowerCase().includes(q)
+        (c) => c.name.toLowerCase().includes(q) || c.owner?.fullName?.toLowerCase().includes(q)
       );
     }
     if (sort === "name") {
@@ -110,7 +115,7 @@ export default function StudentContentPage() {
           </div>
           <button
             onClick={() => setJoinOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-[14px] font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700"
           >
             <Plus className="h-4 w-4" /> Tham gia khóa học
           </button>
@@ -135,8 +140,11 @@ export default function StudentContentPage() {
               className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-700 outline-none focus:border-blue-500"
             >
               <option value="all">Tất cả khóa học</option>
-              <option value="in-progress">Đang học</option>
-              <option value="completed">Đã hoàn thành</option>
+              <option value="in-progress">Chưa hoàn thành</option>
+              <option value="completed">Đã hoàn thành 100%</option>
+              <option value="ACTIVE">{COURSE_STATUS_LABEL.ACTIVE}</option>
+              <option value="CLOSED">{COURSE_STATUS_LABEL.CLOSED}</option>
+              <option value="ARCHIVED">{COURSE_STATUS_LABEL.ARCHIVED}</option>
             </select>
 
             {/* Ô tìm kiếm */}
@@ -167,7 +175,7 @@ export default function StudentContentPage() {
                 title="Hiển thị dạng lưới"
                 className={`flex h-10 items-center gap-1.5 px-3 text-[13px] font-semibold ${
                   view === "grid"
-                    ? "bg-blue-600 text-white"
+                    ? "bg-brand text-white"
                     : "bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -178,7 +186,7 @@ export default function StudentContentPage() {
                 title="Hiển thị dạng danh sách"
                 className={`flex h-10 items-center gap-1.5 px-3 text-[13px] font-semibold ${
                   view === "list"
-                    ? "bg-blue-600 text-white"
+                    ? "bg-brand text-white"
                     : "bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -194,6 +202,17 @@ export default function StudentContentPage() {
             <div className="h-9 w-9 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
             <p className="mt-3 text-sm font-medium text-slate-500">Đang tải danh sách khóa học...</p>
           </div>
+        ) : loadError ? (
+          <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 py-12 text-center">
+            <h3 className="text-base font-bold text-rose-800">Không tải được danh sách khóa học</h3>
+            <p className="mt-1 max-w-md text-sm text-rose-700">{loadError}</p>
+            <button
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-4 rounded-xl bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
+            >
+              Thử lại
+            </button>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
             <div className="grid h-16 w-16 place-items-center rounded-2xl bg-blue-50 text-3xl">
@@ -207,7 +226,7 @@ export default function StudentContentPage() {
             </p>
             <button
               onClick={() => setJoinOpen(true)}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" /> Tham gia khóa học bằng mã
             </button>
@@ -221,7 +240,6 @@ export default function StudentContentPage() {
                 <CourseCoverCard
                   key={course.id}
                   href={href}
-                  code={course.courseCode}
                   name={course.name}
                   subtitle={course.owner?.fullName || "Giáo viên"}
                   topRight={
@@ -230,7 +248,14 @@ export default function StudentContentPage() {
                       <StudentCourseMenu courseId={course.id} courseName={course.name} />
                     </span>
                   }
-                  bannerNote={`${course.completedLessons || 0}/${course.totalLessons || 0} bài học`}
+                  bannerNote={`${course.completedItems ?? course.completedLessons ?? 0}/${course.totalItems ?? course.totalLessons ?? 0} mục đã hoàn thành`}
+                  badges={
+                    course.status !== "ACTIVE" ? (
+                      <span className="rounded-md bg-slate-900/60 px-2 py-1 text-[11px] font-bold text-white">
+                        {COURSE_STATUS_LABEL[course.status]}
+                      </span>
+                    ) : undefined
+                  }
                 >
                   <CourseProgressFooter href={href} percent={pct} />
                 </CourseCoverCard>
@@ -258,14 +283,14 @@ export default function StudentContentPage() {
                       {course.name}
                     </Link>
                     <p className="text-[12.5px] text-slate-500">
-                      {course.courseCode} • {course.owner?.fullName || "Giáo viên"} • Tiến độ:{" "}
+                      {course.owner?.fullName || "Giáo viên"} • {COURSE_STATUS_LABEL[course.status]} • Tiến độ:{" "}
                       {course.progressPercent}%
                     </p>
                   </div>
                 </div>
                 <Link
                   href={`/student/content/courses/${course.id}`}
-                  className="rounded-lg bg-blue-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700 shadow-xs"
+                  className="rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700 shadow-xs"
                 >
                   Vào học
                 </Link>

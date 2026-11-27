@@ -271,3 +271,42 @@ describe('ResourceUploadService - generateContentAttachmentUrl', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 });
+
+describe('ResourceUploadService - tệp bài học (CS-23, CS-29)', () => {
+  const teacher = { id: 10n, role: UserRole.TEACHER };
+  const resourceOf = (status: string, count: number) => ({
+    id: 1n,
+    storageKey: 'raw:x',
+    parentType: 'LESSON',
+    lesson: {
+      id: 5n,
+      type: 'FILE',
+      status,
+      _count: { resources: count },
+      module: { course: { id: 2n, ownerId: 10n, status: 'ACTIVE' } },
+    },
+  });
+
+  it('chặn xóa tệp duy nhất của bài đang công bố; bài nháp thì xóa được', async () => {
+    const prisma: any = {
+      resource: { findUnique: vi.fn().mockResolvedValue(resourceOf('PUBLISHED', 1)), delete: vi.fn() },
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+    };
+    const cloud: any = { destroy: vi.fn() };
+    const service = new ResourceUploadService(prisma, cloud, new ConfigService({}));
+
+    await expect(service.deleteResource(teacher, 1n)).rejects.toThrow(/tệp duy nhất/);
+    expect(prisma.resource.delete).not.toHaveBeenCalled();
+
+    prisma.resource.findUnique.mockResolvedValue(resourceOf('DRAFT', 1));
+    await service.deleteResource(teacher, 1n);
+    expect(prisma.resource.delete).toHaveBeenCalledWith({ where: { id: 1n } });
+  });
+
+  it('MIME lưu theo chữ ký tệp / đuôi tệp, không theo MIME trình duyệt tự khai', async () => {
+    const { resolveStoredMime } = await import('./resource-upload.service.js');
+    expect(resolveStoredMime('bai.pdf', { ext: 'pdf', mime: 'application/pdf' })).toBe('application/pdf');
+    expect(resolveStoredMime('ghi-chu.txt', undefined)).toBe('text/plain');
+    expect(resolveStoredMime('la.xyz', undefined)).toBe('application/octet-stream');
+  });
+});

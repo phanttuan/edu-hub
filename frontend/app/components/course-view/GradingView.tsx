@@ -27,6 +27,8 @@ import {
 import type { AssignmentDto } from "@/lib/types/assignment";
 import type { SubmissionDto, SubmissionFileDto, TeacherSubmissionListResponse } from "@/lib/types/submission";
 import { fetchAssignmentDetail } from "@/lib/api/assignment-api";
+import { isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import {
   fetchAssignmentSubmissions,
   fetchSubmissionDetail,
@@ -61,7 +63,7 @@ function Card({ title, icon: Icon, children, className = "", aside }: { title?: 
     <section className={`rounded-2xl border border-slate-200/90 bg-white shadow-xs ${className}`}>
       {title && (
         <h2 className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 text-[14px] font-bold text-slate-800">
-          {Icon && <Icon className="h-4 w-4 text-[#0f6cbf]" />}
+          {Icon && <Icon className="h-4 w-4 text-brand" />}
           {title}
           {aside && <span className="ml-auto">{aside}</span>}
         </h2>
@@ -90,7 +92,7 @@ function InlineFile({ file }: { file: SubmissionFileDto }) {
   if (!url)
     return (
       <div className="grid h-[60vh] place-items-center">
-        <Loader2 className="h-7 w-7 animate-spin text-[#0f6cbf]" />
+        <Loader2 className="h-7 w-7 animate-spin text-brand" />
       </div>
     );
   const mime = file.mimeType;
@@ -114,6 +116,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
   const [list, setList] = useState<TeacherSubmissionListResponse | null>(null);
   const [submission, setSubmission] = useState<SubmissionDto | null>(null);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
 
   // Quản trị viên chỉ được xem bài nộp và điểm (backend chặn mọi thao tác chấm của admin)
   const viewer = useCurrentUser("TEACHER");
@@ -149,7 +152,11 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
         applySubmission(s);
         setError("");
       })
-      .catch((err) => active && setError((err as Error)?.message || "Không tải được bài nộp"));
+      .catch((err) => {
+        if (!active) return;
+        setForbidden(isForbiddenError(err));
+        setError((err as Error)?.message || "Không tải được bài nộp");
+      });
     return () => {
       active = false;
     };
@@ -202,7 +209,12 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
     setFormError("");
     setSaving(mode);
     try {
-      const saved = await gradeSubmission(courseId, assignmentId, submission.id, { score: parsed, feedback });
+      // CS-09: gửi kèm phiên bản bài nộp đang xem — học viên vừa nộp lại thì máy chủ trả 409
+      const saved = await gradeSubmission(courseId, assignmentId, submission.id, {
+        score: parsed,
+        feedback,
+        expectedSubmittedAt: submission.submittedAt,
+      });
       applySubmission(saved);
       setList((l) =>
         l ? { ...l, rows: l.rows.map((r) => (r.submission?.id === saved.id ? { ...r, submission: saved } : r)) } : l,
@@ -217,7 +229,18 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
         }
       }
     } catch (err) {
-      setFormError((err as Error)?.message || "Không thể lưu điểm");
+      const message = (err as Error)?.message || "Không thể lưu điểm";
+      setFormError(message);
+      // CS-09: bài nộp vừa thay đổi → nạp bản mới (giữ nguyên điểm / nhận xét đang nhập) để giáo viên xem lại rồi lưu
+      if (/vừa được học viên thay đổi/.test(message)) {
+        try {
+          const fresh = await fetchSubmissionDetail(courseId, assignmentId, submission.id);
+          setSubmission(fresh);
+          toast.info("Đã tải bản nộp mới nhất", "Hãy xem lại bài làm trước khi lưu điểm.");
+        } catch {
+          // giữ thông báo lỗi ở form
+        }
+      }
     } finally {
       setSaving(null);
     }
@@ -262,13 +285,24 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
       { dot: "sky", label: `Đã chấm ${gradedCount}/${submitted.length} bài` },
     ];
     if (submission.status === "GRADED") stats.push({ icon: CheckCircle2, highlight: true, label: state.label });
+    // CS-05: điểm chưa công bố cho học viên
+    if (assignment.manualGradeRelease && !assignment.gradesReleasedAt) stats.push({ dot: "slate", label: "Điểm chưa công bố" });
+    if (submission.firstSubmittedAt && submission.firstSubmittedAt !== submission.submittedAt) {
+      stats.push({ dot: "slate", label: `Nộp lần đầu ${formatDateTime(submission.firstSubmittedAt)}` });
+    }
     return stats;
   };
 
   const file = submission?.file ?? null;
 
   return (
-    <CourseShell course={course} role="TEACHER" backHref="/teacher/content/courses" activeModuleId={assignment?.moduleId}>
+    <CourseShell
+      course={course}
+      role="TEACHER"
+      backHref="/teacher/content/courses"
+      activeModuleId={assignment?.moduleId}
+      pageTitle={submission ? `Chấm bài: ${submission.student.fullName}` : assignment?.title}
+    >
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{
@@ -304,11 +338,13 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
       </div>
 
       <main className="page-enter mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-        {error ? (
+        {error && forbidden ? (
+          <AccessDenied variant="inline" message={error} backHref={assignmentPath} backLabel="Về trang bài tập" />
+        ) : error ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
         ) : !assignment || !submission ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
-            <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
+            <Loader2 className="h-6 w-6 animate-spin text-brand" />
           </div>
         ) : (
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -382,7 +418,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                   ) : (
                     <>
                       <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-[#0f6cbf]">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-brand">
                           <FileText className="h-4.5 w-4.5" />
                         </span>
                         <span className="min-w-0 flex-1">
@@ -420,7 +456,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                     <button
                       type="button"
                       onClick={() => setHistoryOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-semibold text-brand transition hover:bg-blue-50"
                     >
                       <History className="h-3.5 w-3.5" /> Lịch sử điểm
                     </button>
@@ -473,7 +509,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                           }
                         }}
                         placeholder="0"
-                        className="h-11 w-32 rounded-lg border border-slate-300 px-3 text-[18px] font-bold text-slate-900 outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+                        className="h-11 w-32 rounded-lg border border-slate-300 px-3 text-[18px] font-bold text-slate-900 outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                       />
                       <span className="text-[15px] font-semibold text-slate-500">/ {formatScore(maxScore)}</span>
                       {/* Điểm nhanh */}
@@ -487,7 +523,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                               setDirty(true);
                               setFormError("");
                             }}
-                            className="rounded-md border border-slate-200 px-2 py-1 text-[11.5px] font-semibold text-slate-600 hover:border-[#0f6cbf] hover:text-[#0f6cbf]"
+                            className="rounded-md border border-slate-200 px-2 py-1 text-[11.5px] font-semibold text-slate-600 hover:border-brand hover:text-brand"
                             title={`${Math.round(ratio * 100)}% thang điểm`}
                           >
                             {formatScore(maxScore * ratio)}
@@ -528,7 +564,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                       type="button"
                       disabled={!!saving}
                       onClick={() => void save("save")}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                     >
                       {saving === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                       {submission.status === "GRADED" ? "Lưu thay đổi" : "Lưu điểm"}
@@ -538,7 +574,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                         type="button"
                         disabled={!!saving}
                         onClick={() => void save("next")}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#0f6cbf]/40 bg-blue-50 px-4 py-2.5 text-[14px] font-semibold text-[#0f6cbf] hover:bg-blue-100 disabled:opacity-60"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand/40 bg-blue-50 px-4 py-2.5 text-[14px] font-semibold text-brand hover:bg-blue-100 disabled:opacity-60"
                       >
                         {saving === "next" ? <Loader2 className="h-4 w-4 animate-spin" /> : <SaveAll className="h-4 w-4" />}
                         Lưu và chấm bài tiếp theo
@@ -574,7 +610,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
                           void leaveTo(gradeHref(s.id));
                         }}
                         className={`flex items-center gap-2.5 px-4 py-2 text-[13px] transition ${
-                          s.id === submissionId ? "bg-blue-50 font-semibold text-[#0f6cbf]" : "text-slate-700 hover:bg-slate-50"
+                          s.id === submissionId ? "bg-blue-50 font-semibold text-brand" : "text-slate-700 hover:bg-slate-50"
                         }`}
                       >
                         <span className="w-5 shrink-0 text-right text-[11.5px] text-slate-400">{i + 1}</span>

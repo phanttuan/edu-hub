@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service.js';
 
 const ACTIVE_USER = { id: 2n, email: 'a@test.local', fullName: 'A', passwordHash: 'old-hash', status: 'ACTIVE' };
@@ -16,7 +16,8 @@ function setup(overrides: { user?: unknown; latestOtp?: unknown; activeOtp?: unk
     otp: {
       findFirst: vi.fn().mockResolvedValue('latestOtp' in overrides ? overrides.latestOtp : overrides.activeOtp ?? null),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      create: vi.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({ id: 50n }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn().mockResolvedValue({ attempts: 1 }),
     },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(tx) : Promise.all(arg))),
@@ -48,8 +49,8 @@ describe('AuthService — quên mật khẩu', () => {
     expect(res.message).toMatch(/Nếu email này có tài khoản/);
   });
 
-  it('không lộ email: tài khoản không tồn tại / Google / bị khóa → cùng thông báo, không gửi mail', async () => {
-    for (const user of [null, { ...ACTIVE_USER, passwordHash: 'GOOGLE_OAUTH:1' }, { ...ACTIVE_USER, status: 'LOCKED' }]) {
+  it('không lộ email: tài khoản không tồn tại / bị khóa → cùng thông báo, không gửi mail', async () => {
+    for (const user of [null, { ...ACTIVE_USER, status: 'LOCKED' }]) {
       const { service, mail } = setup({ user });
       const res = await service.forgotPassword({ email: 'a@test.local' });
       expect(res.message).toMatch(/Nếu email này có tài khoản/);
@@ -74,6 +75,20 @@ describe('AuthService — quên mật khẩu', () => {
     await new Promise((resolve) => setImmediate(resolve)); // cho .catch ở nền chạy xong, không có unhandled rejection
   });
 
+  it('CS-46: tài khoản Google chưa có mật khẩu nhận được mã để đặt mật khẩu đầu tiên', async () => {
+    const { service, mail } = setup({ user: { ...ACTIVE_USER, passwordHash: null } });
+    await service.forgotPassword({ email: 'a@test.local' });
+    expect(mail.sendOtpEmail).toHaveBeenCalledOnce();
+  });
+
+  it('CS-49: gửi email lỗi → xóa mã vừa tạo, không chặn người dùng 60 giây', async () => {
+    const { service, mail, db } = setup();
+    mail.sendOtpEmail.mockRejectedValue(new BadRequestException('lỗi gửi'));
+    await service.forgotPassword({ email: 'a@test.local' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(db.otp.deleteMany).toHaveBeenCalledWith({ where: { id: 50n } });
+  });
+
   it('cooldown 60 giây: không gửi thêm mail', async () => {
     const { service, mail } = setup({ latestOtp: { createdAt: new Date(), blockedUntil: null } });
     await service.forgotPassword({ email: 'a@test.local' });
@@ -91,10 +106,10 @@ describe('AuthService — quên mật khẩu', () => {
 
     const res = await service.resetPassword({ email: 'a@test.local', otp: '123456', newPassword: 'NewPass123' });
 
-    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 2n }, data: { passwordHash: 'new-hash' } });
+    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 2n }, data: { passwordHash: 'new-hash', mustChangePassword: false } });
     expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({
       where: { userId: 2n, revoked: false },
-      data: { revoked: true },
+      data: { revoked: true, revokedAt: expect.any(Date) },
     });
     expect(revocation.revokeAllBefore).toHaveBeenCalledWith(2n, expect.any(Number));
     expect(notifications.disconnectUser).toHaveBeenCalledWith(2n);

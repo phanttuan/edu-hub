@@ -2,7 +2,10 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
 import { generateOtpEmailHtml } from './templates/otp-email.template.js';
+import { generateNoticeEmailHtml, type NoticeEmailParams } from './templates/notice-email.template.js';
 import { OtpType } from '../../generated/prisma/enums.js';
+
+const DEFAULT_LOGO_URL = 'https://files.catbox.moe/27b245.png';
 
 @Injectable()
 export class MailService {
@@ -26,6 +29,10 @@ export class MailService {
     }
   }
 
+  private get logoUrl(): string {
+    return this.configService.get<string>('APP_LOGO_URL') || DEFAULT_LOGO_URL;
+  }
+
   async sendOtpEmail(params: {
     to: string;
     fullName: string;
@@ -46,6 +53,39 @@ export class MailService {
     // Tuyệt đối không ghi log mã OTP hay thông tin nhạy cảm ra console
     this.logger.log(`📧 Đang gửi email mã OTP [${type}] tới địa chỉ: <${to}>...`);
 
+    const { subject, preview } = this.getSubjectAndPreview(type, expiresInMinutes);
+    const html = generateOtpEmailHtml({
+      fullName,
+      email: to,
+      otp,
+      roleName,
+      expiresInMinutes,
+      type,
+      previewText: preview,
+      logoUrl: this.logoUrl,
+    });
+    return this.deliver(to, subject, html, `OTP [${type}]`);
+  }
+
+  /**
+   * Email thông báo tài khoản (đổi / đặt lại mật khẩu, bị khóa, được mời...).
+   * Ném BadRequestException khi không gửi được — nơi gọi tự quyết định nuốt lỗi hay báo người dùng.
+   */
+  async sendNoticeEmail(params: {
+    to: string;
+    subject: string;
+    content: Omit<NoticeEmailParams, 'logoUrl'>;
+  }): Promise<{ success: boolean; messageId?: string }> {
+    const html = generateNoticeEmailHtml({ ...params.content, logoUrl: this.logoUrl });
+    return this.deliver(params.to, params.subject, html, 'thông báo');
+  }
+
+  private async deliver(
+    to: string,
+    subject: string,
+    html: string,
+    kind: string,
+  ): Promise<{ success: boolean; messageId?: string }> {
     if (!this.resend) {
       this.logger.error(
         'Hệ thống gửi email chưa được cấu hình khóa RESEND_API_KEY trong file .env. Vui lòng kiểm tra lại cấu hình.',
@@ -56,95 +96,64 @@ export class MailService {
     }
 
     try {
-      const { subject, preview } = this.getSubjectAndPreview(
-        type,
-        otp,
-        expiresInMinutes,
-      );
-
-      const logoUrl =
-        this.configService.get<string>('APP_LOGO_URL') ||
-        'https://files.catbox.moe/27b245.png';
-
-      const html = generateOtpEmailHtml({
-        fullName,
-        email: to,
-        otp,
-        roleName,
-        expiresInMinutes,
-        type,
-        previewText: preview,
-        logoUrl,
-      });
-
-      const data = await this.resend.emails.send({
-        from: this.emailFrom,
-        to,
-        subject,
-        html,
-      });
+      const data = await this.resend.emails.send({ from: this.emailFrom, to, subject, html });
 
       if (data.error) {
         // Chi tiết lỗi (domain chưa xác thực, API key, ...) chỉ ghi log server, không trả cho client
         this.logger.error(
-          `Lỗi từ Resend API khi gửi mail tới <${to}>: [${data.error.name}] ${data.error.message}`,
+          `Lỗi từ Resend API khi gửi mail ${kind} tới <${to}>: [${data.error.name}] ${data.error.message}`,
         );
         throw new BadRequestException(
-          'Không thể gửi mã xác nhận qua email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
+          'Không thể gửi email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
         );
       }
 
-      this.logger.log(
-        `✅ Email OTP [${type}] đã được gửi thành công tới: <${to}> (ID: ${data.data?.id})`,
-      );
+      this.logger.log(`✅ Email ${kind} đã được gửi thành công tới: <${to}> (ID: ${data.data?.id})`);
       return { success: true, messageId: data.data?.id };
     } catch (err: any) {
       if (err instanceof BadRequestException) {
         throw err;
       }
-      this.logger.error(
-        `Ngoại lệ khi gửi email qua Resend: ${err.message}`,
-        err.stack,
-      );
+      this.logger.error(`Ngoại lệ khi gửi email qua Resend: ${err.message}`, err.stack);
       throw new BadRequestException(
-        'Không thể gửi mã xác nhận qua email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
+        'Không thể gửi email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
       );
     }
   }
 
   /**
-   * Tạo tiêu đề (Subject) chứa trực tiếp mã OTP và đoạn preview tóm tắt chuyên nghiệp
+   * Tiêu đề và đoạn xem trước của email OTP. KHÔNG chứa mã (CS-49): tiêu đề và đoạn xem trước hiện ngay
+   * trên màn hình khóa điện thoại / danh sách hộp thư, ai đứng cạnh cũng đọc được.
    */
   private getSubjectAndPreview(
     type: OtpType,
-    otp: string,
     expiresInMinutes: number,
   ): { subject: string; preview: string } {
     switch (type) {
       case OtpType.REGISTER_VERIFY:
         return {
-          subject: `Mã xác thực EduHub: ${otp}`,
-          preview: `Đây là mã xác thực đăng ký tài khoản EduHub của bạn: ${otp}. Mã có hiệu lực trong ${expiresInMinutes} phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.`,
+          subject: 'Mã xác thực đăng ký tài khoản EduHub',
+          preview: `Mã xác thực đăng ký tài khoản EduHub của bạn có hiệu lực trong ${expiresInMinutes} phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.`,
         };
       case OtpType.PASSWORD_RESET:
         return {
-          subject: `Mã đặt lại mật khẩu EduHub: ${otp}`,
-          preview: `Đây là mã đặt lại mật khẩu tài khoản EduHub của bạn: ${otp}. Mã có hiệu lực trong ${expiresInMinutes} phút.`,
+          subject: 'Mã đặt lại mật khẩu EduHub',
+          preview: `Mã đặt lại mật khẩu tài khoản EduHub của bạn có hiệu lực trong ${expiresInMinutes} phút.`,
         };
       case OtpType.CHANGE_EMAIL:
         return {
-          subject: `Mã xác nhận đổi email EduHub: ${otp}`,
-          preview: `Đây là mã xác nhận thay đổi email tài khoản EduHub của bạn: ${otp}. Mã có hiệu lực trong ${expiresInMinutes} phút.`,
+          subject: 'Mã xác nhận đổi email EduHub',
+          preview: `Mã xác nhận thay đổi email tài khoản EduHub có hiệu lực trong ${expiresInMinutes} phút.`,
         };
       case OtpType.TWO_FACTOR_AUTH:
         return {
-          subject: `Mã bảo mật EduHub: ${otp}`,
-          preview: `Đây là mã xác thực bảo mật hai bước của bạn: ${otp}. Mã có hiệu lực trong ${expiresInMinutes} phút.`,
+          subject: 'Mã bảo mật đăng nhập EduHub',
+          preview: `Mã xác thực bảo mật hai bước có hiệu lực trong ${expiresInMinutes} phút.`,
         };
       default:
         return {
-          subject: `Mã xác thực EduHub: ${otp}`,
-          preview: `Đây là mã xác thực EduHub của bạn: ${otp}. Mã có hiệu lực trong ${expiresInMinutes} phút.`,
+          subject: 'Mã xác thực EduHub',
+          preview: `Mã xác thực EduHub của bạn có hiệu lực trong ${expiresInMinutes} phút.`,
         };
     }
   }

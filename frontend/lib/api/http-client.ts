@@ -3,6 +3,10 @@ import { handleAuthError } from './handle-auth-error';
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 
 export interface ApiFetchOptions extends RequestInit {
+  /**
+   * Không tự chuyển sang /login khi phiên đã hết hạn hẳn (401 sau khi làm mới thất bại) — nơi gọi tự xử lý.
+   * Lỗi quyền thông thường được hiển thị tại chỗ. Tài khoản phải đổi mật khẩu được chuyển đến màn hình đổi mật khẩu.
+   */
   skipAuthRedirect?: boolean;
   /**
    * Nhớ kết quả GET này trong bộ đệm bấy nhiêu ms (chỉ dùng cho dữ liệu đọc nhiều, ít đổi: nội dung khóa học,
@@ -154,11 +158,13 @@ export async function apiFetchRaw(
     headers,
   };
 
+  const method = (init?.method ?? 'GET').toUpperCase();
+
   // 3. Thực hiện gọi API với credentials: 'include' để tự động gửi nhận HttpOnly Cookies bảo mật
-  let response = await fetchOrFriendlyError(url, requestInit);
+  let response = await fetchOrFriendlyError(url, requestInit, method);
 
   // Vừa ghi dữ liệu → mọi kết quả GET đã đệm có thể đã cũ, xóa hết để lần đọc tiếp theo lấy từ máy chủ
-  if ((init?.method ?? 'GET').toUpperCase() !== 'GET') invalidateApiCache();
+  if (method !== 'GET') invalidateApiCache();
 
   // 4. Tự động làm mới phiên (Silent Refresh) nếu Access Token hết hạn (401)
   if (response.status === 401 && typeof window !== 'undefined') {
@@ -170,22 +176,42 @@ export async function apiFetchRaw(
       const refreshed = await refreshSession();
       if (refreshed) {
         // Backend đã cấp Set-Cookie mới -> gọi lại API ban đầu (cookie mới tự gửi kèm)
-        response = await fetchOrFriendlyError(url, requestInit);
+        response = await fetchOrFriendlyError(url, requestInit, method);
       }
     }
   }
 
-  // 5. Bắt lỗi 401/403 của auth-guard khi không thể khôi phục phiên (trừ khi yêu cầu bỏ qua chuyển hướng)
-  if ((response.status === 401 || response.status === 403) && !init?.skipAuthRedirect) {
+  // 5. CS-51: chỉ 401 (đã thử làm mới phiên mà vẫn thất bại) mới đưa về trang đăng nhập.
+  //    403 là lỗi quyền / nghiệp vụ ("Bài học chưa được xuất bản", "Bạn đã bị gỡ khỏi khóa học", admin chỉ xem…):
+  //    KHÔNG chuyển trang — ném ApiError kèm thông báo của máy chủ để màn hình hiện tại chỗ, không mất dữ liệu đang nhập.
+  if (response.status === 401 && !init?.skipAuthRedirect) {
     handleAuthError(response.status);
     throw new ApiError(fallbackErrorMessage(response.status), response.status);
   }
 
   if (!response.ok) {
-    const errorData = (await response.json().catch(() => null)) as { message?: unknown; errors?: { retryAfterSeconds?: unknown } } | null;
+    const errorData = (await response.json().catch(() => null)) as { message?: unknown; errors?: { retryAfterSeconds?: unknown; code?: unknown } } | null;
+    // CS-41 / CS-48: tài khoản phải đổi mật khẩu trước khi dùng hệ thống → đưa tới trang đổi mật khẩu, quay lại trang cũ sau đó
+    if (
+      response.status === 403 &&
+      errorData?.errors?.code === "PASSWORD_CHANGE_REQUIRED" &&
+      typeof window !== "undefined" &&
+      !window.location.pathname.startsWith("/change-password")
+    ) {
+      const destination = new URL('/change-password', window.location.origin);
+      destination.searchParams.set('callbackUrl', window.location.pathname + window.location.search);
+      window.location.replace(destination.toString());
+    }
     const serverMessage = typeof errorData?.message === 'string' ? errorData.message.trim() : '';
     const retry = Number(errorData?.errors?.retryAfterSeconds);
-    throw new ApiError(serverMessage || fallbackErrorMessage(response.status), response.status, Number.isFinite(retry) && retry > 0 ? retry : undefined);
+    // CS-71: 502/503/504 không kèm lời giải thích = proxy báo máy chủ vừa khởi động lại / ngắt giữa chừng (hay gặp ở lời gọi AI dài)
+    const interrupted = !serverMessage && GATEWAY_STATUSES.has(response.status);
+    throw new ApiError(
+      serverMessage || (interrupted ? INTERRUPTED_REQUEST_MESSAGE : fallbackErrorMessage(response.status)),
+      response.status,
+      Number.isFinite(retry) && retry > 0 ? retry : undefined,
+      interrupted,
+    );
   }
 
   return response;
@@ -199,24 +225,57 @@ export async function apiFetchRaw(
 export class ApiError extends Error {
   constructor(
     message: string,
+    /** Mã HTTP; 0 = không nhận được phản hồi (mất mạng, máy chủ ngắt kết nối) */
     readonly status: number,
     readonly retryAfterSeconds?: number,
+    /** CS-71: yêu cầu bị cắt ngang (mất kết nối / máy chủ khởi động lại) — nên cho người dùng bấm thử lại */
+    readonly interrupted = false,
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
 
+/** CS-71: câu hiển thị khi yêu cầu (nhất là lời gọi AI dài) bị cắt ngang giữa chừng */
+export const INTERRUPTED_REQUEST_MESSAGE =
+  'Yêu cầu bị gián đoạn (máy chủ vừa khởi động lại hoặc mất kết nối). Vui lòng thử lại.';
+
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+/** Yêu cầu đã gửi đi ít nhất chừng này rồi mới đứt → coi là bị cắt ngang, không phải "không kết nối được" */
+const INTERRUPT_THRESHOLD_MS = 3_000;
+
+/** Lỗi 403 (không có quyền / bị chặn theo nghiệp vụ) — màn hình nên hiện khối "Không có quyền" tại chỗ (CS-51) */
+export function isForbiddenError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 403;
+}
+
+/** Yêu cầu bị gián đoạn (mất kết nối giữa chừng / 502 / 503 / 504) — CS-71 */
+export function isInterruptedError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.interrupted;
+}
+
 /**
  * fetch() ném TypeError "Failed to fetch" (tiếng Anh, tùy trình duyệt) khi mất mạng / máy chủ không phản hồi.
  * Nhiều màn hình hiện thẳng `err.message` → đổi thành thông báo tiếng Việt dễ hiểu. Lệnh hủy (AbortError) giữ nguyên.
  */
-async function fetchOrFriendlyError(url: RequestInfo | URL, init: RequestInit): Promise<Response> {
+async function fetchOrFriendlyError(url: RequestInfo | URL, init: RequestInit, method = 'GET'): Promise<Response> {
+  const startedAt = Date.now();
   try {
     return await fetch(url, init);
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err;
-    throw new Error('Không kết nối được tới máy chủ. Vui lòng kiểm tra kết nối mạng rồi thử lại.');
+    // CS-71: yêu cầu ghi (gọi AI, tải tệp…) hoặc yêu cầu đã chờ một lúc rồi mới đứt → máy chủ có thể đã nhận
+    // nhưng kết nối bị cắt (khởi động lại / mất mạng giữa chừng). Ngược lại: không kết nối được ngay từ đầu.
+    const interrupted = method !== 'GET' || Date.now() - startedAt >= INTERRUPT_THRESHOLD_MS;
+    throw new ApiError(
+      interrupted
+        ? INTERRUPTED_REQUEST_MESSAGE
+        : 'Không kết nối được tới máy chủ. Vui lòng kiểm tra kết nối mạng rồi thử lại.',
+      0,
+      undefined,
+      interrupted,
+    );
   }
 }
 
