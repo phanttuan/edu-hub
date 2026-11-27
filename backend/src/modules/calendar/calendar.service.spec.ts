@@ -427,6 +427,100 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         }),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('CS-21: chặn tạo sự kiện mới trên khóa học CLOSED, nhưng vẫn cho chỉnh sửa sự kiện đã có của khóa đó', async () => {
+      prisma.course.findUnique.mockResolvedValue({
+        id: 1n,
+        ownerId: 10n,
+        name: 'Lập trình Web',
+        courseCode: 'WEB301',
+        status: CourseStatus.CLOSED,
+      });
+
+      await expect(
+        service.createEvent(teacherOwner, {
+          title: 'Sự kiện mới trên khóa đã kết thúc',
+          scope: CalendarEventScope.COURSE,
+          courseId: '1',
+          startAt: '2026-10-28T09:00:00.000Z',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.calendarEvent.findUnique.mockResolvedValue({
+        id: 300n,
+        courseId: 1n,
+        tagCourseId: null,
+        createdBy: 10n,
+        scope: CalendarEventScope.COURSE,
+        itemType: CalendarItemType.EVENT,
+        title: 'Buổi tổng kết',
+        description: null,
+        location: 'A101',
+        isCompleted: false,
+        startAt: new Date('2026-10-28T09:00:00.000Z'),
+        endAt: new Date('2026-10-28T10:30:00.000Z'),
+        sourceType: EventSource.MANUAL,
+        sourceId: null,
+        linkedLessonId: null,
+        linkedAssignmentId: null,
+        linkedQuizId: null,
+        course: { id: 1n, ownerId: 10n, name: 'Lập trình Web', courseCode: 'WEB301', status: CourseStatus.CLOSED },
+      });
+      prisma.calendarEvent.update.mockImplementation(async ({ data }: any) => ({
+        id: 300n,
+        courseId: 1n,
+        tagCourseId: null,
+        createdBy: 10n,
+        scope: CalendarEventScope.COURSE,
+        itemType: CalendarItemType.EVENT,
+        title: data.title ?? 'Buổi tổng kết',
+        description: null,
+        location: 'A101',
+        isCompleted: false,
+        startAt: new Date('2026-10-28T09:00:00.000Z'),
+        endAt: new Date('2026-10-28T10:30:00.000Z'),
+        sourceType: EventSource.MANUAL,
+        sourceId: null,
+        linkedLessonId: null,
+        linkedAssignmentId: null,
+        linkedQuizId: null,
+        course: { id: 1n, ownerId: 10n, name: 'Lập trình Web', courseCode: 'WEB301', status: CourseStatus.CLOSED },
+        tagCourse: null,
+        linkedLesson: null,
+        linkedAssignment: null,
+        linkedQuiz: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }));
+
+      const updated = await service.updateEvent(teacherOwner, 300n, { title: 'Buổi tổng kết (đổi phòng)' });
+      expect(updated.title).toBe('Buổi tổng kết (đổi phòng)');
+
+      // Chuyển lịch cá nhân sang khóa học đã kết thúc cũng tính là tạo mới sự kiện khóa học → bị chặn
+      prisma.calendarEvent.findUnique.mockResolvedValueOnce({
+        id: 301n,
+        courseId: null,
+        tagCourseId: null,
+        createdBy: 10n,
+        scope: CalendarEventScope.PERSONAL,
+        itemType: CalendarItemType.EVENT,
+        title: 'Việc riêng',
+        description: null,
+        location: null,
+        isCompleted: false,
+        startAt: new Date('2026-10-28T09:00:00.000Z'),
+        endAt: new Date('2026-10-28T10:00:00.000Z'),
+        sourceType: EventSource.MANUAL,
+        sourceId: null,
+        linkedLessonId: null,
+        linkedAssignmentId: null,
+        linkedQuizId: null,
+        course: null,
+      });
+      await expect(
+        service.updateEvent(teacherOwner, 301n, { scope: CalendarEventScope.COURSE, courseId: '1' }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('Jira 138: Personal Event / Task Creation & Isolation', () => {

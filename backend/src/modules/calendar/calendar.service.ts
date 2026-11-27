@@ -116,6 +116,7 @@ export class CalendarService {
     courseId: bigint,
     viewer: CalendarViewer,
     db: Prisma.TransactionClient = this.prisma,
+    options: { creating?: boolean } = {},
   ) {
     // Quản trị viên chỉ được xem nội dung khóa học (kể cả sự kiện khóa học)
     if (viewer.role !== UserRole.TEACHER) {
@@ -146,6 +147,12 @@ export class CalendarService {
     if (course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
         'Khóa học đã lưu trữ (chỉ đọc), không thể tạo hoặc chỉnh sửa sự kiện',
+      );
+    }
+
+    if (options.creating && course.status === CourseStatus.CLOSED) {
+      throw new BadRequestException(
+        'Khóa học đã kết thúc, không thể tạo sự kiện mới. Sự kiện đã có vẫn chỉnh sửa hoặc xóa được.',
       );
     }
 
@@ -421,7 +428,7 @@ export class CalendarService {
         );
       }
       courseId = BigInt(dto.courseId);
-      await this.assertTeacherOwnsActiveCourse(courseId, viewer, db);
+      await this.assertTeacherOwnsActiveCourse(courseId, viewer, db, { creating: true });
       // Sự kiện của khóa học luôn có tagCourseId = null và itemType = EVENT
       tagCourseId = null;
       itemType = CalendarItemType.EVENT;
@@ -879,7 +886,11 @@ export class CalendarService {
         );
       }
       nextCourseId = BigInt(targetCourseIdStr);
-      await this.assertTeacherOwnsActiveCourse(nextCourseId, viewer);
+      const isNewCourseTarget =
+        existing.scope !== CalendarEventScope.COURSE || existing.courseId !== nextCourseId;
+      await this.assertTeacherOwnsActiveCourse(nextCourseId, viewer, this.prisma, {
+        creating: isNewCourseTarget,
+      });
       nextTagCourseId = null;
       nextItemType = CalendarItemType.EVENT;
       if (dto.linkedType !== undefined || dto.linkedId !== undefined) {

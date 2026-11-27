@@ -60,15 +60,28 @@ async function main() {
 
   const orphans: CloudinaryImage[] = [];
   for (const img of images) {
-    const used = await prisma.lesson.count({
-      where: { OR: [{ content: { contains: img.public_id } }, { description: { contains: img.public_id } }] },
-    });
-    if (used === 0) {
-      const usedByAnnouncements = await prisma.announcement.count({
-        where: { content: { contains: img.public_id } },
-      });
-      if (usedByAnnouncements === 0) orphans.push(img);
+    // Giữ ảnh còn được dùng ở bất kỳ đâu: bài học, thông báo lớp, mô tả bài tập, hướng dẫn đề,
+    // nhận xét chấm điểm hoặc câu hỏi / đáp án trong ngân hàng (đồng bộ với LearningContentService.cleanupContentImages)
+    const checks: (() => Promise<number>)[] = [
+      () =>
+        prisma.lesson.count({
+          where: { OR: [{ content: { contains: img.public_id } }, { description: { contains: img.public_id } }] },
+        }),
+      () => prisma.announcement.count({ where: { content: { contains: img.public_id } } }),
+      () => prisma.assignment.count({ where: { description: { contains: img.public_id } } }),
+      () => prisma.quiz.count({ where: { instructions: { contains: img.public_id } } }),
+      () => prisma.grade.count({ where: { feedback: { contains: img.public_id } } }),
+      () => prisma.questionBank.count({ where: { content: { contains: img.public_id } } }),
+      () => prisma.questionChoice.count({ where: { content: { contains: img.public_id } } }),
+    ];
+    let inUse = false;
+    for (const countRefs of checks) {
+      if ((await countRefs()) > 0) {
+        inUse = true;
+        break;
+      }
     }
+    if (!inUse) orphans.push(img);
   }
 
   const totalKb = Math.round(orphans.reduce((acc, i) => acc + i.bytes, 0) / 1024);
