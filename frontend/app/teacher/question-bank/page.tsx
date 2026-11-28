@@ -47,11 +47,10 @@ import type {
   QuestionSetDto,
   QuestionTypeKey,
 } from "@/lib/types/quiz";
+import { translate, useI18n, type TranslateFn } from "@/lib/i18n";
 
-/** "ai-pending": câu hỏi AI sinh đang chờ giáo viên duyệt; "hidden": câu đã ẩn (CS-18) */
 type FilterKey = "all" | "unfiled" | "ai-pending" | "hidden" | string;
 
-/** Số câu mỗi trang danh sách (CS-17: phân trang phía máy chủ) */
 const BANK_PAGE_SIZE = 30;
 
 interface ChoiceDraft {
@@ -62,25 +61,24 @@ interface ChoiceDraft {
 function bankErrorMessage(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message.trim() : "";
   if (!raw) return fallback;
-  if (raw.includes("401")) return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
-  if (raw.includes("403")) return "Bạn không có quyền thực hiện thao tác này.";
-  if (raw.includes("404")) return "Không tìm thấy dữ liệu cần thao tác.";
+  if (raw.includes("401")) return translate("questionBank.errSessionExpired");
+  if (raw.includes("403")) return translate("questionBank.errForbidden");
+  if (raw.includes("404")) return translate("questionBank.errNotFound");
   return raw;
 }
 
-function typeLabel(type: QuestionTypeKey) {
-  return type === "MULTIPLE" ? "Nhiều đáp án" : "Một đáp án";
+function typeLabel(type: QuestionTypeKey, t: TranslateFn) {
+  return type === "MULTIPLE" ? t("questionBank.typeMultiple") : t("questionBank.typeSingle");
 }
 
 export default function QuestionBankPage() {
+  const { t } = useI18n();
   const [sets, setSets] = useState<QuestionSetDto[]>([]);
   const [unfiledCount, setUnfiledCount] = useState(0);
   const [questions, setQuestions] = useState<QuestionBankQuestionDto[]>([]);
   const [hiddenCount, setHiddenCount] = useState(0);
-  // CS-17: trang hiện tại gắn với bộ lọc — đổi bộ lọc thì tự về trang 1
   const [pageState, setPageState] = useState<{ sig: string; page: number }>({ sig: "", page: 1 });
   const [listMeta, setListMeta] = useState<{ total: number; totalPages: number }>({ total: 0, totalPages: 1 });
-  // CS-18: câu đang nằm trong đề nháp → máy chủ cảnh báo, giáo viên xác nhận mới ẩn
   const [draftWarning, setDraftWarning] = useState("");
   const [versionsOf, setVersionsOf] = useState<QuestionBankQuestionDto | null>(null);
   const [selectedKey, setSelectedKey] = useState<FilterKey>("all");
@@ -90,35 +88,27 @@ export default function QuestionBankPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
-  const [editor, setEditor] = useState<{
-    question: QuestionBankQuestionDto | null;
-  } | null>(null);
-  const [deleteQuestionTarget, setDeleteQuestionTarget] =
-    useState<QuestionBankQuestionDto | null>(null);
+  const [editor, setEditor] = useState<{ question: QuestionBankQuestionDto | null } | null>(null);
+  const [deleteQuestionTarget, setDeleteQuestionTarget] = useState<QuestionBankQuestionDto | null>(null);
   const [deletingQuestion, setDeletingQuestion] = useState(false);
 
-  const [setModal, setSetModal] = useState<{
-    mode: "create" | "rename";
-    set?: QuestionSetDto;
-  } | null>(null);
+  const [setModal, setSetModal] = useState<{ mode: "create" | "rename"; set?: QuestionSetDto } | null>(null);
   const [setName, setSetName] = useState("");
   const [setSaving, setSetSaving] = useState(false);
   const [setModalError, setSetModalError] = useState("");
-  const [deleteSetTarget, setDeleteSetTarget] = useState<QuestionSetDto | null>(
-    null,
-  );
+  const [deleteSetTarget, setDeleteSetTarget] = useState<QuestionSetDto | null>(null);
   const [deletingSet, setDeletingSet] = useState(false);
 
   const [drafts, setDrafts] = useState<AiQuestionDraftDto[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(true);
   const [generator, setGenerator] = useState<{ courseId?: string; lessonId?: string } | null>(null);
   const [targetSet, setTargetSet] = useState("");
-  /** Mục tiêu học tập của các khóa đang dạy — tải một lần, dùng cho ô "Mục tiêu" trong form câu hỏi */
   const [objectives, setObjectives] = useState<QuestionObjectiveOptionDto[]>([]);
+
   useEffect(() => {
-    // Không có mục tiêu nào (hoặc tải lỗi) thì form chỉ ẩn ô chọn, không chặn việc soạn câu hỏi
     fetchQuestionObjectives().then(setObjectives).catch(() => undefined);
   }, []);
+
   const reviewing = selectedKey === "ai-pending";
   const showingHidden = selectedKey === "hidden";
 
@@ -128,13 +118,9 @@ export default function QuestionBankPage() {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(""), 2800);
   };
-  useEffect(
-    () => () => window.clearTimeout(toastTimer.current),
-    [],
-  );
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   const loadSets = useCallback(async () => {
-    // Chỉ cần tổng số → xin trang 1 câu (không tải toàn bộ câu hỏi chỉ để đếm)
     const [setsData, unfiled, hidden] = await Promise.all([
       fetchQuestionSets(),
       fetchQuestionBankPage(undefined, undefined, { unfiled: true }, 1, 1),
@@ -149,7 +135,7 @@ export default function QuestionBankPage() {
     try {
       setDrafts(await fetchAiQuestionDrafts("PENDING"));
     } catch (err) {
-      setError(bankErrorMessage(err, "Không tải được câu hỏi chờ duyệt."));
+      setError(bankErrorMessage(err, translate("questionBank.errLoadDrafts")));
     } finally {
       setDraftsLoading(false);
     }
@@ -157,7 +143,6 @@ export default function QuestionBankPage() {
 
   useEffect(() => {
     void Promise.resolve().then(loadDrafts);
-    // Mở thẳng hộp thoại sinh câu hỏi từ trang bài học: ?generate=<lessonId>&course=<courseId>
     const params = new URLSearchParams(window.location.search);
     const lessonId = params.get("generate");
     if (lessonId && /^\d+$/.test(lessonId)) {
@@ -169,9 +154,7 @@ export default function QuestionBankPage() {
     }
   }, [loadDrafts]);
 
-  /** Số thứ tự lần tải gần nhất — kết quả của lần tải cũ về muộn không được ghi đè kết quả mới */
   const loadSeq = useRef(0);
-
   const filterSig = `${selectedKey}|${search}|${typeFilter}`;
   const pageNo = pageState.sig === filterSig ? pageState.page : 1;
   const goToPage = (page: number) => setPageState({ sig: filterSig, page });
@@ -195,25 +178,21 @@ export default function QuestionBankPage() {
         pageNo,
         BANK_PAGE_SIZE,
       );
-      // Gõ nhanh "ab" → "abc": nếu kết quả "ab" về sau "abc" thì bỏ qua, không hiện sai dưới ô tìm kiếm
       if (seq !== loadSeq.current) return;
       setQuestions(data.items);
       setListMeta({ total: data.total, totalPages: data.totalPages });
     } catch (err) {
       if (seq !== loadSeq.current) return;
-      setError(
-        bankErrorMessage(err, "Không tải được ngân hàng câu hỏi. Vui lòng thử lại."),
-      );
+      setError(bankErrorMessage(err, translate("questionBank.errLoadBank")));
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
   }, [search, selectedKey, typeFilter, pageNo]);
 
   useEffect(() => {
-    // Đẩy sang microtask để không bị coi là setState đồng bộ ngay trong effect
     void Promise.resolve()
       .then(() => loadSets())
-      .catch((err) => setError(bankErrorMessage(err, "Không tải được bộ câu hỏi.")));
+      .catch((err) => setError(bankErrorMessage(err, translate("questionBank.errLoadSets"))));
   }, [loadSets]);
 
   useEffect(() => {
@@ -222,16 +201,11 @@ export default function QuestionBankPage() {
   }, [loadQuestions]);
 
   const totalCount = useMemo(
-    () =>
-      unfiledCount +
-      sets.reduce((sum, set) => sum + set.questionCount, 0),
+    () => unfiledCount + sets.reduce((sum, set) => sum + set.questionCount, 0),
     [sets, unfiledCount],
   );
 
-  const selectedSet = useMemo(
-    () => sets.find((set) => set.id === selectedKey) ?? null,
-    [sets, selectedKey],
-  );
+  const selectedSet = useMemo(() => sets.find((set) => set.id === selectedKey) ?? null, [sets, selectedKey]);
 
   const defaultSetId =
     selectedKey !== "all" && selectedKey !== "unfiled" && selectedKey !== "ai-pending" && selectedKey !== "hidden"
@@ -258,7 +232,7 @@ export default function QuestionBankPage() {
     if (!setModal) return;
     const name = setName.trim();
     if (!name) {
-      setSetModalError("Tên bộ câu hỏi không được để trống.");
+      setSetModalError(t("questionBank.errEmptySetName"));
       return;
     }
 
@@ -269,15 +243,15 @@ export default function QuestionBankPage() {
         const created = await createQuestionSet(name);
         await loadSets();
         setSelectedKey(created.id);
-        showToast(`Đã tạo bộ “${created.name}”.`);
+        showToast(t("questionBank.createdSetToast", { name: created.name }));
       } else if (setModal.set) {
         const updated = await renameQuestionSet(setModal.set.id, name);
         await loadSets();
-        showToast(`Đã đổi tên bộ thành “${updated.name}”.`);
+        showToast(t("questionBank.renamedSetToast", { name: updated.name }));
       }
       setSetModal(null);
     } catch (err) {
-      setSetModalError(bankErrorMessage(err, "Không lưu được bộ câu hỏi."));
+      setSetModalError(bankErrorMessage(err, t("questionBank.errSaveSet")));
     } finally {
       setSetSaving(false);
     }
@@ -290,12 +264,10 @@ export default function QuestionBankPage() {
       await deleteQuestionSet(deleteSetTarget.id);
       if (selectedKey === deleteSetTarget.id) setSelectedKey("all");
       await refreshAll();
-      showToast(
-        `Đã xóa bộ “${deleteSetTarget.name}”. Câu hỏi bên trong đã chuyển về Chưa phân bộ.`,
-      );
+      showToast(t("questionBank.deletedSetToast", { name: deleteSetTarget.name }));
       setDeleteSetTarget(null);
     } catch (err) {
-      setError(bankErrorMessage(err, "Không xóa được bộ câu hỏi."));
+      setError(bankErrorMessage(err, t("questionBank.errDeleteSet")));
     } finally {
       setDeletingSet(false);
     }
@@ -305,14 +277,13 @@ export default function QuestionBankPage() {
     if (!deleteQuestionTarget) return;
     setDeletingQuestion(true);
     try {
-      // Lần đầu không ép: máy chủ báo 409 nếu câu đang nằm trong đề nháp → hiện cảnh báo, bấm lần nữa mới ẩn
       await deleteQuestionBankQuestion(deleteQuestionTarget.id, Boolean(draftWarning));
       await refreshAll();
-      showToast("Đã ẩn câu hỏi. Bạn có thể khôi phục trong mục Đã ẩn.");
+      showToast(t("questionBank.hiddenQuestionToast"));
       setDeleteQuestionTarget(null);
       setDraftWarning("");
     } catch (err) {
-      const message = bankErrorMessage(err, "Không ẩn được câu hỏi.");
+      const message = bankErrorMessage(err, t("questionBank.errHideQuestion"));
       if (!draftWarning && message.includes("đề nháp")) setDraftWarning(message);
       else setError(message);
     } finally {
@@ -324,9 +295,9 @@ export default function QuestionBankPage() {
     try {
       await restoreQuestionBankQuestion(question.id);
       await refreshAll();
-      showToast("Đã khôi phục câu hỏi vào ngân hàng.");
+      showToast(t("questionBank.restoredQuestionToast"));
     } catch (err) {
-      setError(bankErrorMessage(err, "Không khôi phục được câu hỏi."));
+      setError(bankErrorMessage(err, t("questionBank.errRestoreQuestion")));
     }
   };
 
@@ -340,18 +311,14 @@ export default function QuestionBankPage() {
     <TeacherShell
       activeId="question-bank"
       activeHref="/teacher/question-bank"
-      searchPlaceholder="Tìm câu hỏi trong ngân hàng..."
+      searchPlaceholder={t("questionBank.searchTopbarPlaceholder")}
       searchValue={search}
       onSearchChange={setSearch}
     >
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-extrabold tracking-tight text-slate-900">
-            Ngân hàng câu hỏi
-          </h1>
-          <p className="mt-1 text-[14px] text-slate-500">
-            Tạo, phân loại và tái sử dụng câu hỏi cho đề kiểm tra trong mọi khóa học.
-          </p>
+          <h1 className="text-[26px] font-extrabold tracking-tight text-slate-900">{t("questionBank.heading")}</h1>
+          <p className="mt-1 text-[14px] text-slate-500">{t("questionBank.subheading")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -359,14 +326,14 @@ export default function QuestionBankPage() {
             onClick={() => setGenerator({})}
             className="flex items-center gap-2 rounded-lg bg-brand text-white hover:bg-brand-hover px-4 py-2.5 text-[14px] font-semibold shadow-xs transition"
           >
-            <Sparkles className="h-4 w-4" /> Sinh bằng AI
+            <Sparkles className="h-4 w-4" /> {t("questionBank.aiGenerateBtn")}
           </button>
           <button
             type="button"
             onClick={() => setEditor({ question: null })}
             className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover"
           >
-            <Plus className="h-4 w-4" /> Tạo câu hỏi
+            <Plus className="h-4 w-4" /> {t("questionBank.createQuestionBtn")}
           </button>
         </div>
       </div>
@@ -378,7 +345,7 @@ export default function QuestionBankPage() {
           <button
             type="button"
             onClick={() => setError("")}
-            aria-label="Đóng thông báo"
+            aria-label={t("questionBank.closeAlertAria")}
             className="rounded p-0.5 text-red-500 hover:bg-red-100"
           >
             <X className="h-4 w-4" />
@@ -387,14 +354,13 @@ export default function QuestionBankPage() {
       )}
 
       <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-        {/* ================= BỘ CÂU HỎI ================= */}
         <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:sticky lg:top-[88px] lg:max-h-[calc(100vh-104px)] lg:overflow-y-auto">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-bold text-slate-900">Bộ câu hỏi</h2>
+            <h2 className="text-[15px] font-bold text-slate-900">{t("questionBank.setsHeading")}</h2>
             <button
               type="button"
               onClick={openCreateSet}
-              title="Tạo bộ câu hỏi"
+              title={t("questionBank.createSetTitle")}
               className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-brand"
             >
               <Plus className="h-4 w-4" />
@@ -405,7 +371,7 @@ export default function QuestionBankPage() {
             <FilterButton
               active={selectedKey === "all"}
               icon={<Layers className="h-4 w-4" />}
-              label="Tất cả"
+              label={t("questionBank.filterAll")}
               count={totalCount}
               onClick={() => setSelectedKey("all")}
             />
@@ -413,9 +379,7 @@ export default function QuestionBankPage() {
               <div
                 key={set.id}
                 className={`group flex items-center rounded-lg transition ${
-                  selectedKey === set.id
-                    ? "bg-blue-50 text-brand"
-                    : "text-slate-600 hover:bg-slate-50"
+                  selectedKey === set.id ? "bg-blue-50 text-brand" : "text-slate-600 hover:bg-slate-50"
                 }`}
               >
                 <button
@@ -429,9 +393,7 @@ export default function QuestionBankPage() {
                   </span>
                   <span
                     className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                      selectedKey === set.id
-                        ? "bg-white/80 text-brand"
-                        : "bg-slate-100 text-slate-500"
+                      selectedKey === set.id ? "bg-white/80 text-brand" : "bg-slate-100 text-slate-500"
                     }`}
                   >
                     {set.questionCount}
@@ -441,7 +403,7 @@ export default function QuestionBankPage() {
                   <button
                     type="button"
                     onClick={() => openRenameSet(set)}
-                    title="Đổi tên bộ"
+                    title={t("questionBank.renameSetTitle")}
                     className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-white hover:text-slate-700"
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -449,7 +411,7 @@ export default function QuestionBankPage() {
                   <button
                     type="button"
                     onClick={() => setDeleteSetTarget(set)}
-                    title="Xóa bộ"
+                    title={t("questionBank.deleteSetTitle")}
                     className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-red-50 hover:text-red-600"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -460,14 +422,14 @@ export default function QuestionBankPage() {
             <FilterButton
               active={selectedKey === "unfiled"}
               icon={<FileQuestion className="h-4 w-4" />}
-              label="Chưa phân bộ"
+              label={t("questionBank.filterUnfiled")}
               count={unfiledCount}
               onClick={() => setSelectedKey("unfiled")}
             />
             <FilterButton
               active={showingHidden}
               icon={<EyeOff className="h-4 w-4" />}
-              label="Đã ẩn"
+              label={t("questionBank.filterHidden")}
               count={hiddenCount}
               onClick={() => setSelectedKey("hidden")}
             />
@@ -475,68 +437,64 @@ export default function QuestionBankPage() {
             <FilterButton
               active={reviewing}
               icon={<Sparkles className="h-4 w-4" />}
-              label="Chờ duyệt"
+              label={t("questionBank.filterAiPending")}
               count={drafts.length}
               onClick={() => setSelectedKey("ai-pending")}
             />
           </div>
 
           <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-[12px] leading-relaxed text-slate-500">
-            Xóa bộ chỉ bỏ phân loại, không xóa câu hỏi. Câu hỏi đã dùng trong đề kiểm tra
-            đã xuất bản luôn giữ nguyên nội dung tại thời điểm thêm vào đề.
+            {t("questionBank.sidebarNote")}
           </p>
         </aside>
 
-        {/* ================= DANH SÁCH CÂU HỎI ================= */}
         <section className="min-w-0 rounded-2xl border border-slate-200 bg-white shadow-xs">
           <div className="border-b border-slate-100 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-[16px] font-bold text-slate-900">
                   {reviewing
-                    ? "Câu hỏi chờ duyệt"
+                    ? t("questionBank.titleAiPending")
                     : selectedKey === "all"
-                    ? "Tất cả câu hỏi"
-                    : showingHidden
-                    ? "Câu hỏi đã ẩn"
-                    : selectedKey === "unfiled"
-                      ? "Câu hỏi chưa phân bộ"
-                      : selectedSet?.name || "Câu hỏi"}
+                      ? t("questionBank.titleAll")
+                      : showingHidden
+                        ? t("questionBank.titleHidden")
+                        : selectedKey === "unfiled"
+                          ? t("questionBank.titleUnfiled")
+                          : selectedSet?.name || t("questionBank.titleFallback")}
                 </h2>
                 <p className="mt-0.5 text-[12.5px] text-slate-500">
                   {reviewing
-                    ? `${drafts.length} câu do AI soạn`
+                    ? t("questionBank.subAiCount", { count: drafts.length })
                     : showingHidden
-                      ? `${listMeta.total} câu đã ẩn — khôi phục để dùng lại cho đề mới`
-                      : `${listMeta.total} câu hỏi đang hoạt động`}
+                      ? t("questionBank.subHiddenCount", { count: listMeta.total })
+                      : t("questionBank.subActiveCount", { count: listMeta.total })}
                 </p>
               </div>
               {reviewing && drafts.length > 0 && (
                 <TargetSetPicker sets={sets} value={targetSet} onChange={setTargetSet} />
               )}
               {!reviewing && (
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Tìm nội dung câu hỏi..."
-                    className="h-9 w-full min-w-[220px] rounded-lg border border-slate-300 pl-9 pr-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      placeholder={t("questionBank.searchContentPlaceholder")}
+                      className="h-9 w-full min-w-[220px] rounded-lg border border-slate-300 pl-9 pr-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
+                    />
+                  </div>
+                  <select
+                    value={typeFilter}
+                    onChange={(event) => setTypeFilter(event.target.value as "ALL" | QuestionTypeKey)}
+                    className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-brand"
+                  >
+                    <option value="ALL">{t("questionBank.filterAllTypes")}</option>
+                    <option value="SINGLE">{t("questionBank.typeSingle")}</option>
+                    <option value="MULTIPLE">{t("questionBank.typeMultiple")}</option>
+                  </select>
                 </div>
-                <select
-                  value={typeFilter}
-                  onChange={(event) =>
-                    setTypeFilter(event.target.value as "ALL" | QuestionTypeKey)
-                  }
-                  className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-brand"
-                >
-                  <option value="ALL">Mọi loại</option>
-                  <option value="SINGLE">Một đáp án</option>
-                  <option value="MULTIPLE">Nhiều đáp án</option>
-                </select>
-              </div>
               )}
             </div>
           </div>
@@ -557,25 +515,23 @@ export default function QuestionBankPage() {
             ) : loading ? (
               <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-14 text-[13.5px] text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-brand" />
-                Đang tải câu hỏi...
+                {t("questionBank.loadingQuestions")}
               </div>
             ) : questions.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-5 py-14 text-center">
                 <FileQuestion className="mx-auto h-9 w-9 text-slate-400" />
                 <p className="mt-3 text-[14px] font-semibold text-slate-700">
-                  {showingHidden ? "Không có câu hỏi nào đã ẩn" : "Chưa có câu hỏi nào"}
+                  {showingHidden ? t("questionBank.emptyHiddenTitle") : t("questionBank.emptyActiveTitle")}
                 </p>
                 <p className="mt-1 text-[13px] text-slate-500">
-                  {search.trim() || typeFilter !== "ALL"
-                    ? "Không tìm thấy câu hỏi phù hợp với bộ lọc hiện tại."
-                    : "Tạo câu hỏi đầu tiên để bắt đầu xây dựng ngân hàng."}
+                  {search.trim() || typeFilter !== "ALL" ? t("questionBank.emptyFilteredSub") : t("questionBank.emptyInitialSub")}
                 </p>
                 <button
                   type="button"
                   onClick={() => setEditor({ question: null })}
                   className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover"
                 >
-                  <Plus className="h-4 w-4" /> Tạo câu hỏi
+                  <Plus className="h-4 w-4" /> {t("questionBank.createQuestionBtn")}
                 </button>
               </div>
             ) : (
@@ -590,31 +546,29 @@ export default function QuestionBankPage() {
                         <QuestionContent content={question.content} className="text-[14px] font-semibold leading-relaxed text-slate-900" />
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
                           <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11.5px] font-semibold text-brand">
-                            {typeLabel(question.questionType)}
+                            {typeLabel(question.questionType, t)}
                           </span>
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600">
-                            {question.defaultScore} điểm
+                            {t("questionBank.pointsBadge", { score: question.defaultScore })}
                           </span>
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600">
                             v{question.version}
                           </span>
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600">
-                            {question.choices.length} lựa chọn
+                            {t("questionBank.choicesBadge", { count: question.choices.length })}
                           </span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${
-                              question.usageCount > 0
-                                ? "bg-green-50 text-green-700"
-                                : "bg-amber-50 text-amber-700"
+                              question.usageCount > 0 ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"
                             }`}
                           >
                             {question.usageCount > 0
-                              ? `${question.usageCount} đề kiểm tra đang dùng`
-                              : "Chưa dùng trong đề kiểm tra"}
+                              ? t("questionBank.usedInQuizzesBadge", { count: question.usageCount })
+                              : t("questionBank.unusedBadge")}
                           </span>
                           {question.sourceLesson && (
                             <span
-                              title={`Sinh từ bài học “${question.sourceLesson.title}”`}
+                              title={t("questionBank.sourceLessonTitle", { title: question.sourceLesson.title })}
                               className="inline-flex max-w-[260px] items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600"
                             >
                               <Sparkles className="h-3 w-3 shrink-0 text-slate-500" />
@@ -623,7 +577,7 @@ export default function QuestionBankPage() {
                           )}
                           {question.objective && (
                             <span
-                              title={`Mục tiêu: ${question.objective.content}`}
+                              title={t("questionBank.objectiveTitle", { content: question.objective.content })}
                               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ring-1 ring-inset ${BLOOM_META[question.objective.bloomLevel].badge}`}
                             >
                               <Target className="h-3 w-3 shrink-0" />
@@ -642,7 +596,7 @@ export default function QuestionBankPage() {
                           <button
                             type="button"
                             onClick={() => setVersionsOf(question)}
-                            title="Lịch sử phiên bản"
+                            title={t("questionBank.versionHistoryTitle")}
                             className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-brand"
                           >
                             <History className="h-4 w-4" />
@@ -652,17 +606,17 @@ export default function QuestionBankPage() {
                           <button
                             type="button"
                             onClick={() => void restoreQuestion(question)}
-                            title="Khôi phục câu hỏi"
+                            title={t("questionBank.restoreQuestionTitle")}
                             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[12.5px] font-semibold text-brand hover:bg-blue-50"
                           >
-                            <RotateCcw className="h-4 w-4" /> Khôi phục
+                            <RotateCcw className="h-4 w-4" /> {t("questionBank.restoreBtn")}
                           </button>
                         ) : (
                           <>
                             <button
                               type="button"
                               onClick={() => setEditor({ question })}
-                              title="Sửa câu hỏi"
+                              title={t("questionBank.editQuestionTitle")}
                               className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-brand"
                             >
                               <Pencil className="h-4 w-4" />
@@ -673,7 +627,7 @@ export default function QuestionBankPage() {
                                 setDraftWarning("");
                                 setDeleteQuestionTarget(question);
                               }}
-                              title="Ẩn câu hỏi"
+                              title={t("questionBank.hideQuestionTitle")}
                               className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -686,7 +640,6 @@ export default function QuestionBankPage() {
                 ))}
               </ul>
             )}
-            {/* CS-17: phân trang phía máy chủ */}
             {!reviewing && !loading && listMeta.totalPages > 1 && (
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[13px]">
                 <button
@@ -695,10 +648,10 @@ export default function QuestionBankPage() {
                   onClick={() => goToPage(pageNo - 1)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                 >
-                  <ChevronLeft className="h-4 w-4" /> Trước
+                  <ChevronLeft className="h-4 w-4" /> {t("questionBank.prevBtn")}
                 </button>
                 <span className="px-2 text-slate-500">
-                  Trang {pageNo}/{listMeta.totalPages} · {listMeta.total} câu
+                  {t("questionBank.pageSummary", { page: pageNo, pages: listMeta.totalPages, total: listMeta.total })}
                 </span>
                 <button
                   type="button"
@@ -706,7 +659,7 @@ export default function QuestionBankPage() {
                   onClick={() => goToPage(pageNo + 1)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                 >
-                  Sau <ChevronRight className="h-4 w-4" />
+                  {t("questionBank.nextBtn")} <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             )}
@@ -724,15 +677,14 @@ export default function QuestionBankPage() {
             setSelectedKey("ai-pending");
             setDraftsLoading(true);
             void loadDrafts();
-            // Nói rõ khi nhận ít hơn số đã yêu cầu: AI bận, hoặc bài không đủ ý để hỏi thêm câu khác nhau
             showToast(
               created >= requested
-                ? `Đã soạn ${created} câu hỏi chờ duyệt.`
+                ? t("questionBank.aiGeneratedFullToast", { created })
                 : rateLimited
-                  ? `Bạn đã dùng hết lượt AI trong phút này nên mới soạn được ${created}/${requested} câu. Hãy thử sinh thêm sau ít phút.`
+                  ? t("questionBank.aiGeneratedRateLimitedToast", { created, requested })
                   : partial
-                  ? `AI đang bận nên mới soạn được ${created}/${requested} câu. Bạn có thể sinh thêm sau.`
-                  : `Đã soạn ${created}/${requested} câu — nội dung bài chưa đủ để có thêm câu khác nhau.`,
+                    ? t("questionBank.aiGeneratedPartialToast", { created, requested })
+                    : t("questionBank.aiGeneratedShortLessonToast", { created, requested }),
             );
           }}
         />
@@ -753,7 +705,7 @@ export default function QuestionBankPage() {
       <Modal
         open={!!setModal}
         onClose={() => !setSaving && setSetModal(null)}
-        title={setModal?.mode === "create" ? "Tạo bộ câu hỏi" : "Đổi tên bộ câu hỏi"}
+        title={setModal?.mode === "create" ? t("questionBank.createSetTitle") : t("questionBank.renameSetModalTitle")}
         widthClass="max-w-[440px]"
       >
         <form
@@ -764,15 +716,13 @@ export default function QuestionBankPage() {
           className="space-y-4"
         >
           <label className="block">
-            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-              Tên bộ câu hỏi
-            </span>
+            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">{t("questionBank.setNameLabel")}</span>
             <input
               autoFocus
               value={setName}
               onChange={(event) => setSetName(event.target.value)}
               maxLength={255}
-              placeholder="VD: Chương 1 – Giới thiệu"
+              placeholder={t("questionBank.setNamePlaceholder")}
               className="h-10 w-full rounded-lg border border-slate-300 px-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
             />
           </label>
@@ -788,7 +738,7 @@ export default function QuestionBankPage() {
               onClick={() => setSetModal(null)}
               className="rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
             >
-              Hủy
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
@@ -796,7 +746,7 @@ export default function QuestionBankPage() {
               className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
             >
               {setSaving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {setModal?.mode === "create" ? "Tạo bộ" : "Lưu tên"}
+              {setModal?.mode === "create" ? t("questionBank.createSetBtn") : t("questionBank.saveNameBtn")}
             </button>
           </div>
         </form>
@@ -805,14 +755,12 @@ export default function QuestionBankPage() {
       <Modal
         open={!!deleteSetTarget}
         onClose={() => !deletingSet && setDeleteSetTarget(null)}
-        title="Xóa bộ câu hỏi?"
+        title={t("questionBank.deleteSetConfirmTitle")}
         widthClass="max-w-[440px]"
       >
         <div className="space-y-4">
           <p className="text-[13.5px] leading-relaxed text-slate-600">
-            Bộ <b className="text-slate-900">{deleteSetTarget?.name}</b> sẽ bị xóa.
-            Các câu hỏi bên trong không bị xóa mà chuyển về{" "}
-            <b className="text-slate-900">Chưa phân bộ</b>.
+            {t("questionBank.deleteSetConfirmBody", { name: deleteSetTarget?.name ?? "" })}
           </p>
           <div className="flex justify-end gap-2">
             <button
@@ -821,7 +769,7 @@ export default function QuestionBankPage() {
               onClick={() => setDeleteSetTarget(null)}
               className="rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
             >
-              Hủy
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -830,7 +778,7 @@ export default function QuestionBankPage() {
               className="flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-red-700 disabled:opacity-60"
             >
               {deletingSet && <Loader2 className="h-4 w-4 animate-spin" />}
-              Xóa bộ
+              {t("questionBank.deleteSetBtn")}
             </button>
           </div>
         </div>
@@ -843,15 +791,11 @@ export default function QuestionBankPage() {
           setDeleteQuestionTarget(null);
           setDraftWarning("");
         }}
-        title="Ẩn câu hỏi?"
+        title={t("questionBank.hideQuestionConfirmTitle")}
         widthClass="max-w-[480px]"
       >
         <div className="space-y-4">
-          <p className="text-[13.5px] leading-relaxed text-slate-600">
-            Câu hỏi sẽ bị ẩn khỏi ngân hàng và không thể chọn cho đề kiểm tra mới. Đề kiểm tra đã
-            dùng câu hỏi này vẫn giữ nguyên nội dung đã thêm vào đề. Bạn có thể khôi phục trong mục{" "}
-            <b>Đã ẩn</b>.
-          </p>
+          <p className="text-[13.5px] leading-relaxed text-slate-600">{t("questionBank.hideQuestionConfirmBody")}</p>
           {draftWarning && (
             <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -868,7 +812,7 @@ export default function QuestionBankPage() {
               onClick={() => setDeleteQuestionTarget(null)}
               className="rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
             >
-              Hủy
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -877,7 +821,7 @@ export default function QuestionBankPage() {
               className="flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-red-700 disabled:opacity-60"
             >
               {deletingQuestion && <Loader2 className="h-4 w-4 animate-spin" />}
-              {draftWarning ? "Vẫn ẩn câu hỏi" : "Ẩn câu hỏi"}
+              {draftWarning ? t("questionBank.hideAnywayBtn") : t("questionBank.hideQuestionBtn")}
             </button>
           </div>
         </div>
@@ -890,21 +834,21 @@ export default function QuestionBankPage() {
   );
 }
 
-/** Lịch sử phiên bản của một câu hỏi (CS-18) — mỗi lần sửa câu đã dùng trong đề đã công bố sinh một phiên bản */
 function VersionsModal({ question, onClose }: { question: QuestionBankQuestionDto; onClose: () => void }) {
+  const { t, intlLocale } = useI18n();
   const [versions, setVersions] = useState<QuestionBankQuestionDto[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     fetchQuestionVersions(question.id)
       .then((rows) => active && setVersions(rows))
-      .catch((err) => active && setError(bankErrorMessage(err, "Không tải được lịch sử phiên bản.")));
+      .catch((err) => active && setError(bankErrorMessage(err, translate("questionBank.errLoadVersions"))));
     return () => {
       active = false;
     };
   }, [question.id]);
   return (
-    <Modal open onClose={onClose} title="Lịch sử phiên bản" widthClass="max-w-[640px]">
+    <Modal open onClose={onClose} title={t("questionBank.versionHistoryTitle")} widthClass="max-w-[640px]">
       {error ? (
         <p className="text-[13.5px] text-red-600">{error}</p>
       ) : !versions ? (
@@ -918,10 +862,12 @@ function VersionsModal({ question, onClose }: { question: QuestionBankQuestionDt
               <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">v{v.version}</span>
                 <span className={`rounded-full px-2 py-0.5 ${v.status === "ACTIVE" ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-500"}`}>
-                  {v.status === "ACTIVE" ? "Đang dùng" : "Đã thay / đã ẩn"}
+                  {v.status === "ACTIVE" ? t("questionBank.statusActive") : t("questionBank.statusReplacedHidden")}
                 </span>
-                <span className="text-slate-500">{new Date(v.createdAt).toLocaleString("vi-VN")}</span>
-                {v.usageCount > 0 && <span className="text-slate-500">· {v.usageCount} đề kiểm tra dùng bản này</span>}
+                <span className="text-slate-500">{new Date(v.createdAt).toLocaleString(intlLocale)}</span>
+                {v.usageCount > 0 && (
+                  <span className="text-slate-500">{t("questionBank.versionUsageSuffix", { count: v.usageCount })}</span>
+                )}
               </div>
               <QuestionContent content={v.content} className="text-[13.5px] font-semibold text-slate-900" />
               <ul className="mt-1.5 space-y-0.5 text-[13px]">
@@ -965,9 +911,7 @@ function FilterButton({
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${badgeClass}`}>
-        {count}
-      </span>
+      <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${badgeClass}`}>{count}</span>
     </button>
   );
 }
@@ -987,18 +931,13 @@ function QuestionFormModal({
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }) {
+  const { t, locale } = useI18n();
   const [markdown, setMarkdown] = useState(() => QUESTION_MARKDOWN_HEADER.test(question?.content ?? ""));
   const [content, setContent] = useState(() => (question?.content ?? "").replace(QUESTION_MARKDOWN_HEADER, ""));
   const markdownPrefix = markdown ? QUESTION_MARKDOWN_PREFIX : "";
-  const [questionType, setQuestionType] = useState<QuestionTypeKey>(
-    question?.questionType ?? "SINGLE",
-  );
-  const [defaultScore, setDefaultScore] = useState(
-    question?.defaultScore ?? "1",
-  );
-  const [setId, setSetId] = useState(
-    question ? (question.setId ?? "") : (defaultSetId ?? ""),
-  );
+  const [questionType, setQuestionType] = useState<QuestionTypeKey>(question?.questionType ?? "SINGLE");
+  const [defaultScore, setDefaultScore] = useState(question?.defaultScore ?? "1");
+  const [setId, setSetId] = useState(question ? (question.setId ?? "") : (defaultSetId ?? ""));
   const [choices, setChoices] = useState<ChoiceDraft[]>(
     question
       ? question.choices.map((choice) => ({
@@ -1012,8 +951,9 @@ function QuestionFormModal({
   );
   const [explanation, setExplanation] = useState(question?.explanation ?? "");
   const [objectiveId, setObjectiveId] = useState(question?.objective?.id ?? "");
-  /** Nhóm theo "khóa học · chủ đề"; mục tiêu đang gắn luôn có trong danh sách kể cả khi khóa đã lưu trữ */
+
   const objectiveGroups = useMemo(() => {
+    void locale;
     const groups = new Map<string, { label: string; items: { id: string; label: string }[] }>();
     for (const o of objectives) {
       const group = groups.get(o.moduleId) ?? { label: `${o.courseCode} · ${o.moduleTitle}`, items: [] };
@@ -1021,7 +961,8 @@ function QuestionFormModal({
       groups.set(o.moduleId, group);
     }
     return [...groups.values()];
-  }, [objectives]);
+  }, [objectives, locale]);
+
   const attached = question?.objective && !objectives.some((o) => o.id === question.objective!.id) ? question.objective : null;
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -1048,9 +989,7 @@ function QuestionFormModal({
         if (questionType === "SINGLE") {
           return { ...choice, isCorrect: choiceIndex === index };
         }
-        return choiceIndex === index
-          ? { ...choice, isCorrect: !choice.isCorrect }
-          : choice;
+        return choiceIndex === index ? { ...choice, isCorrect: !choice.isCorrect } : choice;
       }),
     );
   };
@@ -1058,11 +997,11 @@ function QuestionFormModal({
   const submit = async () => {
     const trimmedContent = content.trim();
     if (!trimmedContent) {
-      setFormError("Nội dung câu hỏi không được để trống.");
+      setFormError(t("questionBank.errEmptyQuestion"));
       return;
     }
     if (choices.length < 2) {
-      setFormError("Câu hỏi phải có ít nhất 2 lựa chọn.");
+      setFormError(t("questionBank.errMinChoices"));
       return;
     }
     const normalizedChoices = choices.map((choice) => ({
@@ -1070,41 +1009,39 @@ function QuestionFormModal({
       isCorrect: choice.isCorrect,
     }));
     if (normalizedChoices.some((choice) => !choice.content)) {
-      setFormError("Nội dung lựa chọn không được để trống.");
+      setFormError(t("questionBank.errEmptyChoice"));
       return;
     }
-    const correctCount = normalizedChoices.filter(
-      (choice) => choice.isCorrect,
-    ).length;
+    const correctCount = normalizedChoices.filter((choice) => choice.isCorrect).length;
     if (correctCount === 0) {
-      setFormError("Câu hỏi phải có ít nhất một lựa chọn đúng.");
+      setFormError(t("questionBank.errNoCorrect"));
       return;
     }
     if (questionType === "SINGLE" && correctCount !== 1) {
-      setFormError("Câu hỏi một đáp án chỉ được có đúng một lựa chọn đúng.");
+      setFormError(t("questionBank.errSingleExactOne"));
       return;
     }
     if (questionType === "MULTIPLE" && correctCount < 2) {
-      setFormError("Câu hỏi nhiều đáp án phải có ít nhất hai lựa chọn đúng.");
+      setFormError(t("questionBank.errMultiMinTwo"));
       return;
     }
     if (questionType === "MULTIPLE" && correctCount === normalizedChoices.length) {
-      setFormError("Câu hỏi nhiều đáp án phải có ít nhất một lựa chọn sai.");
+      setFormError(t("questionBank.errMultiNeedWrong"));
       return;
     }
     const seenChoices = new Map<string, number>();
     for (const [index, choice] of normalizedChoices.entries()) {
-      const key = choice.content.replace(/\s+/g, " ").toLocaleLowerCase("vi");
+      const key = choice.content.replace(/\s+/g, " ").toLocaleLowerCase(locale);
       const first = seenChoices.get(key);
       if (first !== undefined) {
-        setFormError(`Lựa chọn ${index + 1} trùng nội dung với lựa chọn ${first + 1}.`);
+        setFormError(t("questionBank.errDuplicateChoice", { second: index + 1, first: first + 1 }));
         return;
       }
       seenChoices.set(key, index);
     }
     const score = Number(defaultScore);
     if (!Number.isFinite(score) || score < 0.01) {
-      setFormError("Điểm mặc định phải từ 0,01 trở lên.");
+      setFormError(t("questionBank.errMinDefaultScore"));
       return;
     }
 
@@ -1123,8 +1060,8 @@ function QuestionFormModal({
         });
         await onSaved(
           updated.version > question.version
-            ? `Đã tạo phiên bản v${updated.version}; đề đã xuất bản vẫn giữ phiên bản trước, đề nháp dùng bản mới.`
-            : "Đã cập nhật câu hỏi.",
+            ? t("questionBank.savedNewVersionToast", { version: updated.version })
+            : t("questionBank.updatedQuestionToast"),
         );
       } else {
         await createQuestionBankQuestion({
@@ -1136,10 +1073,10 @@ function QuestionFormModal({
           ...(objectiveId ? { objectiveId } : {}),
           choices: normalizedChoices,
         });
-        await onSaved("Đã thêm câu hỏi vào ngân hàng.");
+        await onSaved(t("questionBank.addedQuestionToast"));
       }
     } catch (err) {
-      setFormError(bankErrorMessage(err, "Không lưu được câu hỏi."));
+      setFormError(bankErrorMessage(err, t("questionBank.errSaveQuestion")));
     } finally {
       setSaving(false);
     }
@@ -1149,7 +1086,7 @@ function QuestionFormModal({
     <Modal
       open
       onClose={() => !saving && onClose()}
-      title={question ? "Sửa câu hỏi" : "Tạo câu hỏi mới"}
+      title={question ? t("questionBank.editQuestionTitle") : t("questionBank.createQuestionModalTitle")}
       widthClass="max-w-[760px]"
     >
       <form
@@ -1161,15 +1098,13 @@ function QuestionFormModal({
       >
         {isUsed && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
-            Câu hỏi đang được <b>{question?.usageCount} đề kiểm tra</b> sử dụng. Nếu bạn sửa
-            nội dung, loại câu hỏi hoặc đáp án, hệ thống sẽ tạo phiên bản mới trong
-            cùng bộ câu hỏi hiện tại; đề đã xuất bản giữ bản cũ, đề nháp chuyển sang bản mới.
+            {t("questionBank.usedQuestionBanner", { count: question?.usageCount ?? 0 })}
           </div>
         )}
 
         <label className="block">
           <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-            Nội dung câu hỏi <span className="text-red-500">*</span>
+            {t("questionBank.questionContentLabel")} <span className="text-red-500">*</span>
           </span>
           <textarea
             autoFocus
@@ -1178,23 +1113,23 @@ function QuestionFormModal({
             rows={3}
             maxLength={5000 - markdownPrefix.length}
             aria-describedby={markdown ? "question-format-help" : undefined}
-            placeholder="Nhập nội dung câu hỏi..."
+            placeholder={t("questionBank.questionContentPlaceholder")}
             className="w-full resize-y rounded-lg border border-slate-300 px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
           />
         </label>
 
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={markdown} onChange={(event) => setMarkdown(event.target.checked)} className="accent-brand" />
-          Soạn bằng Markdown
+          {t("questionBank.markdownLabel")}
         </label>
         {markdown && (
           <>
             <p id="question-format-help" className="text-xs text-slate-600">
-              Dùng <code>![Mô tả](https://…)</code> cho ảnh, <code>$…$</code> cho công thức và ba dấu backtick cho khối mã.
+              {t("questionBank.markdownHelp")}
             </p>
             {content.trim() && (
               <div className="rounded-lg border border-slate-200 p-3 text-sm">
-                <p className="mb-2 font-semibold text-slate-700">Xem trước</p>
+                <p className="mb-2 font-semibold text-slate-700">{t("questionBank.previewHeading")}</p>
                 <QuestionContent content={markdownPrefix + content} />
               </div>
             )}
@@ -1203,24 +1138,18 @@ function QuestionFormModal({
 
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">
-            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-              Loại câu hỏi
-            </span>
+            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">{t("questionBank.questionTypeLabel")}</span>
             <select
               value={questionType}
-              onChange={(event) =>
-                changeType(event.target.value as QuestionTypeKey)
-              }
+              onChange={(event) => changeType(event.target.value as QuestionTypeKey)}
               className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-brand"
             >
-              <option value="SINGLE">Một đáp án</option>
-              <option value="MULTIPLE">Nhiều đáp án</option>
+              <option value="SINGLE">{t("questionBank.typeSingle")}</option>
+              <option value="MULTIPLE">{t("questionBank.typeMultiple")}</option>
             </select>
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-              Điểm mặc định
-            </span>
+            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">{t("questionBank.defaultScoreLabel")}</span>
             <input
               type="number"
               min="0.01"
@@ -1231,15 +1160,13 @@ function QuestionFormModal({
             />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-              Bộ câu hỏi
-            </span>
+            <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">{t("questionBank.questionSetLabel")}</span>
             <select
               value={setId}
               onChange={(event) => setSetId(event.target.value)}
               className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-brand"
             >
-              <option value="">Chưa phân bộ</option>
+              <option value="">{t("questionBank.filterUnfiled")}</option>
               {sets.map((set) => (
                 <option key={set.id} value={set.id}>
                   {set.name}
@@ -1253,25 +1180,18 @@ function QuestionFormModal({
           <div className="mb-2 flex items-center justify-between gap-3">
             <div>
               <p className="text-[13px] font-semibold text-slate-700">
-                Lựa chọn trả lời <span className="text-red-500">*</span>
+                {t("questionBank.choicesHeading")} <span className="text-red-500">*</span>
               </p>
               <p className="mt-0.5 text-[12px] text-slate-500">
-                {questionType === "SINGLE"
-                  ? "Chọn đúng một đáp án."
-                  : "Chọn ít nhất hai đáp án đúng."}
+                {questionType === "SINGLE" ? t("questionBank.singleChoiceHint") : t("questionBank.multiChoiceHint")}
               </p>
             </div>
             <button
               type="button"
-              onClick={() =>
-                setChoices((prev) => [
-                  ...prev,
-                  { content: "", isCorrect: false },
-                ])
-              }
+              onClick={() => setChoices((prev) => [...prev, { content: "", isCorrect: false }])}
               className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50"
             >
-              <Plus className="h-3.5 w-3.5" /> Thêm lựa chọn
+              <Plus className="h-3.5 w-3.5" /> {t("questionBank.addChoiceBtn")}
             </button>
           </div>
 
@@ -1286,7 +1206,7 @@ function QuestionFormModal({
                   name="correct-choice"
                   checked={choice.isCorrect}
                   onChange={() => toggleCorrect(index)}
-                  title="Đánh dấu đáp án đúng"
+                  title={t("questionBank.markCorrectTitle")}
                   className="h-4 w-4 shrink-0 accent-brand"
                 />
                 <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-[11.5px] font-bold text-slate-500">
@@ -1297,29 +1217,23 @@ function QuestionFormModal({
                   onChange={(event) =>
                     setChoices((prev) =>
                       prev.map((item, choiceIndex) =>
-                        choiceIndex === index
-                          ? { ...item, content: event.target.value }
-                          : item,
+                        choiceIndex === index ? { ...item, content: event.target.value } : item,
                       ),
                     )
                   }
-                  placeholder={`Nội dung lựa chọn ${String.fromCharCode(65 + index)}`}
+                  placeholder={t("questionBank.choicePlaceholder", { letter: String.fromCharCode(65 + index) })}
                   className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                 />
                 {choice.isCorrect && (
                   <span className="hidden shrink-0 items-center gap-1 text-[11.5px] font-semibold text-green-700 sm:flex">
-                    <Check className="h-3.5 w-3.5" /> Đúng
+                    <Check className="h-3.5 w-3.5" /> {t("questionBank.correctBadge")}
                   </span>
                 )}
                 <button
                   type="button"
                   disabled={choices.length <= 2}
-                  onClick={() =>
-                    setChoices((prev) =>
-                      prev.filter((_, choiceIndex) => choiceIndex !== index),
-                    )
-                  }
-                  title="Xóa lựa chọn"
+                  onClick={() => setChoices((prev) => prev.filter((_, choiceIndex) => choiceIndex !== index))}
+                  title={t("questionBank.removeChoiceTitle")}
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
                 >
                   <X className="h-4 w-4" />
@@ -1331,14 +1245,14 @@ function QuestionFormModal({
 
         <label className="block">
           <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-            Giải thích đáp án <span className="font-normal text-slate-400">(không bắt buộc)</span>
+            {t("questionBank.explanationLabel")} <span className="font-normal text-slate-400">{t("questionBank.optionalParen")}</span>
           </span>
           <textarea
             value={explanation}
             onChange={(event) => setExplanation(event.target.value)}
             rows={2}
             maxLength={1500}
-            placeholder="Vì sao đáp án này đúng? Học viên đọc được khi xem lại bài sau khi đáp án được công bố."
+            placeholder={t("questionBank.explanationPlaceholder")}
             className="w-full resize-y rounded-lg border border-slate-300 px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
           />
         </label>
@@ -1346,14 +1260,14 @@ function QuestionFormModal({
         {(objectiveGroups.length > 0 || attached) && (
           <label className="block">
             <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-              Mục tiêu học tập <span className="font-normal text-slate-400">(không bắt buộc)</span>
+              {t("questionBank.objectiveLabel")} <span className="font-normal text-slate-400">{t("questionBank.optionalParen")}</span>
             </span>
             <select
               value={objectiveId}
               onChange={(event) => setObjectiveId(event.target.value)}
               className="h-10 w-full truncate rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-brand"
             >
-              <option value="">Chưa gắn mục tiêu</option>
+              <option value="">{t("questionBank.noObjectiveOption")}</option>
               {attached && (
                 <option value={attached.id}>
                   {BLOOM_META[attached.bloomLevel].label} · {attached.content}
@@ -1385,7 +1299,7 @@ function QuestionFormModal({
             onClick={onClose}
             className="rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
           >
-            Hủy
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
@@ -1393,7 +1307,7 @@ function QuestionFormModal({
             className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {question ? "Lưu thay đổi" : "Tạo câu hỏi"}
+            {question ? t("questionBank.saveChangesBtn") : t("questionBank.createQuestionBtn")}
           </button>
         </div>
       </form>

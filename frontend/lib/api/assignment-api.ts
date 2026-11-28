@@ -1,4 +1,5 @@
 import { apiFetch, API_CACHE_TTL } from './http-client';
+import { translate } from '../i18n';
 import type {
   AssignmentDto,
   AssignmentOverrideDto,
@@ -32,7 +33,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
  */
 export function formatAssignmentApiError(
   err: unknown,
-  fallback = 'Không thể thực hiện thao tác với bài tập. Vui lòng thử lại.',
+  fallback = translate('apiErrors.assignmentActionFailed'),
 ): string {
   // Máy chủ luôn trả kèm lời giải thích tiếng Việt cụ thể (vd. "Chỉ có thể xuất bản bài tập đang ở trạng thái nháp")
   // và http-client đã Việt hóa lỗi mạng / lỗi không có nội dung → dùng thẳng, không dò chuỗi mã lỗi trong thông báo

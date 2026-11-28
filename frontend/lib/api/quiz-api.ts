@@ -1,4 +1,5 @@
 import { apiFetch, API_CACHE_TTL, ApiError } from './http-client';
+import { translate } from '../i18n';
 import type {
   AddQuizQuestionPayload,
   AiDraftStatus,
@@ -53,7 +54,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 /** Thông báo lỗi tiếng Việt thân thiện cho các mã 400/403/404/409 của API đề kiểm tra. */
 export function formatQuizApiError(
   err: unknown,
-  fallback = 'Không thể thực hiện thao tác với đề kiểm tra. Vui lòng thử lại.',
+  fallback = translate('apiErrors.quizActionFailed'),
 ): string {
   // Máy chủ luôn trả kèm lời giải thích tiếng Việt cụ thể và http-client đã Việt hóa lỗi mạng / lỗi không có
   // nội dung → dùng thẳng, không dò chuỗi mã lỗi trong thông báo (cách cũ `includes('403')` đổi sai mọi

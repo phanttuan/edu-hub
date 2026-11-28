@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchRaw } from './http-client';
+import { translate } from '../i18n';
 import type {
   GradebookExportFormat,
   GradebookMatrixResponse,
@@ -118,7 +119,7 @@ export async function downloadCourseGradebook(
     skipAuthRedirect: true,
   });
   if (!res.ok) {
-    let message = 'Không thể xuất sổ điểm';
+    let message = translate('apiErrors.exportGradebookFailed');
     try {
       const body = (await res.json()) as { message?: string };
       if (body?.message) message = body.message;

@@ -7,6 +7,7 @@ import NavigationProgress from "./components/common/NavigationProgress";
 import SessionSync from "./components/common/SessionSync";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { I18nProvider } from "@/lib/i18n";
+import vi from "@/lib/i18n/vi.json";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-sans",
@@ -23,8 +24,8 @@ const dancingScript = Dancing_Script({
 });
 
 export const metadata: Metadata = {
-  title: "EduHub | Nền tảng dạy và học trực tuyến",
-  description: "Tổ chức khóa học, học liệu, bài tập, kiểm tra và theo dõi kết quả học tập trên một nền tảng thống nhất.",
+  title: vi.meta.title,
+  description: vi.meta.description,
 };
 
 export default function RootLayout({

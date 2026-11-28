@@ -1,4 +1,5 @@
 import { apiFetch, API_CACHE_TTL, ApiError, invalidateApiCache, refreshSession } from './http-client';
+import { translate } from '../i18n';
 import type {
   CourseContentDto,
   CourseProgressSummaryDto,
@@ -205,7 +206,7 @@ export async function saveLessonFileContent(
         }
         resolve({ status: xhr.status, body });
       };
-      xhr.onerror = () => reject(new ApiError('Mất kết nối khi tải tệp lên. Vui lòng thử lại.', 0));
+      xhr.onerror = () => reject(new ApiError(translate('apiErrors.uploadDisconnected'), 0));
       xhr.send(form);
     });
 
@@ -219,8 +220,8 @@ export async function saveLessonFileContent(
       typeof message === 'string' && message.trim()
         ? message
         : result.status === 413
-          ? 'Tệp vượt quá dung lượng cho phép.'
-          : 'Không tải được tệp lên. Vui lòng thử lại.',
+          ? translate('apiErrors.uploadTooLarge')
+          : translate('apiErrors.uploadFailed'),
       result.status,
     );
   }

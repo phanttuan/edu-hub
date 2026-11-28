@@ -237,10 +237,6 @@ export class ApiError extends Error {
   }
 }
 
-/** CS-71: câu hiển thị khi yêu cầu (nhất là lời gọi AI dài) bị cắt ngang giữa chừng */
-export const INTERRUPTED_REQUEST_MESSAGE =
-  'Yêu cầu bị gián đoạn (máy chủ vừa khởi động lại hoặc mất kết nối). Vui lòng thử lại.';
-
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
 
 /** Yêu cầu đã gửi đi ít nhất chừng này rồi mới đứt → coi là bị cắt ngang, không phải "không kết nối được" */

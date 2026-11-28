@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { useI18n } from "@/lib/i18n";
 
 const START_EVENT = "app:navigation-start";
 /** An toàn: không bao giờ treo thanh tiến trình quá lâu (vd. điều hướng bị hủy) */
@@ -21,12 +22,13 @@ type Phase = "idle" | "loading" | "done";
 /** Gắn một lần ở layout gốc (tồn tại xuyên suốt các lần chuyển trang) */
 export default function NavigationProgress() {
   const pathname = usePathname();
+  const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>("idle");
   const [startPath, setStartPath] = useState<string | null>(null);
   const timers = useRef<number[]>([]);
 
   const clearTimers = () => {
-    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current.forEach((id) => window.clearTimeout(id));
     timers.current = [];
   };
 
@@ -51,15 +53,15 @@ export default function NavigationProgress() {
   }
   useEffect(() => {
     if (phase !== "done") return;
-    const t = window.setTimeout(() => setPhase("idle"), 350);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setPhase("idle"), 350);
+    return () => window.clearTimeout(timer);
   }, [phase]);
 
   if (phase === "idle") return null;
   return (
     <div
       role="progressbar"
-      aria-label="Đang mở trang"
+      aria-label={t("common.openingPage")}
       aria-busy={phase === "loading"}
       className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-[3px]"
     >

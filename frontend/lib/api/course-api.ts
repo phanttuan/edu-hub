@@ -1,4 +1,5 @@
 import { apiFetch } from './http-client';
+import { translate } from '../i18n';
 import type {
   CourseDto,
   CreateCoursePayload,
@@ -164,7 +165,7 @@ export async function joinCourse(courseCode: string): Promise<JoinCourseResult> 
     skipAuthRedirect: true,
   });
   return {
-    message: res.message || 'Tham gia khóa học thành công',
+    message: res.message || translate('apiErrors.joinCourseSuccess'),
     course: res.data,
   };
 }

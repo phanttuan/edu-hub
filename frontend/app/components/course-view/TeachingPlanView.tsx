@@ -54,6 +54,7 @@ import type {
   StagedPlanFile,
 } from "@/lib/types/teaching-plan";
 import type { LessonTypeKey } from "@/lib/types/learning-content";
+import { translate, useI18n, type TranslateFn } from "@/lib/i18n";
 
 const control =
   "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50";
@@ -61,21 +62,22 @@ const button =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-brand focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-40";
 const primary =
   "inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40";
-const kinds = { LESSON: "Học liệu", ASSIGNMENT: "Bài tập", QUIZ: "Kiểm tra" };
-const lessonTypes: Record<LessonTypeKey, string> = Object.fromEntries(
-  Object.entries(LESSON_TYPE_META).map(([key, value]) => [key, value.label]),
-) as Record<LessonTypeKey, string>;
-const required = (
-  <span className="ml-1 text-red-600" title="Bắt buộc">
-    *
-  </span>
-);
+
+const LESSON_TYPE_KEYS: LessonTypeKey[] = ["PAGE", "FILE", "FOLDER", "URL", "LABEL"];
+
+function getKinds(t: TranslateFn) {
+  return {
+    LESSON: t("teachingPlan.kindLesson"),
+    ASSIGNMENT: t("teachingPlan.kindAssignment"),
+    QUIZ: t("teachingPlan.kindQuiz"),
+  };
+}
+
 const message = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : "Không thể thực hiện. Vui lòng thử lại.";
+  error instanceof Error ? error.message : translate("teachingPlan.actionFailed");
 
 export function TeachingPlanLink({ courseId }: { courseId: string }) {
+  const { t } = useI18n();
   const [context, setContext] = useState<TeachingPlanResponse | null>(null);
   useEffect(() => {
     let active = true;
@@ -88,20 +90,24 @@ export function TeachingPlanLink({ courseId }: { courseId: string }) {
       active = false;
     };
   }, [courseId]);
-  if (context && !context.plan && context.course.status !== "ACTIVE")
-    return null;
+  if (context && !context.plan && context.course.status !== "ACTIVE") return null;
   return (
-    <Link
-      className={`${button} mt-3`}
-      href={`/teacher/content/courses/${courseId}/teaching-plan`}
-    >
+    <Link className={`${button} mt-3`} href={`/teacher/content/courses/${courseId}/teaching-plan`}>
       <Route className="h-4 w-4" />
-      {context?.plan ? "Xem kế hoạch gốc" : "Đề xuất cấu trúc khóa học"}
+      {context?.plan ? t("teachingPlan.viewOriginalBtn") : t("teachingPlan.proposeStructureBtn")}
     </Link>
   );
 }
 
 export default function TeachingPlanView({ courseId }: { courseId: string }) {
+  const { t, locale } = useI18n();
+  const kinds = getKinds(t);
+  const required = (
+    <span className="ml-1 text-red-600" title={t("teachingPlan.requiredTitle")}>
+      *
+    </span>
+  );
+
   const { course, reload } = useCourseContent(courseId);
   const router = useRouter();
   const confirm = useConfirm();
@@ -116,10 +122,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     moduleCount: 4,
   });
   const [modules, setModules] = useState<TeachingPlanModule[]>([]);
-  /** Ngày bắt đầu tuần 1 do giáo viên chọn (khóa học đã có ngày bắt đầu thì dùng ngày đó) */
   const [provenance, setProvenance] = useState<TeachingPlanProvenance>();
   const [busy, setBusy] = useState(false);
-  /** Đang chờ AI gợi ý (khác với đang áp dụng / tải tệp) — để hiện trạng thái chờ ngay tại nút AI */
   const [aiWaiting, setAiWaiting] = useState(false);
   const [aiSlow, setAiSlow] = useState(false);
   useEffect(() => {
@@ -148,6 +152,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
   const drag = useRef<{ module: number; item?: number } | null>(null);
   const alive = useRef(true);
   const back = `/teacher/content/courses/${courseId}`;
+
   useEffect(() => {
     let active = true;
     alive.current = true;
@@ -169,15 +174,14 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       alive.current = false;
     };
   }, [courseId]);
+
   const leave = useCallback(
     async () =>
       !dirty ||
       (await confirm({
-        title: "Rời bản đề xuất chưa lưu?",
-        message: uncertain
-          ? "Kết quả áp dụng chưa xác định. Hãy mở lại kế hoạch để kiểm tra."
-          : "Các chỉnh sửa chưa áp dụng sẽ mất.",
-        confirmText: "Rời trang",
+        title: translate("teachingPlan.leaveTitle"),
+        message: uncertain ? translate("teachingPlan.leaveUncertainMsg") : translate("teachingPlan.leaveDirtyMsg"),
+        confirmText: translate("teachingPlan.leaveConfirm"),
         tone: "warning",
       })),
     [dirty, uncertain, confirm],
@@ -210,9 +214,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       event.returnValue = "";
     };
     const click = (event: MouseEvent) => {
-      const anchor = (event.target as Element).closest?.(
-        "a[href]",
-      ) as HTMLAnchorElement | null;
+      const anchor = (event.target as Element).closest?.("a[href]") as HTMLAnchorElement | null;
       if (
         !anchor ||
         anchor.target === "_blank" ||
@@ -235,6 +237,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       document.removeEventListener("click", click, true);
     };
   }, [dirty, leave, router]);
+
   const plan = context?.plan;
   const locked = busy || uncertain || context?.course.status !== "ACTIVE";
   const displayModules = plan?.snapshot.modules ?? modules;
@@ -245,8 +248,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       ASSIGNMENT: 0,
       QUIZ: 0,
     });
+  void locale;
   const validation = modules.length ? planPreviewError(input, modules) : "";
-  /** Các mục còn thiếu thông tin — hiện ngay trên từng dòng và liệt kê cạnh nút Áp dụng */
   const itemIssues = plan
     ? []
     : modules.flatMap((m, mi) =>
@@ -255,12 +258,12 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
           return issue ? [{ key: item.clientKey, title: item.title.trim(), module: mi + 1, issue }] : [];
         }),
       );
+
   function edit(next: TeachingPlanModule[]) {
     setModules(orderPlanModules(next));
     setDirty(true);
     setPending(null);
   }
-  // CS-73: đặt lịch hàng loạt cho bài tập / đề kiểm tra thay vì nhập từng mục
   const [schedule, setSchedule] = useState({
     startDate: "",
     daysPerModule: 7,
@@ -272,9 +275,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     edit(
       modules.map((m) => ({
         ...m,
-        items: m.items.map((i) =>
-          i.clientKey === key ? { ...i, ...patch } : i,
-        ),
+        items: m.items.map((i) => (i.clientKey === key ? { ...i, ...patch } : i)),
       })),
     );
   }
@@ -283,12 +284,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     setDirty(true);
     setPending(null);
   }
-  function move(
-    from: number,
-    item: number | undefined,
-    to: number,
-    index?: number,
-  ) {
+  function move(from: number, item: number | undefined, to: number, index?: number) {
     if (locked) return;
     const next = structuredClone(modules);
     if (item === undefined) {
@@ -301,6 +297,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     }
     edit(next);
   }
+
   async function propose(ai: boolean, refresh = false) {
     if (inFlight.current || locked) return;
     if (
@@ -312,24 +309,18 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       input.moduleCount < 1 ||
       input.moduleCount > 30
     ) {
-      setError(
-        "Nhập tên khóa học, mục tiêu học tập, nội dung chính, đề cương và số chủ đề từ 1 đến 30.",
-      );
+      setError(t("teachingPlan.errMissingInput"));
       return;
     }
     if (ai && input.syllabus.replace(/\s/gu, "").length < 40) {
-      setError(
-        "Đề cương gửi AI cần ít nhất 40 ký tự không tính khoảng trắng. Hãy nêu mục tiêu và nội dung cần học.",
-      );
+      setError(t("teachingPlan.errSyllabusShort"));
       return;
     }
     if (
       modules.length &&
       !(await confirm({
-        title: "Thay bản xem trước?",
-        message: refresh
-          ? "AI sẽ tạo gợi ý mới. Bản đang chỉnh sửa và các tệp đã tải sẽ được thay."
-          : "Bản đang chỉnh sửa sẽ được thay và các tệp đã tải cho bản cũ sẽ bị gỡ.",
+        title: t("teachingPlan.replacePreviewTitle"),
+        message: refresh ? t("teachingPlan.replaceAiMsg") : t("teachingPlan.replaceManualMsg"),
         tone: "warning",
       }))
     )
@@ -339,9 +330,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     setBusy(true);
     setError("");
     try {
-      const result = ai
-        ? await suggestTeachingPlan(courseId, input, refresh)
-        : null;
+      const result = ai ? await suggestTeachingPlan(courseId, input, refresh) : null;
       if (!alive.current) return;
       if (result) {
         setInput(result.input);
@@ -350,7 +339,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       } else {
         setModules(
           Array.from({ length: input.moduleCount }, (_, i) => ({
-            title: `Chủ đề ${i + 1}`,
+            title: t("teachingPlan.defaultModuleTitle", { index: i + 1 }),
             items: [newPlanItem()],
           })),
         );
@@ -360,18 +349,15 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       setPending(null);
       const previousFiles = Object.values(files).flat();
       setFiles({});
-      // The new preview is already accepted; abandoned uploads also expire server-side.
-      await Promise.allSettled(
-        previousFiles.map((file) => deletePlanFile(courseId, file.token)),
-      );
+      await Promise.allSettled(previousFiles.map((file) => deletePlanFile(courseId, file.token)));
     } catch (err) {
-      if (alive.current)
-        setError(`${message(err)} Bạn vẫn có thể bấm “Tự lên khung” để lập thủ công.`);
+      if (alive.current) setError(`${message(err)}${t("teachingPlan.errManualFallbackSuffix")}`);
     } finally {
       inFlight.current = false;
       if (alive.current) setBusy(false);
     }
   }
+
   async function reconcile() {
     const latest = await fetchTeachingPlan(courseId);
     if (!alive.current) return false;
@@ -386,21 +372,24 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     }
     return false;
   }
+
   async function apply() {
     if (inFlight.current) return;
     if (!pending && (locked || validation)) {
-      setError(validation || "Khóa học không hoạt động.");
+      setError(validation || t("teachingPlan.errCourseInactive"));
       return;
     }
-    const published = modules
-      .flatMap((m) => m.items)
-      .filter((i) => i.status === "PUBLISHED").length;
+    const published = modules.flatMap((m) => m.items).filter((i) => i.status === "PUBLISHED").length;
     if (
       !pending &&
       !(await confirm({
-        title: "Tạo nội dung vào khóa học?",
-        message: `Thêm ${modules.length} chủ đề và ${Object.values(counts).reduce((a, b) => a + b, 0)} mục vào cuối khóa học. ${published} mục được xuất bản ngay và báo cho học viên, phần còn lại là bản nháp. Chỉ áp dụng được một lần.`,
-        confirmText: "Áp dụng",
+        title: t("teachingPlan.applyConfirmTitle"),
+        message: t("teachingPlan.applyConfirmMsg", {
+          modules: modules.length,
+          items: Object.values(counts).reduce((a, b) => a + b, 0),
+          published,
+        }),
+        confirmText: t("teachingPlan.applyConfirmBtn"),
         tone: "primary",
       }))
     )
@@ -419,9 +408,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     try {
       const result = await applyTeachingPlan(courseId, payload);
       if (alive.current) {
-        setContext((previous) =>
-          previous ? { ...previous, plan: result.plan } : previous,
-        );
+        setContext((previous) => (previous ? { ...previous, plan: result.plan } : previous));
         setPending(null);
         setDirty(false);
         setUncertain(false);
@@ -434,9 +421,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
         try {
           await reconcile();
         } catch {
-          setError(
-            `${message(err)} Chưa xác định kết quả. Hãy kiểm tra lại hoặc gửi lại cùng yêu cầu.`,
-          );
+          setError(`${message(err)}${t("teachingPlan.errUncertainSuffix")}`);
         }
       }
     } finally {
@@ -444,6 +429,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       if (alive.current) setBusy(false);
     }
   }
+
   async function unlock() {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -452,7 +438,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       if (!(await reconcile())) {
         setUncertain(false);
         setPending(null);
-        setError("Chưa có kế hoạch được lưu. Có thể chỉnh sửa và áp dụng lại.");
+        setError(t("teachingPlan.noSavedPlanNotice"));
       }
     } catch (err) {
       setError(message(err));
@@ -461,26 +447,22 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       setBusy(false);
     }
   }
-  async function upload(key: string, selected: File[]) {
+
+  async function upload(key: string, selectedFiles: File[]) {
     if (inFlight.current || locked) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      const result = await stagePlanFiles(courseId, key, selected);
+      const result = await stagePlanFiles(courseId, key, selectedFiles);
       if (alive.current) {
         setFiles((previous) => ({
           ...previous,
           [key]: [...(previous[key] ?? []), ...result],
         }));
-        const current = modules
-          .flatMap((m) => m.items)
-          .find((i) => i.clientKey === key);
+        const current = modules.flatMap((m) => m.items).find((i) => i.clientKey === key);
         updateItem(key, {
-          fileTokens: [
-            ...(current?.fileTokens ?? []),
-            ...result.map((f) => f.token),
-          ],
+          fileTokens: [...(current?.fileTokens ?? []), ...result.map((f) => f.token)],
         });
       }
     } catch (err) {
@@ -490,9 +472,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
       if (alive.current) setBusy(false);
     }
   }
-  const selected = modules
-    .flatMap((m) => m.items)
-    .find((i) => i.clientKey === editing);
+
+  const selected = modules.flatMap((m) => m.items).find((i) => i.clientKey === editing);
   const onEditorUploadStateChange = useCallback((uploading: boolean) => {
     inFlight.current = uploading;
     setBusy(uploading);
@@ -510,66 +491,61 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
         <CourseHero
           eyebrow={{
             icon: Route,
-            primary: course?.name ?? context?.course.name ?? "Khóa học",
+            primary: course?.name ?? context?.course.name ?? t("teachingPlan.fallbackCourse"),
             primaryHref: back,
-            secondary: "Cấu trúc khóa học",
+            secondary: t("teachingPlan.eyebrowStructure"),
           }}
-          title={
-            plan ? "Kế hoạch gốc của khóa học" : "Đề xuất cấu trúc khóa học"
-          }
-          brandTag="Kế hoạch"
+          title={plan ? t("teachingPlan.titleApplied") : t("teachingPlan.titlePropose")}
+          brandTag={t("teachingPlan.brandPlan")}
           stats={[
             {
               dot: "sky",
-              label: `${plan?.moduleCount ?? (Number.isFinite(input.moduleCount) ? input.moduleCount : "—")} chủ đề`,
+              label: t("teachingPlan.statModules", {
+                count: plan?.moduleCount ?? (Number.isFinite(input.moduleCount) ? input.moduleCount : "—"),
+              }),
             },
             {
               dot: plan ? "emerald" : "amber",
               label: plan
-                ? "Đã áp dụng"
+                ? t("teachingPlan.statApplied")
                 : modules.length
-                  ? "Bản xem trước"
-                  : "Chưa có bản xem trước",
+                  ? t("teachingPlan.statPreview")
+                  : t("teachingPlan.statNoPreview"),
             },
           ]}
           actions={
             <HeroButton href={back}>
               <ArrowLeft className="h-4 w-4" />
-              Về trang khóa học
+              {t("teachingPlan.backToCourse")}
             </HeroButton>
           }
         />
         <p className="text-sm text-slate-500">
-          {plan
-            ? "Xem lại kế hoạch đã áp dụng và mở từng mục để xem nội dung hiện tại."
-            : "Dán đề cương để AI gợi ý khung khóa học, hoặc tự lên khung. Mọi thứ đều chỉnh được trước khi áp dụng."}
+          {plan ? t("teachingPlan.leadApplied") : t("teachingPlan.leadPropose")}
         </p>
         {error && (!modules.length || !!plan) && (
-          <p
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
-          >
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             {error}
           </p>
         )}
         {!context && !error && (
           <p role="status" className="text-sm text-slate-500">
-            Đang tải…
+            {t("teachingPlan.loading")}
           </p>
         )}
         {!context && error && (
           <button className={button} onClick={() => window.location.reload()}>
-            Tải lại
+            {t("teachingPlan.reloadBtn")}
           </button>
         )}
         {busy && !aiWaiting && !modules.length && (
           <p role="status" className="text-sm text-brand">
-            Đang xử lý, vui lòng chờ…
+            {t("teachingPlan.processing")}
           </p>
         )}
         {context && !plan && context.course.status !== "ACTIVE" && (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-            Khóa học đã đóng hoặc lưu trữ nên không thể tạo cấu trúc mới.
+            {t("teachingPlan.inactiveCourseNotice")}
           </p>
         )}
         {context && !plan && context.course.status === "ACTIVE" && (
@@ -577,13 +553,14 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
             disabled={locked}
             className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:grid-cols-2"
           >
-            <legend className="sr-only">Thông tin khóa học</legend>
+            <legend className="sr-only">{t("teachingPlan.courseInfoHeading")}</legend>
             <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:col-span-2">
               <ClipboardList className="h-5 w-5 text-brand" />
-              <h2 className="font-bold">Thông tin khóa học</h2>
+              <h2 className="font-bold">{t("teachingPlan.courseInfoHeading")}</h2>
             </div>
             <label className="text-sm font-medium">
-              Tên khóa học{required}
+              {t("teachingPlan.subjectNameField")}
+              {required}
               <input
                 className={control}
                 required
@@ -593,7 +570,8 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               />
             </label>
             <label className="text-sm font-medium">
-              Số chủ đề{required}
+              {t("teachingPlan.moduleCountField")}
+              {required}
               <input
                 className={control}
                 required
@@ -601,21 +579,18 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 inputMode="numeric"
                 pattern="[0-9]*"
                 readOnly={modules.length > 0}
-                title={modules.length > 0 ? "Thêm hoặc xóa chủ đề ngay trong bản xem trước" : undefined}
-                value={
-                  Number.isFinite(input.moduleCount) ? input.moduleCount : ""
-                }
+                title={modules.length > 0 ? t("teachingPlan.moduleCountReadonlyTitle") : undefined}
+                value={Number.isFinite(input.moduleCount) ? input.moduleCount : ""}
                 onChange={(e) =>
                   /^\d*$/.test(e.target.value) &&
                   changeInput({
-                    moduleCount:
-                      e.target.value === "" ? NaN : Number(e.target.value),
+                    moduleCount: e.target.value === "" ? NaN : Number(e.target.value),
                   })
                 }
               />
             </label>
             <label className="text-sm font-medium">
-              Đối tượng
+              {t("teachingPlan.audienceField")}
               <input
                 className={control}
                 maxLength={500}
@@ -624,7 +599,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               />
             </label>
             <label className="text-sm font-medium">
-              Mô tả
+              {t("teachingPlan.descriptionField")}
               <textarea
                 className={control}
                 maxLength={2000}
@@ -633,67 +608,69 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               />
             </label>
             <label className="text-sm font-medium">
-              Mục tiêu học tập{required}
+              {t("teachingPlan.objectivesField")}
+              {required}
               <textarea
                 className={control}
                 required
                 rows={4}
                 maxLength={2000}
-                placeholder="Học xong, học viên làm được gì? Ví dụ: giải thích TCP/IP, cấu hình mạng LAN và phân tích lỗi kết nối."
+                placeholder={t("teachingPlan.objectivesPlaceholder")}
                 value={input.learningObjectives}
-                onChange={(e) =>
-                  changeInput({ learningObjectives: e.target.value })
-                }
+                onChange={(e) => changeInput({ learningObjectives: e.target.value })}
               />
               <span className="mt-1 block text-xs text-slate-500">
-                {input.learningObjectives.length}/2.000 ký tự
+                {t("teachingPlan.charLimit2000", { count: input.learningObjectives.length })}
               </span>
             </label>
             <label className="text-sm font-medium">
-              Nội dung chính{required}
+              {t("teachingPlan.mainTopicsField")}
+              {required}
               <textarea
                 className={control}
                 required
                 rows={4}
                 maxLength={2000}
-                placeholder={
-                  "Tổng quan mạng máy tính\nTCP/IP\nĐịnh tuyến\nBảo mật mạng"
-                }
+                placeholder={t("teachingPlan.mainTopicsPlaceholder")}
                 value={input.mainTopics}
                 onChange={(e) => changeInput({ mainTopics: e.target.value })}
               />
               <span className="mt-1 block text-xs text-slate-500">
-                {input.mainTopics.length}/2.000 ký tự · Mỗi nội dung một dòng.
+                {t("teachingPlan.mainTopicsHint", { count: input.mainTopics.length })}
               </span>
             </label>
             <label className="text-sm font-medium sm:col-span-2">
-              Đề cương{required}
+              {t("teachingPlan.syllabusField")}
+              {required}
               <textarea
                 className={control}
                 required
                 rows={7}
                 maxLength={12000}
-                placeholder="Dán đề cương khóa học, gồm nội dung từng phần, bài thực hành và cách đánh giá nếu có."
+                placeholder={t("teachingPlan.syllabusPlaceholder")}
                 value={input.syllabus}
                 onChange={(e) => changeInput({ syllabus: e.target.value })}
               />
               <span className="mt-1 block text-xs text-slate-500">
-                {input.syllabus.length}/12.000 ký tự · Không đưa thông tin cá
-                nhân vào đề cương.
+                {t("teachingPlan.syllabusHint", { count: input.syllabus.length })}
               </span>
             </label>
             <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-5 sm:col-span-2">
               <button className={primary} disabled={busy} onClick={() => void suggestWithAi(modules.length > 0)}>
                 {aiWaiting && busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                {aiWaiting && busy ? "Đang gợi ý…" : modules.length > 0 ? "Gợi ý lại bằng AI" : "Gợi ý bằng AI"}
+                {aiWaiting && busy
+                  ? t("teachingPlan.aiSuggestingBtn")
+                  : modules.length > 0
+                    ? t("teachingPlan.aiResuggestBtn")
+                    : t("teachingPlan.aiSuggestBtn")}
               </button>
               <button className={button} disabled={busy} onClick={() => void propose(false)}>
                 <Plus className="h-4 w-4" />
-                Tự lên khung
+                {t("teachingPlan.manualFrameBtn")}
               </button>
               {aiWaiting && busy && (
                 <p role="status" className="basis-full text-sm text-slate-600">
-                  {aiSlow ? "Hơi lâu hơn thường lệ, vui lòng chờ thêm chút…" : "AI đang đọc đề cương và lập khung khóa học…"}
+                  {aiSlow ? t("teachingPlan.aiSlowHint") : t("teachingPlan.aiWorkingHint")}
                 </p>
               )}
             </div>
@@ -701,58 +678,32 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
         )}
         {uncertain && (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-4 text-sm">
-            <p>
-              Chưa xác nhận được kết quả áp dụng. Bạn có thể kiểm tra lại hoặc
-              thử gửi lại yêu cầu.
-            </p>
-            <button
-              className={button}
-              disabled={busy}
-              onClick={() => void apply()}
-            >
-              Thử áp dụng lại
+            <p>{t("teachingPlan.uncertainBanner")}</p>
+            <button className={button} disabled={busy} onClick={() => void apply()}>
+              {t("teachingPlan.retryApplyBtn")}
             </button>
-            <button
-              className={button}
-              disabled={busy}
-              onClick={() => void unlock()}
-            >
-              Kiểm tra kết quả
+            <button className={button} disabled={busy} onClick={() => void unlock()}>
+              {t("teachingPlan.checkResultBtn")}
             </button>
           </div>
         )}
         {!!displayModules.length && (
           <>
             <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="font-bold">Tổng quan kế hoạch</h2>
+              <h2 className="font-bold">{t("teachingPlan.overviewHeading")}</h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatTile
-                  label="Chủ đề"
-                  value={displayModules.length}
-                  tone="slate"
-                />
-                <StatTile label="Học liệu" value={counts.LESSON} tone="sky" />
-                <StatTile
-                  label="Bài tập"
-                  value={counts.ASSIGNMENT}
-                  tone="amber"
-                />
-                <StatTile label="Đề kiểm tra" value={counts.QUIZ} tone="violet" />
+                <StatTile label={t("teachingPlan.tileModules")} value={displayModules.length} tone="slate" />
+                <StatTile label={t("teachingPlan.tileLessons")} value={counts.LESSON} tone="sky" />
+                <StatTile label={t("teachingPlan.tileAssignments")} value={counts.ASSIGNMENT} tone="amber" />
+                <StatTile label={t("teachingPlan.tileQuizzes")} value={counts.QUIZ} tone="violet" />
               </div>
-              {!plan && (
-                <p className="text-sm text-slate-500">
-                  Bài tập và đề kiểm tra cần thời gian mở và hạn — đặt từng mục hoặc dùng “Đặt lịch hàng loạt” bên dưới.
-                  Đề kiểm tra chưa có câu hỏi được lưu ở dạng nháp. Học liệu để <strong>Nháp</strong> có thể chưa có
-                  nội dung, liên kết hay tệp: hệ thống tạo bản nháp để bạn điền sau, chỉ học liệu công bố ngay mới phải
-                  đầy đủ.
-                </p>
-              )}
+              {!plan && <p className="text-sm text-slate-500">{t("teachingPlan.overviewHint")}</p>}
               {!plan && activityCount > 0 && (
                 <fieldset className="rounded-xl border border-slate-200 bg-slate-50/70 p-4" disabled={locked}>
-                  <legend className="px-1 text-sm font-bold text-slate-800">Đặt lịch hàng loạt</legend>
+                  <legend className="px-1 text-sm font-bold text-slate-800">{t("teachingPlan.bulkScheduleLegend")}</legend>
                   <div className="grid gap-3 sm:grid-cols-4">
                     <label className="text-sm font-medium">
-                      Chủ đề đầu tiên mở ngày
+                      {t("teachingPlan.firstModuleDate")}
                       <input
                         className={control}
                         type="date"
@@ -761,7 +712,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                       />
                     </label>
                     <label className="text-sm font-medium">
-                      Mỗi chủ đề cách nhau (ngày)
+                      {t("teachingPlan.daysPerModuleField")}
                       <input
                         className={control}
                         type="number"
@@ -772,7 +723,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                       />
                     </label>
                     <label className="text-sm font-medium">
-                      Hạn sau khi mở (ngày)
+                      {t("teachingPlan.dueAfterDaysField")}
                       <input
                         className={control}
                         type="number"
@@ -788,7 +739,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         checked={schedule.overwrite}
                         onChange={(e) => setSchedule((s) => ({ ...s, overwrite: e.target.checked }))}
                       />
-                      Ghi đè lịch đã đặt
+                      {t("teachingPlan.overwriteSchedule")}
                     </label>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -798,20 +749,13 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                       disabled={!/^\d{4}-\d{2}-\d{2}$/.test(schedule.startDate)}
                       onClick={() => edit(schedulePlanActivities(modules, schedule))}
                     >
-                      Áp lịch cho {activityCount} bài tập / đề kiểm tra
+                      {t("teachingPlan.applyScheduleBtn", { count: activityCount })}
                     </button>
-                    <span className="text-xs text-slate-500">
-                      Mở lúc 00:00, hạn lúc 23:59 (giờ Việt Nam); có thể chỉnh lại từng mục sau đó.
-                    </span>
+                    <span className="text-xs text-slate-500">{t("teachingPlan.scheduleTimezoneHint")}</span>
                   </div>
                 </fieldset>
               )}
-              {plan?.legacy && (
-                <p className="text-sm text-amber-700">
-                  Kế hoạch này được tạo theo phiên bản lộ trình theo tuần trước
-                  đây. Dữ liệu gốc vẫn được giữ nguyên.
-                </p>
-              )}
+              {plan?.legacy && <p className="text-sm text-amber-700">{t("teachingPlan.legacyPlanNotice")}</p>}
               {provenance && !plan && (
                 <button
                   className={button}
@@ -822,15 +766,13 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                     setPending(null);
                   }}
                 >
-                  Giữ nội dung, bỏ liên kết với gợi ý AI
+                  {t("teachingPlan.unlinkAiBtn")}
                 </button>
               )}
             </section>
             <h2 className="flex items-center gap-2 text-lg font-bold">
               <Layers3 className="h-5 w-5 text-brand" />
-              {plan
-                ? "Kế hoạch đã áp dụng"
-                : "Xem trước và hoàn thiện nội dung"}
+              {plan ? t("teachingPlan.appliedHeading") : t("teachingPlan.previewHeading")}
             </h2>
             {displayModules.map((m, mi) => (
               <fieldset
@@ -846,15 +788,13 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 }}
               >
                 <legend className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-sm font-bold text-brand">
-                  Chủ đề {mi + 1}
+                  {t("teachingPlan.defaultModuleTitle", { index: mi + 1 })}
                 </legend>
                 {plan ? (
                   <h3 className="font-bold">
                     {m.title}
-                    {plan.mappings.find(
-                      (v) => v.kind === "MODULE" && v.moduleIndex === mi + 1,
-                    )?.exists === false
-                      ? " (Đã xóa)"
+                    {plan.mappings.find((v) => v.kind === "MODULE" && v.moduleIndex === mi + 1)?.exists === false
+                      ? t("teachingPlan.deletedSuffix")
                       : ""}
                   </h3>
                 ) : (
@@ -868,21 +808,17 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         }}
                       >
                         <GripVertical className="h-4 w-4" />
-                        Kéo chủ đề
+                        {t("teachingPlan.dragModuleBtn")}
                       </button>
-                      <button
-                        className={button}
-                        disabled={mi === 0 || locked}
-                        onClick={() => move(mi, undefined, mi - 1)}
-                      >
-                        ↑ Lên
+                      <button className={button} disabled={mi === 0 || locked} onClick={() => move(mi, undefined, mi - 1)}>
+                        {t("teachingPlan.moveUpBtn")}
                       </button>
                       <button
                         className={button}
                         disabled={mi === modules.length - 1 || locked}
                         onClick={() => move(mi, undefined, mi + 1)}
                       >
-                        ↓ Xuống
+                        {t("teachingPlan.moveDownBtn")}
                       </button>
                       <button
                         className={button}
@@ -891,8 +827,11 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                           if (
                             m.items.length &&
                             !(await confirm({
-                              title: "Xóa chủ đề này?",
-                              message: `Chủ đề “${m.title || `Chủ đề ${mi + 1}`}” và ${m.items.length} mục bên trong sẽ bị bỏ khỏi bản xem trước.`,
+                              title: t("teachingPlan.deleteModuleTitle"),
+                              message: t("teachingPlan.deleteModuleMsg", {
+                                title: m.title || t("teachingPlan.defaultModuleTitle", { index: mi + 1 }),
+                                count: m.items.length,
+                              }),
                               tone: "warning",
                             }))
                           )
@@ -902,23 +841,18 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                         }}
                       >
                         <Trash2 className="h-4 w-4" />
-                        Xóa chủ đề
+                        {t("teachingPlan.deleteModuleBtn")}
                       </button>
                     </div>
                     <label className="block text-sm font-medium">
-                      Tên chủ đề{required}
+                      {t("teachingPlan.moduleTitleField")}
+                      {required}
                       <input
                         className={control}
                         required
                         maxLength={255}
                         value={m.title}
-                        onChange={(e) =>
-                          edit(
-                            modules.map((v, i) =>
-                              i === mi ? { ...v, title: e.target.value } : v,
-                            ),
-                          )
-                        }
+                        onChange={(e) => edit(modules.map((v, i) => (i === mi ? { ...v, title: e.target.value } : v)))}
                       />
                     </label>
                   </>
@@ -927,28 +861,20 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   <table className="w-full text-left text-sm max-md:block md:min-w-[680px]">
                     <thead className="bg-slate-50 text-xs uppercase text-slate-500 max-md:hidden">
                       <tr>
-                        <th className="p-3">Loại</th>
-                        <th className="p-3">Nội dung</th>
-                        <th className="p-3">Trạng thái và lịch</th>
-                        {!plan && <th className="p-3">Thao tác</th>}
+                        <th className="p-3">{t("teachingPlan.colKind")}</th>
+                        <th className="p-3">{t("teachingPlan.colContent")}</th>
+                        <th className="p-3">{t("teachingPlan.colStatusSchedule")}</th>
+                        {!plan && <th className="p-3">{t("teachingPlan.colActions")}</th>}
                       </tr>
                     </thead>
                     <tbody className="max-md:block">
                       {m.items.map((item, ii) => {
                         const issue = plan ? "" : planItemIssue(item);
-                        const openTime = localPlanTime(item.openAt).replace(
-                          "T",
-                          " ",
-                        );
-                        const dueTime = localPlanTime(item.dueAt).replace(
-                          "T",
-                          " ",
-                        );
+                        const openTime = localPlanTime(item.openAt).replace("T", " ");
+                        const dueTime = localPlanTime(item.dueAt).replace("T", " ");
                         const published = item.status === "PUBLISHED";
                         const mapping = plan?.mappings.find(
-                          (v) =>
-                            v.clientKey === item.clientKey &&
-                            v.kind === item.kind,
+                          (v) => v.clientKey === item.clientKey && v.kind === item.kind,
                         );
                         return (
                           <tr
@@ -961,22 +887,27 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                               e.stopPropagation();
                               const from = drag.current;
                               drag.current = null;
-                              if (!plan && from)
-                                move(from.module, from.item, mi, ii);
+                              if (!plan && from) move(from.module, from.item, mi, ii);
                             }}
                           >
                             <td className="p-3 max-md:block max-md:p-0">
                               <span
-                                className={`inline-flex rounded-lg px-2 py-1 text-xs font-semibold ${item.kind === "LESSON" ? "bg-sky-50 text-sky-700" : item.kind === "ASSIGNMENT" ? "bg-pink-50 text-pink-700" : "bg-violet-50 text-violet-700"}`}
+                                className={`inline-flex rounded-lg px-2 py-1 text-xs font-semibold ${
+                                  item.kind === "LESSON"
+                                    ? "bg-sky-50 text-sky-700"
+                                    : item.kind === "ASSIGNMENT"
+                                      ? "bg-pink-50 text-pink-700"
+                                      : "bg-violet-50 text-violet-700"
+                                }`}
                               >
                                 {item.kind === "LESSON"
-                                  ? lessonTypes[item.lessonType ?? "PAGE"]
+                                  ? LESSON_TYPE_META[item.lessonType ?? "PAGE"].label
                                   : kinds[item.kind]}
                               </span>
                             </td>
                             <td className="max-w-md space-y-2 p-3 max-md:block max-md:max-w-none max-md:p-0">
                               <p className={item.title.trim() ? "font-semibold" : "font-medium text-amber-800"}>
-                                {item.title || "Chưa nhập tiêu đề"}
+                                {item.title || t("teachingPlan.untitledItem")}
                               </p>
                               {issue && !!item.title.trim() && (
                                 <p className="flex w-fit items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">
@@ -984,36 +915,31 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                   {issue}
                                 </p>
                               )}
-                              <p className="whitespace-pre-wrap text-slate-500">
-                                {item.summary}
-                              </p>
+                              <p className="whitespace-pre-wrap text-slate-500">{item.summary}</p>
                               {plan ? (
                                 mapping?.exists === false ? (
-                                  <p className="text-amber-700">
-                                    Nội dung đã xóa
-                                  </p>
+                                  <p className="text-amber-700">{t("teachingPlan.contentDeleted")}</p>
                                 ) : (
                                   mapping && (
                                     <Link
                                       className="text-brand underline"
                                       href={`${back}/${item.kind === "LESSON" ? "lessons" : item.kind === "QUIZ" ? "quizzes" : "assignments"}/${mapping.id}`}
                                     >
-                                      Mở nội dung hiện tại
+                                      {t("teachingPlan.openCurrentItem")}
                                     </Link>
                                   )
                                 )
                               ) : (
-                                <button
-                                  className={button}
-                                  onClick={() => setEditing(item.clientKey)}
-                                >
-                                  Chỉnh sửa
+                                <button className={button} onClick={() => setEditing(item.clientKey)}>
+                                  {t("teachingPlan.editBtn")}
                                 </button>
                               )}
                             </td>
                             <td className="space-y-2 p-3 max-md:block max-md:p-0">
                               <span
-                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${published ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                  published ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"
+                                }`}
                               >
                                 <span
                                   aria-hidden="true"
@@ -1021,42 +947,29 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                 />
                                 {published
                                   ? plan
-                                    ? "Đã xuất bản"
-                                    : "Sẽ xuất bản"
-                                  : "Bản nháp"}
+                                    ? t("teachingPlan.statusPublished")
+                                    : t("teachingPlan.statusWillPublish")
+                                  : t("teachingPlan.statusDraft")}
                               </span>
                               {item.kind !== "LESSON" &&
                                 (!openTime && !dueTime ? (
                                   <p
-                                    className={`flex w-fit items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${plan ? "bg-slate-50 text-slate-600" : "bg-amber-50 text-amber-900"}`}
+                                    className={`flex w-fit items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                                      plan ? "bg-slate-50 text-slate-600" : "bg-amber-50 text-amber-900"
+                                    }`}
                                   >
-                                    <Clock3
-                                      aria-hidden="true"
-                                      className="size-3.5 shrink-0"
-                                    />
-                                    Chưa đặt lịch
+                                    <Clock3 aria-hidden="true" className="size-3.5 shrink-0" />
+                                    {t("teachingPlan.unscheduled")}
                                   </p>
                                 ) : (
                                   <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs tabular-nums">
-                                    <dt className="text-slate-600">Mở</dt>
-                                    <dd
-                                      className={
-                                        openTime || plan
-                                          ? "text-slate-700"
-                                          : "font-medium text-amber-800"
-                                      }
-                                    >
-                                      {openTime || "Chưa đặt"}
+                                    <dt className="text-slate-600">{t("teachingPlan.openShort")}</dt>
+                                    <dd className={openTime || plan ? "text-slate-700" : "font-medium text-amber-800"}>
+                                      {openTime || t("teachingPlan.unsetShort")}
                                     </dd>
-                                    <dt className="text-slate-600">Hạn</dt>
-                                    <dd
-                                      className={
-                                        dueTime || plan
-                                          ? "text-slate-700"
-                                          : "font-medium text-amber-800"
-                                      }
-                                    >
-                                      {dueTime || "Chưa đặt"}
+                                    <dt className="text-slate-600">{t("teachingPlan.dueShort")}</dt>
+                                    <dd className={dueTime || plan ? "text-slate-700" : "font-medium text-amber-800"}>
+                                      {dueTime || t("teachingPlan.unsetShort")}
                                     </dd>
                                   </dl>
                                 ))}
@@ -1065,7 +978,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                               <td className="space-y-2 p-3 max-md:block max-md:p-0">
                                 <div className="flex gap-1">
                                   <button
-                                    aria-label={`Đưa ${item.title} lên`}
+                                    aria-label={t("teachingPlan.moveItemUpAria", { title: item.title })}
                                     className={button}
                                     disabled={ii === 0 || locked}
                                     onClick={() => move(mi, ii, mi, ii - 1)}
@@ -1073,17 +986,15 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                     ↑
                                   </button>
                                   <button
-                                    aria-label={`Đưa ${item.title} xuống`}
+                                    aria-label={t("teachingPlan.moveItemDownAria", { title: item.title })}
                                     className={button}
-                                    disabled={
-                                      ii === m.items.length - 1 || locked
-                                    }
+                                    disabled={ii === m.items.length - 1 || locked}
                                     onClick={() => move(mi, ii, mi, ii + 1)}
                                   >
                                     ↓
                                   </button>
                                   <button
-                                    aria-label={`Kéo ${item.title}`}
+                                    aria-label={t("teachingPlan.dragItemAria", { title: item.title })}
                                     className={button}
                                     draggable={!locked}
                                     onDragStart={(e) => {
@@ -1095,17 +1006,15 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                   </button>
                                 </div>
                                 <label className="block text-xs">
-                                  Chuyển chủ đề
+                                  {t("teachingPlan.moveModuleLabel")}
                                   <select
                                     className={control}
                                     value={mi}
-                                    onChange={(e) =>
-                                      move(mi, ii, Number(e.target.value))
-                                    }
+                                    onChange={(e) => move(mi, ii, Number(e.target.value))}
                                   >
                                     {modules.map((_, i) => (
                                       <option key={i} value={i}>
-                                        Chủ đề {i + 1}
+                                        {t("teachingPlan.defaultModuleTitle", { index: i + 1 })}
                                       </option>
                                     ))}
                                   </select>
@@ -1122,8 +1031,10 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                     if (
                                       hasWork &&
                                       !(await confirm({
-                                        title: "Xóa mục này?",
-                                        message: `Mục “${item.title || "chưa có tiêu đề"}” và nội dung, tệp đã tải của mục sẽ bị bỏ khỏi bản xem trước.`,
+                                        title: t("teachingPlan.deleteItemTitle"),
+                                        message: t("teachingPlan.deleteItemMsg", {
+                                          title: item.title || t("teachingPlan.untitledItem"),
+                                        }),
                                         tone: "warning",
                                       }))
                                     )
@@ -1133,11 +1044,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                         i === mi
                                           ? {
                                               ...v,
-                                              items: v.items.filter(
-                                                (x) =>
-                                                  x.clientKey !==
-                                                  item.clientKey,
-                                              ),
+                                              items: v.items.filter((x) => x.clientKey !== item.clientKey),
                                             }
                                           : v,
                                       ),
@@ -1148,12 +1055,11 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                                         delete next[item.clientKey];
                                         return next;
                                       });
-                                      // Tệp chờ không còn dùng → gỡ ngay (máy chủ cũng tự dọn sau 24 giờ nếu lỗi)
                                       void Promise.allSettled(staged.map((file) => deletePlanFile(courseId, file.token)));
                                     }
                                   }}
                                 >
-                                  Xóa mục
+                                  {t("teachingPlan.deleteItemBtn")}
                                 </button>
                               </td>
                             )}
@@ -1165,34 +1071,26 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 </div>
                 {!plan && (
                   <div className="flex flex-wrap gap-2">
-                    {(Object.keys(kinds) as TeachingPlanItem["kind"][]).map(
-                      (kind) => (
-                        <button
-                          key={kind}
-                          className={button}
-                          disabled={
-                            m.items.length >= 20 ||
-                            Object.values(counts).reduce((a, b) => a + b, 0) >=
-                              200
-                          }
-                          onClick={() =>
-                            edit(
-                              modules.map((v, i) =>
-                                i === mi
-                                  ? {
-                                      ...v,
-                                      items: [...v.items, newPlanItem(kind)],
-                                    }
-                                  : v,
-                              ),
-                            )
-                          }
-                        >
-                          <Plus className="h-4 w-4" />
-                          {kinds[kind]}
-                        </button>
-                      ),
-                    )}
+                    {(Object.keys(kinds) as TeachingPlanItem["kind"][]).map((kind) => (
+                      <button
+                        key={kind}
+                        className={button}
+                        disabled={
+                          m.items.length >= 20 ||
+                          Object.values(counts).reduce((a, b) => a + b, 0) >= 200
+                        }
+                        onClick={() =>
+                          edit(
+                            modules.map((v, i) =>
+                              i === mi ? { ...v, items: [...v.items, newPlanItem(kind)] } : v,
+                            ),
+                          )
+                        }
+                      >
+                        <Plus className="h-4 w-4" />
+                        {kinds[kind]}
+                      </button>
+                    ))}
                   </div>
                 )}
               </fieldset>
@@ -1206,7 +1104,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                     edit([
                       ...modules,
                       {
-                        title: `Chủ đề ${modules.length + 1}`,
+                        title: t("teachingPlan.defaultModuleTitle", { index: modules.length + 1 }),
                         items: [newPlanItem()],
                       },
                     ]);
@@ -1214,12 +1112,12 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                   }}
                 >
                   <Plus className="h-4 w-4" />
-                  Thêm chủ đề
+                  {t("teachingPlan.addModuleBtn")}
                 </button>
                 {itemIssues.length > 0 ? (
                   <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                     <p className="text-sm font-semibold text-amber-900">
-                      Còn {itemIssues.length} mục cần bổ sung trước khi áp dụng
+                      {t("teachingPlan.issuesHeading", { count: itemIssues.length })}
                     </p>
                     <ul className="mt-2 space-y-1">
                       {itemIssues.slice(0, 5).map((it) => (
@@ -1229,16 +1127,16 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                             className="font-semibold text-brand underline-offset-2 hover:underline"
                             onClick={() => setEditing(it.key)}
                           >
-                            {it.title || "Mục chưa có tiêu đề"}
+                            {it.title || t("teachingPlan.untitledRef")}
                           </button>
                           <span className="text-amber-800">
-                            Chủ đề {it.module} · {it.issue}
+                            {t("teachingPlan.defaultModuleTitle", { index: it.module })} · {it.issue}
                           </span>
                         </li>
                       ))}
                     </ul>
                     {itemIssues.length > 5 && (
-                      <p className="mt-1 text-xs text-amber-800">và {itemIssues.length - 5} mục khác.</p>
+                      <p className="mt-1 text-xs text-amber-800">{t("teachingPlan.moreIssues", { count: itemIssues.length - 5 })}</p>
                     )}
                   </div>
                 ) : (
@@ -1255,16 +1153,12 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
                 )}
                 {busy && !aiWaiting && (
                   <p role="status" className="text-sm text-brand">
-                    Đang xử lý, vui lòng chờ…
+                    {t("teachingPlan.processing")}
                   </p>
                 )}
-                <button
-                  className={primary}
-                  disabled={locked || !!validation}
-                  onClick={() => void apply()}
-                >
+                <button className={primary} disabled={locked || !!validation} onClick={() => void apply()}>
                   <CheckCircle2 className="h-4 w-4" />
-                  Áp dụng vào khóa học
+                  {t("teachingPlan.applyToCourseBtn")}
                 </button>
               </section>
             )}
@@ -1290,14 +1184,10 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
               await deletePlanFile(courseId, file.token);
               setFiles((previous) => ({
                 ...previous,
-                [selected.clientKey]: (
-                  previous[selected.clientKey] ?? []
-                ).filter((v) => v.token !== file.token),
+                [selected.clientKey]: (previous[selected.clientKey] ?? []).filter((v) => v.token !== file.token),
               }));
               updateItem(selected.clientKey, {
-                fileTokens: (selected.fileTokens ?? []).filter(
-                  (t) => t !== file.token,
-                ),
+                fileTokens: (selected.fileTokens ?? []).filter((tkn) => tkn !== file.token),
               });
             } catch (err) {
               setError(message(err));
@@ -1336,6 +1226,14 @@ function PlanItemEditor({
   onEditorUploadStateChange: (uploading: boolean) => void;
   error: string;
 }) {
+  const { t, locale } = useI18n();
+  const kinds = getKinds(t);
+  const required = (
+    <span className="ml-1 text-red-600" title={t("teachingPlan.requiredTitle")}>
+      *
+    </span>
+  );
+
   const modal = useRef<HTMLDivElement>(null);
   useFocusTrap(modal, true);
   useEffect(() => {
@@ -1364,27 +1262,23 @@ function PlanItemEditor({
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4">
           <h2 id="plan-item-title" className="text-lg font-bold">
-            Hoàn thiện {item.kind === "QUIZ" ? "đề kiểm tra" : kinds[item.kind].toLowerCase()}
+            {t("teachingPlan.editorTitle", { kind: kinds[item.kind].toLocaleLowerCase(locale) })}
           </h2>
-          <button
-            className={button}
-            disabled={locked}
-            aria-label="Đóng"
-            onClick={onClose}
-          >
+          <button className={button} disabled={locked} aria-label={t("common.close")} onClick={onClose}>
             <X className="h-4 w-4" />
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <fieldset disabled={locked} className="min-w-0 space-y-5 p-6">
-            <legend className="sr-only">Thông tin nội dung</legend>
+            <legend className="sr-only">{t("teachingPlan.contentInfoLegend")}</legend>
             {error && (
               <p role="alert" className="text-sm text-red-700">
                 {error}
               </p>
             )}
             <label className="block text-sm font-medium">
-              Tiêu đề{required}
+              {t("teachingPlan.titleField")}
+              {required}
               <input
                 className={control}
                 required
@@ -1394,7 +1288,7 @@ function PlanItemEditor({
               />
             </label>
             <label className="block text-sm font-medium">
-              Tóm tắt
+              {t("teachingPlan.summaryField")}
               <textarea
                 className={control}
                 maxLength={2000}
@@ -1406,7 +1300,8 @@ function PlanItemEditor({
             {item.kind === "LESSON" ? (
               <>
                 <label className="block text-sm font-medium">
-                  Loại học liệu{required}
+                  {t("teachingPlan.lessonTypeField")}
+                  {required}
                   <select
                     className={control}
                     value={item.lessonType ?? "PAGE"}
@@ -1420,99 +1315,76 @@ function PlanItemEditor({
                       })
                     }
                   >
-                    {Object.entries(lessonTypes).map(([key, label]) => (
+                    {LESSON_TYPE_KEYS.map((key) => (
                       <option key={key} value={key}>
-                        {label}
+                        {LESSON_TYPE_META[key].label}
                       </option>
                     ))}
                   </select>
                   {files.length > 0 && (
                     <span className="mt-1 block text-xs text-slate-500">
-                      Gỡ tệp đang chọn trước khi đổi loại học liệu.
+                      {t("teachingPlan.removeFilesBeforeTypeChange")}
                     </span>
                   )}
                 </label>
-                {(item.lessonType === "PAGE" ||
-                  item.lessonType === "LABEL") && (
+                {(item.lessonType === "PAGE" || item.lessonType === "LABEL") && (
                   <div>
                     <p className="mb-2 text-sm font-medium">
-                      Nội dung{required}
+                      {t("teachingPlan.contentField")}
+                      {required}
                     </p>
-                    <div
-                      className={locked ? "pointer-events-none opacity-50" : ""}
-                    >
+                    <div className={locked ? "pointer-events-none opacity-50" : ""}>
                       <RichTextEditor
                         onUploadStateChange={onEditorUploadStateChange}
                         value={item.content ?? ""}
                         onChange={(content) => onChange({ content })}
-                        onUploadImage={(file) =>
-                          uploadContentImage(courseId, file)
-                        }
-                        onUploadAttachment={(file) =>
-                          uploadContentAttachment(courseId, file)
-                        }
+                        onUploadImage={(file) => uploadContentImage(courseId, file)}
+                        onUploadAttachment={(file) => uploadContentAttachment(courseId, file)}
                       />
                     </div>
                   </div>
                 )}
                 {item.lessonType === "URL" && (
                   <label className="block text-sm font-medium">
-                    Đường dẫn{required}
+                    {t("teachingPlan.urlField")}
+                    {required}
                     <input
                       className={control}
                       required
                       maxLength={2048}
                       placeholder="https://…"
                       value={item.externalUrl ?? ""}
-                      onChange={(e) =>
-                        onChange({ externalUrl: e.target.value })
-                      }
+                      onChange={(e) => onChange({ externalUrl: e.target.value })}
                     />
                   </label>
                 )}
                 {fileType && (
                   <div className="space-y-3">
                     <label className="block text-sm font-medium">
-                      {item.lessonType === "FILE" ? "Tệp" : "Các tệp"}
+                      {item.lessonType === "FILE" ? t("teachingPlan.singleFileField") : t("teachingPlan.multiFilesField")}
                       {required}
                       <input
                         className={`${control} file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1 file:text-blue-700`}
                         type="file"
                         multiple={item.lessonType === "FOLDER"}
-                        disabled={
-                          locked ||
-                          (item.lessonType === "FILE" && files.length > 0) ||
-                          files.length >= 50
-                        }
+                        disabled={locked || (item.lessonType === "FILE" && files.length > 0) || files.length >= 50}
                         onChange={(e) => {
                           const list = Array.from(e.target.files ?? []);
                           e.target.value = "";
-                          if (list.length)
-                            void onUpload(
-                              item.lessonType === "FILE"
-                                ? list.slice(0, 1)
-                                : list,
-                            );
+                          if (list.length) void onUpload(item.lessonType === "FILE" ? list.slice(0, 1) : list);
                         }}
                       />
                     </label>
-                    <p className="text-xs text-slate-500">
-                      Tệp được tải vào vùng chờ; chỉ gắn vào học liệu khi áp
-                      dụng. Tệp chờ có hiệu lực 24 giờ.
-                    </p>
+                    <p className="text-xs text-slate-500">{t("teachingPlan.stagedFileHint")}</p>
                     {files.map((file) => (
                       <div
                         key={file.token}
                         className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-sm"
                       >
                         <span className="break-all">{file.fileName}</span>
-                        <button
-                          className={button}
-                          disabled={locked}
-                          onClick={() => void onRemoveFile(file)}
-                        >
+                        <button className={button} disabled={locked} onClick={() => void onRemoveFile(file)}>
                           <Trash2 className="h-4 w-4" />
-                          Gỡ
+                          {t("teachingPlan.removeFileBtn")}
                         </button>
                       </div>
                     ))}
@@ -1524,7 +1396,7 @@ function PlanItemEditor({
                 <div className="grid gap-4 sm:grid-cols-2">
                   {(["openAt", "dueAt"] as const).map((field) => (
                     <label key={field} className="text-sm font-medium">
-                      {field === "openAt" ? "Thời gian mở" : "Hạn"}
+                      {field === "openAt" ? t("teachingPlan.openAtField") : t("teachingPlan.dueAtField")}
                       {required}
                       <input
                         className={control}
@@ -1533,9 +1405,7 @@ function PlanItemEditor({
                         value={localPlanTime(item[field])}
                         onChange={(e) =>
                           onChange({
-                            [field]: e.target.value
-                              ? `${e.target.value}:00+07:00`
-                              : undefined,
+                            [field]: e.target.value ? `${e.target.value}:00+07:00` : undefined,
                           })
                         }
                       />
@@ -1544,7 +1414,8 @@ function PlanItemEditor({
                 </div>
                 {item.kind === "ASSIGNMENT" ? (
                   <label className="block text-sm font-medium">
-                    Điểm tối đa{required}
+                    {t("teachingPlan.maxScoreField")}
+                    {required}
                     <input
                       className={control}
                       type="number"
@@ -1552,9 +1423,7 @@ function PlanItemEditor({
                       max={1000}
                       step={0.01}
                       value={item.maxScore ?? 10}
-                      onChange={(e) =>
-                        onChange({ maxScore: Number(e.target.value) })
-                      }
+                      onChange={(e) => onChange({ maxScore: Number(e.target.value) })}
                     />
                   </label>
                 ) : (
@@ -1563,22 +1432,18 @@ function PlanItemEditor({
                       <input
                         type="checkbox"
                         checked={item.scoringEnabled ?? true}
-                        onChange={(e) =>
-                          onChange({ scoringEnabled: e.target.checked })
-                        }
+                        onChange={(e) => onChange({ scoringEnabled: e.target.checked })}
                       />
-                      Tính điểm vào sổ
+                      {t("teachingPlan.scoringEnabledLabel")}
                     </label>
-                    <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-                      Đề kiểm tra được tạo ở dạng nháp. Thêm câu hỏi và xuất
-                      bản đề ngay tại trang khóa học sau khi áp dụng.
-                    </p>
+                    <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{t("teachingPlan.quizDraftNote")}</p>
                   </>
                 )}
               </>
             )}
             <label className="block text-sm font-medium">
-              Trạng thái khi tạo{required}
+              {t("teachingPlan.initialStatusField")}
+              {required}
               <select
                 className={control}
                 value={item.status}
@@ -1589,21 +1454,18 @@ function PlanItemEditor({
                   })
                 }
               >
-                <option value="DRAFT">Nháp</option>
-                <option value="PUBLISHED">Xuất bản</option>
+                <option value="DRAFT">{t("teachingPlan.optionDraft")}</option>
+                <option value="PUBLISHED">{t("teachingPlan.optionPublished")}</option>
               </select>
             </label>
             {item.status === "PUBLISHED" && (
-              <p className="text-sm text-amber-800">
-                Nội dung sẽ hiển thị cho học viên và gửi thông báo sau khi áp
-                dụng. Bài tập vẫn tuân theo thời gian mở đã chọn.
-              </p>
+              <p className="text-sm text-amber-800">{t("teachingPlan.publishNotice")}</p>
             )}
           </fieldset>
         </div>
         <div className="flex shrink-0 justify-end border-t border-slate-100 px-6 py-4">
           <button className={primary} disabled={locked} onClick={onClose}>
-            Hoàn tất chỉnh sửa
+            {t("teachingPlan.doneEditingBtn")}
           </button>
         </div>
       </div>
