@@ -4,25 +4,25 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { CHOOSER_ITEMS, type ChooserItem } from "@/lib/lesson-types";
 import type { LessonTypeKey } from "@/lib/types/learning-content";
+import { useI18n } from "@/lib/i18n";
 
-const TABS = [
-  { id: "all", label: "Tất cả" },
-  { id: "activity", label: "Hoạt động" },
-  { id: "resource", label: "Tài nguyên" },
-] as const;
-
-/** Bộ chọn "Thêm hoạt động hoặc tài nguyên" — theo activity chooser của Moodle */
 interface ActivityChooserProps {
   onSelect: (type: LessonTypeKey) => void;
   onSelectAssign?: () => void;
   onSelectQuiz?: () => void;
 }
 
-/** Bộ chọn "Thêm hoạt động hoặc tài nguyên" — theo activity chooser của Moodle */
 export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz }: ActivityChooserProps) {
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("all");
+  const { t } = useI18n();
+  const [tab, setTab] = useState<"all" | "activity" | "resource">("all");
   const [query, setQuery] = useState("");
-  const [info, setInfo] = useState<ChooserItem | null>(null);
+  const [infoKey, setInfoKey] = useState<string | null>(null);
+
+  const tabs = [
+    { id: "all" as const, label: t("courseShell.chooser.tabAll") },
+    { id: "activity" as const, label: t("courseShell.chooser.tabActivity") },
+    { id: "resource" as const, label: t("courseShell.chooser.tabResource") },
+  ];
 
   const q = query.trim().toLowerCase();
   const items = CHOOSER_ITEMS.filter(
@@ -30,20 +30,21 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
       (tab === "all" || i.category === tab) &&
       (!q || i.label.toLowerCase().includes(q) || i.summary.toLowerCase().includes(q))
   );
+  const info: ChooserItem | null = infoKey ? (CHOOSER_ITEMS.find((i) => i.key === infoKey) ?? null) : null;
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 pt-4">
         <div className="flex gap-1">
-          {TABS.map((t) => (
+          {tabs.map((item) => (
             <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
+              key={item.id}
+              onClick={() => setTab(item.id)}
               className={`border-b-2 px-3 pb-3 text-[14px] font-semibold transition ${
-                tab === t.id ? "border-brand text-brand" : "border-transparent text-slate-500 hover:text-slate-800"
+                tab === item.id ? "border-brand text-brand" : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              {t.label}
+              {item.label}
             </button>
           ))}
         </div>
@@ -52,7 +53,7 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm kiếm"
+            placeholder={t("courseShell.chooser.searchPlaceholder")}
             className="h-9 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm outline-none focus:border-brand"
           />
         </div>
@@ -105,24 +106,24 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
               </p>
               {disabled && (
                 <span className="mt-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10.5px] font-semibold text-slate-500">
-                  Sắp ra mắt
+                  {t("courseShell.chooser.comingSoon")}
                 </span>
               )}
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setInfo(info?.key === item.key ? null : item);
+                  setInfoKey(infoKey === item.key ? null : item.key);
                 }}
                 className="mt-2 text-[12.5px] font-medium text-slate-400 hover:text-brand"
               >
-                Thông tin
+                {t("courseShell.chooser.infoBtn")}
               </button>
             </div>
           );
         })}
         {items.length === 0 && (
-          <p className="col-span-full py-8 text-center text-sm text-slate-500">Không tìm thấy kết quả phù hợp.</p>
+          <p className="col-span-full py-8 text-center text-sm text-slate-500">{t("courseShell.chooser.noResults")}</p>
         )}
       </div>
 
@@ -139,24 +140,24 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
                 onClick={() => onSelect(info.type!)}
                 className="mt-2.5 rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover"
               >
-                Thêm
+                {t("courseShell.chooser.addBtn")}
               </button>
             ) : info.key === "assign" && onSelectAssign ? (
               <button
                 onClick={() => onSelectAssign()}
                 className="mt-2.5 rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover"
               >
-                Tạo bài tập
+                {t("courseShell.chooser.createAssignBtn")}
               </button>
             ) : info.key === "quiz" && onSelectQuiz ? (
               <button
                 onClick={() => onSelectQuiz()}
                 className="mt-2.5 rounded-lg bg-brand px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-hover"
               >
-                Tạo đề kiểm tra
+                {t("courseShell.chooser.createQuizBtn")}
               </button>
             ) : (
-              <p className="mt-2 text-[12.5px] font-medium text-slate-500">Chức năng này đang được phát triển.</p>
+              <p className="mt-2 text-[12.5px] font-medium text-slate-500">{t("courseShell.chooser.inDevelopment")}</p>
             )}
           </div>
         </div>

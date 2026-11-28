@@ -20,6 +20,7 @@ import {
 import { toast } from '@/app/components/common/Toast';
 import { sanitizeSheetHtml } from '@/lib/sanitize-sheet-html';
 import type { ResourcePreviewResponse } from '@/lib/types/resource';
+import { translate, useI18n } from '@/lib/i18n';
 
 interface DocumentPreviewProps {
   resourceId: string | null;
@@ -103,6 +104,7 @@ export default function DocumentPreview({
   initialFileSize,
   initialMimeType,
 }: DocumentPreviewProps) {
+  const { t } = useI18n();
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<ResourcePreviewResponse | null>(null);
@@ -113,7 +115,6 @@ export default function DocumentPreview({
 
   const docxContainerRef = useRef<HTMLDivElement | null>(null);
   const retryCountRef = useRef<number>(0);
-  // Workbook Excel đã đọc — đổi sheet chỉ render lại từ bộ nhớ, không tải lại tệp (như InlineOfficePreview)
   const workbookRef = useRef<import('xlsx').WorkBook | null>(null);
 
   const loadPreview = useCallback(async () => {
@@ -121,7 +122,6 @@ export default function DocumentPreview({
     setLoading(true);
     setError(null);
 
-    // Tự động thử lại 1 lần khi URL hoặc phiên gặp sự cố (401/403)
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const data = await fetchResourcePreview(resourceId);
@@ -130,7 +130,7 @@ export default function DocumentPreview({
         break;
       } catch (err: unknown) {
         if (attempt === 0) continue;
-        setError((err as Error)?.message || 'Không thể tải đường dẫn xem trước của tài liệu này.');
+        setError((err as Error)?.message || translate('docPreview.loadUrlFailed'));
       }
     }
     setLoading(false);
@@ -140,7 +140,6 @@ export default function DocumentPreview({
     let active = true;
     retryCountRef.current = 0;
     workbookRef.current = null;
-    // Đặt lại trạng thái rồi tải trong microtask để không setState đồng bộ ngay trong effect
     void Promise.resolve().then(() => {
       if (!active) return;
       if (isOpen && resourceId) {
@@ -158,7 +157,6 @@ export default function DocumentPreview({
     };
   }, [isOpen, resourceId, loadPreview]);
 
-  // Đóng modal khi nhấn Escape
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -168,7 +166,6 @@ export default function DocumentPreview({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Render file DOCX
   useEffect(() => {
     if (!previewData?.url || !docxContainerRef.current) return;
     const category = getFileTypeCategory(
@@ -180,19 +177,18 @@ export default function DocumentPreview({
 
     let isMounted = true;
     const container = docxContainerRef.current;
-    container.innerHTML = '<div class="text-center py-8 text-slate-500">Đang chuẩn bị nội dung tài liệu Word...</div>';
+    container.innerHTML = `<div class="text-center py-8 text-slate-500">${translate('docPreview.preparingWord')}</div>`;
 
     async function renderDocx() {
       try {
         const response = await fetch(previewData!.url);
         if (response.status === 401 || response.status === 403) {
-          // Token hết hạn, tự làm mới
           if (retryCountRef.current === 0) {
             retryCountRef.current += 1;
             await loadPreview();
             return;
           }
-          throw new Error('Liên kết tài liệu đã hết hạn.');
+          throw new Error(translate('docPreview.linkExpired'));
         }
 
         const blob = await response.blob();
@@ -205,8 +201,8 @@ export default function DocumentPreview({
         if (!isMounted) return;
         container.innerHTML = `
           <div class="p-6 text-center text-slate-500">
-            <p class="text-sm font-medium text-red-600 mb-2">Không thể hiển thị xem trước tài liệu Word trực tiếp.</p>
-            <p class="text-xs text-slate-400">Bạn có thể tải tài liệu về máy tính để đọc bằng Microsoft Word.</p>
+            <p class="text-sm font-medium text-red-600 mb-2">${translate('docPreview.wordRenderFailed')}</p>
+            <p class="text-xs text-slate-400">${translate('docPreview.wordDownloadHint')}</p>
           </div>
         `;
       }
@@ -219,7 +215,6 @@ export default function DocumentPreview({
     };
   }, [previewData, initialMimeType, initialFileName, loadPreview]);
 
-  // Tải file Excel / CSV một lần, đọc workbook vào bộ nhớ và hiện sheet đầu tiên
   useEffect(() => {
     if (!previewData?.url) return;
     const category = getFileTypeCategory(
@@ -240,7 +235,7 @@ export default function DocumentPreview({
             await loadPreview();
             return;
           }
-          throw new Error('Liên kết tài liệu đã hết hạn.');
+          throw new Error(translate('docPreview.linkExpired'));
         }
 
         const arrayBuffer = await response.arrayBuffer();
@@ -255,7 +250,6 @@ export default function DocumentPreview({
 
         const first = names[0] ?? '';
         setActiveSheet(first);
-        // Tệp do người dùng tải lên → HTML sinh ra phải làm sạch (liên kết javascript:, HTML trong ô)
         setSheetHtml(
           first && workbook.Sheets[first]
             ? sanitizeSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[first], { editable: false }))
@@ -264,9 +258,8 @@ export default function DocumentPreview({
       } catch {
         if (!isMounted) return;
         workbookRef.current = null;
-        // Không đọc được bảng tính → báo rõ thay vì để khung xem trước trắng trơn
         setSheetHtml(
-          '<p style="padding:16px;color:#92400e">Không đọc được bảng tính này. Hãy tải tệp xuống để xem.</p>',
+          `<p style="padding:16px;color:#92400e">${translate('docPreview.sheetReadFailed')}</p>`,
         );
       }
     }
@@ -278,7 +271,6 @@ export default function DocumentPreview({
     };
   }, [previewData, initialMimeType, initialFileName, loadPreview]);
 
-  // Đổi sheet: render lại từ workbook đã đọc, không tải lại toàn bộ tệp
   useEffect(() => {
     const workbook = workbookRef.current;
     if (!workbook || !activeSheet || !workbook.Sheets[activeSheet]) return;
@@ -299,7 +291,7 @@ export default function DocumentPreview({
       const fileName = previewData?.fileName || initialFileName;
       await triggerResourceDownload(resourceId, fileName);
     } catch (err: unknown) {
-      toast.error('Không tải được tài liệu', (err as Error)?.message || 'Vui lòng thử lại sau');
+      toast.error(t('docPreview.downloadFailedTitle'), (err as Error)?.message || t('docPreview.tryAgainLater'));
     } finally {
       setDownloading(false);
     }
@@ -307,7 +299,7 @@ export default function DocumentPreview({
 
   if (!isOpen) return null;
 
-  const fileName = previewData?.fileName || initialFileName || 'Tài liệu bài học';
+  const fileName = previewData?.fileName || initialFileName || t('docPreview.defaultFileName');
   const fileSizeStr = formatFileSize(initialFileSize);
   const mimeType = previewData?.mimeType || initialMimeType || '';
   const category = getFileTypeCategory(mimeType, fileName);
@@ -320,13 +312,12 @@ export default function DocumentPreview({
     >
       <button
         type="button"
-        aria-label="Đóng"
+        aria-label={t('docPreview.closeAria')}
         tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 cursor-default"
       />
       <div className="relative flex flex-col w-full max-w-5xl h-[88vh] bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
-        {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-white">
           <div className="flex items-center space-x-3 overflow-hidden">
             <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 shrink-0">
@@ -354,13 +345,14 @@ export default function DocumentPreview({
             <button
               onClick={() => void loadPreview()}
               disabled={loading}
-              title="Tải lại tài liệu"
+              title={t('docPreview.reloadTitle')}
               className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition disabled:opacity-40"
             >
               <RotateCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={onClose}
+              aria-label={t('docPreview.closeAria')}
               className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
             >
               <X className="h-5 w-5" />
@@ -368,19 +360,18 @@ export default function DocumentPreview({
           </div>
         </div>
 
-        {/* Content Viewer Body */}
         <div className="flex-1 bg-slate-50 overflow-auto p-4 flex flex-col items-center justify-center relative">
           {loading ? (
             <div className="flex flex-col items-center space-y-3">
               <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-              <p className="text-sm font-medium text-slate-600">Đang tạo chữ ký bảo mật và tải tài liệu...</p>
+              <p className="text-sm font-medium text-slate-600">{t('docPreview.loadingPreview')}</p>
             </div>
           ) : error ? (
             <div className="max-w-md p-6 bg-white rounded-xl border border-red-100 shadow-sm text-center">
               <div className="w-12 h-12 rounded-full bg-red-50 text-red-500 mx-auto flex items-center justify-center mb-3">
                 <AlertCircle className="h-6 w-6" />
               </div>
-              <h4 className="text-base font-semibold text-slate-800 mb-1">Không thể tải tài liệu</h4>
+              <h4 className="text-base font-semibold text-slate-800 mb-1">{t('docPreview.loadFailedHeading')}</h4>
               <p className="text-sm text-slate-500 mb-4">{error}</p>
               <div className="flex items-center justify-center space-x-2">
                 <button
@@ -388,7 +379,7 @@ export default function DocumentPreview({
                   className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center space-x-1.5"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
-                  <span>Thử lại</span>
+                  <span>{t('docPreview.retry')}</span>
                 </button>
                 <button
                   onClick={handleDownload}
@@ -396,13 +387,12 @@ export default function DocumentPreview({
                   className="px-4 py-2 text-sm font-medium text-white bg-brand hover:bg-blue-700 rounded-lg transition flex items-center space-x-1.5"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>Tải file về máy</span>
+                  <span>{t('docPreview.downloadToDevice')}</span>
                 </button>
               </div>
             </div>
           ) : previewData?.url ? (
             <>
-              {/* PDF Preview */}
               {category === 'pdf' && (
                 <iframe
                   src={previewData.url}
@@ -411,17 +401,14 @@ export default function DocumentPreview({
                 />
               )}
 
-              {/* Word DOCX Preview */}
               {category === 'docx' && (
                 <div className="w-full h-full overflow-auto bg-white rounded-xl border border-slate-200 p-6 sm:p-10 shadow-sm">
                   <div ref={docxContainerRef} className="max-w-4xl mx-auto docx-content" />
                 </div>
               )}
 
-              {/* Excel / CSV Spreadsheet Preview */}
               {category === 'sheet' && (
                 <div className="w-full h-full flex flex-col bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                  {/* Sheet tabs switcher */}
                   {sheetNames.length > 1 && (
                     <div className="flex items-center space-x-1 px-4 py-2 border-b border-slate-200 bg-slate-50 overflow-x-auto">
                       {sheetNames.map((name) => (
@@ -446,7 +433,6 @@ export default function DocumentPreview({
                 </div>
               )}
 
-              {/* Image Preview */}
               {category === 'image' && (
                 <div className="w-full h-full flex items-center justify-center p-4">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -458,7 +444,6 @@ export default function DocumentPreview({
                 </div>
               )}
 
-              {/* Video Preview */}
               {category === 'video' && (
                 <div className="w-full h-full flex items-center justify-center p-4">
                   <video
@@ -469,17 +454,18 @@ export default function DocumentPreview({
                 </div>
               )}
 
-              {/* Fallback for PPT, PPTX, ZIP, or others */}
               {category === 'other' && (
                 <div className="max-w-md p-8 bg-white rounded-2xl border border-slate-200 shadow-md text-center">
                   <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center mb-4">
                     <File className="h-8 w-8" />
                   </div>
                   <h4 className="text-lg font-bold text-slate-800 mb-2">
-                    Xem trước định dạng này chưa được hỗ trợ trực tiếp
+                    {t('docPreview.unsupportedHeading')}
                   </h4>
                   <p className="text-sm text-slate-500 mb-6 leading-relaxed">
-                    Tài liệu <strong className="text-slate-700">{fileName}</strong> có định dạng đặc thù. Vui lòng tải xuống máy để mở bằng ứng dụng chuyên dụng.
+                    {t('docPreview.unsupportedBodyPrefix')}{' '}
+                    <strong className="text-slate-700">{fileName}</strong>{' '}
+                    {t('docPreview.unsupportedBodySuffix')}
                   </p>
                   <button
                     onClick={handleDownload}
@@ -487,7 +473,7 @@ export default function DocumentPreview({
                     className="w-full py-3 px-5 text-sm font-semibold text-white bg-brand hover:bg-blue-700 rounded-xl transition flex items-center justify-center space-x-2 shadow-sm"
                   >
                     <Download className="h-4 w-4" />
-                    <span>{downloading ? 'Đang chuẩn bị tải về...' : 'Tải file xuống máy'}</span>
+                    <span>{downloading ? t('docPreview.preparingDownload') : t('docPreview.downloadFileBtn')}</span>
                   </button>
                 </div>
               )}
@@ -495,7 +481,6 @@ export default function DocumentPreview({
           ) : null}
         </div>
 
-        {/* Footer */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100 bg-white">
           <div className="text-xs text-slate-400">
             {previewData?.url && (
@@ -505,7 +490,7 @@ export default function DocumentPreview({
                 rel="noopener noreferrer"
                 className="inline-flex items-center space-x-1 text-blue-600 hover:underline"
               >
-                <span>Mở trong tab mới</span>
+                <span>{t('docPreview.openInNewTab')}</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
             )}
@@ -516,7 +501,7 @@ export default function DocumentPreview({
               onClick={onClose}
               className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition"
             >
-              Đóng
+              {t('docPreview.close')}
             </button>
             <button
               onClick={handleDownload}
@@ -524,7 +509,7 @@ export default function DocumentPreview({
               className="px-4 py-2 text-sm font-semibold text-white bg-brand hover:bg-blue-700 rounded-xl transition flex items-center space-x-1.5 shadow-sm disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
-              <span>{downloading ? 'Đang tải...' : 'Tải xuống'}</span>
+              <span>{downloading ? t('docPreview.downloading') : t('docPreview.download')}</span>
             </button>
           </div>
         </div>
@@ -532,4 +517,3 @@ export default function DocumentPreview({
     </div>
   );
 }
-

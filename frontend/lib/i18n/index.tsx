@@ -26,6 +26,7 @@ type NestedKeyOf<T> = T extends object
 
 export type TranslationKey = NestedKeyOf<typeof vi>;
 export type TranslationParams = Record<string, string | number | null | undefined>;
+export type TranslateFn = (key: TranslationKey, params?: TranslationParams) => string;
 
 export const LOCALE_STORAGE_KEY = "eduhub_locale";
 

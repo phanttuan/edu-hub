@@ -1,3 +1,5 @@
+import { translate } from '@/lib/i18n';
+
 export type QuizStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED';
 export type QuestionTypeKey = 'SINGLE' | 'MULTIPLE';
 /** Cách tính điểm vào sổ khi được làm nhiều lượt */
@@ -7,9 +9,15 @@ export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'GRADED';
 export type AnswerReviewMode = 'NEVER' | 'AFTER_LAST_ATTEMPT' | 'AFTER_CLOSE';
 
 export const ANSWER_REVIEW_LABEL: Record<AnswerReviewMode, string> = {
-  NEVER: 'Không hiện đáp án',
-  AFTER_LAST_ATTEMPT: 'Sau lượt làm cuối cùng',
-  AFTER_CLOSE: 'Sau khi đề đóng',
+  get NEVER() {
+    return translate('quizMeta.reviewNever');
+  },
+  get AFTER_LAST_ATTEMPT() {
+    return translate('quizMeta.reviewAfterLastAttempt');
+  },
+  get AFTER_CLOSE() {
+    return translate('quizMeta.reviewAfterClose');
+  },
 };
 
 /** Tóm tắt lượt làm của chính học viên gắn kèm đề (danh sách trên trang khóa học) */

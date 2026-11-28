@@ -40,6 +40,7 @@ import { isForbiddenError } from "@/lib/api/http-client";
 import { fetchCourseAssignments } from "@/lib/api/assignment-api";
 import { fetchCourseQuizzes } from "@/lib/api/quiz-api";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
+import { translate, useI18n } from "@/lib/i18n";
 
 interface LessonViewProps {
   courseId: string;
@@ -51,7 +52,6 @@ interface LessonViewProps {
 const isEmbeddable = (mime: string) =>
   mime === "application/pdf" || mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/");
 
-/** Thẻ trắng dùng chung cho các khối nội dung */
 function Card({ title, icon: Icon, children, className = "" }: { title?: string; icon?: typeof FileText; children: React.ReactNode; className?: string }) {
   return (
     <section className={`rounded-2xl border border-slate-200/90 bg-white shadow-xs ${className}`}>
@@ -76,7 +76,6 @@ function InfoRow({ icon: Icon, label, value }: { icon: typeof FileText; label: s
   );
 }
 
-/** Nhúng tệp trực tiếp (PDF / ảnh / video / audio) qua signed URL có hạn */
 function EmbeddedFile({ resource }: { resource: ResourceDto }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -85,7 +84,7 @@ function EmbeddedFile({ resource }: { resource: ResourceDto }) {
     let active = true;
     fetchResourcePreview(resource.id)
       .then((res) => active && setUrl(res.url))
-      .catch((err) => active && setError((err as Error)?.message || "Không tải được tệp"));
+      .catch((err) => active && setError((err as Error)?.message || translate("lessonView.errLoadFile")));
     return () => {
       active = false;
     };
@@ -101,7 +100,7 @@ function EmbeddedFile({ resource }: { resource: ResourceDto }) {
 
   const mime = resource.mimeType;
   if (mime.startsWith("image/")) {
-    // eslint-disable-next-line @next/next/no-img-element -- signed URL ngoài, không qua next/image
+    // eslint-disable-next-line @next/next/no-img-element -- external signed URL
     return <img src={url} alt={resource.fileName} className="mx-auto max-h-[78vh] rounded-xl" />;
   }
   if (mime.startsWith("video/")) return <video src={url} controls className="w-full rounded-xl bg-black" />;
@@ -110,18 +109,20 @@ function EmbeddedFile({ resource }: { resource: ResourceDto }) {
 }
 
 function DownloadButton({ resource, compact }: { resource: ResourceDto; compact?: boolean }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
+  const dlLabel = t("lessonView.downloadFileTitle", { name: resource.fileName });
   return (
     <button
       onClick={async () => {
         setBusy(true);
         await triggerResourceDownload(resource.id, resource.fileName).catch((err) =>
-          toast.error("Không tải được tệp", (err as Error)?.message || "Vui lòng thử lại."),
+          toast.error(t("lessonView.errDownloadFile"), (err as Error)?.message || t("lessonView.tryAgain")),
         );
         setBusy(false);
       }}
-      title={`Tải ${resource.fileName}`}
-      aria-label={`Tải ${resource.fileName}`}
+      title={dlLabel}
+      aria-label={dlLabel}
       className={
         compact
           ? "grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
@@ -129,21 +130,16 @@ function DownloadButton({ resource, compact }: { resource: ResourceDto; compact?
       }
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-      {!compact && "Tải xuống"}
+      {!compact && t("lessonView.download")}
     </button>
   );
 }
 
-/**
- * CS-28: quyền cho iframe nhúng liên kết ngoài. Trang khác nguồn được giữ nguồn của chính nó (allow-same-origin —
- * YouTube, Google Docs… cần) vì vẫn bị chính sách cùng nguồn của trình duyệt cách ly khỏi EduHub; trang CÙNG nguồn
- * với EduHub thì không bao giờ được allow-same-origin (kết hợp allow-scripts sẽ thoát được sandbox).
- */
 function embedSandbox(url: string): string {
-  const base = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation';
+  const base = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation";
   try {
-    const sameOrigin = typeof window === 'undefined' || new URL(url).origin === window.location.origin;
-    return sameOrigin ? base : base + ' allow-same-origin';
+    const sameOrigin = typeof window === "undefined" || new URL(url).origin === window.location.origin;
+    return sameOrigin ? base : base + " allow-same-origin";
   } catch {
     return base;
   }
@@ -151,6 +147,7 @@ function embedSandbox(url: string): string {
 
 export default function LessonView({ courseId, lessonId, role, backHref }: LessonViewProps) {
   const router = useRouter();
+  const { t } = useI18n();
   const coursePath = coursePathOf(role, courseId);
   const { course, reload } = useCourseContent(courseId);
   const [lesson, setLesson] = useState<LessonDto | null>(null);
@@ -158,7 +155,6 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
   const [forbidden, setForbidden] = useState(false);
   const [preview, setPreview] = useState<ResourceDto | null>(null);
   const [savingProgress, setSavingProgress] = useState(false);
-  // CS-29: "Hoạt động trước / tiếp theo" đi qua cả bài tập và đề kiểm tra (chung dãy thứ tự trong chủ đề)
   const [activities, setActivities] = useState<{ id: string; moduleId: string; order: number; title: string; href: string }[]>([]);
   useEffect(() => {
     let active = true;
@@ -195,15 +191,13 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
     fetchLessonDetail(lessonId)
       .then((l) => {
         if (!active) return;
-        // Văn bản & phương tiện không có trang riêng → về đúng vị trí trên trang khóa học
         if (l.type === "LABEL") router.replace(`${coursePath}#module-section-${l.moduleId}`);
         else setLesson(l);
       })
       .catch((err) => {
         if (!active) return;
-        // CS-51: 403 (bài chưa công bố / đã bị gỡ khỏi khóa) → khối "Không có quyền" tại chỗ
         setForbidden(isForbiddenError(err));
-        setError((err as Error)?.message || "Không tải được nội dung");
+        setError((err as Error)?.message || translate("lessonView.errLoadContent"));
       });
     return () => {
       active = false;
@@ -239,8 +233,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
       await toggleLessonProgress(lessonId, !isCompleted);
       await reload();
     } catch (err) {
-      // Không báo thì nút quay xong mà không có gì đổi → người học tưởng đã đánh dấu
-      toast.error("Không cập nhật được tiến độ", (err as Error)?.message || "Vui lòng thử lại.");
+      toast.error(t("lessonView.errUpdateProgress"), (err as Error)?.message || t("lessonView.tryAgain"));
     } finally {
       setSavingProgress(false);
     }
@@ -256,22 +249,26 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
     setDownloadingAll(false);
-    if (failed > 0) toast.error("Một số tệp chưa tải được", `${failed} / ${files.length} tệp tải không thành công. Vui lòng thử lại.`);
+    if (failed > 0) {
+      toast.error(
+        t("lessonView.errSomeFilesFailedTitle"),
+        t("lessonView.errSomeFilesFailedMsg", { failed, total: files.length }),
+      );
+    }
   };
 
-  // ===================== Banner =====================
   const heroStats = (): HeroStat[] => {
     if (!lesson) return [];
     const stats: HeroStat[] = [];
     if (lesson.type === "PAGE") {
-      stats.push({ dot: "sky", label: `Khoảng ${readingMinutes(lesson.content)} phút đọc` });
-      if (page?.headings.length) stats.push({ dot: "violet", label: `${page.headings.length} mục` });
+      stats.push({ dot: "sky", label: t("lessonView.readTimeStat", { mins: readingMinutes(lesson.content) }) });
+      if (page?.headings.length) stats.push({ dot: "violet", label: t("lessonView.headingsStat", { count: page.headings.length }) });
     } else if (lesson.type === "FILE" && files[0]) {
-      stats.push({ dot: "sky", label: fileTypeLabel(files[0].fileName, files[0].mimeType) || "Tệp" });
+      stats.push({ dot: "sky", label: fileTypeLabel(files[0].fileName, files[0].mimeType) || t("lessonView.fileFallback") });
       stats.push({ dot: "amber", label: formatFileSize(files[0].fileSizeBytes) });
     } else if (lesson.type === "FOLDER") {
       const total = files.reduce((acc, f) => acc + Number(f.fileSizeBytes || 0), 0);
-      stats.push({ dot: "sky", label: `${files.length} tệp` });
+      stats.push({ dot: "sky", label: t("lessonView.filesCount", { count: files.length }) });
       if (total) stats.push({ dot: "amber", label: formatFileSize(total) });
     } else if (lesson.type === "URL" && lesson.externalUrl) {
       try {
@@ -279,9 +276,14 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
       } catch {}
     }
     const updated = formatDate(lesson.updatedAt);
-    if (updated) stats.push({ dot: "slate", label: `Cập nhật ${updated}` });
-    if (role === "STUDENT" && isCompleted) stats.push({ icon: Check, highlight: true, label: "Đã hoàn thành" });
-    if (isArchived) stats.push({ dot: "slate", label: role === "TEACHER" ? "Khóa học đã lưu trữ (chỉ đọc)" : "Khóa học đã lưu trữ" });
+    if (updated) stats.push({ dot: "slate", label: t("lessonView.updatedStat", { date: updated }) });
+    if (role === "STUDENT" && isCompleted) stats.push({ icon: Check, highlight: true, label: t("lessonView.completed") });
+    if (isArchived) {
+      stats.push({
+        dot: "slate",
+        label: role === "TEACHER" ? t("lessonView.archivedTeacherStat") : t("lessonView.archivedStudentStat"),
+      });
+    }
     return stats;
   };
 
@@ -290,22 +292,21 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
       <>
         {!isArchived && (
           <HeroButton variant="solid" href={`/teacher/content/courses/${courseId}/lessons/${lessonId}/edit`}>
-            <Pencil className="h-4 w-4" /> Chỉnh sửa
+            <Pencil className="h-4 w-4" /> {t("lessonView.editBtn")}
           </HeroButton>
         )}
         {!isArchived && (lesson?.type === "PAGE" || ((lesson?.type === "FILE" || lesson?.type === "FOLDER") && readableLessonFile(lesson.resources))) && (
           <HeroButton href={`/teacher/question-bank?generate=${lessonId}&course=${courseId}`}>
-            <Sparkles className="h-4 w-4" /> Sinh câu hỏi
+            <Sparkles className="h-4 w-4" /> {t("lessonView.generateQuestionsBtn")}
           </HeroButton>
         )}
         <HeroButton href={`${coursePath}#module-section-${lesson?.moduleId ?? ""}`}>
-          <ArrowLeft className="h-4 w-4" /> Về trang khóa học
+          <ArrowLeft className="h-4 w-4" /> {t("lessonView.backToCourse")}
         </HeroButton>
       </>
     ) : isArchived ? (
-      // Khóa học đã lưu trữ: backend chặn đổi tiến độ → chỉ còn nút quay về trang khóa học
       <HeroButton href={`${coursePath}#module-section-${lesson?.moduleId ?? ""}`}>
-        <ArrowLeft className="h-4 w-4" /> Về trang khóa học
+        <ArrowLeft className="h-4 w-4" /> {t("lessonView.backToCourse")}
       </HeroButton>
     ) : (
       <HeroButton variant={isCompleted ? "success" : "solid"} onClick={toggleCompleted} disabled={savingProgress}>
@@ -316,13 +317,12 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         ) : (
           <Circle className="h-4 w-4" />
         )}
-        {isCompleted ? "Đã hoàn thành" : "Đánh dấu hoàn thành"}
+        {isCompleted ? t("lessonView.completed") : t("lessonView.markDone")}
       </HeroButton>
     );
 
-  // ===================== Nội dung theo loại =====================
   const descriptionCard = lesson?.description ? (
-    <Card title="Mô tả" icon={FileText}>
+    <Card title={t("lessonView.descHeading")} icon={FileText}>
       <RichContent html={lesson.description} className="px-5 py-4 !text-[14px] text-slate-600" />
     </Card>
   ) : null;
@@ -332,9 +332,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
     const display = settings.display ?? "AUTO";
 
     switch (lesson.type) {
-      // ---------- TRANG: khung đọc rộng + mục lục ----------
       case "PAGE": {
-        // Panel "Thông tin" (loại / thời gian đọc / cập nhật) là metadata thừa với học viên → chỉ hiện cho giáo viên.
         const showPageAside = role === "TEACHER" || (page && page.headings.length > 0);
         return (
           <div className={showPageAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
@@ -350,7 +348,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
             {showPageAside && (
               <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
                 {page && page.headings.length > 0 && (
-                  <Card title="Trong trang này" icon={ListTree}>
+                  <Card title={t("lessonView.onThisPage")} icon={ListTree}>
                     <nav className="max-h-[50vh] overflow-y-auto py-2">
                       {page.headings.map((h) => (
                         <a
@@ -371,11 +369,15 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                   </Card>
                 )}
                 {role === "TEACHER" && (
-                  <Card title="Thông tin" icon={FileText}>
+                  <Card title={t("lessonView.infoHeading")} icon={FileText}>
                     <div className="py-2">
-                      <InfoRow icon={FileText} label="Loại" value={meta.label} />
-                      <InfoRow icon={Clock} label="Thời gian đọc" value={`~${readingMinutes(lesson.content)} phút`} />
-                      <InfoRow icon={CalendarDays} label="Cập nhật" value={formatDate(lesson.updatedAt) || "—"} />
+                      <InfoRow icon={FileText} label={t("lessonView.infoType")} value={meta.label} />
+                      <InfoRow
+                        icon={Clock}
+                        label={t("lessonView.infoReadTime")}
+                        value={t("lessonView.readMinutesVal", { mins: readingMinutes(lesson.content) })}
+                      />
+                      <InfoRow icon={CalendarDays} label={t("lessonView.infoUpdated")} value={formatDate(lesson.updatedAt) || "—"} />
                     </div>
                   </Card>
                 )}
@@ -385,15 +387,12 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         );
       }
 
-      // ---------- TỆP: khung xem trước lớn + thông tin tệp ----------
       case "FILE": {
         const file = files[0];
-        if (!file) return <Card><p className="p-8 text-center text-slate-500">Chưa có tệp nào.</p></Card>;
+        if (!file) return <Card><p className="p-8 text-center text-slate-500">{t("lessonView.noFilesYet")}</p></Card>;
         const embed = (display === "AUTO" || display === "EMBED") && isEmbeddable(file.mimeType);
         const showSize = settings.showSize !== false;
         const showType = settings.showType !== false;
-        // Panel "Thông tin tệp" là metadata quản trị → chỉ hiện cho giáo viên.
-        // Phía học viên: ẩn panel, dung lượng file hiện gọn cạnh nút Tải xuống ở khu vực chính.
         const showFileAside = role === "TEACHER" || !!descriptionCard;
         return (
           <div className={showFileAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "space-y-5"}>
@@ -407,7 +406,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3.5">
                       {showSize ? (
                         <p className="text-[12.5px] text-slate-500">
-                          Dung lượng:{" "}
+                          {t("lessonView.fileSizeLabel")}{" "}
                           <span className="font-semibold text-slate-700">
                             {formatFileSize(file.fileSizeBytes)}
                           </span>
@@ -429,8 +428,8 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                   <p className="mt-5 max-w-lg break-words text-[18px] font-bold text-slate-900">{file.fileName}</p>
                   <p className="mt-1 text-[13.5px] text-slate-500">
                     {display === "DOWNLOAD"
-                      ? "Tệp này được thiết lập để tải về máy trước khi xem."
-                      : "Định dạng này không xem trực tiếp được trên trình duyệt — hãy mở bằng trình xem hoặc tải về."}
+                      ? t("lessonView.downloadRequiredHint")
+                      : t("lessonView.previewOrDownloadHint")}
                   </p>
                   <div className="mt-6 flex flex-wrap justify-center gap-2.5">
                     {display !== "DOWNLOAD" && (
@@ -438,7 +437,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                         onClick={() => setPreview(file)}
                         className="flex items-center gap-2 rounded-xl border border-slate-300 px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        <Eye className="h-4 w-4" /> Mở trình xem
+                        <Eye className="h-4 w-4" /> {t("lessonView.openViewerBtn")}
                       </button>
                     )}
                     <div className="w-44">
@@ -447,7 +446,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                   </div>
                   {role === "STUDENT" && showSize && (
                     <p className="mt-3 text-[12.5px] text-slate-500">
-                      Dung lượng:{" "}
+                      {t("lessonView.fileSizeLabel")}{" "}
                       <span className="font-semibold text-slate-700">
                         {formatFileSize(file.fileSizeBytes)}
                       </span>
@@ -460,7 +459,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
             {showFileAside && (
               <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
                 {role === "TEACHER" && (
-                  <Card title="Thông tin tệp" icon={FileIcon}>
+                  <Card title={t("lessonView.fileInfoHeading")} icon={FileIcon}>
                     <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
                       <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-600">
                         <FileText className="h-5 w-5" />
@@ -468,16 +467,16 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                       <p className="min-w-0 break-words text-[14px] font-semibold text-slate-900">{file.fileName}</p>
                     </div>
                     <div className="py-2">
-                      {showType && <InfoRow icon={FileText} label="Định dạng" value={fileTypeLabel(file.fileName, file.mimeType)} />}
-                      {showSize && <InfoRow icon={HardDrive} label="Dung lượng" value={formatFileSize(file.fileSizeBytes)} />}
-                      <InfoRow icon={CalendarDays} label="Tải lên" value={formatDate(file.createdAt) || "—"} />
+                      {showType && <InfoRow icon={FileText} label={t("lessonView.infoFormat")} value={fileTypeLabel(file.fileName, file.mimeType)} />}
+                      {showSize && <InfoRow icon={HardDrive} label={t("lessonView.infoSize")} value={formatFileSize(file.fileSizeBytes)} />}
+                      <InfoRow icon={CalendarDays} label={t("lessonView.infoUploaded")} value={formatDate(file.createdAt) || "—"} />
                     </div>
                     <div className="space-y-2 border-t border-slate-100 p-4">
                       <button
                         onClick={() => setPreview(file)}
                         className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        <Maximize2 className="h-4 w-4" /> Xem toàn màn hình
+                        <Maximize2 className="h-4 w-4" /> {t("lessonView.fullscreenBtn")}
                       </button>
                       <DownloadButton resource={file} />
                     </div>
@@ -490,7 +489,6 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         );
       }
 
-      // ---------- THƯ MỤC: bảng tệp ----------
       case "FOLDER": {
         const total = files.reduce((acc, f) => acc + Number(f.fileSizeBytes || 0), 0);
         return (
@@ -503,9 +501,9 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     <FolderOpen className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-[15px] font-bold text-slate-900">Nội dung thư mục</p>
+                    <p className="text-[15px] font-bold text-slate-900">{t("lessonView.folderHeading")}</p>
                     <p className="text-[12.5px] text-slate-500">
-                      {files.length} tệp{total ? ` · ${formatFileSize(total)}` : ""}
+                      {t("lessonView.filesCount", { count: files.length })}{total ? ` · ${formatFileSize(total)}` : ""}
                     </p>
                   </div>
                 </div>
@@ -516,22 +514,22 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     className="flex items-center gap-2 rounded-xl bg-brand px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                   >
                     {downloadingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                    Tải tất cả
+                    {t("lessonView.downloadAllBtn")}
                   </button>
                 )}
               </div>
               {files.length === 0 ? (
-                <p className="p-10 text-center text-slate-500">Thư mục chưa có tệp nào.</p>
+                <p className="p-10 text-center text-slate-500">{t("lessonView.emptyFolder")}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[640px] text-left">
                     <thead className="bg-slate-50 text-[12px] font-semibold uppercase tracking-wide text-slate-500">
                       <tr>
-                        <th className="px-5 py-3">Tên tệp</th>
-                        <th className="px-4 py-3">Định dạng</th>
-                        <th className="px-4 py-3">Dung lượng</th>
-                        <th className="px-4 py-3">Ngày tải lên</th>
-                        <th className="px-5 py-3 text-right">Thao tác</th>
+                        <th className="px-5 py-3">{t("lessonView.colFileName")}</th>
+                        <th className="px-4 py-3">{t("lessonView.colFormat")}</th>
+                        <th className="px-4 py-3">{t("lessonView.colSize")}</th>
+                        <th className="px-4 py-3">{t("lessonView.colUploadDate")}</th>
+                        <th className="px-5 py-3 text-right">{t("lessonView.colActions")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -553,7 +551,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                             <div className="flex justify-end gap-1">
                               <button
                                 onClick={() => setPreview(r)}
-                                title="Xem"
+                                title={t("lessonView.viewTitle")}
                                 className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                               >
                                 <Eye className="h-4 w-4" />
@@ -572,7 +570,6 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         );
       }
 
-      // ---------- URL: thẻ liên kết ----------
       case "URL": {
         const url = lesson.externalUrl ?? "";
         let host = url;
@@ -580,7 +577,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
           host = new URL(url).hostname;
         } catch {}
         const sameTab = display === "OPEN";
-        const displayLabel = DISPLAY_OPTIONS.URL.find((o) => o.value === display)?.label ?? "Tự động";
+        const displayLabel = DISPLAY_OPTIONS.URL.find((o) => o.value === display)?.label ?? t("lessonView.autoFallback");
         return (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-5">
@@ -597,17 +594,15 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     rel="noopener noreferrer"
                     className="mt-7 inline-flex items-center gap-2 rounded-xl bg-brand px-7 py-3 text-[15px] font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-brand-hover"
                   >
-                    Mở liên kết <ExternalLink className="h-4 w-4" />
+                    {t("lessonView.openLinkBtn")} <ExternalLink className="h-4 w-4" />
                   </a>
                   <p className="mt-3 text-[12.5px] text-slate-600">
-                    {sameTab ? "Liên kết mở ngay trong tab này" : "Liên kết mở trong tab mới"}
+                    {sameTab ? t("lessonView.opensSameTab") : t("lessonView.opensNewTab")}
                   </p>
                 </div>
               </Card>
               {display === "EMBED" && (
                 <Card className="overflow-hidden">
-                  {/* CS-28: cách ly trang ngoài — không truy cập cookie / DOM của EduHub, không điều hướng trang cha,
-                      không gửi địa chỉ trang khóa học sang trang đích */}
                   <iframe
                     src={url}
                     title={lesson.title}
@@ -617,17 +612,17 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     allow="fullscreen"
                   />
                   <p className="border-t border-slate-100 px-5 py-2.5 text-center text-[12px] text-slate-600">
-                    Nếu nội dung không hiển thị, trang đích có thể chặn nhúng — hãy dùng nút &quot;Mở liên kết&quot;.
+                    {t("lessonView.embedBlockedHint")}
                   </p>
                 </Card>
               )}
             </div>
             <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-              <Card title="Thông tin liên kết" icon={Globe}>
+              <Card title={t("lessonView.linkInfoHeading")} icon={Globe}>
                 <div className="py-2">
-                  <InfoRow icon={Globe} label="Tên miền" value={host} />
-                  <InfoRow icon={ExternalLink} label="Cách mở" value={displayLabel} />
-                  <InfoRow icon={CalendarDays} label="Cập nhật" value={formatDate(lesson.updatedAt) || "—"} />
+                  <InfoRow icon={Globe} label={t("lessonView.infoDomain")} value={host} />
+                  <InfoRow icon={ExternalLink} label={t("lessonView.infoOpenMode")} value={displayLabel} />
+                  <InfoRow icon={CalendarDays} label={t("lessonView.infoUpdated")} value={formatDate(lesson.updatedAt) || "—"} />
                 </div>
               </Card>
               {descriptionCard}
@@ -653,7 +648,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
     >
       {error && forbidden ? (
         <main className="mx-auto max-w-3xl px-4 py-6">
-          <AccessDenied variant="inline" message={error} backHref={coursePath} backLabel="Về trang khóa học" />
+          <AccessDenied variant="inline" message={error} backHref={coursePath} backLabel={t("lessonView.backToCourse")} />
         </main>
       ) : error ? (
         <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
@@ -669,7 +664,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
             <CourseHero
               eyebrow={{
                 icon: meta.icon,
-                primary: course?.name ?? "Khóa học",
+                primary: course?.name ?? t("lessonView.courseFallback"),
                 primaryHref: coursePath,
                 secondary: topic?.title,
                 secondaryHref: topic ? `${coursePath}#module-section-${topic.id}` : undefined,
@@ -679,18 +674,24 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
               brandTag={meta.label}
               status={
                 role === "TEACHER"
-                  ? { caption: "Hiển thị với học viên", label: hidden ? "Đang ẩn" : "Đang hiển thị", tone: hidden ? "slate" : "emerald" }
-                  : { caption: "Tiến độ của bạn", label: isCompleted ? "Đã hoàn thành" : "Chưa hoàn thành", tone: isCompleted ? "emerald" : "amber" }
+                  ? {
+                      caption: t("lessonView.visibilityCaption"),
+                      label: hidden ? t("lessonView.statusHidden") : t("lessonView.statusVisible"),
+                      tone: hidden ? "slate" : "emerald",
+                    }
+                  : {
+                      caption: t("lessonView.yourProgressCaption"),
+                      label: isCompleted ? t("lessonView.completed") : t("lessonView.notCompleted"),
+                      tone: isCompleted ? "emerald" : "amber",
+                    }
               }
               actions={heroActions}
             />
-
           </div>
 
           <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
             {renderBody()}
 
-            {/* Hoạt động tiếp theo — như "Hoạt động tiếp theo" của Moodle */}
             {(prev || next) && (
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
                 {prev ? (
@@ -699,7 +700,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     className="group rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs transition hover:border-brand"
                   >
                     <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-600">
-                      <ArrowLeft className="h-3.5 w-3.5" /> Hoạt động trước
+                      <ArrowLeft className="h-3.5 w-3.5" /> {t("lessonView.prevActivity")}
                     </p>
                     <p className="mt-1 truncate text-[15px] font-semibold text-slate-800 group-hover:text-brand">{prev.title}</p>
                   </Link>
@@ -712,7 +713,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     className="group rounded-2xl border border-slate-200 bg-white px-5 py-4 text-right shadow-xs transition hover:border-brand"
                   >
                     <p className="flex items-center justify-end gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-600">
-                      Hoạt động tiếp theo <ArrowRight className="h-3.5 w-3.5" />
+                      {t("lessonView.nextActivity")} <ArrowRight className="h-3.5 w-3.5" />
                     </p>
                     <p className="mt-1 truncate text-[15px] font-semibold text-slate-800 group-hover:text-brand">{next.title}</p>
                   </Link>

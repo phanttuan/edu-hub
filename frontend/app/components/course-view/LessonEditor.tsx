@@ -91,6 +91,7 @@ import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import { QuizSkill, requestLearning } from "./QuizLearningTools";
 import ActivityChooser from "./ActivityChooser";
 import CourseHero, { HeroButton } from "./CourseHero";
+import { translate, useI18n, type TranslateFn } from "@/lib/i18n";
 
 export type EditorActivityType = LessonTypeKey | "ASSIGNMENT" | "QUIZ";
 
@@ -98,9 +99,12 @@ const ASSIGNMENT_ITEM: ChooserItem = {
   key: "assign",
   type: null,
   category: "activity",
-  label: "Bài tập",
-  summary:
-    "Giao bài, nhận bài nộp của học viên dưới dạng tệp hoặc trực tuyến, chấm điểm và gửi phản hồi.",
+  get label() {
+    return translate("lessonEditor.assignLabel");
+  },
+  get summary() {
+    return translate("lessonEditor.assignSummary");
+  },
   icon: ClipboardList,
   iconClass: "bg-pink-50 text-pink-600",
 };
@@ -109,14 +113,18 @@ const QUIZ_ITEM: ChooserItem = {
   key: "quiz",
   type: null,
   category: "activity",
-  label: "Đề kiểm tra",
-  summary:
-    "Đề kiểm tra trắc nghiệm có thời gian, chấm điểm tự động và đồng bộ vào sổ điểm.",
+  get label() {
+    return translate("lessonEditor.quizLabel");
+  },
+  get summary() {
+    return translate("lessonEditor.quizSummary");
+  },
   icon: CheckSquare,
   iconClass: "bg-pink-50 text-pink-600",
 };
 
-/** Câu hỏi đang nằm trong đề (đã lưu trên máy chủ hoặc vừa chọn từ ngân hàng) */
+const ANSWER_REVIEW_MODES: AnswerReviewMode[] = ["NEVER", "AFTER_LAST_ATTEMPT", "AFTER_CLOSE"];
+
 interface ChosenQuizQuestion {
   skill?: string;
   quizQuestionId?: string;
@@ -144,62 +152,70 @@ function defaultDueAtLocal(): string {
   return toDatetimeLocalValue(due.toISOString());
 }
 
-/** Gợi ý soạn thảo theo từng loại (giống phần trợ giúp trong form của Moodle) */
-const TYPE_TIPS: Record<EditorActivityType, string[]> = {
-  PAGE: [
-    'Dùng Tiêu đề 1–3 để chia mục — trang xem sẽ tự tạo mục lục "Trong trang này".',
-    "Dán hoặc kéo thả ảnh trực tiếp vào khung soạn thảo để tải lên.",
-    "Chèn bảng, trích dẫn, khối mã hoặc video YouTube từ thanh công cụ.",
-    'Bấm "Xem trước" để kiểm tra nội dung trước khi lưu.',
-  ],
-  FILE: [
-    "Chỉ 1 tệp — chọn tệp mới sẽ thay thế tệp cũ khi lưu.",
-    "PDF, ảnh, video xem trực tiếp được; Word / Excel / PowerPoint mở bằng trình xem hoặc tải về.",
-    '"Bắt buộc tải xuống" phù hợp với tệp nén, mã nguồn, tệp dung lượng lớn.',
-  ],
-  FOLDER: [
-    "Gom nhiều tệp cùng chủ đề (slide, bài tập, tài liệu đọc thêm) vào một thư mục.",
-    '"Ngay trên trang khóa học" hiển thị danh sách tệp ngay dưới tên thư mục.',
-    "Học viên có thể tải từng tệp hoặc tải tất cả.",
-  ],
-  URL: [
-    "Dán đầy đủ đường dẫn, có thể bỏ https:// — hệ thống tự bổ sung.",
-    'Bấm "Mở thử" để kiểm tra liên kết trước khi lưu.',
-    'Nhiều trang (Google, Zalo, Facebook) chặn nhúng — nên chọn "Mở trong cửa sổ mới".',
-  ],
-  LABEL: [
-    "Nội dung hiển thị trực tiếp trên trang khóa học, giữa các hoạt động.",
-    "Phù hợp cho lời chào, thông báo ngắn, ảnh minh họa hoặc video giới thiệu.",
-    "Nên viết ngắn gọn để trang khóa học không bị dài.",
-  ],
-  ASSIGNMENT: [
-    "Hạn nộp bài phải sau thời gian mở bài tập.",
-    "Điểm tối đa mặc định là 10. Điểm này sẽ tự động được đưa vào Sổ điểm (Gradebook) của khóa học.",
-    "Chọn hình thức nộp: bài làm văn bản, tệp đính kèm hoặc cả hai. Mỗi học viên nộp tối đa 1 tệp — nhiều tệp thì nén .zip.",
-    "Bật “Cho phép nộp bài sau hạn” nếu muốn nhận bài trễ; bài nộp sau hạn luôn được đánh dấu “Nộp trễ”.",
-    "Chọn 'Lưu bản nháp' nếu bài tập chưa sẵn sàng hiển thị cho học viên.",
-    "Bài tập đã xuất bản vẫn chỉnh sửa được (gia hạn, bật nộp trễ, đổi hình thức nộp…); chỉ bài tập đã đóng mới bị khóa.",
-  ],
-  QUIZ: [
-    "Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản.",
-    "Câu hỏi được sao lưu (snapshot) tại thời điểm thêm vào đề — sửa ngân hàng sau đó không làm thay đổi đề đã tạo.",
-    "Chỉ đề ở trạng thái nháp (DRAFT) mới được sửa câu hỏi, đổi chủ đề hoặc xóa.",
-    "Khi xuất bản, tổng điểm các câu hỏi được chốt vào sổ điểm nếu bật chấm điểm.",
-    "Tắt chấm điểm với bài khảo sát/luyện tập — hệ thống sẽ không tạo cột điểm.",
-  ],
-};
+function getTypeTips(t: TranslateFn, type: EditorActivityType): string[] {
+  switch (type) {
+    case "PAGE":
+      return [
+        t("lessonEditor.tips.page1"),
+        t("lessonEditor.tips.page2"),
+        t("lessonEditor.tips.page3"),
+        t("lessonEditor.tips.page4"),
+      ];
+    case "FILE":
+      return [
+        t("lessonEditor.tips.file1"),
+        t("lessonEditor.tips.file2"),
+        t("lessonEditor.tips.file3"),
+      ];
+    case "FOLDER":
+      return [
+        t("lessonEditor.tips.folder1"),
+        t("lessonEditor.tips.folder2"),
+        t("lessonEditor.tips.folder3"),
+      ];
+    case "URL":
+      return [
+        t("lessonEditor.tips.url1"),
+        t("lessonEditor.tips.url2"),
+        t("lessonEditor.tips.url3"),
+      ];
+    case "LABEL":
+      return [
+        t("lessonEditor.tips.label1"),
+        t("lessonEditor.tips.label2"),
+        t("lessonEditor.tips.label3"),
+      ];
+    case "ASSIGNMENT":
+      return [
+        t("lessonEditor.tips.assign1"),
+        t("lessonEditor.tips.assign2"),
+        t("lessonEditor.tips.assign3"),
+        t("lessonEditor.tips.assign4"),
+        t("lessonEditor.tips.assign5"),
+        t("lessonEditor.tips.assign6"),
+      ];
+    case "QUIZ":
+      return [
+        t("lessonEditor.tips.quiz1"),
+        t("lessonEditor.tips.quiz2"),
+        t("lessonEditor.tips.quiz3"),
+        t("lessonEditor.tips.quiz4"),
+        t("lessonEditor.tips.quiz5"),
+      ];
+  }
+}
 
-/** Nút chuyển Soạn thảo / Xem trước cho nội dung HTML */
 function ModeSwitch({ preview, onChange }: { preview: boolean; onChange: (preview: boolean) => void }) {
+  const { t } = useI18n();
   return (
     <div className="mb-2 flex justify-end">
       <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[12.5px] font-semibold">
         {[
-          { value: false, label: "Soạn thảo", icon: PencilLine },
-          { value: true, label: "Xem trước", icon: Eye },
+          { value: false, label: t("lessonEditor.modeEdit"), icon: PencilLine },
+          { value: true, label: t("lessonEditor.modePreview"), icon: Eye },
         ].map((o) => (
           <button
-            key={o.label}
+            key={String(o.value)}
             type="button"
             onClick={() => onChange(o.value)}
             className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
@@ -216,12 +232,13 @@ function ModeSwitch({ preview, onChange }: { preview: boolean; onChange: (previe
 }
 
 function PreviewBox({ html, minHeight }: { html: string; minHeight: number }) {
+  const { t } = useI18n();
   return (
     <div className="rounded-xl border border-slate-300 bg-white px-6 py-5" style={{ minHeight }}>
       {html ? (
         <RichContent html={html} />
       ) : (
-        <p className="text-sm italic text-slate-400">Chưa có nội dung để xem trước.</p>
+        <p className="text-sm italic text-slate-400">{t("lessonEditor.emptyPreview")}</p>
       )}
     </div>
   );
@@ -229,10 +246,8 @@ function PreviewBox({ html, minHeight }: { html: string; minHeight: number }) {
 
 interface LessonEditorProps {
   courseId: string;
-  /** Tạo mới: chủ đề đích + loại (chưa có loại → hiện bộ chọn) */
   sectionId?: string;
   type?: EditorActivityType;
-  /** Chỉnh sửa */
   lessonId?: string;
   assignmentId?: string;
   quizId?: string;
@@ -251,9 +266,9 @@ export default function LessonEditor({
 }: LessonEditorProps) {
   const router = useRouter();
   const confirm = useConfirm();
+  const { t } = useI18n();
   const isQuiz = typeFromQuery === "QUIZ" || Boolean(quizId);
-  const isAssignment =
-    typeFromQuery === "ASSIGNMENT" || Boolean(assignmentId);
+  const isAssignment = typeFromQuery === "ASSIGNMENT" || Boolean(assignmentId);
   const isEdit = Boolean(lessonId) || Boolean(assignmentId) || Boolean(quizId);
   const coursePath = coursePathOf("TEACHER", courseId);
   const { course } = useCourseContent(courseId);
@@ -268,7 +283,6 @@ export default function LessonEditor({
         ? lesson?.type
         : typeFromQuery;
 
-  // Giá trị form
   const [moduleId, setModuleId] = useState(sectionId ?? "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -283,30 +297,23 @@ export default function LessonEditor({
   });
   const [visible, setVisible] = useState(true);
 
-  // Trường riêng cho Bài tập
   const [maxScore, setMaxScore] = useState<string>("10");
   const [openAt, setOpenAt] = useState<string>(() => defaultOpenAtLocal());
   const [dueAt, setDueAt] = useState<string>(() => defaultDueAtLocal());
-  // Tùy chọn nộp bài (giống "Submission types" / "Cut-off" của Moodle)
   const [allowTextSubmission, setAllowTextSubmission] = useState(true);
   const [allowFileSubmission, setAllowFileSubmission] = useState(true);
   const [allowLateSubmission, setAllowLateSubmission] = useState(false);
-  // CS-04: hạn chót nhận bài trễ (chỉ khi cho nộp trễ, phải ≥ hạn nộp); CS-05: công bố điểm thủ công
   const [cutoffAt, setCutoffAt] = useState<string>("");
   const [manualGradeRelease, setManualGradeRelease] = useState(false);
-  // Trạng thái bài tập đang chỉnh sửa — bài đã xuất bản thì nhắc rằng thay đổi có hiệu lực ngay với học viên
   const [assignmentStatus, setAssignmentStatus] = useState<"DRAFT" | "PUBLISHED" | "CLOSED" | null>(null);
 
-  // Trường riêng cho Đề kiểm tra
   const [quizStatus, setQuizStatus] = useState<QuizStatus | null>(null);
   const [quizInstructions, setQuizInstructions] = useState("");
   const [quizDuration, setQuizDuration] = useState("45");
   const [quizMaxAttempts, setQuizMaxAttempts] = useState("1");
   const [quizScoring, setQuizScoring] = useState(true);
-  // CS-14: thời điểm cho xem đáp án đúng + cho xem lại bài làm của mình
   const [quizAnswerReview, setQuizAnswerReview] = useState<AnswerReviewMode>("NEVER");
   const [quizAllowResponseReview, setQuizAllowResponseReview] = useState(true);
-  // Cách tính điểm khi làm nhiều lượt + trộn đề theo từng lượt
   const [quizAttemptGrading, setQuizAttemptGrading] = useState<AttemptGradingMethod>("HIGHEST");
   const [quizShuffleQuestions, setQuizShuffleQuestions] = useState(false);
   const [quizShuffleChoices, setQuizShuffleChoices] = useState(false);
@@ -317,7 +324,7 @@ export default function LessonEditor({
     let active = true;
     requestLearning<string[]>(courseId, "skills").then((skills) => {
       if (active) setSkillCatalog(skills);
-    }).catch(() => { /* Giáo viên vẫn có thể nhập kỹ năng trực tiếp. */ });
+    }).catch(() => {});
     return () => { active = false; };
   }, [courseId, quizId, quizTab]);
   const [chosenQuestions, setChosenQuestions] = useState<ChosenQuizQuestion[]>([]);
@@ -366,13 +373,10 @@ export default function LessonEditor({
     );
   };
 
-  // Tệp
   const [existingFiles, setExistingFiles] = useState<ResourceDto[]>([]);
-  // Tệp đã có bị đánh dấu xóa — chỉ gọi API xóa khi bấm Lưu (bấm Hủy thì bài đã công bố vẫn giữ nguyên tệp)
   const [removedFileIds, setRemovedFileIds] = useState<string[]>([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [dragOver, setDragOver] = useState(false);
-  // CS-24: tiến độ tải tệp (0–1) trong lúc lưu
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newLessonDraftId = useRef<string | null>(null);
@@ -385,7 +389,6 @@ export default function LessonEditor({
 
   const markDirty = () => setDirty(true);
 
-  // Tải bài học cần chỉnh sửa
   useEffect(() => {
     if (!lessonId) return;
     let active = true;
@@ -402,13 +405,12 @@ export default function LessonEditor({
         setVisible(l.status === "PUBLISHED");
         setExistingFiles(l.resources ?? []);
       })
-      .catch((err) => active && setLoadError((err as Error)?.message || "Không tải được nội dung"));
+      .catch((err) => active && setLoadError((err as Error)?.message || translate("lessonEditor.errLoadLesson")));
     return () => {
       active = false;
     };
   }, [lessonId]);
 
-  // Tải bài tập cần chỉnh sửa
   useEffect(() => {
     if (!assignmentId) return;
     let active = true;
@@ -429,13 +431,12 @@ export default function LessonEditor({
         setAssignmentStatus(a.status);
         setVisible(a.status === "PUBLISHED");
       })
-      .catch((err) => active && setLoadError((err as Error)?.message || "Không tải được thông tin bài tập"));
+      .catch((err) => active && setLoadError((err as Error)?.message || translate("lessonEditor.errLoadAssign")));
     return () => {
       active = false;
     };
   }, [courseId, assignmentId]);
 
-  // Tải đề kiểm tra cần chỉnh sửa
   useEffect(() => {
     if (!quizId) return;
     let active = true;
@@ -474,18 +475,16 @@ export default function LessonEditor({
       })
       .catch((err) =>
         active &&
-        setLoadError((err as Error)?.message || "Không tải được thông tin đề kiểm tra"),
+        setLoadError((err as Error)?.message || translate("lessonEditor.errLoadQuiz")),
       );
     return () => {
       active = false;
     };
   }, [courseId, quizId]);
 
-  // Tải ngân hàng câu hỏi khi mở tab câu hỏi của đề kiểm tra
   useEffect(() => {
     if (!isQuiz || bankLoaded || quizTab !== "questions") return;
     let active = true;
-    // Đẩy setState sang microtask để không tạo render dây chuyền ngay trong effect
     void Promise.resolve().then(() => {
       if (active) setBankLoading(true);
     });
@@ -498,7 +497,7 @@ export default function LessonEditor({
       })
       .catch((err) => {
         if (!active) return;
-        setSubmitError(formatQuizApiError(err, "Không tải được ngân hàng câu hỏi"));
+        setSubmitError(formatQuizApiError(err, translate("lessonEditor.errLoadBank")));
       })
       .finally(() => active && setBankLoading(false));
     return () => {
@@ -506,7 +505,6 @@ export default function LessonEditor({
     };
   }, [isQuiz, bankLoaded, quizTab]);
 
-  // Cảnh báo khi rời trang mà chưa lưu
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -525,7 +523,6 @@ export default function LessonEditor({
           ? LESSON_TYPE_META[type]
           : undefined;
   const backToCourse = `${coursePath}#module-section-${targetModuleId}`;
-  // Đề đã đóng: khóa toàn bộ. Đề đã xuất bản: sửa được cấu hình, nhưng câu hỏi / điểm câu / chấm điểm vào sổ đã chốt.
   const quizLocked = isQuiz && quizStatus === "CLOSED";
   const quizQuestionsLocked = isQuiz && quizStatus !== null && quizStatus !== "DRAFT";
   const quizEditPublished = isEdit && isQuiz && quizStatus === "PUBLISHED";
@@ -553,17 +550,25 @@ export default function LessonEditor({
     markDirty();
   };
 
+  const keptFiles = existingFiles.filter((f) => !removedFileIds.includes(f.id));
+
   const addFiles = (list: FileList | File[]) => {
     const all = Array.from(list);
     if (!all.length) return;
-    // CS-24: báo ngay tệp rỗng / quá dung lượng / đuôi bị chặn thay vì đợi tải xong mới lỗi
     const problems = all.map(lessonFileProblem).filter((p): p is string => !!p);
     const files = all.filter((f) => !lessonFileProblem(f));
     let error = problems.join(". ");
     if (type === "FOLDER") {
       const room = Math.min(LESSON_FILES_PER_UPLOAD - pendingFiles.length, FOLDER_MAX_FILES - keptFiles.length - pendingFiles.length);
       if (files.length > room) {
-        error = [error, `Thư mục nhận tối đa ${FOLDER_MAX_FILES} tệp, mỗi lần lưu tối đa ${LESSON_FILES_PER_UPLOAD} tệp — đã bỏ bớt ${files.length - Math.max(0, room)} tệp`]
+        error = [
+          error,
+          t("lessonEditor.folderLimitWarning", {
+            maxFolder: FOLDER_MAX_FILES,
+            perUpload: LESSON_FILES_PER_UPLOAD,
+            dropped: files.length - Math.max(0, room),
+          }),
+        ]
           .filter(Boolean)
           .join(". ");
         files.splice(Math.max(0, room));
@@ -575,20 +580,20 @@ export default function LessonEditor({
     markDirty();
   };
 
-  /** Tệp còn giữ lại sau khi trừ các tệp đã đánh dấu xóa */
-  const keptFiles = existingFiles.filter((f) => !removedFileIds.includes(f.id));
-
   const removeExistingFile = async (r: ResourceDto) => {
     const ok = await confirm({
       tone: "danger",
-      title: "Xóa tệp này?",
+      title: t("lessonEditor.removeFileTitle"),
       message: (
         <>
-          Tệp <strong className="text-slate-800">{r.fileName}</strong> sẽ bị xóa khỏi kho lưu trữ khi bạn bấm{" "}
-          <strong className="text-slate-800">Lưu</strong> và không thể khôi phục. Bấm Hủy ở cuối trang nếu đổi ý.
+          {t("lessonEditor.removeFileBodyPrefix")}{" "}
+          <strong className="text-slate-800">{r.fileName}</strong>{" "}
+          {t("lessonEditor.removeFileBodyMiddle")}{" "}
+          <strong className="text-slate-800">{t("lessonEditor.removeFileBodySaveWord")}</strong>
+          {t("lessonEditor.removeFileBodySuffix")}
         </>
       ),
-      confirmText: "Đánh dấu xóa",
+      confirmText: t("lessonEditor.markForRemoval"),
     });
     if (!ok) return;
     setRemovedFileIds((prev) => (prev.includes(r.id) ? prev : [...prev, r.id]));
@@ -604,17 +609,18 @@ export default function LessonEditor({
     const next: Record<string, string> = {};
     const textOf = (html: string) => html.replace(/<[^>]*>/g, "").trim();
     const hasMedia = (html: string) => /<(img|iframe|table|hr)\b/i.test(html);
-    if (type !== "LABEL" && !title.trim()) next.title = "Vui lòng nhập tên";
+    if (type !== "LABEL" && !title.trim()) next.title = t("lessonEditor.errNameRequired");
     if ((type === "PAGE" || type === "LABEL") && !textOf(content) && !hasMedia(content)) {
-      next.content = "Vui lòng nhập nội dung";
+      next.content = t("lessonEditor.errContentRequired");
     }
     if (type === "URL") {
-      if (!externalUrl.trim()) next.externalUrl = "Vui lòng nhập URL";
-      else if (!/^(https?:\/\/)?[^\s/$.?#].[^\s]*$/i.test(externalUrl.trim())) next.externalUrl = "URL không hợp lệ";
+      if (!externalUrl.trim()) next.externalUrl = t("lessonEditor.errUrlRequired");
+      else if (!/^(https?:\/\/)?[^\s/$.?#].[^\s]*$/i.test(externalUrl.trim())) next.externalUrl = t("lessonEditor.errUrlInvalid");
     }
-    if (type === "FILE" && keptFiles.length + pendingFiles.length === 0) next.files = "Vui lòng chọn một tệp";
-    if (type === "FOLDER" && keptFiles.length + pendingFiles.length === 0)
-      next.files = "Vui lòng thêm ít nhất một tệp";
+    if (type === "FILE" && keptFiles.length + pendingFiles.length === 0) next.files = t("lessonEditor.errPickOneFile");
+    if (type === "FOLDER" && keptFiles.length + pendingFiles.length === 0) {
+      next.files = t("lessonEditor.errPickAtLeastOneFile");
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -622,33 +628,33 @@ export default function LessonEditor({
   const handleSaveAssignment = async (mode: "course" | "draft") => {
     setSubmitError("");
     const nextErrors: Record<string, string> = {};
-    if (!title.trim()) nextErrors.title = "Vui lòng nhập tên bài tập";
-    else if (title.trim().length > 255) nextErrors.title = "Tên bài tập không được vượt quá 255 ký tự";
+    if (!title.trim()) nextErrors.title = t("lessonEditor.errAssignTitleRequired");
+    else if (title.trim().length > 255) nextErrors.title = t("lessonEditor.errAssignTitleMax");
 
     const parsedScore = Number(maxScore.trim());
     if (!Number.isFinite(parsedScore) || parsedScore < 0.01) {
-      nextErrors.maxScore = "Điểm tối đa phải là số lớn hơn hoặc bằng 0.01";
+      nextErrors.maxScore = t("lessonEditor.errMaxScoreMin");
     }
 
     const openDate = new Date(openAt);
     const dueDate = new Date(dueAt);
     if (Number.isNaN(openDate.getTime())) {
-      nextErrors.openAt = "Vui lòng chọn thời gian mở bài tập";
+      nextErrors.openAt = t("lessonEditor.errOpenAtRequired");
     }
     if (Number.isNaN(dueDate.getTime())) {
-      nextErrors.dueAt = "Vui lòng chọn hạn nộp bài tập";
+      nextErrors.dueAt = t("lessonEditor.errDueAtRequired");
     }
     if (!Number.isNaN(openDate.getTime()) && !Number.isNaN(dueDate.getTime()) && dueDate <= openDate) {
-      nextErrors.dueAt = "Hạn nộp phải sau thời gian mở bài tập";
+      nextErrors.dueAt = t("lessonEditor.errDueAfterOpen");
     }
     if (!allowTextSubmission && !allowFileSubmission) {
-      nextErrors.submissionTypes = "Phải cho phép ít nhất một hình thức nộp bài";
+      nextErrors.submissionTypes = t("lessonEditor.errSubmissionTypeRequired");
     }
     const cutoffDate = allowLateSubmission && cutoffAt ? new Date(cutoffAt) : null;
     if (cutoffDate && Number.isNaN(cutoffDate.getTime())) {
-      nextErrors.cutoffAt = "Hạn chót nhận bài trễ không hợp lệ";
+      nextErrors.cutoffAt = t("lessonEditor.errCutoffInvalid");
     } else if (cutoffDate && !Number.isNaN(dueDate.getTime()) && cutoffDate < dueDate) {
-      nextErrors.cutoffAt = "Hạn chót nhận bài trễ phải sau hoặc bằng hạn nộp";
+      nextErrors.cutoffAt = t("lessonEditor.errCutoffAfterDue");
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -658,7 +664,7 @@ export default function LessonEditor({
 
     const targetMod = moduleId || targetModuleId;
     if (!targetMod) {
-      setSubmitError("Vui lòng chọn chủ đề cho bài tập");
+      setSubmitError(t("lessonEditor.errSelectTopic"));
       return;
     }
 
@@ -672,7 +678,6 @@ export default function LessonEditor({
       allowTextSubmission,
       allowFileSubmission,
       allowLateSubmission,
-      // Không cho nộp trễ → không có hạn chót nộp trễ
       cutoffAt: cutoffDate ? cutoffDate.toISOString() : null,
       manualGradeRelease,
     };
@@ -683,47 +688,42 @@ export default function LessonEditor({
         try {
           await updateAssignment(courseId, assignmentId, payload);
         } catch (err) {
-          // CS-02: đổi điểm tối đa khi đã có điểm → máy chủ (409) yêu cầu chọn quy đổi hay giữ nguyên điểm đã chấm
           if (!(err instanceof ApiError && err.status === 409 && /quy đổi/i.test(err.message))) throw err;
           const rescale = await confirm({
             tone: "warning",
-            title: "Điểm đã chấm theo thang cũ",
+            title: t("lessonEditor.rescaleTitle"),
             message: (
               <>
                 {err.message}
                 <br />
-                <strong>Quy đổi</strong>: điểm mỗi học viên được nhân theo tỉ lệ thang mới (vd. 8/10 → 16/20).{" "}
-                <strong>Giữ nguyên</strong>: điểm số giữ như cũ trên thang mới.
+                <strong>{t("lessonEditor.rescaleWord")}</strong>{t("lessonEditor.rescaleExplain")}{" "}
+                <strong>{t("lessonEditor.keepWord")}</strong>{t("lessonEditor.keepExplain")}
               </>
             ),
-            confirmText: "Quy đổi điểm đã chấm theo thang mới",
-            cancelText: "Giữ nguyên điểm",
+            confirmText: t("lessonEditor.rescaleConfirm"),
+            cancelText: t("lessonEditor.keepConfirm"),
           });
           await updateAssignment(courseId, assignmentId, { ...payload, rescale });
         }
-        toast.success("Đã cập nhật bài tập", "Thay đổi có hiệu lực ngay với học viên trong khóa học.");
+        toast.success(t("lessonEditor.toastAssignUpdatedTitle"), t("lessonEditor.toastAssignUpdatedMsg"));
       } else {
         const created = await createAssignment(courseId, payload);
         if (mode === "course") {
           await publishAssignment(courseId, created.id);
-          toast.success("Đã tạo và xuất bản bài tập", "Học viên có thể xem và nộp bài khi đến thời gian mở.");
+          toast.success(t("lessonEditor.toastAssignPublishedTitle"), t("lessonEditor.toastAssignPublishedMsg"));
         } else {
-          toast.success("Đã lưu bản nháp bài tập", "Bài tập đang ẩn với học viên cho đến khi bạn xuất bản.");
+          toast.success(t("lessonEditor.toastAssignDraftTitle"), t("lessonEditor.toastAssignDraftMsg"));
         }
       }
       setDirty(false);
       router.push(`${coursePath}#module-section-${targetMod}`);
     } catch (err) {
-      setSubmitError(formatAssignmentApiError(err, "Không thể lưu bài tập"));
+      setSubmitError(formatAssignmentApiError(err, t("lessonEditor.errSaveAssign")));
     } finally {
       setSaving(null);
     }
   };
 
-  /**
-   * course: lưu theo "Khả năng hiển thị" rồi quay về khóa học.
-   * draft : lưu ở trạng thái ẩn với học viên rồi quay về khóa học.
-   */
   const toggleBankQuestion = (question: QuestionBankQuestionDto) => {
     const alreadyChosen = chosenQuestions.find((q) => q.questionId === question.id);
     if (alreadyChosen) {
@@ -754,7 +754,6 @@ export default function LessonEditor({
     markDirty();
   };
 
-  /** Điểm câu hỏi lưu ở CSDL với 2 chữ số thập phân → làm tròn ngay ở client thay vì để máy chủ làm tròn im lặng */
   const roundScore = (value: number) => Math.round(value * 100) / 100;
   const normalizeChosenScore = (questionId: string) => {
     setChosenQuestions((prev) =>
@@ -777,11 +776,11 @@ export default function LessonEditor({
     setNewQuestionError("");
     const trimmedContent = newQuestionContent.trim();
     if (!trimmedContent) {
-      setNewQuestionError("Nội dung câu hỏi không được để trống.");
+      setNewQuestionError(t("lessonEditor.errQContentRequired"));
       return;
     }
     if (newQuestionChoices.length < 2) {
-      setNewQuestionError("Câu hỏi phải có ít nhất 2 lựa chọn.");
+      setNewQuestionError(t("lessonEditor.errQMinChoices"));
       return;
     }
     const choices = newQuestionChoices.map((choice) => ({
@@ -789,25 +788,25 @@ export default function LessonEditor({
       isCorrect: choice.isCorrect,
     }));
     if (choices.some((c) => !c.content)) {
-      setNewQuestionError("Nội dung lựa chọn không được để trống.");
+      setNewQuestionError(t("lessonEditor.errQChoiceEmpty"));
       return;
     }
     const correctCount = choices.filter((choice) => choice.isCorrect).length;
     if (correctCount === 0) {
-      setNewQuestionError("Câu hỏi phải có ít nhất một lựa chọn đúng.");
+      setNewQuestionError(t("lessonEditor.errQNeedCorrect"));
       return;
     }
     if (newQuestionType === "SINGLE" && correctCount !== 1) {
-      setNewQuestionError("Câu hỏi một đáp án chỉ được có đúng một lựa chọn đúng.");
+      setNewQuestionError(t("lessonEditor.errQSingleOneCorrect"));
       return;
     }
     if (newQuestionType === "MULTIPLE" && correctCount < 2) {
-      setNewQuestionError("Câu hỏi nhiều đáp án phải có ít nhất hai lựa chọn đúng.");
+      setNewQuestionError(t("lessonEditor.errQMultiTwoCorrect"));
       return;
     }
     const score = Number(newQuestionScore);
     if (!Number.isFinite(score) || score < 0.01) {
-      setNewQuestionError("Điểm mặc định phải là số lớn hơn hoặc bằng 0.01.");
+      setNewQuestionError(t("lessonEditor.errQScoreMin"));
       return;
     }
 
@@ -855,7 +854,7 @@ export default function LessonEditor({
       setNewQuestionOpen(false);
       markDirty();
     } catch (err) {
-      setNewQuestionError(formatQuizApiError(err, "Không tạo được câu hỏi."));
+      setNewQuestionError(formatQuizApiError(err, t("lessonEditor.errCreateQuestion")));
     } finally {
       setCreatingQuestion(false);
     }
@@ -864,39 +863,39 @@ export default function LessonEditor({
   const handleSaveQuiz = async (mode: "course" | "draft") => {
     setSubmitError("");
     if (quizLocked) {
-      setSubmitError("Đề kiểm tra đã đóng nên không thể chỉnh sửa.");
+      setSubmitError(t("lessonEditor.errQuizClosedLocked"));
       return;
     }
 
     const nextErrors: Record<string, string> = {};
-    if (!title.trim()) nextErrors.title = "Vui lòng nhập tên đề kiểm tra";
+    if (!title.trim()) nextErrors.title = t("lessonEditor.errQuizTitleRequired");
     else if (title.trim().length > 255) {
-      nextErrors.title = "Tên đề kiểm tra không được vượt quá 255 ký tự";
+      nextErrors.title = t("lessonEditor.errQuizTitleMax");
     }
 
     const openDate = new Date(openAt);
     const dueDate = new Date(dueAt);
     if (Number.isNaN(openDate.getTime())) {
-      nextErrors.openAt = "Vui lòng chọn thời gian mở đề";
+      nextErrors.openAt = t("lessonEditor.errQuizOpenRequired");
     }
     if (Number.isNaN(dueDate.getTime())) {
-      nextErrors.dueAt = "Vui lòng chọn hạn đóng đề";
+      nextErrors.dueAt = t("lessonEditor.errQuizDueRequired");
     }
     if (
       !Number.isNaN(openDate.getTime()) &&
       !Number.isNaN(dueDate.getTime()) &&
       dueDate <= openDate
     ) {
-      nextErrors.dueAt = "Hạn đóng phải sau thời gian mở đề";
+      nextErrors.dueAt = t("lessonEditor.errQuizDueAfterOpen");
     }
 
     const duration = quizDuration.trim() ? Number(quizDuration) : undefined;
     if (duration !== undefined && (!Number.isInteger(duration) || duration < 1)) {
-      nextErrors.duration = "Thời lượng làm bài phải là số nguyên dương (phút)";
+      nextErrors.duration = t("lessonEditor.errDurationPositive");
     }
     const attempts = Number(quizMaxAttempts);
     if (!Number.isInteger(attempts) || attempts < 1) {
-      nextErrors.maxAttempts = "Số lần làm tối đa phải là số nguyên dương";
+      nextErrors.maxAttempts = t("lessonEditor.errMaxAttemptsPositive");
     }
 
     const invalidScore = chosenQuestions.find((q) => {
@@ -904,10 +903,10 @@ export default function LessonEditor({
       return !Number.isFinite(score) || score < 0.01;
     });
     if (invalidScore) {
-      nextErrors.scores = "Điểm của mỗi câu hỏi phải là số lớn hơn hoặc bằng 0.01";
+      nextErrors.scores = t("lessonEditor.errQuestionScoreMin");
     }
     if (mode === "course" && chosenQuestions.length === 0 && !quizEditPublished) {
-      nextErrors.questions = "Đề kiểm tra phải có ít nhất một câu hỏi trước khi xuất bản";
+      nextErrors.questions = t("lessonEditor.errQuizNeedQuestions");
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -918,7 +917,7 @@ export default function LessonEditor({
 
     const targetMod = moduleId || targetModuleId;
     if (!targetMod) {
-      setSubmitError("Vui lòng chọn chủ đề cho đề kiểm tra");
+      setSubmitError(t("lessonEditor.errSelectTopic"));
       return;
     }
 
@@ -930,7 +929,6 @@ export default function LessonEditor({
       dueAt: dueDate.toISOString(),
       durationMinutes: duration,
       maxAttempts: attempts,
-      // Đề đã xuất bản: tổng điểm đã chốt vào sổ nên không gửi lại scoringEnabled
       ...(quizEditPublished ? {} : { scoringEnabled: quizScoring }),
       answerReview: quizAnswerReview,
       allowResponseReview: quizAllowResponseReview,
@@ -939,19 +937,18 @@ export default function LessonEditor({
       shuffleChoices: quizShuffleChoices,
     };
 
-    /** CS-12: máy chủ trả 409 khi học viên đã xem đáp án → hỏi giáo viên rồi gửi lại kèm xác nhận */
     const saveQuizConfig = async (id: string) => {
       try {
         await updateQuiz(courseId, id, payload);
       } catch (err) {
         if (!isAnswersExposedError(err)) throw err;
         const ok = await confirm({
-                tone: "warning",
-                title: "Học viên đã xem đáp án",
-                message: "Đã có học viên xem đáp án của đề này. Thay đổi này (thêm lượt / gia hạn) có thể cho họ làm lại khi đã biết đáp án. Vẫn tiếp tục?",
-                confirmText: "Vẫn tiếp tục",
-                cancelText: "Hủy",
-              });
+          tone: "warning",
+          title: t("lessonEditor.answersExposedTitle"),
+          message: t("lessonEditor.answersExposedUpdateMsg"),
+          confirmText: t("lessonEditor.continueAnyway"),
+          cancelText: t("lessonEditor.cancel"),
+        });
         if (!ok) throw err;
         await updateQuiz(courseId, id, { ...payload, acknowledgeAnswerExposure: true });
       }
@@ -959,12 +956,11 @@ export default function LessonEditor({
 
     setSaving(mode);
     try {
-      // Đề đã xuất bản: chỉ cập nhật cấu hình (câu hỏi đã khóa, không xuất bản lại)
       if (quizEditPublished && quizId) {
         await saveQuizConfig(quizId);
         toast.success(
-          "Đã cập nhật đề kiểm tra",
-          "Thay đổi có hiệu lực với lượt bắt đầu từ bây giờ; lượt đang làm giữ nguyên hạn chót đã chốt khi bắt đầu.",
+          t("lessonEditor.toastQuizUpdatedTitle"),
+          t("lessonEditor.toastQuizUpdatedMsg"),
         );
         setDirty(false);
         router.push(`${coursePath}/quizzes/${quizId}`);
@@ -979,7 +975,6 @@ export default function LessonEditor({
         savedQuizId = created.id;
       }
 
-      // Toàn bộ danh sách câu hỏi (thêm / bỏ / đổi điểm / thứ tự) đi trong MỘT request, máy chủ xử lý nguyên tử
       await replaceQuizQuestions(courseId, savedQuizId, {
         questions: chosenQuestions.map((question, index) => ({
           questionId: question.questionId,
@@ -990,15 +985,15 @@ export default function LessonEditor({
 
       if (mode === "course") {
         await publishQuiz(courseId, savedQuizId);
-        toast.success("Đã tạo và xuất bản đề kiểm tra", "Tổng điểm đã được chốt vào sổ điểm.");
+        toast.success(t("lessonEditor.toastQuizPublishedTitle"), t("lessonEditor.toastQuizPublishedMsg"));
       } else {
-        toast.success("Đã lưu bản nháp đề kiểm tra", "Đề đang ẩn với học viên cho đến khi bạn xuất bản.");
+        toast.success(t("lessonEditor.toastQuizDraftTitle"), t("lessonEditor.toastQuizDraftMsg"));
       }
 
       setDirty(false);
       router.push(`${coursePath}#module-section-${targetMod}`);
     } catch (err) {
-      setSubmitError(formatQuizApiError(err, "Không thể lưu đề kiểm tra"));
+      setSubmitError(formatQuizApiError(err, t("lessonEditor.errSaveQuiz")));
     } finally {
       setSaving(null);
     }
@@ -1007,15 +1002,14 @@ export default function LessonEditor({
   const handleSave = async (mode: "course" | "draft") => {
     if (!type || type === "ASSIGNMENT" || type === "QUIZ" || !validate()) return;
 
-    // Hệ thống không giữ song song bản công khai + bản nháp → lưu nháp sẽ ẩn mục đang hiển thị
     if (mode === "draft" && isEdit && lesson?.status === "PUBLISHED") {
       const ok = await confirm({
         tone: "warning",
         icon: EyeOff,
-        title: "Chuyển mục này về bản nháp?",
-        message: "Mục đang hiển thị với học viên. Lưu bản nháp sẽ ẩn mục khỏi học viên cho đến khi bạn công bố lại.",
-        confirmText: "Lưu bản nháp",
-        cancelText: "Giữ hiển thị",
+        title: t("lessonEditor.switchToDraftTitle"),
+        message: t("lessonEditor.switchToDraftMsg"),
+        confirmText: t("lessonEditor.saveDraftBtn"),
+        cancelText: t("lessonEditor.keepVisibleBtn"),
       });
       if (!ok) return;
     }
@@ -1025,8 +1019,6 @@ export default function LessonEditor({
 
     const targetStatus: LessonPayload["status"] = mode === "draft" ? "DRAFT" : visible ? "PUBLISHED" : "DRAFT";
     const isFileType = type === "FILE" || type === "FOLDER";
-    // Tạo mới kèm tệp: tạo ở trạng thái DRAFT → tải tệp → mới công bố, để học viên không thấy bài FILE trống
-    // (máy chủ cũng từ chối công bố bài Tệp / Thư mục chưa có tệp — CS-23)
     const publishAfterUpload = !(isEdit && lessonId) && isFileType && targetStatus === "PUBLISHED";
     const payload: LessonPayload = {
       title: title.trim(),
@@ -1036,9 +1028,9 @@ export default function LessonEditor({
       settings,
       status: publishAfterUpload ? "DRAFT" : targetStatus,
     };
-    const saveFiles = async (id: string, lesson: LessonPayload, remove: string[]) => {
+    const saveFiles = async (id: string, lessonPayload: LessonPayload, remove: string[]) => {
       setUploadProgress(0);
-      await saveLessonFileContent(id, lesson, pendingFiles, remove, setUploadProgress);
+      await saveLessonFileContent(id, lessonPayload, pendingFiles, remove, setUploadProgress);
     };
 
     let createdId = newLessonDraftId.current;
@@ -1062,13 +1054,13 @@ export default function LessonEditor({
       setDirty(false);
 
       if (mode === "draft") {
-        toast.success("Đã lưu bản nháp", "Mục đang ẩn với học viên cho đến khi bạn công bố.");
+        toast.success(t("lessonEditor.toastDraftSavedTitle"), t("lessonEditor.toastDraftSavedMsg"));
       }
       router.push(`${coursePath}#module-section-${targetModuleId}`);
     } catch (err) {
-      const message = (err as Error)?.message || "Lưu thất bại, vui lòng thử lại";
+      const message = (err as Error)?.message || t("lessonEditor.errSaveFallback");
       if (createdId) {
-        setSubmitError(`${message}. Bấm lưu lại để tiếp tục với cùng mục trong khóa học.`);
+        setSubmitError(t("lessonEditor.errSaveRetrySuffix", { message }));
       } else {
         setSubmitError(message);
       }
@@ -1082,10 +1074,10 @@ export default function LessonEditor({
       dirty &&
       !(await confirm({
         tone: "warning",
-        title: "Bỏ các thay đổi chưa lưu?",
-        message: "Những gì bạn vừa soạn sẽ bị mất nếu rời trang lúc này.",
-        confirmText: "Bỏ thay đổi",
-        cancelText: "Tiếp tục soạn",
+        title: t("lessonEditor.discardChangesTitle"),
+        message: t("lessonEditor.discardChangesMsg"),
+        confirmText: t("lessonEditor.discardConfirm"),
+        cancelText: t("lessonEditor.keepEditing"),
       }))
     )
       return;
@@ -1115,7 +1107,7 @@ export default function LessonEditor({
         <CourseHero
           eyebrow={{
             icon: meta?.icon,
-            primary: course?.name ?? "Khóa học",
+            primary: course?.name ?? t("lessonEditor.courseFallback"),
             primaryHref: coursePath,
             secondary: targetModule?.title,
             secondaryHref: backToCourse,
@@ -1123,61 +1115,60 @@ export default function LessonEditor({
           onNavigate={leaveTo}
           title={
             !type
-              ? "Thêm hoạt động hoặc tài nguyên"
+              ? t("lessonEditor.addActivityHeading")
               : isEdit
-                ? title || (isAssignment ? "Chỉnh sửa Bài tập" : lesson?.title) || "Chỉnh sửa"
-                : `Thêm ${meta?.label ?? ""} mới`
+                ? title || (isAssignment ? t("lessonEditor.editAssignFallback") : lesson?.title) || t("lessonEditor.editFallback")
+                : t("lessonEditor.addNewPrefix", { label: meta?.label ?? "" })
           }
           stats={
             !type
               ? [
                   {
                     dot: "sky",
-                    label: `Vào chủ đề: ${targetModule?.title ?? "—"}`,
+                    label: t("lessonEditor.intoTopicStat", { topic: targetModule?.title ?? "—" }),
                   },
                   {
                     dot: "amber",
-                    label: `${CHOOSER_ITEMS.filter((i) => i.type).length} loại khả dụng`,
+                    label: t("lessonEditor.availableTypesStat", { count: CHOOSER_ITEMS.filter((i) => i.type).length }),
                   },
                 ]
               : [
-                  { dot: "sky", label: `Chủ đề: ${targetModule?.title ?? "—"}` },
+                  { dot: "sky", label: t("lessonEditor.intoTopicStat", { topic: targetModule?.title ?? "—" }) },
                   { dot: "amber", label: meta?.label ?? "" },
                   dirty
-                    ? { dot: "rose", label: "Có thay đổi chưa lưu" }
+                    ? { dot: "rose", label: t("lessonEditor.unsavedChangesStat") }
                     : {
                         dot: "emerald",
-                        label: isEdit ? "Đang chỉnh sửa" : "Bản mới",
+                        label: isEdit ? t("lessonEditor.editingStat") : t("lessonEditor.newItemStat"),
                       },
                 ]
           }
-          brandTag={meta?.label ?? "Hoạt động"}
+          brandTag={meta?.label ?? t("lessonEditor.activityFallback")}
           status={{
-            caption: "Chế độ",
-            label: isEdit ? "Đang chỉnh sửa" : "Thêm mới",
+            caption: t("lessonEditor.modeCaption"),
+            label: isEdit ? t("lessonEditor.editingStat") : t("lessonEditor.newItemStat"),
             tone: "sky",
           }}
           actions={
             isEdit && lesson ? (
               <HeroButton href={`${coursePath}/lessons/${lesson.id}`}>
-                <Eye className="h-4 w-4" /> Xem trang hiện tại
+                <Eye className="h-4 w-4" /> {t("lessonEditor.viewCurrentPage")}
               </HeroButton>
             ) : isEdit && quizId ? (
               <HeroButton href={`${coursePath}/quizzes/${quizId}`}>
-                <Eye className="h-4 w-4" /> Xem đề kiểm tra
+                <Eye className="h-4 w-4" /> {t("lessonEditor.viewQuizBtn")}
               </HeroButton>
             ) : isEdit && assignmentId ? (
               <HeroButton href={`${coursePath}/assignments/${assignmentId}`}>
-                <Eye className="h-4 w-4" /> Xem bài tập
+                <Eye className="h-4 w-4" /> {t("lessonEditor.viewAssignBtn")}
               </HeroButton>
             ) : type ? (
               <HeroButton href={`/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}`}>
-                <RefreshCw className="h-4 w-4" /> Đổi loại khác
+                <RefreshCw className="h-4 w-4" /> {t("lessonEditor.changeTypeBtn")}
               </HeroButton>
             ) : undefined
           }
         />
-
       </div>
 
       <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
@@ -1186,17 +1177,16 @@ export default function LessonEditor({
             <div className="grid h-16 w-16 place-items-center rounded-2xl bg-slate-100 text-slate-500">
               <Archive className="h-8 w-8" />
             </div>
-            <p className="mt-4 text-[18px] font-bold text-slate-900">Khóa học đã lưu trữ</p>
+            <p className="mt-4 text-[18px] font-bold text-slate-900">{t("lessonEditor.archivedHeading")}</p>
             <p className="mt-1 max-w-md text-[14px] text-slate-500">
-              Khóa học đang ở chế độ chỉ đọc nên không thể thêm hoặc chỉnh sửa nội dung. Hãy khôi phục khóa học để tiếp tục
-              soạn thảo.
+              {t("lessonEditor.archivedBody")}
             </p>
             <button
               type="button"
               onClick={() => router.push(coursePath)}
               className="mt-5 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover"
             >
-              Về trang khóa học
+              {t("lessonEditor.backToCourseBtn")}
             </button>
           </div>
         ) : loadError ? (
@@ -1207,8 +1197,8 @@ export default function LessonEditor({
           </div>
         ) : !type ? (
           <ActivityChooser
-            onSelect={(t) =>
-              router.replace(`/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}&type=${t}`)
+            onSelect={(selected) =>
+              router.replace(`/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}&type=${selected}`)
             }
             onSelectAssign={() =>
               router.replace(`/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}&type=ASSIGNMENT`)
@@ -1232,14 +1222,14 @@ export default function LessonEditor({
                   <div className="flex items-start gap-3 border-b border-sky-200 bg-sky-50 px-6 py-3.5 text-[13.5px] text-sky-900">
                     <Eye className="mt-0.5 h-4.5 w-4.5 shrink-0 text-sky-600" />
                     <span>
-                      Bài tập <b>đã xuất bản</b> — thay đổi có hiệu lực ngay với học viên. Bài đã nộp được giữ nguyên; nếu tắt một
-                      hình thức nộp, học viên sẽ không gửi thêm theo hình thức đó.
+                      {t("lessonEditor.publishedAssignBannerPrefix")}{" "}
+                      <b>{t("lessonEditor.publishedAssignBannerStrong")}</b>{" "}
+                      {t("lessonEditor.publishedAssignBannerSuffix")}
                     </span>
                   </div>
                 )}
-                {/* ============ CHUNG ============ */}
-                <Fieldset title="Chung">
-                  <Field label="Tên bài tập" required error={errors.title}>
+                <Fieldset title={t("lessonEditor.sectionGeneral")}>
+                  <Field label={t("lessonEditor.assignNameLabel")} required error={errors.title}>
                     <input
                       value={title}
                       onChange={(e) => {
@@ -1248,13 +1238,13 @@ export default function LessonEditor({
                         markDirty();
                       }}
                       maxLength={255}
-                      placeholder="VD: Bài tập lớn — Thiết kế cơ sở dữ liệu"
+                      placeholder={t("lessonEditor.assignNamePlaceholder")}
                       className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                     />
                   </Field>
 
                   {course && (
-                    <Field label="Chủ đề" required>
+                    <Field label={t("lessonEditor.topicLabel")} required>
                       <select
                         value={targetModuleId}
                         onChange={(e) => {
@@ -1272,7 +1262,7 @@ export default function LessonEditor({
                     </Field>
                   )}
 
-                  <Field label="Mô tả & Hướng dẫn">
+                  <Field label={t("lessonEditor.descAndGuideLabel")}>
                     <RichTextEditor
                       value={description}
                       onChange={(html) => {
@@ -1281,19 +1271,18 @@ export default function LessonEditor({
                       }}
                       onUploadImage={(file) => uploadContentImage(courseId, file)}
                       onUploadAttachment={(file) => uploadContentAttachment(courseId, file)}
-                      placeholder="Nhập hướng dẫn làm bài tập, yêu cầu định dạng nộp bài, rubric chấm điểm..."
+                      placeholder={t("lessonEditor.assignDescPlaceholder")}
                       minHeight={180}
                     />
                   </Field>
                 </Fieldset>
 
-                {/* ============ THỜI GIAN & ĐIỂM SỐ ============ */}
-                <Fieldset title="Thời gian & Điểm số">
+                <Fieldset title={t("lessonEditor.sectionTimeAndScore")}>
                   <Field
-                    label="Điểm tối đa"
+                    label={t("lessonEditor.maxScoreLabel")}
                     required
                     error={errors.maxScore}
-                    hint="Thang điểm đánh giá cho bài nộp (ví dụ: 10 hoặc 100)"
+                    hint={t("lessonEditor.maxScoreHint")}
                   >
                     <input
                       type="number"
@@ -1309,11 +1298,10 @@ export default function LessonEditor({
                     />
                   </Field>
 
-                  {/* Hai mốc thời gian chung một nhãn để ô "Hạn nộp" không bị đẩy xa sang phải */}
-                  <Field label="Thời gian nộp bài" required error={errors.openAt || errors.dueAt}>
+                  <Field label={t("lessonEditor.submissionWindowLabel")} required error={errors.openAt || errors.dueAt}>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <label className="block">
-                        <span className="text-[13px] font-medium text-slate-600">Thời gian mở</span>
+                        <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.openTimeLabel")}</span>
                         <input
                           type="datetime-local"
                           value={openAt}
@@ -1326,10 +1314,10 @@ export default function LessonEditor({
                             errors.openAt ? "border-red-400" : "border-slate-300"
                           }`}
                         />
-                        <span className="mt-1.5 block text-[12.5px] text-slate-500">Học viên bắt đầu nộp bài từ thời điểm này</span>
+                        <span className="mt-1.5 block text-[12.5px] text-slate-500">{t("lessonEditor.openTimeHint")}</span>
                       </label>
                       <label className="block">
-                        <span className="text-[13px] font-medium text-slate-600">Hạn nộp</span>
+                        <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.dueTimeLabel")}</span>
                         <input
                           type="datetime-local"
                           value={dueAt}
@@ -1342,22 +1330,20 @@ export default function LessonEditor({
                             errors.dueAt ? "border-red-400" : "border-slate-300"
                           }`}
                         />
-                        <span className="mt-1.5 block text-[12.5px] text-slate-500">Hạn cuối cùng để học viên nộp bài</span>
+                        <span className="mt-1.5 block text-[12.5px] text-slate-500">{t("lessonEditor.dueTimeHint")}</span>
                       </label>
                     </div>
                   </Field>
                 </Fieldset>
 
-                {/* ============ TÙY CHỌN NỘP BÀI ============ */}
-                <Fieldset title="Tùy chọn nộp bài">
+                <Fieldset title={t("lessonEditor.sectionSubmissionOpts")}>
                   <Field
-                    label="Hình thức nộp bài"
+                    label={t("lessonEditor.submissionTypesLabel")}
                     required
                     error={errors.submissionTypes}
                   >
-                    {/* Câu dẫn đặt trước các lựa chọn, thẳng lề với ô tick */}
                     <p className="mb-2.5 text-[12.5px] text-slate-500">
-                      Chọn ít nhất một hình thức. Hình thức không được chọn sẽ bị ẩn ở trang nộp bài và bị chặn ở máy chủ.
+                      {t("lessonEditor.submissionTypesLead")}
                     </p>
                     <div className="space-y-3">
                       <Checkbox
@@ -1367,8 +1353,8 @@ export default function LessonEditor({
                           setErrors((er) => ({ ...er, submissionTypes: "" }));
                           markDirty();
                         }}
-                        label="Bài làm văn bản"
-                        hint="Học viên soạn câu trả lời ngay trên trình soạn thảo (có đầy đủ công cụ định dạng)."
+                        label={t("lessonEditor.textSubLabel")}
+                        hint={t("lessonEditor.textSubHint")}
                       />
                       <Checkbox
                         checked={allowFileSubmission}
@@ -1377,25 +1363,25 @@ export default function LessonEditor({
                           setErrors((er) => ({ ...er, submissionTypes: "" }));
                           markDirty();
                         }}
-                        label="Tệp đính kèm"
-                        hint="Học viên đính kèm 1 tệp bài làm (nhiều tệp thì nén thành .zip). Hệ thống chặn tệp thực thi và giới hạn dung lượng."
+                        label={t("lessonEditor.fileSubLabel")}
+                        hint={t("lessonEditor.fileSubHint")}
                       />
                     </div>
                   </Field>
 
-                  <Field label="Nộp trễ">
+                  <Field label={t("lessonEditor.lateSubSectionLabel")}>
                     <Checkbox
                       checked={allowLateSubmission}
                       onChange={(v) => {
                         setAllowLateSubmission(v);
                         markDirty();
                       }}
-                      label="Cho phép nộp bài sau hạn"
-                      hint="Không bật: sau hạn nộp học viên không thể nộp hay sửa bài. Bật: vẫn nhận bài nhưng đánh dấu rõ “Nộp trễ” ở cả hai phía."
+                      label={t("lessonEditor.allowLateLabel")}
+                      hint={t("lessonEditor.allowLateHint")}
                     />
                     {allowLateSubmission && (
                       <label className="mt-3 block max-w-sm">
-                        <span className="text-[13px] font-medium text-slate-600">Hạn chót nhận bài trễ (không bắt buộc)</span>
+                        <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.cutoffLabel")}</span>
                         <input
                           type="datetime-local"
                           value={cutoffAt}
@@ -1410,26 +1396,25 @@ export default function LessonEditor({
                           }`}
                         />
                         <span className={`mt-1.5 block text-[12.5px] ${errors.cutoffAt ? "text-red-600" : "text-slate-500"}`}>
-                          {errors.cutoffAt || "Sau mốc này hệ thống ngừng nhận bài trễ. Để trống: nhận bài trễ tới khi bạn đóng bài tập."}
+                          {errors.cutoffAt || t("lessonEditor.cutoffHint")}
                         </span>
                       </label>
                     )}
                   </Field>
 
-                  <Field label="Công bố điểm">
+                  <Field label={t("lessonEditor.gradeReleaseSection")}>
                     <Checkbox
                       checked={manualGradeRelease}
                       onChange={(v) => {
                         setManualGradeRelease(v);
                         markDirty();
                       }}
-                      label="Công bố điểm thủ công"
-                      hint="Bật: học viên chỉ thấy điểm và nhận xét sau khi bạn bấm “Công bố điểm” (chấm xong cả lớp rồi mới công bố). Tắt: điểm hiện ngay khi chấm."
+                      label={t("lessonEditor.manualReleaseLabel")}
+                      hint={t("lessonEditor.manualReleaseHint")}
                     />
                   </Field>
                 </Fieldset>
 
-                {/* ============ NÚT LƯU ============ */}
                 <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-200 bg-slate-50/70 px-6 py-4">
                   {submitError && (
                     <p className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
@@ -1442,18 +1427,18 @@ export default function LessonEditor({
                     className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover disabled:opacity-60"
                   >
                     {saving === "course" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {isEdit ? "Lưu thay đổi" : "Lưu và xuất bản"}
+                    {isEdit ? t("lessonEditor.saveChangesBtn") : t("lessonEditor.saveAndPublishBtn")}
                   </button>
                   {!isEdit && (
                     <button
                       type="button"
                       disabled={!!saving}
                       onClick={() => void handleSaveAssignment("draft")}
-                      title="Lưu ở trạng thái bản nháp (DRAFT) rồi quay lại khóa học"
+                      title={t("lessonEditor.saveDraftTitle")}
                       className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
                       {saving === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FilePen className="h-4 w-4" />}
-                      Lưu bản nháp
+                      {t("lessonEditor.saveDraftBtn")}
                     </button>
                   )}
                   <button
@@ -1462,7 +1447,7 @@ export default function LessonEditor({
                     onClick={handleCancel}
                     className="rounded-lg px-5 py-2.5 text-[14px] font-semibold text-slate-600 hover:bg-slate-200/60 disabled:opacity-60"
                   >
-                    Hủy
+                    {t("lessonEditor.cancel")}
                   </button>
                 </div>
               </form>
@@ -1478,25 +1463,24 @@ export default function LessonEditor({
                 {quizLocked && (
                   <div className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-6 py-3.5 text-[13.5px] text-amber-900">
                     <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600" />
-                    <span>Đề kiểm tra đã đóng nên chỉ xem được, không thể chỉnh sửa.</span>
+                    <span>{t("lessonEditor.quizClosedBanner")}</span>
                   </div>
                 )}
                 {quizEditPublished && (
                   <div className="flex items-start gap-3 border-b border-sky-200 bg-sky-50 px-6 py-3.5 text-[13.5px] text-sky-900">
                     <Eye className="mt-0.5 h-4.5 w-4.5 shrink-0 text-sky-600" />
                     <span>
-                      Đề <b>đã xuất bản</b> — bạn vẫn sửa được thời gian, số lượt, cách tính điểm, trộn đề, hiện đáp án.
-                      Câu hỏi, điểm từng câu và chấm điểm vào sổ đã được chốt (muốn đổi đề phải tạo đề mới). Đổi cách tính điểm
-                      sẽ tính lại điểm sổ của các học viên đã làm.
+                      {t("lessonEditor.quizPublishedBannerPrefix")}{" "}
+                      <b>{t("lessonEditor.quizPublishedBannerStrong")}</b>{" "}
+                      {t("lessonEditor.quizPublishedBannerSuffix")}
                     </span>
                   </div>
                 )}
 
-                {/* ============ TAB ============ */}
                 <div className="flex gap-1 border-b border-slate-200 bg-slate-50/70 px-6 py-2.5">
                   {[
-                    { key: "config" as const, label: "Cấu hình", icon: ClipboardList },
-                    { key: "questions" as const, label: `Câu hỏi (${chosenQuestions.length})`, icon: ListChecks },
+                    { key: "config" as const, label: t("lessonEditor.tabConfig"), icon: ClipboardList },
+                    { key: "questions" as const, label: t("lessonEditor.tabQuestions", { count: chosenQuestions.length }), icon: ListChecks },
                   ].map((tab) => (
                     <button
                       key={tab.key}
@@ -1519,8 +1503,8 @@ export default function LessonEditor({
 
                 {quizTab === "config" ? (
                   <>
-                    <Fieldset title="Chung">
-                      <Field label="Tên đề kiểm tra" required error={errors.title}>
+                    <Fieldset title={t("lessonEditor.sectionGeneral")}>
+                      <Field label={t("lessonEditor.quizNameLabel")} required error={errors.title}>
                         <input
                           value={title}
                           onChange={(e) => {
@@ -1530,13 +1514,13 @@ export default function LessonEditor({
                           }}
                           maxLength={255}
                           disabled={quizLocked}
-                          placeholder="VD: Kiểm tra giữa kỳ — Cơ sở dữ liệu"
+                          placeholder={t("lessonEditor.quizNamePlaceholder")}
                           className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500"
                         />
                       </Field>
 
                       {course && (
-                        <Field label="Chủ đề" required>
+                        <Field label={t("lessonEditor.topicLabel")} required>
                           <select
                             value={targetModuleId}
                             onChange={(e) => {
@@ -1555,7 +1539,7 @@ export default function LessonEditor({
                         </Field>
                       )}
 
-                      <Field label="Hướng dẫn làm bài">
+                      <Field label={t("lessonEditor.instructionsLabel")}>
                         <div className={quizLocked ? "pointer-events-none opacity-60" : ""}>
                           <RichTextEditor
                             value={quizInstructions}
@@ -1565,18 +1549,18 @@ export default function LessonEditor({
                             }}
                             onUploadImage={(file) => uploadContentImage(courseId, file)}
                             onUploadAttachment={(file) => uploadContentAttachment(courseId, file)}
-                            placeholder="Mô tả phạm vi kiến thức, quy định làm bài, cách tính điểm..."
+                            placeholder={t("lessonEditor.instructionsPlaceholder")}
                             minHeight={160}
                           />
                         </div>
                       </Field>
                     </Fieldset>
 
-                    <Fieldset title="Thời gian & Làm bài">
-                      <Field label="Thời gian mở / đóng đề" required error={errors.openAt || errors.dueAt}>
+                    <Fieldset title={t("lessonEditor.sectionQuizTiming")}>
+                      <Field label={t("lessonEditor.quizWindowLabel")} required error={errors.openAt || errors.dueAt}>
                         <div className="grid gap-4 sm:grid-cols-2">
                           <label className="block">
-                            <span className="text-[13px] font-medium text-slate-600">Thời gian mở</span>
+                            <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.openTimeLabel")}</span>
                             <input
                               type="datetime-local"
                               value={openAt}
@@ -1591,11 +1575,11 @@ export default function LessonEditor({
                               }`}
                             />
                             <span className="mt-1.5 block text-[12.5px] text-slate-500">
-                              Học viên bắt đầu làm bài từ thời điểm này
+                              {t("lessonEditor.quizOpenHint")}
                             </span>
                           </label>
                           <label className="block">
-                            <span className="text-[13px] font-medium text-slate-600">Hạn đóng đề</span>
+                            <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.quizCloseLabel")}</span>
                             <input
                               type="datetime-local"
                               value={dueAt}
@@ -1610,16 +1594,16 @@ export default function LessonEditor({
                               }`}
                             />
                             <span className="mt-1.5 block text-[12.5px] text-slate-500">
-                              Sau thời điểm này học viên không thể bắt đầu làm bài
+                              {t("lessonEditor.quizCloseHint")}
                             </span>
                           </label>
                         </div>
                       </Field>
 
                       <Field
-                        label="Thời lượng làm bài"
+                        label={t("lessonEditor.durationLabel")}
                         error={errors.duration}
-                        hint="Tính bằng phút. Để trống nếu học viên làm bài không giới hạn thời gian."
+                        hint={t("lessonEditor.durationHint")}
                       >
                         <input
                           type="number"
@@ -1632,16 +1616,16 @@ export default function LessonEditor({
                             markDirty();
                           }}
                           disabled={quizLocked}
-                          placeholder="VD: 45"
+                          placeholder={t("lessonEditor.durationPlaceholder")}
                           className="h-10 w-full max-w-sm rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500"
                         />
                       </Field>
 
                       <Field
-                        label="Số lần làm tối đa"
+                        label={t("lessonEditor.maxAttemptsLabel")}
                         required
                         error={errors.maxAttempts}
-                        hint="Mỗi lần làm bài được chấm điểm tự động theo đáp án đã chọn."
+                        hint={t("lessonEditor.maxAttemptsHint")}
                       >
                         <input
                           type="number"
@@ -1658,12 +1642,11 @@ export default function LessonEditor({
                         />
                       </Field>
 
-                      {/* Chỉ hiện khi cho làm từ 2 lượt — chọn đúng một cách tính điểm */}
                       {Number(quizMaxAttempts) >= 2 && (
                         <Field
-                          label="Cách tính điểm"
+                          label={t("lessonEditor.gradingMethodLabel")}
                           required
-                          hint="Áp dụng khi học viên làm nhiều lượt. Đổi sau khi xuất bản sẽ tính lại điểm sổ của học viên đã làm."
+                          hint={t("lessonEditor.gradingMethodHint")}
                         >
                           <div className="grid gap-2 sm:grid-cols-3">
                             {ATTEMPT_GRADING_OPTIONS.map((opt) => {
@@ -1699,10 +1682,10 @@ export default function LessonEditor({
                       )}
                     </Fieldset>
 
-                    <Fieldset title="Trộn đề">
+                    <Fieldset title={t("lessonEditor.sectionShuffle")}>
                       <Field
-                        label="Chống chép bài"
-                        hint="Mỗi lượt làm bài nhận một thứ tự riêng; đáp án đúng vẫn được chấm theo đề gốc."
+                        label={t("lessonEditor.antiCheatLabel")}
+                        hint={t("lessonEditor.antiCheatHint")}
                       >
                         <div className="space-y-3">
                           <Checkbox
@@ -1712,7 +1695,7 @@ export default function LessonEditor({
                               markDirty();
                             }}
                             disabled={quizLocked}
-                            label="Trộn thứ tự câu hỏi"
+                            label={t("lessonEditor.shuffleQuestionsLabel")}
                           />
                           <Checkbox
                             checked={quizShuffleChoices}
@@ -1721,14 +1704,14 @@ export default function LessonEditor({
                               markDirty();
                             }}
                             disabled={quizLocked}
-                            label="Trộn thứ tự đáp án trong mỗi câu"
+                            label={t("lessonEditor.shuffleChoicesLabel")}
                           />
                         </div>
                       </Field>
                     </Fieldset>
 
-                    <Fieldset title="Tùy chọn chấm điểm">
-                      <Field label="Chấm điểm">
+                    <Fieldset title={t("lessonEditor.sectionScoringOpts")}>
+                      <Field label={t("lessonEditor.scoringFieldLabel")}>
                         <div className="space-y-3">
                           <Checkbox
                             checked={quizScoring}
@@ -1737,8 +1720,8 @@ export default function LessonEditor({
                               markDirty();
                             }}
                             disabled={quizQuestionsLocked}
-                            label="Đưa điểm đề kiểm tra vào sổ điểm"
-                            hint="Khi xuất bản, tổng điểm các câu hỏi được chốt thành một cột điểm trong Gradebook. Tắt với bài khảo sát hoặc luyện tập."
+                            label={t("lessonEditor.syncGradebookLabel")}
+                            hint={t("lessonEditor.syncGradebookHint")}
                           />
                           <Checkbox
                             checked={quizAllowResponseReview}
@@ -1747,11 +1730,11 @@ export default function LessonEditor({
                               markDirty();
                             }}
                             disabled={quizLocked}
-                            label="Cho học viên xem lại bài làm của mình"
-                            hint="Sau khi nộp, học viên xem lại câu hỏi và các lựa chọn mình đã chọn (chưa kèm đáp án đúng)."
+                            label={t("lessonEditor.allowResponseReviewLabel")}
+                            hint={t("lessonEditor.allowResponseReviewHint")}
                           />
                           <label className="block">
-                            <span className="text-[13px] font-medium text-slate-600">Hiện đáp án đúng</span>
+                            <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.revealAnswersLabel")}</span>
                             <select
                               value={quizAnswerReview}
                               disabled={quizLocked}
@@ -1761,15 +1744,14 @@ export default function LessonEditor({
                               }}
                               className="mt-1.5 h-10 w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50"
                             >
-                              {(Object.keys(ANSWER_REVIEW_LABEL) as AnswerReviewMode[]).map((mode) => (
+                              {ANSWER_REVIEW_MODES.map((mode) => (
                                 <option key={mode} value={mode}>
                                   {ANSWER_REVIEW_LABEL[mode]}
                                 </option>
                               ))}
                             </select>
                             <span className="mt-1.5 block text-[12.5px] text-slate-500">
-                              “Sau lượt làm cuối cùng”: mở khi học viên dùng hết số lượt. “Sau khi đề đóng”: mở cho mọi
-                              người sau hạn đóng đề — tránh lộ đáp án khi bạn bè còn đang làm.
+                              {t("lessonEditor.revealAnswersHint")}
                             </span>
                           </label>
                         </div>
@@ -1788,10 +1770,10 @@ export default function LessonEditor({
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="text-[15px] font-bold text-slate-900">
-                          Câu hỏi trong đề ({chosenQuestions.length})
+                          {t("lessonEditor.questionsInQuizHeading", { count: chosenQuestions.length })}
                         </p>
                         <p className="mt-0.5 text-[13px] text-slate-500">
-                          Tổng điểm:{" "}
+                          {t("lessonEditor.totalScoreText")}{" "}
                           <span className="font-semibold text-slate-700">
                             {Number.isInteger(quizScoreTotal) ? quizScoreTotal : quizScoreTotal.toFixed(2)}
                           </span>
@@ -1811,16 +1793,16 @@ export default function LessonEditor({
                         }}
                         className="flex items-center gap-1.5 rounded-lg border border-brand bg-blue-50 px-3.5 py-2 text-[13.5px] font-semibold text-brand hover:bg-blue-100 disabled:opacity-50"
                       >
-                        <Plus className="h-4 w-4" /> Tạo câu hỏi mới
+                        <Plus className="h-4 w-4" /> {t("lessonEditor.newQuestionBtn")}
                       </button>
                     </div>
 
                     {chosenQuestions.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-5 py-10 text-center">
                         <ListChecks className="mx-auto h-8 w-8 text-slate-400" />
-                        <p className="mt-2 text-[14px] font-semibold text-slate-700">Đề chưa có câu hỏi nào</p>
+                        <p className="mt-2 text-[14px] font-semibold text-slate-700">{t("lessonEditor.emptyQuizQuestionsTitle")}</p>
                         <p className="mt-1 text-[13px] text-slate-500">
-                          Chọn câu hỏi từ ngân hàng bên dưới hoặc tạo câu hỏi mới để bắt đầu.
+                          {t("lessonEditor.emptyQuizQuestionsHint")}
                         </p>
                       </div>
                     ) : (
@@ -1837,7 +1819,7 @@ export default function LessonEditor({
                               <div className="min-w-0 flex-1">
                                 <QuestionContent content={question.content} className="text-[14px] font-semibold text-slate-900" />
                                 <p className="mt-0.5 text-[12px] font-medium text-slate-600">
-                                  {question.questionType === "MULTIPLE" ? "Nhiều đáp án đúng" : "Một đáp án đúng"}
+                                  {question.questionType === "MULTIPLE" ? t("lessonEditor.multipleCorrect") : t("lessonEditor.singleCorrect")}
                                 </p>
                                 <ul className="mt-2 space-y-1">
                                   {question.choices.map((choice, choiceIndex) => (
@@ -1855,7 +1837,7 @@ export default function LessonEditor({
                                       </span>
                                       {choice.isCorrect && (
                                         <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
-                                          Đáp án
+                                          {t("lessonEditor.correctBadge")}
                                         </span>
                                       )}
                                     </li>
@@ -1870,7 +1852,7 @@ export default function LessonEditor({
                               </div>
                               <div className="flex shrink-0 items-center gap-1.5">
                                 <label className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500">
-                                  Điểm
+                                  {t("lessonEditor.scoreInputLabel")}
                                   <input
                                     type="number"
                                     min="0.01"
@@ -1886,7 +1868,7 @@ export default function LessonEditor({
                                   type="button"
                                   disabled={quizQuestionsLocked}
                                   onClick={() => removeChosenQuestion(question)}
-                                  title="Bỏ câu hỏi khỏi đề"
+                                  title={t("lessonEditor.removeFromQuizTitle")}
                                   className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
                                 >
                                   <Trash2 className="h-4 w-4" />
@@ -1902,15 +1884,15 @@ export default function LessonEditor({
                       <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
                           <div>
-                            <p className="text-[15px] font-bold text-slate-900">Tạo câu hỏi mới</p>
+                            <p className="text-[15px] font-bold text-slate-900">{t("lessonEditor.newQModalHeading")}</p>
                             <p className="mt-0.5 text-[12.5px] text-slate-500">
-                              Câu hỏi được lưu vào ngân hàng của bạn và thêm ngay vào đề.
+                              {t("lessonEditor.newQModalSub")}
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => setNewQuestionOpen(false)}
-                            aria-label="Đóng biểu mẫu"
+                            aria-label={t("lessonEditor.closeFormAria")}
                             className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                           >
                             <X className="h-4 w-4" />
@@ -1919,7 +1901,7 @@ export default function LessonEditor({
 
                         <label className="block">
                           <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-                            Nội dung câu hỏi <span className="text-red-500">*</span>
+                            {t("lessonEditor.qContentLabel")} <span className="text-red-500">*</span>
                           </span>
                           <textarea
                             autoFocus
@@ -1930,7 +1912,7 @@ export default function LessonEditor({
                             }}
                             rows={3}
                             maxLength={5000}
-                            placeholder="Nhập nội dung câu hỏi..."
+                            placeholder={t("lessonEditor.qContentPlaceholder")}
                             className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                           />
                         </label>
@@ -1938,7 +1920,7 @@ export default function LessonEditor({
                         <div className="grid gap-3 sm:grid-cols-3">
                           <label className="block">
                             <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-                              Loại câu hỏi
+                              {t("lessonEditor.qTypeLabel")}
                             </span>
                             <select
                               value={newQuestionType}
@@ -1947,13 +1929,13 @@ export default function LessonEditor({
                               }
                               className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-brand"
                             >
-                              <option value="SINGLE">Một đáp án</option>
-                              <option value="MULTIPLE">Nhiều đáp án</option>
+                              <option value="SINGLE">{t("lessonEditor.qTypeSingle")}</option>
+                              <option value="MULTIPLE">{t("lessonEditor.qTypeMultiple")}</option>
                             </select>
                           </label>
                           <label className="block">
                             <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-                              Điểm mặc định
+                              {t("lessonEditor.defaultScoreLabel")}
                             </span>
                             <input
                               type="number"
@@ -1969,14 +1951,14 @@ export default function LessonEditor({
                           </label>
                           <label className="block">
                             <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-                              Bộ câu hỏi
+                              {t("lessonEditor.questionSetLabel")}
                             </span>
                             <select
                               value={newQuestionSetId}
                               onChange={(e) => setNewQuestionSetId(e.target.value)}
                               className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] outline-none focus:border-brand"
                             >
-                              <option value="">Chưa phân bộ</option>
+                              <option value="">{t("lessonEditor.unfiledSet")}</option>
                               {bankSets.map((set) => (
                                 <option key={set.id} value={set.id}>
                                   {set.name}
@@ -1990,12 +1972,12 @@ export default function LessonEditor({
                           <div className="mb-2 flex items-center justify-between gap-3">
                             <div>
                               <p className="text-[13px] font-semibold text-slate-700">
-                                Lựa chọn trả lời <span className="text-red-500">*</span>
+                                {t("lessonEditor.choicesLabel")} <span className="text-red-500">*</span>
                               </p>
                               <p className="mt-0.5 text-[12px] text-slate-500">
                                 {newQuestionType === "SINGLE"
-                                  ? "Chọn đúng một đáp án."
-                                  : "Chọn ít nhất hai đáp án đúng."}
+                                  ? t("lessonEditor.singleChoiceHint")
+                                  : t("lessonEditor.multiChoiceHint")}
                               </p>
                             </div>
                             <button
@@ -2008,61 +1990,64 @@ export default function LessonEditor({
                               }
                               className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50"
                             >
-                              <Plus className="h-3.5 w-3.5" /> Thêm lựa chọn
+                              <Plus className="h-3.5 w-3.5" /> {t("lessonEditor.addChoiceBtn")}
                             </button>
                           </div>
 
                           <div className="space-y-2">
-                            {newQuestionChoices.map((choice, index) => (
-                              <div
-                                key={index}
-                                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2"
-                              >
-                                <input
-                                  type={newQuestionType === "SINGLE" ? "radio" : "checkbox"}
-                                  name="new-quiz-question-choice"
-                                  checked={choice.isCorrect}
-                                  onChange={() => toggleNewQuestionCorrect(index)}
-                                  title="Đánh dấu đáp án đúng"
-                                  className="h-4 w-4 shrink-0 accent-brand"
-                                />
-                                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-[11.5px] font-bold text-slate-500">
-                                  {String.fromCharCode(65 + index)}
-                                </span>
-                                <input
-                                  value={choice.content}
-                                  onChange={(e) =>
-                                    setNewQuestionChoices((prev) =>
-                                      prev.map((item, choiceIndex) =>
-                                        choiceIndex === index
-                                          ? { ...item, content: e.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  placeholder={`Nội dung lựa chọn ${String.fromCharCode(65 + index)}`}
-                                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
-                                />
-                                {choice.isCorrect && (
-                                  <span className="hidden shrink-0 items-center gap-1 text-[11.5px] font-semibold text-green-700 sm:flex">
-                                    <Check className="h-3.5 w-3.5" /> Đúng
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={newQuestionChoices.length <= 2}
-                                  onClick={() =>
-                                    setNewQuestionChoices((prev) =>
-                                      prev.filter((_, choiceIndex) => choiceIndex !== index),
-                                    )
-                                  }
-                                  title="Xóa lựa chọn"
-                                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                            {newQuestionChoices.map((choice, index) => {
+                              const letter = String.fromCharCode(65 + index);
+                              return (
+                                <div
+                                  key={index}
+                                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2"
                                 >
-                                  <X className="h-4 w-4" />
-                                </button>
-                              </div>
-                            ))}
+                                  <input
+                                    type={newQuestionType === "SINGLE" ? "radio" : "checkbox"}
+                                    name="new-quiz-question-choice"
+                                    checked={choice.isCorrect}
+                                    onChange={() => toggleNewQuestionCorrect(index)}
+                                    title={t("lessonEditor.markCorrectTitle")}
+                                    className="h-4 w-4 shrink-0 accent-brand"
+                                  />
+                                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-[11.5px] font-bold text-slate-500">
+                                    {letter}
+                                  </span>
+                                  <input
+                                    value={choice.content}
+                                    onChange={(e) =>
+                                      setNewQuestionChoices((prev) =>
+                                        prev.map((item, choiceIndex) =>
+                                          choiceIndex === index
+                                            ? { ...item, content: e.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    placeholder={t("lessonEditor.choicePlaceholder", { letter })}
+                                    className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
+                                  />
+                                  {choice.isCorrect && (
+                                    <span className="hidden shrink-0 items-center gap-1 text-[11.5px] font-semibold text-green-700 sm:flex">
+                                      <Check className="h-3.5 w-3.5" /> {t("lessonEditor.correctShort")}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={newQuestionChoices.length <= 2}
+                                    onClick={() =>
+                                      setNewQuestionChoices((prev) =>
+                                        prev.filter((_, choiceIndex) => choiceIndex !== index),
+                                      )
+                                    }
+                                    title={t("lessonEditor.removeChoiceTitle")}
+                                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                                  >
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
 
@@ -2079,7 +2064,7 @@ export default function LessonEditor({
                             onClick={() => setNewQuestionOpen(false)}
                             className="rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
                           >
-                            Hủy
+                            {t("lessonEditor.cancel")}
                           </button>
                           <button
                             type="button"
@@ -2088,7 +2073,7 @@ export default function LessonEditor({
                             className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-[13.5px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                           >
                             {creatingQuestion && <Loader2 className="h-4 w-4 animate-spin" />}
-                            Lưu câu hỏi
+                            {t("lessonEditor.saveQuestionBtn")}
                           </button>
                         </div>
                       </div>
@@ -2096,15 +2081,15 @@ export default function LessonEditor({
 
                     <div className="border-t border-slate-200 pt-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[14px] font-bold text-slate-900">Ngân hàng câu hỏi</p>
+                        <p className="text-[14px] font-bold text-slate-900">{t("lessonEditor.bankHeading")}</p>
                         <div className="flex w-full max-w-md flex-col gap-2 sm:flex-row">
                           <select
                             value={bankSetFilter}
                             onChange={(e) => setBankSetFilter(e.target.value)}
                             className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-brand"
                           >
-                            <option value="all">Tất cả bộ câu hỏi</option>
-                            <option value="unfiled">Chưa phân bộ</option>
+                            <option value="all">{t("lessonEditor.allSets")}</option>
+                            <option value="unfiled">{t("lessonEditor.unfiledSet")}</option>
                             {bankSets.map((set) => (
                               <option key={set.id} value={set.id}>
                                 {set.name} ({set.questionCount})
@@ -2116,7 +2101,7 @@ export default function LessonEditor({
                             <input
                               value={bankSearch}
                               onChange={(e) => setBankSearch(e.target.value)}
-                              placeholder="Tìm theo nội dung câu hỏi..."
+                              placeholder={t("lessonEditor.searchBankPlaceholder")}
                               className="h-9 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                             />
                           </div>
@@ -2126,13 +2111,13 @@ export default function LessonEditor({
                       <div className="mt-3">
                         {bankLoading ? (
                           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-6 text-[13px] text-slate-500">
-                            <Loader2 className="h-4 w-4 animate-spin text-brand" /> Đang tải ngân hàng câu hỏi...
+                            <Loader2 className="h-4 w-4 animate-spin text-brand" /> {t("lessonEditor.loadingBank")}
                           </div>
                         ) : filteredBankQuestions.length === 0 ? (
                           <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center text-[13px] text-slate-500">
                             {bankQuestions.length === 0
-                              ? "Ngân hàng chưa có câu hỏi nào. Hãy tạo câu hỏi mới ở phía trên."
-                              : "Không tìm thấy câu hỏi phù hợp với từ khóa."}
+                              ? t("lessonEditor.emptyBank")
+                              : t("lessonEditor.noBankMatch")}
                           </p>
                         ) : (
                           <ul className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
@@ -2146,8 +2131,11 @@ export default function LessonEditor({
                                   <div className="min-w-0 flex-1">
                                     <QuestionContent content={question.content} className="text-[13.5px] font-medium text-slate-800" />
                                     <p className="mt-0.5 text-[12px] text-slate-500">
-                                      {question.questionType === "MULTIPLE" ? "Nhiều đáp án" : "Một đáp án"} ·{" "}
-                                      {question.choices.length} lựa chọn · mặc định {question.defaultScore} điểm
+                                      {t("lessonEditor.bankItemMeta", {
+                                        type: question.questionType === "MULTIPLE" ? t("lessonEditor.qTypeMultiple") : t("lessonEditor.qTypeSingle"),
+                                        choices: question.choices.length,
+                                        score: question.defaultScore,
+                                      })}
                                       {question.setName ? ` · ${question.setName}` : ""}
                                     </p>
                                   </div>
@@ -2161,7 +2149,7 @@ export default function LessonEditor({
                                         : "bg-brand text-white hover:bg-brand-hover"
                                     }`}
                                   >
-                                    {chosen ? "Bỏ chọn" : "Thêm vào đề"}
+                                    {chosen ? t("lessonEditor.unselectBtn") : t("lessonEditor.addToQuizBtn")}
                                   </button>
                                 </li>
                               );
@@ -2173,7 +2161,6 @@ export default function LessonEditor({
                   </div>
                 )}
 
-                {/* ============ NÚT LƯU ============ */}
                 <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-200 bg-slate-50/70 px-6 py-4">
                   {submitError && (
                     <p className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
@@ -2188,7 +2175,7 @@ export default function LessonEditor({
                     {saving === (quizEditDraft ? "draft" : "course") && (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     )}
-                    {isEdit ? "Lưu thay đổi" : "Lưu và xuất bản"}
+                    {isEdit ? t("lessonEditor.saveChangesBtn") : t("lessonEditor.saveAndPublishBtn")}
                   </button>
                   {(quizEditDraft || !isEdit) && (
                     <button
@@ -2197,8 +2184,8 @@ export default function LessonEditor({
                       onClick={() => void handleSaveQuiz(quizEditDraft ? "course" : "draft")}
                       title={
                         quizEditDraft
-                          ? "Xuất bản đề để học viên có thể làm bài"
-                          : "Lưu ở trạng thái bản nháp (DRAFT) rồi quay lại khóa học"
+                          ? t("lessonEditor.publishQuizTitle")
+                          : t("lessonEditor.saveDraftTitle")
                       }
                       className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
@@ -2209,7 +2196,7 @@ export default function LessonEditor({
                       ) : (
                         <FilePen className="h-4 w-4" />
                       )}
-                      {quizEditDraft ? "Xuất bản đề" : "Lưu bản nháp"}
+                      {quizEditDraft ? t("lessonEditor.publishQuizBtn") : t("lessonEditor.saveDraftBtn")}
                     </button>
                   )}
                   <button
@@ -2218,7 +2205,7 @@ export default function LessonEditor({
                     onClick={handleCancel}
                     className="rounded-lg px-5 py-2.5 text-[14px] font-semibold text-slate-600 hover:bg-slate-200/60 disabled:opacity-60"
                   >
-                    Hủy
+                    {t("lessonEditor.cancel")}
                   </button>
                 </div>
               </form>
@@ -2231,10 +2218,9 @@ export default function LessonEditor({
                 }}
                 className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
               >
-                {/* ============ CHUNG ============ */}
-                <Fieldset title="Chung">
+                <Fieldset title={t("lessonEditor.sectionGeneral")}>
                   {type !== "LABEL" && (
-                    <Field label="Tên" required error={errors.title}>
+                    <Field label={t("lessonEditor.nameFieldLabel")} required error={errors.title}>
                       <input
                         value={title}
                         onChange={(e) => {
@@ -2245,10 +2231,10 @@ export default function LessonEditor({
                         maxLength={255}
                         placeholder={
                           type === "URL"
-                            ? "VD: Nhóm Zalo khóa học"
+                            ? t("lessonEditor.urlNamePlaceholder")
                             : type === "FILE"
-                              ? "VD: Slide bài giảng — Giới thiệu chung"
-                              : "VD: Bài 1 — Giới thiệu khóa học"
+                              ? t("lessonEditor.fileNamePlaceholder")
+                              : t("lessonEditor.pageNamePlaceholder")
                         }
                         className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                       />
@@ -2256,7 +2242,7 @@ export default function LessonEditor({
                   )}
 
                   {type === "LABEL" ? (
-                    <Field label="Văn bản và phương tiện" required error={errors.content}>
+                    <Field label={t("lessonEditor.labelContentField")} required error={errors.content}>
                       <ModeSwitch preview={previewContent} onChange={setPreviewContent} />
                       {previewContent ? (
                         <PreviewBox html={content} minHeight={260} />
@@ -2270,40 +2256,37 @@ export default function LessonEditor({
                           }}
                           onUploadImage={(file) => uploadContentImage(courseId, file)}
                           onUploadAttachment={(file) => uploadContentAttachment(courseId, file)}
-                          placeholder="Nội dung sẽ hiển thị trực tiếp trên trang khóa học..."
+                          placeholder={t("lessonEditor.labelContentPlaceholder")}
                           minHeight={260}
                         />
                       )}
                     </Field>
                   ) : (
-                    <>
-                      <Field label="Mô tả">
-                        <RichTextEditor
-                          value={description}
-                          onChange={(html) => {
-                            setDescription(html);
-                            markDirty();
-                          }}
-                          placeholder="Giới thiệu ngắn (không bắt buộc)"
-                          minHeight={110}
-                          compact
+                    <Field label={t("lessonEditor.descFieldLabel")}>
+                      <RichTextEditor
+                        value={description}
+                        onChange={(html) => {
+                          setDescription(html);
+                          markDirty();
+                        }}
+                        placeholder={t("lessonEditor.shortDescPlaceholder")}
+                        minHeight={110}
+                        compact
+                      />
+                      <div className="mt-2.5">
+                        <Checkbox
+                          checked={!!settings.showDescription}
+                          onChange={(v) => updateSetting("showDescription", v)}
+                          label={t("lessonEditor.showDescOnCourse")}
                         />
-                        <div className="mt-2.5">
-                          <Checkbox
-                            checked={!!settings.showDescription}
-                            onChange={(v) => updateSetting("showDescription", v)}
-                            label="Hiển thị mô tả trên trang khóa học"
-                          />
-                        </div>
-                      </Field>
-                    </>
+                      </div>
+                    </Field>
                   )}
                 </Fieldset>
 
-                {/* ============ NỘI DUNG THEO LOẠI ============ */}
                 {type === "PAGE" && (
-                  <Fieldset title="Nội dung">
-                    <Field label="Nội dung trang" required error={errors.content}>
+                  <Fieldset title={t("lessonEditor.sectionContent")}>
+                    <Field label={t("lessonEditor.pageContentField")} required error={errors.content}>
                       <ModeSwitch preview={previewContent} onChange={setPreviewContent} />
                       {previewContent ? (
                         <PreviewBox html={content} minHeight={420} />
@@ -2317,7 +2300,7 @@ export default function LessonEditor({
                           }}
                           onUploadImage={(file) => uploadContentImage(courseId, file)}
                           onUploadAttachment={(file) => uploadContentAttachment(courseId, file)}
-                          placeholder="Soạn nội dung bài giảng..."
+                          placeholder={t("lessonEditor.pageContentPlaceholder")}
                           minHeight={520}
                         />
                       )}
@@ -2326,12 +2309,12 @@ export default function LessonEditor({
                 )}
 
                 {type === "URL" && (
-                  <Fieldset title="URL">
+                  <Fieldset title={t("lessonEditor.sectionUrl")}>
                     <Field
-                      label="URL ngoài"
+                      label={t("lessonEditor.externalUrlField")}
                       required
                       error={errors.externalUrl}
-                      hint="Đường dẫn tới trang web, tài liệu online, nhóm Zalo, phòng họp…"
+                      hint={t("lessonEditor.externalUrlHint")}
                     >
                       <div className="flex gap-2">
                         <input
@@ -2353,7 +2336,7 @@ export default function LessonEditor({
                             externalUrl.trim() ? "" : "pointer-events-none opacity-50"
                           }`}
                         >
-                          <ExternalLink className="h-4 w-4" /> Mở thử
+                          <ExternalLink className="h-4 w-4" /> {t("lessonEditor.testOpenBtn")}
                         </a>
                       </div>
                     </Field>
@@ -2361,15 +2344,15 @@ export default function LessonEditor({
                 )}
 
                 {(type === "FILE" || type === "FOLDER") && (
-                  <Fieldset title={type === "FILE" ? "Chọn tệp" : "Nội dung thư mục"}>
+                  <Fieldset title={type === "FILE" ? t("lessonEditor.sectionPickFile") : t("lessonEditor.sectionFolderContent")}>
                     <Field
-                      label={type === "FILE" ? "Tệp" : "Các tệp"}
+                      label={type === "FILE" ? t("lessonEditor.singleFileField") : t("lessonEditor.multiFilesField")}
                       required
                       error={errors.files}
                       hint={
                         type === "FILE"
-                          ? "Chỉ 1 tệp — chọn tệp mới sẽ thay thế tệp hiện tại khi lưu."
-                          : "Có thể chọn nhiều tệp cùng lúc."
+                          ? t("lessonEditor.singleFileHint")
+                          : t("lessonEditor.multiFilesHint")
                       }
                     >
                       <div
@@ -2392,10 +2375,10 @@ export default function LessonEditor({
                       >
                         <UploadCloud className="h-9 w-9 text-brand" />
                         <p className="mt-2 text-[14px] font-semibold text-slate-800">
-                          Kéo thả tệp vào đây hoặc bấm để chọn
+                          {t("lessonEditor.dropzoneTitle")}
                         </p>
                         <p className="mt-0.5 text-[12.5px] text-slate-500">
-                          PDF, Word, Excel, PowerPoint, ảnh, video, ZIP… — tối đa {LESSON_FILE_MAX_MB} MB mỗi tệp
+                          {t("lessonEditor.dropzoneHint", { maxMb: LESSON_FILE_MAX_MB })}
                         </p>
                         <input
                           ref={fileInputRef}
@@ -2427,23 +2410,23 @@ export default function LessonEditor({
                                 </span>
                                 <span className="text-[12px] text-slate-600">{formatFileSize(r.fileSizeBytes)}</span>
                                 {replaced ? (
-                                  <span className="text-[11.5px] text-amber-600">Sẽ được thay thế</span>
+                                  <span className="text-[11.5px] text-amber-600">{t("lessonEditor.willReplace")}</span>
                                 ) : removed ? (
                                   <>
-                                    <span className="text-[11.5px] text-red-600">Sẽ xóa khi lưu</span>
+                                    <span className="text-[11.5px] text-red-600">{t("lessonEditor.willDeleteOnSave")}</span>
                                     <button
                                       type="button"
                                       onClick={() => undoRemoveFile(r)}
                                       className="text-[11.5px] font-semibold text-brand hover:underline"
                                     >
-                                      Hoàn tác
+                                      {t("lessonEditor.undo")}
                                     </button>
                                   </>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => removeExistingFile(r)}
-                                    aria-label={`Xóa ${r.fileName}`}
+                                    aria-label={t("lessonEditor.deleteFileAria", { name: r.fileName })}
                                     className="grid h-7 w-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600"
                                   >
                                     <Trash2 className="h-4 w-4" />
@@ -2458,12 +2441,12 @@ export default function LessonEditor({
                               <span className="min-w-0 flex-1 truncate text-[13.5px]">{f.name}</span>
                               <span className="text-[12px] text-slate-600">{formatFileSize(f.size)}</span>
                               <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                                Mới
+                                {t("lessonEditor.newFileBadge")}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setPendingFiles((prev) => prev.filter((_, idx) => idx !== i))}
-                                aria-label={`Bỏ ${f.name}`}
+                                aria-label={t("lessonEditor.removePendingAria", { name: f.name })}
                                 className="grid h-7 w-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                               >
                                 <X className="h-4 w-4" />
@@ -2476,12 +2459,11 @@ export default function LessonEditor({
                   </Fieldset>
                 )}
 
-                {/* ============ GIAO DIỆN ============ */}
                 {(type === "FILE" || type === "URL") && (
-                  <Fieldset title="Giao diện" defaultOpen={false}>
+                  <Fieldset title={t("lessonEditor.sectionAppearance")} defaultOpen={false}>
                     <Field
-                      label="Hiển thị"
-                      hint="Cách học viên mở tài nguyên. 'Tự động' chọn cách phù hợp theo loại tệp / trang."
+                      label={t("lessonEditor.displayModeField")}
+                      hint={t("lessonEditor.displayModeHint")}
                     >
                       <select
                         value={settings.display ?? "AUTO"}
@@ -2496,17 +2478,17 @@ export default function LessonEditor({
                       </select>
                     </Field>
                     {type === "FILE" && (
-                      <Field label="Thông tin tệp">
+                      <Field label={t("lessonEditor.fileMetaField")}>
                         <div className="space-y-2 pt-2">
                           <Checkbox
                             checked={settings.showSize !== false}
                             onChange={(v) => updateSetting("showSize", v)}
-                            label="Hiển thị kích thước"
+                            label={t("lessonEditor.showFileSize")}
                           />
                           <Checkbox
                             checked={settings.showType !== false}
                             onChange={(v) => updateSetting("showType", v)}
-                            label="Hiển thị loại tệp"
+                            label={t("lessonEditor.showFileType")}
                           />
                         </div>
                       </Field>
@@ -2514,23 +2496,22 @@ export default function LessonEditor({
                   </Fieldset>
                 )}
                 {type === "FOLDER" && (
-                  <Fieldset title="Giao diện" defaultOpen={false}>
-                    <Field label="Hiển thị nội dung thư mục">
+                  <Fieldset title={t("lessonEditor.sectionAppearance")} defaultOpen={false}>
+                    <Field label={t("lessonEditor.folderDisplayField")}>
                       <select
                         value={settings.folderDisplay ?? "PAGE"}
                         onChange={(e) => updateSetting("folderDisplay", e.target.value as "PAGE" | "INLINE")}
                         className={selectClass}
                       >
-                        <option value="PAGE">Trên một trang riêng</option>
-                        <option value="INLINE">Ngay trên trang khóa học</option>
+                        <option value="PAGE">{t("lessonEditor.folderOnSeparatePage")}</option>
+                        <option value="INLINE">{t("lessonEditor.folderInlineOnCourse")}</option>
                       </select>
                     </Field>
                   </Fieldset>
                 )}
 
-                {/* ============ CÀI ĐẶT CHUNG ============ */}
-                <Fieldset title="Cài đặt chung">
-                  <Field label="Khả năng hiển thị">
+                <Fieldset title={t("lessonEditor.sectionCommonSettings")}>
+                  <Field label={t("lessonEditor.visibilityField")}>
                     <select
                       value={visible ? "show" : "hide"}
                       onChange={(e) => {
@@ -2539,12 +2520,12 @@ export default function LessonEditor({
                       }}
                       className={selectClass}
                     >
-                      <option value="show">Hiện với học viên</option>
-                      <option value="hide">Ẩn với học viên</option>
+                      <option value="show">{t("lessonEditor.visibleToStudents")}</option>
+                      <option value="hide">{t("lessonEditor.hiddenFromStudents")}</option>
                     </select>
                   </Field>
                   {!isEdit && course && (
-                    <Field label="Chủ đề">
+                    <Field label={t("lessonEditor.topicLabel")}>
                       <select
                         value={targetModuleId}
                         onChange={(e) => setModuleId(e.target.value)}
@@ -2560,7 +2541,6 @@ export default function LessonEditor({
                   )}
                 </Fieldset>
 
-                {/* ============ NÚT LƯU ============ */}
                 <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-200 bg-slate-50/70 px-6 py-4">
                   {submitError && (
                     <p className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
@@ -2573,17 +2553,17 @@ export default function LessonEditor({
                     className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover disabled:opacity-60"
                   >
                     {saving === "course" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Lưu và quay lại khóa học
+                    {t("lessonEditor.saveAndReturnBtn")}
                   </button>
                   <button
                     type="button"
                     disabled={!!saving}
                     onClick={() => handleSave("draft")}
-                    title="Lưu ở trạng thái ẩn với học viên rồi quay lại khóa học"
+                    title={t("lessonEditor.saveDraftTitle")}
                     className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                   >
                     {saving === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FilePen className="h-4 w-4" />}
-                    Lưu bản nháp
+                    {t("lessonEditor.saveDraftBtn")}
                   </button>
                   <button
                     type="button"
@@ -2591,11 +2571,11 @@ export default function LessonEditor({
                     onClick={handleCancel}
                     className="rounded-lg px-5 py-2.5 text-[14px] font-semibold text-slate-600 hover:bg-slate-200/60 disabled:opacity-60"
                   >
-                    Hủy
+                    {t("lessonEditor.cancel")}
                   </button>
                   {saving && pendingFiles.length > 0 && (
                     <span className="flex items-center gap-2 text-[12.5px] text-slate-500" role="status">
-                      Đang tải {pendingFiles.length} tệp lên
+                      {t("lessonEditor.uploadingFilesStatus", { count: pendingFiles.length })}
                       {uploadProgress !== null && (
                         <>
                           <span className="inline-block h-1.5 w-28 overflow-hidden rounded-full bg-slate-200">
@@ -2613,7 +2593,6 @@ export default function LessonEditor({
               </form>
             )}
 
-            {/* Cột phải: loại, gợi ý, lưu nhanh */}
             <aside className="space-y-4 xl:sticky xl:top-20">
               {typeInfo && (
                 <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
@@ -2623,7 +2602,7 @@ export default function LessonEditor({
                     </div>
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                        {typeInfo.category === "activity" ? "Hoạt động" : "Tài nguyên"}
+                        {typeInfo.category === "activity" ? t("lessonEditor.categoryActivity") : t("lessonEditor.categoryResource")}
                       </p>
                       <p className="text-[16px] font-bold text-slate-900">{typeInfo.label}</p>
                     </div>
@@ -2635,10 +2614,10 @@ export default function LessonEditor({
               {type && (
                 <section className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-5">
                   <p className="flex items-center gap-2 text-[13.5px] font-bold text-amber-900">
-                    <Lightbulb className="h-4 w-4" /> Gợi ý
+                    <Lightbulb className="h-4 w-4" /> {t("lessonEditor.tipsHeading")}
                   </p>
                   <ul className="mt-2.5 space-y-2">
-                    {TYPE_TIPS[type].map((tip) => (
+                    {getTypeTips(t, type).map((tip) => (
                       <li key={tip} className="flex gap-2 text-[12.5px] leading-relaxed text-amber-900/80">
                         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
                         {tip}
@@ -2649,17 +2628,17 @@ export default function LessonEditor({
               )}
 
               <section className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-                <p className="text-[13.5px] font-bold text-slate-800">Lưu thay đổi</p>
+                <p className="text-[13.5px] font-bold text-slate-800">{t("lessonEditor.sideSaveHeading")}</p>
                 {isQuiz ? (
                   <>
                     <p className="text-[12.5px] text-slate-500">
                       {quizLocked
-                        ? "Đề đã đóng nên không thể chỉnh sửa."
+                        ? t("lessonEditor.sideQuizClosed")
                         : quizEditPublished
-                          ? "Cập nhật cấu hình đề đã xuất bản; câu hỏi và tổng điểm giữ nguyên."
+                          ? t("lessonEditor.sideQuizPublished")
                           : isEdit
-                            ? "Cập nhật đề nháp. Xuất bản để học viên có thể làm bài và chốt điểm vào sổ điểm."
-                            : "Lưu đề vào khóa học. Học viên có thể làm bài khi đến thời gian mở."}
+                            ? t("lessonEditor.sideQuizEditDraft")
+                            : t("lessonEditor.sideQuizCreate")}
                     </p>
                     <button
                       type="button"
@@ -2672,7 +2651,7 @@ export default function LessonEditor({
                       ) : (
                         <Save className="h-4 w-4" />
                       )}
-                      {isEdit ? "Lưu thay đổi" : "Lưu và xuất bản"}
+                      {isEdit ? t("lessonEditor.saveChangesBtn") : t("lessonEditor.saveAndPublishBtn")}
                     </button>
                     {(quizEditDraft || !isEdit) && (
                       <button
@@ -2688,7 +2667,7 @@ export default function LessonEditor({
                         ) : (
                           <FilePen className="h-4 w-4" />
                         )}
-                        {quizEditDraft ? "Xuất bản đề" : "Lưu bản nháp"}
+                        {quizEditDraft ? t("lessonEditor.publishQuizBtn") : t("lessonEditor.saveDraftBtn")}
                       </button>
                     )}
                   </>
@@ -2696,8 +2675,8 @@ export default function LessonEditor({
                   <>
                     <p className="text-[12.5px] text-slate-500">
                       {isEdit
-                        ? "Cập nhật bài tập trong chủ đề đã chọn."
-                        : "Lưu bài tập vào khóa học. Học viên có thể nộp bài khi đến thời gian mở."}
+                        ? t("lessonEditor.sideAssignEdit")
+                        : t("lessonEditor.sideAssignCreate")}
                     </p>
                     <button
                       type="button"
@@ -2706,7 +2685,7 @@ export default function LessonEditor({
                       className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                     >
                       {saving === "course" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                      {isEdit ? "Lưu thay đổi" : "Lưu và xuất bản"}
+                      {isEdit ? t("lessonEditor.saveChangesBtn") : t("lessonEditor.saveAndPublishBtn")}
                     </button>
                     {!isEdit && (
                       <button
@@ -2716,7 +2695,7 @@ export default function LessonEditor({
                         className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                       >
                         {saving === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FilePen className="h-4 w-4" />}
-                        Lưu bản nháp
+                        {t("lessonEditor.saveDraftBtn")}
                       </button>
                     )}
                   </>
@@ -2724,8 +2703,8 @@ export default function LessonEditor({
                   <>
                     <p className="text-[12.5px] text-slate-500">
                       {visible
-                        ? "Lưu và quay lại: học viên thấy mục này ngay sau khi lưu."
-                        : "Mục này đang ẩn với học viên."}
+                        ? t("lessonEditor.sideLessonVisible")
+                        : t("lessonEditor.sideLessonHidden")}
                     </p>
                     <button
                       type="button"
@@ -2734,7 +2713,7 @@ export default function LessonEditor({
                       className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
                     >
                       {saving === "course" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                      Lưu và quay lại khóa học
+                      {t("lessonEditor.saveAndReturnBtn")}
                     </button>
                     <button
                       type="button"
@@ -2743,11 +2722,11 @@ export default function LessonEditor({
                       className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
                       {saving === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FilePen className="h-4 w-4" />}
-                      Lưu bản nháp
+                      {t("lessonEditor.saveDraftBtn")}
                     </button>
                     <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-600">
                       <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      Bản nháp được lưu ở trạng thái ẩn với học viên, có thể công bố sau.
+                      {t("lessonEditor.draftSideNote")}
                     </p>
                   </>
                 )}

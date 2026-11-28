@@ -3,12 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-/**
- * Thẻ khóa học có ảnh bìa — dùng chung cho trang "Khóa học" và trang tổng quan của học viên / giáo viên
- * để một khóa học trông giống nhau ở mọi nơi. Phần đặc thù từng vai trò (tiến độ, menu thao tác, số học viên)
- * truyền qua `badges`, `topRight`, `bannerNote` và `children` (chân thẻ).
- */
 export default function CourseCoverCard({
   href,
   code,
@@ -21,20 +17,13 @@ export default function CourseCoverCard({
   children,
 }: {
   href: string;
-  /** Mã khóa học — chỉ giáo viên thấy (CS-22); bỏ trống ở giao diện học viên */
   code?: string;
   name: string;
-  /** Dòng phụ dưới tên: giáo viên phụ trách hoặc mô tả */
   subtitle?: React.ReactNode;
-  /** Nhãn thêm cạnh mã khóa học (vd. trạng thái) */
   badges?: React.ReactNode;
-  /** Góc trên phải ảnh bìa (vd. % tiến độ, menu thao tác) */
   topRight?: React.ReactNode;
-  /** Dòng chữ nhỏ góc dưới phải ảnh bìa (vd. "3/10 bài học") */
   bannerNote?: React.ReactNode;
-  /** Ảnh bìa xám đi — khóa học đã lưu trữ */
   muted?: boolean;
-  /** Chân thẻ, nằm dưới đường kẻ */
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -80,12 +69,12 @@ export default function CourseCoverCard({
   );
 }
 
-/** Chân thẻ của học viên: thanh tiến độ học tập + lối vào học */
 export function CourseProgressFooter({ href, percent }: { href: string; percent: number }) {
+  const { t } = useI18n();
   return (
     <>
       <div className="mb-1.5 flex items-center justify-between text-[12px]">
-        <span className="text-slate-500">Tiến độ học tập</span>
+        <span className="text-slate-500">{t("courseCard.progressLabel")}</span>
         <span className="font-bold text-blue-600">{percent}%</span>
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
@@ -96,31 +85,31 @@ export function CourseProgressFooter({ href, percent }: { href: string; percent:
       </div>
       <div className="mt-3 flex items-center justify-end">
         <Link href={href} className="flex items-center gap-1 text-[13px] font-bold text-blue-600 hover:underline">
-          Vào học ngay <span aria-hidden>→</span>
+          {t("courseCard.studyNow")} <span aria-hidden>→</span>
         </Link>
       </div>
     </>
   );
 }
 
-/** Góc trên phải ảnh bìa của học viên: % tiến độ hoặc "Hoàn thành" */
 export function CourseProgressChip({ percent }: { percent: number }) {
+  const { t } = useI18n();
   return percent === 100 ? (
     <span className="flex items-center gap-1 rounded-full bg-emerald-500/90 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
-      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Hoàn thành
+      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> {t("courseCard.completed")}
     </span>
   ) : (
     <span className="rounded-full bg-black/30 px-2.5 py-0.5 text-[11px] font-bold text-white">{percent}%</span>
   );
 }
 
-/** Chân thẻ của giáo viên: số học viên + lối vào khóa học */
 export function CourseAccessFooter({ href, studentCount }: { href: string; studentCount: number }) {
+  const { t } = useI18n();
   return (
     <div className="flex items-center justify-between">
-      <span className="text-[12px] text-slate-400">{studentCount} học viên</span>
+      <span className="text-[12px] text-slate-400">{t("courseCard.studentsCount", { count: studentCount })}</span>
       <Link href={href} className="flex items-center gap-1 text-[13px] font-bold text-blue-600 hover:underline">
-        Truy cập <span aria-hidden>→</span>
+        {t("courseCard.enter")} <span aria-hidden>→</span>
       </Link>
     </div>
   );

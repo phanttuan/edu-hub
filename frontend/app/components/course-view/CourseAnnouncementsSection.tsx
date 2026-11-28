@@ -19,8 +19,8 @@ import {
 import { formatDateTime } from "@/lib/assignment-utils";
 import type { AnnouncementDto } from "@/lib/types/announcement";
 import { uploadContentImage } from "@/lib/api/learning-content-api";
+import { translate, useI18n } from "@/lib/i18n";
 
-/** Số bài mỗi lần tải (CS-37: phân trang phía máy chủ, không kéo cả bảng tin về rồi cắt ở giao diện) */
 const PAGE_SIZE = 3;
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -30,14 +30,13 @@ export default function CourseAnnouncementsSection({
   searchQuery,
 }: {
   courseId: string;
-  /** Giữ để tương thích: CS-36 — giáo viên phụ trách sửa / hủy được mọi bài, không phụ thuộc người đăng */
   currentUserId?: string;
   canManage: boolean;
   searchQuery: string;
 }) {
+  const { t } = useI18n();
   const confirm = useConfirm();
   const searchParams = useSearchParams();
-  /** ?announcement=<id>: mở từ thông báo → hiện và làm nổi bật đúng bài đăng */
   const focusId = searchParams?.get("announcement") ?? null;
 
   const [announcements, setAnnouncements] = useState<AnnouncementDto[]>([]);
@@ -70,13 +69,11 @@ export default function CourseAnnouncementsSection({
     }
   }
 
-  // Tìm kiếm chạy ở máy chủ (phân trang nên giao diện không còn đủ dữ liệu để tự lọc)
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(searchQuery.trim()), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  // Trang đầu: tải lại khi đổi khóa học / từ khóa / bấm thử lại
   useEffect(() => {
     let active = true;
     Promise.resolve()
@@ -92,7 +89,7 @@ export default function CourseAnnouncementsSection({
         setLoadError("");
       })
       .catch((err) => {
-        if (active) setLoadError(err instanceof Error ? err.message : "Không thể tải thông báo.");
+        if (active) setLoadError(err instanceof Error ? err.message : translate("announcements.loadFailed"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -102,7 +99,6 @@ export default function CourseAnnouncementsSection({
     };
   }, [courseId, query, reload]);
 
-  // Bài được liên kết từ thông báo: tải riêng (có thể nằm ở trang sau) rồi cuộn tới
   useEffect(() => {
     let active = true;
     Promise.resolve()
@@ -121,7 +117,7 @@ export default function CourseAnnouncementsSection({
       .catch((err) => {
         if (!active) return;
         setFocused(null);
-        setFocusMissing(err instanceof Error ? err.message : "Thông báo không còn tồn tại.");
+        setFocusMissing(err instanceof Error ? err.message : translate("announcements.notFound"));
       });
     return () => {
       active = false;
@@ -145,7 +141,7 @@ export default function CourseAnnouncementsSection({
       setNextCursor(page.nextCursor);
       setTotal(page.total);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải thêm thông báo.");
+      setError(err instanceof Error ? err.message : translate("announcements.loadMoreFailed"));
     } finally {
       setLoadingMore(false);
     }
@@ -162,7 +158,7 @@ export default function CourseAnnouncementsSection({
     event.preventDefault();
     if (!canManage || pending.current || uploading.current) return;
     if (!title.trim()) {
-      setError("Vui lòng nhập tiêu đề.");
+      setError(t("announcements.errTitleRequired"));
       return;
     }
     pending.current = true;
@@ -182,7 +178,7 @@ export default function CourseAnnouncementsSection({
       }
       setModal(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể lưu thông báo.");
+      setError(err instanceof Error ? err.message : t("announcements.saveFailed"));
     } finally {
       pending.current = false;
       setBusy(false);
@@ -193,9 +189,9 @@ export default function CourseAnnouncementsSection({
     if (pending.current || !canManage) return;
     if (
       !(await confirm({
-        title: "Hủy thông báo?",
-        message: `Thông báo “${announcement.title}” sẽ không còn hiển thị cho học viên.`,
-        confirmText: "Hủy thông báo",
+        title: t("announcements.cancelTitle"),
+        message: t("announcements.cancelMessage", { title: announcement.title }),
+        confirmText: t("announcements.cancelConfirm"),
         tone: "danger",
       }))
     )
@@ -210,14 +206,13 @@ export default function CourseAnnouncementsSection({
       setFocused((f) => (f?.id === announcement.id ? null : f));
       setTotal((n) => Math.max(0, n - 1));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể hủy thông báo.");
+      setError(err instanceof Error ? err.message : t("announcements.cancelFailed"));
     } finally {
       pending.current = false;
       setBusy(false);
     }
   }
 
-  // Bài được liên kết luôn đứng đầu (kể cả khi thuộc trang sau), không lặp lại trong danh sách
   const visible = focused ? [focused, ...announcements.filter((a) => a.id !== focused.id)] : announcements;
   const remaining = Math.max(0, total - announcements.length);
 
@@ -231,13 +226,12 @@ export default function CourseAnnouncementsSection({
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="break-words font-semibold text-slate-900">{item.title}</h3>
-          {/* CS-36: giáo viên phụ trách khóa học sửa / hủy được mọi thông báo lớp */}
           {canManage && !busy && (
             <KebabMenu
-              label={`Thao tác với ${item.title}`}
+              label={t("announcements.actionsFor", { title: item.title })}
               items={[
-                { label: "Chỉnh sửa", icon: Pencil, onClick: () => openEditor(item) },
-                { label: "Hủy thông báo", icon: Trash2, tone: "danger", onClick: () => void cancel(item) },
+                { label: t("announcements.edit"), icon: Pencil, onClick: () => openEditor(item) },
+                { label: t("announcements.cancelBtn"), icon: Trash2, tone: "danger", onClick: () => void cancel(item) },
               ]}
             />
           )}
@@ -257,7 +251,7 @@ export default function CourseAnnouncementsSection({
           <span>
             {item.author.fullName} · <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
             {new Date(item.updatedAt) > new Date(item.createdAt) && (
-              <span> (đã chỉnh sửa · {formatDateTime(item.updatedAt)})</span>
+              <span>{t("announcements.editedSuffix", { time: formatDateTime(item.updatedAt) })}</span>
             )}
           </span>
         </div>
@@ -267,11 +261,11 @@ export default function CourseAnnouncementsSection({
   };
 
   return (
-    <section aria-label="Thông báo chung" className="mb-5 rounded-xl border border-slate-200 bg-white shadow-xs">
+    <section aria-label={t("announcements.sectionHeading")} className="mb-5 rounded-xl border border-slate-200 bg-white shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
         <h2 className="flex items-center gap-2 font-bold text-slate-900">
           <Megaphone className="h-5 w-5 text-brand" />
-          Thông báo chung
+          {t("announcements.sectionHeading")}
           {total > 0 && <span className="text-xs font-medium text-slate-600">({total})</span>}
         </h2>
         {canManage && (
@@ -282,7 +276,7 @@ export default function CourseAnnouncementsSection({
             className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
-            Đăng thông báo
+            {t("announcements.postBtn")}
           </button>
         )}
       </div>
@@ -295,15 +289,15 @@ export default function CourseAnnouncementsSection({
         <div role="alert" className="p-4 text-sm text-red-600">
           {loadError}{" "}
           <button type="button" className="underline" onClick={() => setReload((value) => value + 1)}>
-            Thử lại
+            {t("announcements.retry")}
           </button>
         </div>
       ) : loading && !visible.length ? (
         <p role="status" className="p-4 text-sm text-slate-500">
-          Đang tải thông báo...
+          {t("announcements.loading")}
         </p>
       ) : !visible.length ? (
-        <p className="p-4 text-sm text-slate-500">{query ? "Không tìm thấy thông báo phù hợp." : "Chưa có thông báo chung."}</p>
+        <p className="p-4 text-sm text-slate-500">{query ? t("announcements.emptySearch") : t("announcements.emptyInitial")}</p>
       ) : (
         <div className={`divide-y divide-slate-100 ${loading ? "opacity-60" : ""}`}>
           {visible.map(renderItem)}
@@ -316,7 +310,7 @@ export default function CourseAnnouncementsSection({
                 className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-brand hover:bg-blue-50 disabled:opacity-60"
               >
                 {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
-                Xem thêm{remaining > 0 ? ` (${remaining} thông báo)` : ""}
+                {remaining > 0 ? t("announcements.loadMoreCount", { count: remaining }) : t("announcements.loadMore")}
               </button>
             </div>
           )}
@@ -334,14 +328,14 @@ export default function CourseAnnouncementsSection({
             onClose={() => {
               if (!pending.current && !uploading.current) setModal(null);
             }}
-            title={modal.announcement ? "Chỉnh sửa thông báo" : "Đăng thông báo"}
+            title={modal.announcement ? t("announcements.editModalTitle") : t("announcements.postModalTitle")}
             widthClass="max-w-3xl"
           >
             <form onSubmit={save} className="max-h-[75vh] space-y-4 overflow-y-auto text-slate-900">
               <fieldset disabled={busy} className="space-y-4">
                 <div>
                   <label htmlFor="announcement-title" className="mb-1.5 block text-sm font-semibold text-slate-800">
-                    Tiêu đề *
+                    {t("announcements.titleLabel")}
                   </label>
                   <input
                     id="announcement-title"
@@ -355,7 +349,7 @@ export default function CourseAnnouncementsSection({
                 </div>
                 <div role="group" aria-labelledby="announcement-content-label">
                   <p id="announcement-content-label" className="mb-1.5 text-sm font-semibold text-slate-800">
-                    Nội dung *
+                    {t("announcements.contentLabel")}
                   </p>
                   <RichTextEditor value={content} onChange={setContent} onUploadImage={uploadImage} />
                 </div>
@@ -372,7 +366,7 @@ export default function CourseAnnouncementsSection({
                   onClick={() => setModal(null)}
                   className="rounded-lg border border-slate-200 px-4 py-2 text-sm"
                 >
-                  Đóng
+                  {t("announcements.close")}
                 </button>
                 <button
                   type="submit"
@@ -380,12 +374,12 @@ export default function CourseAnnouncementsSection({
                   className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {imageUploads > 0
-                    ? "Đang tải ảnh..."
+                    ? t("announcements.uploadingImages")
                     : busy
-                      ? "Đang lưu..."
+                      ? t("announcements.saving")
                       : modal.announcement
-                        ? "Lưu thay đổi"
-                        : "Đăng thông báo"}
+                        ? t("announcements.saveChanges")
+                        : t("announcements.postBtn")}
                 </button>
               </div>
             </form>

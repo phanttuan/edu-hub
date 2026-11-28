@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import { AlertCircle, ChevronDown, ChevronRight } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-/** Nhóm trường có thể thu gọn — giống fieldset trong form của Moodle */
 export function Fieldset({
   title,
   children,
@@ -46,12 +46,13 @@ export function Field({
   error?: string;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div className="grid gap-2 lg:grid-cols-[200px_1fr] lg:gap-6">
       <label className="pt-2 text-[14px] font-medium text-slate-700">
         {label}
         {required && (
-          <span className="ml-1 text-red-600" title="Bắt buộc">
+          <span className="ml-1 text-red-600" title={t("courseShell.forms.requiredTitle")}>
             *
           </span>
         )}
@@ -79,7 +80,6 @@ export function Checkbox({
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
-  /** Giải thích ngắn dưới nhãn */
   hint?: string;
   disabled?: boolean;
 }) {

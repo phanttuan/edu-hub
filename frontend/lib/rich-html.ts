@@ -1,3 +1,5 @@
+import { getIntlLocale } from "@/lib/i18n";
+
 export interface HtmlHeading {
   id: string;
   level: number;
@@ -41,5 +43,5 @@ export function readingMinutes(html: string): number {
 export function formatDate(value?: string | null): string {
   if (!value) return "";
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(getIntlLocale(), { day: "2-digit", month: "2-digit", year: "numeric" });
 }
