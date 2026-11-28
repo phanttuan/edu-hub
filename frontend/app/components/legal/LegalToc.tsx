@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 
 /** Mục lục của văn bản pháp lý: bám theo khi cuộn và tô sáng mục đang đọc */
 export default function LegalToc({ sections }: { sections: { id: string; title: string }[] }) {
+  const { t } = useI18n();
   const [activeId, setActiveId] = useState(sections[0]?.id ?? "");
 
   useEffect(() => {
@@ -42,9 +44,11 @@ export default function LegalToc({ sections }: { sections: { id: string; title: 
   }, [sections]);
 
   return (
-    <nav aria-label="Mục lục" className="legal-toc lg:sticky lg:self-start">
+    <nav aria-label={t("legal.common.tocLabel")} className="legal-toc lg:sticky lg:self-start">
       <div className="rounded-2xl border border-slate-200/70 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:flex lg:h-[var(--toc-height)] lg:flex-col">
-        <p className="px-2.5 pt-0.5 text-[12px] font-bold uppercase tracking-wider text-slate-500">Mục lục</p>
+        <p className="px-2.5 pt-0.5 text-[12px] font-bold uppercase tracking-wider text-slate-500">
+          {t("legal.common.tocLabel")}
+        </p>
         <ol className="mt-2 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
           {sections.map((s, i) => {
             const active = s.id === activeId;

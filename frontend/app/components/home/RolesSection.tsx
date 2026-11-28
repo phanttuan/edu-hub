@@ -11,6 +11,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
+import { useI18n } from "@/lib/i18n";
 
 type RoleKey = "teacher" | "student";
 
@@ -23,39 +24,40 @@ interface RoleContent {
   imageSrc: string;
 }
 
-const roleData: Record<RoleKey, RoleContent> = {
-  teacher: {
-    title: "Dành cho giáo viên, quản lý dễ dàng hơn",
-    badge: "Dành cho giáo viên",
-    checkpoints: [
-      "Tạo và quản lý khóa học linh hoạt với mã Class Code",
-      "Xây dựng cấu trúc bài giảng và tài liệu khóa học",
-      "Giao bài tập đa dạng, tổ chức Quiz tự động chấm",
-      "Chấm điểm trực quan, quản lý sổ điểm tập trung",
-      "Theo dõi tiến độ và mức độ chuyên cần của học viên",
-    ],
-    buttonText: "Khám phá cho Giáo viên",
-    buttonHref: "/register?role=teacher",
-    imageSrc: "/images/teacher.webp",
-  },
-  student: {
-    title: "Dành cho học viên, chủ động học tập hiệu quả",
-    badge: "Dành cho học viên",
-    checkpoints: [
-      "Gia nhập khóa học nhanh chóng chỉ với một mã code",
-      "Truy cập bài giảng và tải tài liệu học tập mọi lúc",
-      "Nộp bài tập trực tuyến, làm Quiz nhận điểm tức thì",
-      "Theo dõi điểm số cá nhân và nhận xét từ thầy cô",
-      "Nhận thông báo bài học mới và lịch thi đúng hạn",
-    ],
-    buttonText: "Bắt đầu học ngay",
-    buttonHref: "/register?role=student",
-    imageSrc: "/images/student.webp",
-  },
-};
-
 export default function RolesSection() {
+  const { t } = useI18n();
   const [activeRole, setActiveRole] = useState<RoleKey>("teacher");
+
+  const roleData: Record<RoleKey, RoleContent> = {
+    teacher: {
+      title: t("home.roles.teacherTitle"),
+      badge: t("home.roles.teacherBadge"),
+      checkpoints: [
+        t("home.roles.teacherPoint1"),
+        t("home.roles.teacherPoint2"),
+        t("home.roles.teacherPoint3"),
+        t("home.roles.teacherPoint4"),
+        t("home.roles.teacherPoint5"),
+      ],
+      buttonText: t("home.roles.teacherBtn"),
+      buttonHref: "/register?role=teacher",
+      imageSrc: "/images/teacher.webp",
+    },
+    student: {
+      title: t("home.roles.studentTitle"),
+      badge: t("home.roles.studentBadge"),
+      checkpoints: [
+        t("home.roles.studentPoint1"),
+        t("home.roles.studentPoint2"),
+        t("home.roles.studentPoint3"),
+        t("home.roles.studentPoint4"),
+        t("home.roles.studentPoint5"),
+      ],
+      buttonText: t("home.roles.studentBtn"),
+      buttonHref: "/register?role=student",
+      imageSrc: "/images/student.webp",
+    },
+  };
 
   const current = roleData[activeRole];
 
@@ -65,27 +67,27 @@ export default function RolesSection() {
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 pt-10 sm:pt-12 lg:pt-14 pb-16 sm:pb-20 lg:pb-24 bg-[#EFF6FF] relative overflow-hidden"
     >
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Top Header: Dòng chữ kiểu nằm ngang giữa 2 dòng tiêu đề */}
+        {/* Top Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-12 sm:mb-14 gap-4">
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
             <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-[1.18]">
-              Cùng nhau tạo nên <br className="hidden sm:inline" />
-              <span className="text-blue-600">một môi trường học tập tốt hơn</span>
+              {t("home.roles.headingLine1")} <br className="hidden sm:inline" />
+              <span className="text-blue-600">{t("home.roles.headingHighlight")}</span>
             </h2>
           </ScrollReveal>
 
           <ScrollReveal variant="fade-up" delay={160} duration={800}>
             <div className="select-none">
               <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-xl lg:text-[22px] tracking-wide leading-tight -rotate-[2deg]">
-                Giáo viên truyền cảm hứng · Học viên kiến tạo tương lai
+                {t("home.roles.doodle")}
               </p>
             </div>
           </ScrollReveal>
         </div>
 
-        {/* Roles Layout: 3 Parts trải rộng vừa vặn toàn bộ container max-w-[1400px] */}
+        {/* Roles Layout */}
         <div className="flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-6 xl:gap-8 min-[1440px]:[zoom:1.07]!">
-          {/* Column 1: Role Switcher Tabs - Kích thước gọn gàng, hiệu ứng chuyển đổi mượt mà */}
+          {/* Column 1: Role Switcher Tabs */}
           <div className="w-full lg:w-[260px] xl:w-[275px] shrink-0 flex flex-col gap-3.5">
             <ScrollReveal variant="slide-left" delay={80} duration={800}>
               <button
@@ -108,18 +110,17 @@ export default function RolesSection() {
                   </div>
                   <div>
                     <h3 className="font-bold text-[15px] leading-tight">
-                      Dành cho giáo viên
+                      {t("home.roles.teacherTabTitle")}
                     </h3>
                     <p
                       className={`text-xs mt-0.5 transition-colors duration-400 ${
                         activeRole === "teacher" ? "text-blue-100" : "text-slate-500"
                       }`}
                     >
-                      Quản lý & giảng dạy
+                      {t("home.roles.teacherTabSub")}
                     </p>
                   </div>
                 </div>
-                {/* Active indicator icon */}
                 <ChevronRight
                   className={`w-4.5 h-4.5 shrink-0 transition-all duration-400 ${
                     activeRole === "teacher"
@@ -151,14 +152,14 @@ export default function RolesSection() {
                   </div>
                   <div>
                     <h3 className="font-bold text-[15px] leading-tight">
-                      Dành cho học viên
+                      {t("home.roles.studentTabTitle")}
                     </h3>
                     <p
                       className={`text-xs mt-0.5 transition-colors duration-400 ${
                         activeRole === "student" ? "text-blue-100" : "text-slate-500"
                       }`}
                     >
-                      Chủ động học tập
+                      {t("home.roles.studentTabSub")}
                     </p>
                   </div>
                 </div>

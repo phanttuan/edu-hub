@@ -24,30 +24,31 @@ import Navbar from "../components/common/Navbar";
 import { toast } from "../components/common/Toast";
 import { saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
+import { useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 import styles from "./register.module.css";
 
 type RoleKey = "TEACHER" | "STUDENT";
-
-const SIGNUP_ROLES = {
-  STUDENT: { label: "Học viên", icon: BookOpenCheck, description: "Tham gia lớp, làm bài và xem điểm." },
-  TEACHER: { label: "Giáo viên", icon: GraduationCap, description: "Tạo lớp, giao bài và chấm điểm." },
-} as const;
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 function RegisterFormContent() {
+  const { t } = useI18n();
+  usePageTitle(t("register.pageTitle"));
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // Nhận vai trò ban đầu từ URL param
   const initialRoleParam = searchParams.get("role")?.toUpperCase();
   const [role, setRole] = useState<RoleKey>(
-    // CS-43: mặc định Học viên; chỉ chọn sẵn Giáo viên khi liên kết ghi rõ ?role=teacher
     initialRoleParam === "TEACHER" ? "TEACHER" : "STUDENT",
   );
 
-  // Trạng thái Form & Bước (form | otp)
+  const signupRoles = {
+    STUDENT: { label: t("roles.STUDENT"), icon: BookOpenCheck, description: t("register.studentDesc") },
+    TEACHER: { label: t("roles.TEACHER"), icon: GraduationCap, description: t("register.teacherDesc") },
+  } as const;
+
   const [step, setStep] = useState<"form" | "otp">("form");
 
   const [fullName, setFullName] = useState("");
@@ -56,11 +57,10 @@ function RegisterFormContent() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  // Không đánh dấu sẵn: sự đồng ý phải do chính người dùng chủ động thể hiện
   const [acceptTerms, setAcceptTerms] = useState(false);
 
-  // Trạng thái Lỗi hiển thị
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [suggestLogin, setSuggestLogin] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     fullName?: string;
     email?: string;
@@ -71,19 +71,16 @@ function RegisterFormContent() {
 
   const [isLoading, setIsLoading] = useState(false);
 
-  // Trạng thái OTP
   const [otpDigits, setOtpDigits] = useState(["", "", "", "", "", ""]);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(60);
-  const [expirySeconds, setExpirySeconds] = useState(300); // 5 phút
+  const [expirySeconds, setExpirySeconds] = useState(300);
   const [isResending, setIsResending] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
 
-  // Refs cho 6 ô input OTP
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // Đếm ngược Resend Cooldown và Hạn OTP
   useEffect(() => {
     let timer: NodeJS.Timeout;
     if (step === "otp") {
@@ -95,7 +92,6 @@ function RegisterFormContent() {
     return () => clearInterval(timer);
   }, [step]);
 
-  // Focus ô OTP đầu tiên khi chuyển sang bước OTP
   useEffect(() => {
     if (step === "otp") {
       setTimeout(() => {
@@ -104,7 +100,6 @@ function RegisterFormContent() {
     }
   }, [step]);
 
-  // Tính toán độ mạnh mật khẩu tự nhiên
   const passwordStrength = useMemo(() => {
     if (!password) return { score: 0, label: "", color: "bg-slate-200" };
     let score = 0;
@@ -115,71 +110,70 @@ function RegisterFormContent() {
 
     switch (score) {
       case 1:
-        return { score: 1, label: "Mật khẩu yếu", color: "bg-rose-500" };
+        return { score: 1, label: t("profile.strengthWeak"), color: "bg-rose-500" };
       case 2:
-        return { score: 2, label: "Mật khẩu trung bình", color: "bg-amber-500" };
+        return { score: 2, label: t("profile.strengthFair"), color: "bg-amber-500" };
       case 3:
-        return { score: 3, label: "Mật khẩu khá mạnh", color: "bg-blue-500" };
+        return { score: 3, label: t("profile.strengthGood"), color: "bg-blue-500" };
       case 4:
-        return { score: 4, label: "Mật khẩu mạnh & an toàn", color: "bg-emerald-500" };
+        return { score: 4, label: t("profile.strengthStrong"), color: "bg-emerald-500" };
       default:
-        return { score: 1, label: "Mật khẩu yếu", color: "bg-rose-500" };
+        return { score: 1, label: t("profile.strengthWeak"), color: "bg-rose-500" };
     }
-  }, [password]);
+  }, [password, t]);
 
-  // Xóa lỗi trường khi người dùng gõ
   const handleFieldChange = (field: keyof typeof fieldErrors) => {
     if (fieldErrors[field]) {
       setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
     }
     setErrorMessage(null);
+    setSuggestLogin(false);
   };
 
-  // Định dạng thời gian đếm ngược dạng mm:ss
   const formatTime = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const remSecs = secs % 60;
     return `${mins.toString().padStart(2, "0")}:${remSecs.toString().padStart(2, "0")}`;
   };
 
-  // BƯỚC 1: Xử lý submit thông tin đăng ký -> Gửi OTP
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setSuggestLogin(false);
 
     const errors: typeof fieldErrors = {};
     const trimmedName = fullName.trim();
     const trimmedEmail = email.trim().toLowerCase();
 
     if (!trimmedName || trimmedName.length < 2) {
-      errors.fullName = "Cần ít nhất 2 ký tự";
+      errors.fullName = t("register.fullNameMin");
     }
 
     if (!trimmedEmail) {
-      errors.email = "Chưa nhập email";
+      errors.email = t("register.emailRequired");
     } else {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmedEmail)) {
-        errors.email = "Email chưa đúng định dạng";
+        errors.email = t("register.emailInvalid");
       }
     }
 
     if (!password) {
-      errors.password = "Chưa nhập mật khẩu";
+      errors.password = t("register.passwordRequired");
     } else if (password.length < 8) {
-      errors.password = "Cần tối thiểu 8 ký tự";
+      errors.password = t("register.passwordMin");
     } else if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(password)) {
-      errors.password = "Cần chữ hoa, chữ thường và số";
+      errors.password = t("register.passwordComplexity");
     }
 
     if (!confirmPassword) {
-      errors.confirmPassword = "Chưa nhập lại";
+      errors.confirmPassword = t("register.confirmRequired");
     } else if (password !== confirmPassword) {
-      errors.confirmPassword = "Không khớp";
+      errors.confirmPassword = t("register.confirmMismatch");
     }
 
     if (!acceptTerms) {
-      errors.acceptTerms = "Bạn cần đánh dấu vào ô đồng ý ở trên để tiếp tục.";
+      errors.acceptTerms = t("register.termsRequiredError");
     }
 
     if (Object.keys(errors).length > 0) {
@@ -210,47 +204,41 @@ function RegisterFormContent() {
         if (result.errors && typeof result.errors === "object") {
           setFieldErrors(result.errors);
         }
-        const msg =
-          result.message || "Không thể thực hiện đăng ký. Vui lòng thử lại.";
-        setErrorMessage(msg);
+        const msg = result.message || t("register.registerFailed");
         const isAlreadyRegistered =
           response.status === 409 ||
           msg.includes("đã được sử dụng") ||
           msg.includes("đã tồn tại") ||
           msg.includes("đã được đăng ký");
 
+        setErrorMessage(msg);
+        setSuggestLogin(isAlreadyRegistered || msg.includes("đăng nhập"));
+
         toast.error(
-          isAlreadyRegistered ? "Tài khoản đã tồn tại" : "Đăng ký không thành công",
+          isAlreadyRegistered ? t("register.accountExistsTitle") : t("register.registerFailedTitle"),
           msg,
         );
         setIsLoading(false);
         return;
       }
 
-      // Gửi OTP thành công -> Chuyển sang giao diện xác thực OTP
       setIsLoading(false);
       setStep("otp");
       setResendCooldown(result.data?.cooldownSeconds || 60);
       setExpirySeconds(result.data?.expiresInSeconds || 300);
       setOtpError(null);
-      toast.info(
-        "Đã gửi mã xác thực",
-        `Mã OTP gồm 6 chữ số đã được gửi tới email ${email}. Vui lòng kiểm tra hộp thư.`,
-      );
+      toast.info(t("register.otpSentTitle"), t("register.otpSentMsg", { email }));
     } catch {
-      const networkError =
-        "Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng hoặc thử lại sau.";
+      const networkError = t("errors.networkUnreachable");
       setErrorMessage(networkError);
-      toast.error("Lỗi kết nối", networkError);
+      toast.error(t("login.connectionErrorTitle"), networkError);
       setIsLoading(false);
     }
   };
 
-  // BƯỚC 2: Xử lý nhập ô OTP (hỗ trợ nhập từng số, backspace và paste 6 số)
   const handleOtpDigitChange = (index: number, val: string) => {
     setOtpError(null);
 
-    // Nếu người dùng paste chuỗi 6 số
     if (val.length > 1) {
       const pasted = val.replace(/\D/g, "").slice(0, 6);
       if (pasted) {
@@ -261,7 +249,6 @@ function RegisterFormContent() {
         setOtpDigits(newDigits);
         const nextIndex = Math.min(pasted.length, 5);
         otpInputRefs.current[nextIndex]?.focus();
-        // Không tự động xác thực khi paste — để người dùng chủ động kiểm tra và bấm nút
         return;
       }
     }
@@ -271,7 +258,6 @@ function RegisterFormContent() {
     newDigits[index] = singleDigit;
     setOtpDigits(newDigits);
 
-    // Tự động nhảy sang ô tiếp theo khi gõ từng số
     if (singleDigit && index < 5) {
       otpInputRefs.current[index + 1]?.focus();
     }
@@ -286,16 +272,15 @@ function RegisterFormContent() {
     }
   };
 
-  // Xác thực mã OTP qua API
   const triggerVerifyOtp = async (codeToVerify?: string) => {
     const code = codeToVerify || otpDigits.join("");
     if (code.length !== 6) {
-      setOtpError("Vui lòng nhập đủ 6 chữ số mã OTP.");
+      setOtpError(t("register.otpIncomplete"));
       return;
     }
 
     if (expirySeconds === 0) {
-      setOtpError("Mã OTP đã hết hạn. Vui lòng bấm gửi lại mã mới.");
+      setOtpError(t("register.otpExpired"));
       return;
     }
 
@@ -308,7 +293,7 @@ function RegisterFormContent() {
         headers: {
           "Content-Type": "application/json",
         },
-        credentials: "include", // Tự động lưu HttpOnly cookie vào trình duyệt
+        credentials: "include",
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           otp: code,
@@ -318,29 +303,26 @@ function RegisterFormContent() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        const msg = result.message || "Mã OTP không chính xác. Vui lòng thử lại.";
+        const msg = result.message || t("register.otpInvalid");
         setOtpError(msg);
-        toast.error("Xác thực OTP thất bại", msg);
+        toast.error(t("register.otpFailedTitle"), msg);
         setIsVerifyingOtp(false);
         return;
       }
 
-      // Lưu phiên xác thực (tokens & user) để Next.js proxy và các trang /teacher, /student nhận diện ngay
       saveAuthSession(result.data?.tokens, result.data?.user);
 
-      // Xác thực thành công!
       setIsVerifyingOtp(false);
       setSuccessModalOpen(true);
       toast.registerSuccess(fullName);
     } catch {
-      const networkError = "Lỗi kết nối máy chủ khi xác thực OTP. Vui lòng thử lại.";
+      const networkError = t("register.otpNetworkError");
       setOtpError(networkError);
-      toast.error("Lỗi kết nối", networkError);
+      toast.error(t("login.connectionErrorTitle"), networkError);
       setIsVerifyingOtp(false);
     }
   };
 
-  // Gửi lại mã OTP
   const handleResendOtp = async () => {
     if (resendCooldown > 0 || isResending) return;
 
@@ -361,37 +343,32 @@ function RegisterFormContent() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        const msg = result.message || "Không thể gửi lại mã OTP.";
+        const msg = result.message || t("register.resendFailed");
         setOtpError(msg);
-        toast.error("Lỗi gửi mã OTP", msg);
+        toast.error(t("register.resendErrorTitle"), msg);
         setIsResending(false);
         return;
       }
 
       setResendCooldown(result.data?.cooldownSeconds || 60);
-      toast.success(
-        "Đã gửi lại OTP",
-        "Mã xác thực 6 số mới đã được gửi tới email của bạn.",
-      );
+      toast.success(t("register.resendSuccessTitle"), t("register.resendSuccessMsg"));
       setIsResending(false);
     } catch {
-      const err = "Lỗi kết nối khi gửi lại OTP.";
+      const err = t("register.resendNetworkError");
       setOtpError(err);
-      toast.error("Lỗi gửi mã OTP", err);
+      toast.error(t("register.resendErrorTitle"), err);
       setIsResending(false);
     }
   };
 
-
-  // Tài khoản đã tạo xong: nút "Tiếp tục" hoặc bấm ra ngoài popup đều vào trang chính
   const continueAfterRegister = () => {
     toast.flash(
       "success",
-      "Chào mừng bạn đến với EduHub!",
-      `Tài khoản ${fullName} đã sẵn sàng bắt đầu hành trình.`,
+      t("register.welcomeFlashTitle"),
+      t("register.welcomeFlashMsg", { name: fullName }),
       {
         icon: "register",
-        badge: role === "TEACHER" ? "Giáo viên" : "Học viên",
+        badge: role === "TEACHER" ? t("roles.TEACHER") : t("roles.STUDENT"),
       },
     );
     router.push(role === "TEACHER" ? "/teacher" : "/student");
@@ -399,14 +376,12 @@ function RegisterFormContent() {
 
   return (
     <div className="relative min-h-dvh flex flex-col pt-16 selection:bg-brand selection:text-white">
-      {/* 1. Header chung với trang chủ */}
       <Navbar forceSolid={true} />
 
-      {/* 2. Ảnh nền background_login.webp toàn trang */}
       <div className="fixed inset-0 z-0">
         <Image
           src="/images/background_login.webp"
-          alt="EduHub Background"
+          alt={t("register.bgAlt")}
           fill
           priority
           quality={100}
@@ -417,18 +392,14 @@ function RegisterFormContent() {
 
       <main className={`relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-2.5 sm:py-3 ${step === "form" ? styles.formMain : ""}`}>
         <div className={`w-full max-w-[700px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-6 sm:px-11 sm:py-6.5 transition-all duration-300 overflow-hidden ${step === "form" ? styles.formCard : ""}`}>
-          {/* ========================================================================= */}
-          {/* GIAO DIỆN BƯỚC 1: FORM ĐIỀN THÔNG TIN ĐĂNG KÝ                           */}
-          {/* ========================================================================= */}
           {step === "form" && (
             <>
-              {/* Logo & Tiêu đề */}
               <div className={`text-center mb-3 sm:mb-3.5 ${styles.formHeader}`}>
                 <div className={`flex justify-center mb-1.5 ${styles.cardLogo}`}>
-                  <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title="EduHub Trang chủ">
+                  <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
                     <Image
                       src="/images/logo.webp"
-                      alt="EduHub"
+                      alt={t("common.appName")}
                       width={140}
                       height={36}
                       priority
@@ -437,21 +408,21 @@ function RegisterFormContent() {
                   </Link>
                 </div>
                 <h1 className="text-2xl sm:text-[25px] font-bold text-slate-900 tracking-tight leading-snug">
-                  Tạo tài khoản mới
+                  {t("register.heading")}
                 </h1>
                 <p className={`text-xs sm:text-sm text-slate-500 mt-0.5 ${styles.intro}`}>
-                  Bắt đầu trải nghiệm học tập và giảng dạy trên EduHub
+                  {t("register.subtitle")}
                 </p>
               </div>
 
-              {/* Thông báo lỗi tổng quát */}
               {errorMessage && (
                 <div className="mb-3 p-3 rounded-2xl border bg-rose-50 border-rose-200 text-rose-700 text-xs sm:text-sm flex items-center justify-between gap-3 animate-fadeIn">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                     <div className="leading-relaxed">{errorMessage}</div>
                   </div>
-                  {(errorMessage.includes("đăng nhập") ||
+                  {(suggestLogin ||
+                    errorMessage.includes("đăng nhập") ||
                     errorMessage.includes("sử dụng") ||
                     errorMessage.includes("tồn tại") ||
                     errorMessage.includes("đã được đăng ký")) && (
@@ -459,19 +430,18 @@ function RegisterFormContent() {
                       href={`/login${email ? `?email=${encodeURIComponent(email)}` : ""}`}
                       className="shrink-0 px-3.5 py-1.5 bg-brand hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-all shadow-sm shadow-blue-600/20 active:scale-95 whitespace-nowrap"
                     >
-                      Đăng nhập ngay
+                      {t("register.loginNow")}
                     </Link>
                   )}
                 </div>
               )}
 
-              {/* Chọn vai trò (Giáo viên / Học viên) */}
               <div className={`mb-3.5 sm:mb-4 ${styles.rolePicker}`}>
                 <fieldset className="min-w-0">
-                  <legend className="sr-only">Vai trò tài khoản</legend>
+                  <legend className="sr-only">{t("register.roleLegend")}</legend>
                   <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
                     {(["STUDENT", "TEACHER"] as const).map((value) => {
-                      const { icon: Icon, label } = SIGNUP_ROLES[value];
+                      const { icon: Icon, label } = signupRoles[value];
                       return (
                         <label key={value} className="relative min-w-0 cursor-pointer">
                           <input
@@ -492,21 +462,19 @@ function RegisterFormContent() {
                   </div>
                 </fieldset>
                 <p aria-live="polite" className={`mt-2 text-center text-xs text-slate-600 leading-relaxed ${styles.roleHint}`}>
-                  {SIGNUP_ROLES[role].description}
+                  {signupRoles[role].description}
                 </p>
               </div>
 
-              {/* Form nhập thông tin */}
               <form onSubmit={handleRegisterSubmit} noValidate>
                 <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 ${styles.fields}`}>
-                  {/* Họ và tên */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-3">
                       <label
                         htmlFor="fullname"
                         className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
                       >
-                        Họ và tên
+                        {t("register.fullNameLabel")}
                       </label>
                       <FieldError message={fieldErrors.fullName} />
                     </div>
@@ -522,24 +490,24 @@ function RegisterFormContent() {
                           setFullName(e.target.value);
                           handleFieldChange("fullName");
                         }}
-                        placeholder="Nguyễn Minh Anh"
+                        placeholder={t("register.fullNamePlaceholder")}
                         autoComplete="name"
-                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.fullName
-                          ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                          : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                          }`}
+                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
+                          fieldErrors.fullName
+                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                        }`}
                       />
                     </div>
                   </div>
 
-                  {/* Email */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-3">
                       <label
                         htmlFor="email"
                         className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
                       >
-                        Email
+                        {t("register.emailLabel")}
                       </label>
                       <FieldError message={fieldErrors.email} />
                     </div>
@@ -555,29 +523,32 @@ function RegisterFormContent() {
                           setEmail(e.target.value);
                           handleFieldChange("email");
                         }}
-                        placeholder="name@example.com"
+                        placeholder={t("register.emailPlaceholder")}
                         autoComplete="email"
-                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.email
-                          ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                          : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                          }`}
+                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
+                          fieldErrors.email
+                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                        }`}
                       />
                     </div>
                   </div>
 
-                  {/* Mật khẩu */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-3">
                       <label
                         htmlFor="password"
                         className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
                       >
-                        Mật khẩu
+                        {t("register.passwordLabel")}
                       </label>
                       {fieldErrors.password ? (
                         <FieldError message={fieldErrors.password} />
                       ) : password ? (
-                        <span className="flex items-center gap-1.5" title={`Độ mạnh: ${passwordStrength.label}`}>
+                        <span
+                          className="flex items-center gap-1.5"
+                          title={t("register.strengthTooltip", { label: passwordStrength.label })}
+                        >
                           <span className="grid h-1.5 w-16 grid-cols-4 gap-0.5">
                             {[1, 2, 3, 4].map((stepIdx) => (
                               <span
@@ -602,34 +573,33 @@ function RegisterFormContent() {
                           setPassword(e.target.value);
                           handleFieldChange("password");
                         }}
-                        placeholder="Tối thiểu 8 ký tự"
+                        placeholder={t("register.passwordPlaceholder")}
                         autoComplete="new-password"
-                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.password
-                          ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                          : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                          }`}
+                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
+                          fieldErrors.password
+                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                        }`}
                       />
                       <button
                         type="button"
                         tabIndex={-1}
                         onClick={() => setShowPassword(!showPassword)}
                         className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                        aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
-
                   </div>
 
-                  {/* Xác nhận mật khẩu */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-3">
                       <label
                         htmlFor="confirm-password"
                         className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
                       >
-                        Xác nhận mật khẩu
+                        {t("register.confirmPasswordLabel")}
                       </label>
                       <FieldError message={fieldErrors.confirmPassword} />
                     </div>
@@ -645,19 +615,20 @@ function RegisterFormContent() {
                           setConfirmPassword(e.target.value);
                           handleFieldChange("confirmPassword");
                         }}
-                        placeholder="Nhập lại mật khẩu"
+                        placeholder={t("register.confirmPasswordPlaceholder")}
                         autoComplete="new-password"
-                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${fieldErrors.confirmPassword
-                          ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                          : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                          }`}
+                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
+                          fieldErrors.confirmPassword
+                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                        }`}
                       />
                       <button
                         type="button"
                         tabIndex={-1}
                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                         className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                        aria-label={showConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        aria-label={showConfirmPassword ? t("common.hidePassword") : t("common.showPassword")}
                       >
                         {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -665,7 +636,6 @@ function RegisterFormContent() {
                   </div>
                 </div>
 
-                {/* Điều khoản */}
                 <div className={`pt-2.5 ${styles.terms}`}>
                   <label
                     className={`-mx-2.5 flex items-center gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer select-none ring-1 transition-colors ${
@@ -680,25 +650,28 @@ function RegisterFormContent() {
                         handleFieldChange("acceptTerms");
                       }}
                       aria-invalid={!!fieldErrors.acceptTerms}
-                      className={`w-4 h-4 shrink-0 rounded text-blue-600 focus:ring-blue-500 transition-colors cursor-pointer ${fieldErrors.acceptTerms ? "border-rose-500" : "border-slate-300"}`}
+                      className={`w-4 h-4 shrink-0 rounded text-blue-600 focus:ring-blue-500 transition-colors cursor-pointer ${
+                        fieldErrors.acceptTerms ? "border-rose-500" : "border-slate-300"
+                      }`}
                     />
                     <span
-                      className={`text-xs sm:text-[13px] leading-normal ${fieldErrors.acceptTerms ? "text-rose-700" : "text-slate-600"}`}
+                      className={`text-xs sm:text-[13px] leading-normal ${
+                        fieldErrors.acceptTerms ? "text-rose-700" : "text-slate-600"
+                      }`}
                     >
-                      {fieldErrors.acceptTerms ? "Vui lòng đánh dấu để đồng ý với" : "Tôi đã đọc và đồng ý với"}{" "}
+                      {fieldErrors.acceptTerms ? t("register.termsErrorPrefix") : t("register.termsNormalPrefix")}
                       <Link href="/terms" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
-                        Điều khoản sử dụng
-                      </Link>{" "}
-                      và{" "}
+                        {t("legal.common.termsLabel")}
+                      </Link>
+                      {t("register.termsAnd")}
                       <Link href="/privacy" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
-                        Chính sách bảo vệ dữ liệu cá nhân
+                        {t("legal.common.privacyLabel")}
                       </Link>
                       .
                     </span>
                   </label>
                 </div>
 
-                {/* Nút Đăng ký */}
                 <button
                   type="submit"
                   disabled={isLoading}
@@ -707,24 +680,22 @@ function RegisterFormContent() {
                   {isLoading ? (
                     <>
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                      <span>Đang xử lý...</span>
+                      <span>{t("register.submitting")}</span>
                     </>
                   ) : (
-                    <span>Đăng ký</span>
+                    <span>{t("register.submit")}</span>
                   )}
                 </button>
               </form>
 
-              {/* Phân cách Hoặc: Sử dụng Flexbox thuần không bị vệt nền trắng */}
               <div className={`flex items-center my-3 ${styles.divider}`}>
                 <div className="flex-1 border-t border-slate-200" />
                 <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  Hoặc
+                  {t("register.or")}
                 </span>
                 <div className="flex-1 border-t border-slate-200" />
               </div>
 
-              {/* Đăng ký với Google */}
               <div>
                 <GoogleAuthButton
                   mode="register"
@@ -740,32 +711,27 @@ function RegisterFormContent() {
                 />
               </div>
 
-              {/* Chuyển sang Đăng nhập */}
               <div className={`mt-2.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500 ${styles.signIn}`}>
-                Đã có tài khoản?{" "}
+                {t("register.haveAccount")}{" "}
                 <Link
                   href="/login"
                   className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
                 >
-                  Đăng nhập
+                  {t("register.loginLink")}
                 </Link>
               </div>
             </>
           )}
 
-          {/* ========================================================================= */}
-          {/* GIAO DIỆN BƯỚC 2: XÁC THỰC MÃ OTP QUA EMAIL                             */}
-          {/* ========================================================================= */}
           {step === "otp" && (
             <div className="max-w-[480px] mx-auto space-y-4 animate-fadeIn py-1">
-              {/* Nút quay lại bước điền form */}
               <button
                 type="button"
                 onClick={() => setStep("form")}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Quay lại</span>
+                <span>{t("register.back")}</span>
               </button>
 
               <div className="text-center space-y-1.5">
@@ -773,15 +739,14 @@ function RegisterFormContent() {
                   <ShieldCheck className="w-6 h-6" />
                 </div>
                 <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-                  Xác thực tài khoản
+                  {t("register.verifyHeading")}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
-                  Vui lòng nhập mã xác thực gồm 6 chữ số đã được gửi tới{" "}
+                  {t("register.verifyDescPrefix")}
                   <strong className="text-slate-900 break-all">{email}</strong>
                 </p>
               </div>
 
-              {/* Thông báo lỗi OTP */}
               {otpError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-start gap-2 animate-fadeIn">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
@@ -789,7 +754,6 @@ function RegisterFormContent() {
                 </div>
               )}
 
-              {/* 6 Ô nhập mã OTP */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-center gap-2 sm:gap-3">
                   {otpDigits.map((digit, index) => (
@@ -804,21 +768,21 @@ function RegisterFormContent() {
                       value={digit}
                       onChange={(e) => handleOtpDigitChange(index, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                      className={`w-11 h-13 sm:w-12 sm:h-14 text-center text-xl sm:text-2xl font-extrabold rounded-xl border transition-all focus:outline-none ${otpError
-                        ? "border-rose-300 bg-rose-50/20 text-rose-900 focus:ring-2 focus:ring-rose-400"
-                        : digit
-                          ? "border-blue-600 bg-blue-50/30 text-blue-900 ring-2 ring-blue-500/20"
-                          : "border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-600 focus:border-transparent text-slate-900"
-                        }`}
+                      className={`w-11 h-13 sm:w-12 sm:h-14 text-center text-xl sm:text-2xl font-extrabold rounded-xl border transition-all focus:outline-none ${
+                        otpError
+                          ? "border-rose-300 bg-rose-50/20 text-rose-900 focus:ring-2 focus:ring-rose-400"
+                          : digit
+                            ? "border-blue-600 bg-blue-50/30 text-blue-900 ring-2 ring-blue-500/20"
+                            : "border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-600 focus:border-transparent text-slate-900"
+                      }`}
                     />
                   ))}
                 </div>
 
-                {/* Hạn hiệu lực của mã */}
                 <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
                   <span>
-                    Mã có hiệu lực trong:{" "}
+                    {t("register.otpValidFor")}{" "}
                     <strong className={expirySeconds < 60 ? "text-rose-600" : "text-blue-600"}>
                       {formatTime(expirySeconds)}
                     </strong>
@@ -826,7 +790,6 @@ function RegisterFormContent() {
                 </div>
               </div>
 
-              {/* Nút bấm xác nhận */}
               <button
                 type="button"
                 onClick={() => triggerVerifyOtp()}
@@ -836,19 +799,18 @@ function RegisterFormContent() {
                 {isVerifyingOtp ? (
                   <>
                     <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                    <span>Đang xác thực...</span>
+                    <span>{t("register.verifying")}</span>
                   </>
                 ) : (
-                  <span>Xác nhận</span>
+                  <span>{t("register.verifyBtn")}</span>
                 )}
               </button>
 
-              {/* Hàng gửi lại mã */}
               <div className="pt-1 text-center text-xs text-slate-600 flex items-center justify-center gap-1">
-                <span>Chưa nhận được mã?</span>
+                <span>{t("register.noCodeYet")}</span>
                 {resendCooldown > 0 ? (
                   <span className="text-slate-400 font-medium">
-                    Gửi lại sau <strong>{resendCooldown}s</strong>
+                    {t("register.resendIn", { seconds: resendCooldown })}
                   </span>
                 ) : (
                   <button
@@ -858,26 +820,24 @@ function RegisterFormContent() {
                     className="font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${isResending ? "animate-spin" : ""}`} />
-                    <span>{isResending ? "Đang gửi..." : "Gửi lại mã"}</span>
+                    <span>{isResending ? t("register.sending") : t("register.resendBtn")}</span>
                   </button>
                 )}
               </div>
 
-              {/* Gợi ý kiểm tra hộp thư spam */}
               <p className="text-center text-[11px] text-slate-400 leading-relaxed pt-1">
-                Không thấy email? Hãy kiểm tra thêm mục Thư rác (Spam) hoặc Quảng cáo.
+                {t("register.spamHint")}
               </p>
             </div>
           )}
         </div>
       </main>
 
-      {/* Modal Chúc mừng tạo tài khoản thành công */}
       {successModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
           <button
             type="button"
-            aria-label="Đóng"
+            aria-label={t("common.close")}
             tabIndex={-1}
             onClick={continueAfterRegister}
             className="absolute inset-0 cursor-default"
@@ -889,18 +849,19 @@ function RegisterFormContent() {
 
             <div className="space-y-2">
               <h3 className="text-xl font-bold text-slate-900">
-                Đăng ký thành công!
+                {t("register.successHeading")}
               </h3>
               <div className="text-xs sm:text-sm text-slate-500 leading-relaxed px-2 sm:px-4">
                 <p className="break-words">
-                  Tài khoản <strong className="text-slate-900 font-semibold break-all">{email}</strong>
+                  {t("register.successAccountPrefix")}
+                  <strong className="text-slate-900 font-semibold break-all">{email}</strong>
                 </p>
                 <p className="mt-1">
-                  với vai trò{" "}
+                  {t("register.successRolePrefix")}
                   <span className="font-semibold text-blue-600">
-                    {role === "TEACHER" ? "Giáo viên" : "Học viên"}
-                  </span>{" "}
-                  đã được kích hoạt thành công trên hệ thống.
+                    {role === "TEACHER" ? t("roles.TEACHER") : t("roles.STUDENT")}
+                  </span>
+                  {t("register.successRoleSuffix")}
                 </p>
               </div>
             </div>
@@ -911,19 +872,17 @@ function RegisterFormContent() {
                 onClick={continueAfterRegister}
                 className="w-full py-3 px-4 text-sm font-semibold rounded-xl bg-brand text-white hover:bg-blue-700 shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all hover:shadow-lg hover:shadow-blue-600/30"
               >
-                <span>Tiếp tục khám phá</span>
+                <span>{t("register.continueExplore")}</span>
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 }
 
 export default function RegisterPage() {
-
   return (
     <Suspense
       fallback={

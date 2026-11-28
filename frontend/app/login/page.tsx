@@ -17,11 +17,15 @@ import { toast } from "../components/common/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
+import { useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 function LoginFormContent() {
+  const { t } = useI18n();
+  usePageTitle(t("login.pageTitle"));
   const searchParams = useSearchParams();
 
   const [email, setEmail] = useState(() => searchParams.get("email") || "");
@@ -30,18 +34,14 @@ function LoginFormContent() {
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Lỗi hiển thị
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
     email?: string;
     password?: string;
   }>({});
 
-  // Modal Quên mật khẩu (gửi OTP → nhập mã + mật khẩu mới)
   const [showForgotModal, setShowForgotModal] = useState(false);
 
-  // Khi người dùng mở trang đăng nhập, tự động xóa sạch dữ liệu phiên cũ chưa đăng xuất hết
-  // (token thật nằm trong HttpOnly cookie do backend quản lý; "auth_token" ở đây chỉ là rác từ phiên bản cũ)
   useEffect(() => {
     try {
       localStorage.removeItem("user");
@@ -50,7 +50,6 @@ function LoginFormContent() {
     } catch {}
   }, []);
 
-  // Xóa lỗi từng trường khi người dùng gõ
   const handleEmailChange = (val: string) => {
     setEmail(val);
     if (fieldErrors.email) {
@@ -67,7 +66,6 @@ function LoginFormContent() {
     setErrorMessage(null);
   };
 
-  // Xử lý đăng nhập thực tế kết nối Backend NestJS
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -76,18 +74,18 @@ function LoginFormContent() {
     const trimmedEmail = email.trim();
 
     if (!trimmedEmail) {
-      errors.email = "Chưa nhập email";
+      errors.email = t("login.emailRequired");
     } else {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmedEmail)) {
-        errors.email = "Email chưa đúng định dạng";
+        errors.email = t("login.emailInvalid");
       }
     }
 
     if (!password) {
-      errors.password = "Chưa nhập mật khẩu";
+      errors.password = t("login.passwordRequired");
     } else if (password.length < 8) {
-      errors.password = "Cần tối thiểu 8 ký tự";
+      errors.password = t("login.passwordMin");
     }
 
     if (Object.keys(errors).length > 0) {
@@ -104,7 +102,7 @@ function LoginFormContent() {
         headers: {
           "Content-Type": "application/json",
         },
-        credentials: "include", // Quan trọng: lưu HttpOnly cookie tự động vào trình duyệt
+        credentials: "include",
         body: JSON.stringify({
           email: trimmedEmail,
           password,
@@ -118,71 +116,63 @@ function LoginFormContent() {
         if (result.errors && typeof result.errors === "object") {
           setFieldErrors(result.errors);
         }
-        const msg =
-          result.message || "Email hoặc mật khẩu không chính xác. Vui lòng thử lại.";
+        const msg = result.message || t("login.invalidCredentials");
         setErrorMessage(msg);
-        toast.error("Đăng nhập không thành công", msg);
+        toast.error(t("login.loginFailedTitle"), msg);
         setIsLoading(false);
         return;
       }
 
-      // Đăng nhập thành công -> Lưu session để Next.js proxy và client-side nhận diện
       saveAuthSession(result.data?.tokens, result.data?.user);
 
-      // Điều hướng đúng role của user
       const user = result.data?.user;
       let targetPath = "/teacher";
-      let roleLabel = "Giáo viên";
+      let roleLabel = t("roles.TEACHER");
 
       if (user?.role === "ADMIN") {
         targetPath = "/admin";
-        roleLabel = "Quản trị viên";
+        roleLabel = t("roles.ADMIN");
       } else if (user?.role === "STUDENT") {
         targetPath = "/student";
-        roleLabel = "Học viên";
+        roleLabel = t("roles.STUDENT");
       } else if (user?.role === "TEACHER") {
         targetPath = "/teacher";
-        roleLabel = "Giáo viên";
+        roleLabel = t("roles.TEACHER");
       }
 
-      // Kích hoạt flash toast hiển thị trên trang đích
       toast.flash(
         "success",
-        "Đăng nhập thành công!",
-        `Chào mừng ${user?.fullName || "bạn"} quay trở lại với EduHub.`,
+        t("toast.loginSuccessTitle"),
+        user?.fullName ? t("login.welcomeBack", { name: user.fullName }) : t("toast.loginSuccessGeneric"),
         { icon: "login", badge: roleLabel },
       );
 
       let destination = targetPath;
       if (typeof window !== "undefined") {
-        const searchParams = new URLSearchParams(window.location.search);
-        const callbackPath = safeCallbackPath(searchParams.get("callbackUrl"));
+        const params = new URLSearchParams(window.location.search);
+        const callbackPath = safeCallbackPath(params.get("callbackUrl"));
         if (callbackPath) {
           destination = callbackPath;
         }
       }
 
-      // Tài khoản do quản trị viên tạo / đặt lại mật khẩu: phải đổi mật khẩu trước (CS-41/CS-48)
       window.location.href = resolvePostLoginDestination(user, destination);
     } catch {
-      const networkError =
-        "Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng hoặc thử lại sau.";
+      const networkError = t("errors.networkUnreachable");
       setErrorMessage(networkError);
-      toast.error("Lỗi kết nối", networkError);
+      toast.error(t("login.connectionErrorTitle"), networkError);
       setIsLoading(false);
     }
   };
 
   return (
     <div className="relative min-h-screen flex flex-col pt-16 selection:bg-brand selection:text-white">
-      {/* 1. Header chung với trang chủ */}
       <Navbar forceSolid={true} />
 
-      {/* 2. Ảnh nền background_login.webp toàn trang */}
       <div className="fixed inset-0 z-0">
         <Image
           src="/images/background_login.webp"
-          alt="EduHub Background"
+          alt={t("login.bgAlt")}
           fill
           priority
           quality={100}
@@ -191,16 +181,14 @@ function LoginFormContent() {
         <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]" />
       </div>
 
-      {/* 3. Card Đăng nhập căn giữa hoàn hảo (Khoảng cách trên và dưới bằng nhau tuyệt đối) */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-4">
         <div className="w-full max-w-[530px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-7 sm:px-11 sm:py-8 transition-all duration-300">
-          {/* Logo & Tiêu đề */}
           <div className="text-center mb-4 sm:mb-5">
             <div className="flex justify-center mb-2">
-              <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title="EduHub Trang chủ">
+              <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("login.homeLinkTitle")}>
                 <Image
                   src="/images/logo.webp"
-                  alt="EduHub"
+                  alt={t("common.appName")}
                   width={140}
                   height={36}
                   priority
@@ -209,14 +197,13 @@ function LoginFormContent() {
               </Link>
             </div>
             <h1 className="text-2xl sm:text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
-              Đăng nhập tài khoản
+              {t("login.heading")}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Chào mừng bạn quay trở lại với nền tảng EduHub
+              {t("login.subtitle")}
             </p>
           </div>
 
-          {/* Thông báo lỗi tổng quát */}
           {errorMessage && (
             <div className="mb-3.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-start gap-2.5 animate-fadeIn">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
@@ -224,16 +211,14 @@ function LoginFormContent() {
             </div>
           )}
 
-          {/* Form đăng nhập */}
           <form onSubmit={handleLoginSubmit} noValidate className="space-y-4">
-            {/* Field Email */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <label
                   htmlFor="email"
                   className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
                 >
-                  Email
+                  {t("login.emailLabel")}
                 </label>
                 <FieldError message={fieldErrors.email} />
               </div>
@@ -246,7 +231,7 @@ function LoginFormContent() {
                   type="email"
                   value={email}
                   onChange={(e) => handleEmailChange(e.target.value)}
-                  placeholder="name@example.com"
+                  placeholder={t("login.emailPlaceholder")}
                   autoComplete="email"
                   className={`w-full pl-10 pr-4 py-2.5 sm:py-3 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
                     fieldErrors.email
@@ -255,17 +240,15 @@ function LoginFormContent() {
                   }`}
                 />
               </div>
-              {/* Lỗi chữ đỏ bên dưới trường */}
             </div>
 
-            {/* Field Mật khẩu */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <label
                   htmlFor="password"
                   className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
                 >
-                  Mật khẩu
+                  {t("login.passwordLabel")}
                 </label>
                 <FieldError message={fieldErrors.password} />
               </div>
@@ -278,7 +261,7 @@ function LoginFormContent() {
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => handlePasswordChange(e.target.value)}
-                  placeholder="Nhập mật khẩu của bạn"
+                  placeholder={t("login.passwordPlaceholder")}
                   autoComplete="current-password"
                   className={`w-full pl-10 pr-10 py-2.5 sm:py-3 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
                     fieldErrors.password
@@ -291,15 +274,13 @@ function LoginFormContent() {
                   tabIndex={-1}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              {/* Lỗi chữ đỏ bên dưới trường */}
             </div>
 
-            {/* Remember Me & Quên mật khẩu */}
             <div className="flex items-center justify-between pt-0.5">
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
@@ -308,18 +289,17 @@ function LoginFormContent() {
                   onChange={(e) => setRememberMe(e.target.checked)}
                   className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 transition-colors cursor-pointer"
                 />
-                <span className="text-xs sm:text-sm text-slate-600">Ghi nhớ đăng nhập</span>
+                <span className="text-xs sm:text-sm text-slate-600">{t("login.rememberMe")}</span>
               </label>
               <button
                 type="button"
                 onClick={() => setShowForgotModal(true)}
                 className="text-xs sm:text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
               >
-                Quên mật khẩu?
+                {t("login.forgotPassword")}
               </button>
             </div>
 
-            {/* Submit Button */}
             <button
               type="submit"
               disabled={isLoading}
@@ -328,24 +308,22 @@ function LoginFormContent() {
               {isLoading ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                  <span>Đang đăng nhập...</span>
+                  <span>{t("login.submitting")}</span>
                 </>
               ) : (
-                <span>Đăng nhập</span>
+                <span>{t("login.submit")}</span>
               )}
             </button>
           </form>
 
-          {/* Phân cách Hoặc: Sử dụng Flexbox thuần không bị vệt nền trắng */}
           <div className="flex items-center my-3.5 sm:my-4">
             <div className="flex-1 border-t border-slate-200" />
             <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              Hoặc
+              {t("login.or")}
             </span>
             <div className="flex-1 border-t border-slate-200" />
           </div>
 
-          {/* Đăng nhập bằng Google */}
           <div>
             <GoogleAuthButton
               mode="login"
@@ -353,21 +331,18 @@ function LoginFormContent() {
             />
           </div>
 
-          {/* Chuyển sang Đăng ký */}
           <div className="mt-3.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
-            Chưa có tài khoản?{" "}
+            {t("login.noAccount")}{" "}
             <Link
               href="/register"
               className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
             >
-              Đăng ký ngay
+              {t("login.registerNow")}
             </Link>
           </div>
         </div>
       </main>
 
-
-      {/* Modal Quên mật khẩu */}
       {showForgotModal && (
         <ForgotPasswordModal
           initialEmail={email}
@@ -379,7 +354,6 @@ function LoginFormContent() {
           }}
         />
       )}
-
     </div>
   );
 }

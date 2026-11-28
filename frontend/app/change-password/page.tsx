@@ -6,11 +6,11 @@ import { Eye, EyeOff, KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-reac
 import { changeUserPassword, fetchUserProfile } from "@/lib/api/user-api";
 import { invalidateApiCache } from "@/lib/api/http-client";
 import { logoutUser, safeCallbackPath } from "@/lib/auth";
+import { LanguageSwitch, useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 import { toast } from "../components/common/Toast";
 import type { UserProfile } from "@/lib/types/user";
 
-/** Chính sách mật khẩu — khớp backend (register.dto.ts / change-password.dto.ts) */
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 64;
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/;
@@ -21,12 +21,9 @@ function roleHome(role?: UserProfile["role"]) {
   return "/student";
 }
 
-/**
- * Đổi mật khẩu bắt buộc (CS-41/CS-48): tài khoản do quản trị viên tạo / đặt lại mật khẩu phải đổi mật khẩu tạm
- * trước khi dùng hệ thống. Máy chủ chặn mọi API khác (403 PASSWORD_CHANGE_REQUIRED) cho tới khi đổi xong.
- */
 function ChangePasswordContent() {
-  usePageTitle("Đổi mật khẩu");
+  const { t } = useI18n();
+  usePageTitle(t("changePassword.pageTitle"));
   const searchParams = useSearchParams();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -44,25 +41,28 @@ function ChangePasswordContent() {
         if (active) setProfile(p);
       })
       .catch((err: unknown) => {
-        if (active) setLoadError(err instanceof Error ? err.message : "Không tải được thông tin tài khoản.");
+        if (active) setLoadError(err instanceof Error ? err.message : t("changePassword.loadFailed"));
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   const destination = () => safeCallbackPath(searchParams.get("callbackUrl")) ?? roleHome(profile?.role);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const nextErrors: typeof errors = {};
-    if (!current) nextErrors.current = "Nhập mật khẩu hiện tại (mật khẩu tạm trong email)";
+    if (!current) nextErrors.current = t("changePassword.currentRequired");
     if (next.length < PASSWORD_MIN_LENGTH || next.length > PASSWORD_MAX_LENGTH || !PASSWORD_PATTERN.test(next)) {
-      nextErrors.next = `Mật khẩu mới cần ${PASSWORD_MIN_LENGTH}–${PASSWORD_MAX_LENGTH} ký tự, gồm chữ hoa, chữ thường và chữ số`;
+      nextErrors.next = t("changePassword.newPolicyErr", {
+        min: PASSWORD_MIN_LENGTH,
+        max: PASSWORD_MAX_LENGTH,
+      });
     } else if (next === current) {
-      nextErrors.next = "Mật khẩu mới phải khác mật khẩu hiện tại";
+      nextErrors.next = t("changePassword.newSameErr");
     }
-    if (confirm !== next) nextErrors.confirm = "Mật khẩu nhập lại không khớp";
+    if (confirm !== next) nextErrors.confirm = t("changePassword.confirmMismatch");
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
@@ -70,11 +70,10 @@ function ChangePasswordContent() {
     try {
       await changeUserPassword({ currentPassword: current, newPassword: next });
       invalidateApiCache();
-      toast.flash("success", "Đã đổi mật khẩu", "Bạn có thể tiếp tục sử dụng EduHub.", { icon: "login" });
-      // Tải lại toàn trang: phiên được làm mới với token không còn cờ "phải đổi mật khẩu"
+      toast.flash("success", t("changePassword.successTitle"), t("changePassword.successMsg"), { icon: "login" });
       window.location.replace(destination());
     } catch (err: unknown) {
-      setErrors({ form: err instanceof Error ? err.message : "Đổi mật khẩu không thành công. Vui lòng thử lại." });
+      setErrors({ form: err instanceof Error ? err.message : t("changePassword.submitFailed") });
       setSaving(false);
     }
   };
@@ -119,17 +118,20 @@ function ChangePasswordContent() {
   );
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
+      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+        <LanguageSwitch />
+      </div>
       <div className="w-full max-w-[480px] rounded-3xl border border-slate-200 bg-white px-7 py-8 shadow-sm sm:px-10">
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
             <KeyRound className="h-6 w-6" aria-hidden />
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">Đổi mật khẩu để tiếp tục</h1>
+          <h1 className="text-xl font-extrabold text-slate-900">{t("changePassword.heading")}</h1>
           <p className="mt-1.5 text-sm text-slate-600">
             {profile?.mustChangePassword === false
-              ? "Tài khoản của bạn không cần đổi mật khẩu bắt buộc. Bạn vẫn có thể đổi mật khẩu tại đây."
-              : "Tài khoản được quản trị viên tạo hoặc đặt lại mật khẩu. Hãy thay mật khẩu tạm bằng mật khẩu của riêng bạn."}
+              ? t("changePassword.optionalDesc")
+              : t("changePassword.requiredDesc")}
           </p>
           {profile && <p className="mt-2 text-sm font-semibold text-slate-800">{profile.email}</p>}
         </div>
@@ -142,14 +144,13 @@ function ChangePasswordContent() {
 
         {profile && !profile.hasPassword ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
-            Tài khoản đăng nhập bằng Google chưa có mật khẩu. Hãy đăng xuất rồi dùng &quot;Quên mật khẩu&quot; ở màn hình
-            đăng nhập để đặt mật khẩu đầu tiên.
+            {t("changePassword.googleNoPassword")}
           </p>
         ) : (
           <form onSubmit={submit} noValidate className="space-y-4">
-            {field("current-password", "Mật khẩu hiện tại", current, setCurrent, errors.current, "current-password")}
-            {field("new-password", "Mật khẩu mới", next, setNext, errors.next, "new-password")}
-            {field("confirm-password", "Nhập lại mật khẩu mới", confirm, setConfirm, errors.confirm, "new-password")}
+            {field("current-password", t("changePassword.currentLabel"), current, setCurrent, errors.current, "current-password")}
+            {field("new-password", t("changePassword.newLabel"), next, setNext, errors.next, "new-password")}
+            {field("confirm-password", t("changePassword.confirmLabel"), confirm, setConfirm, errors.confirm, "new-password")}
 
             <button
               type="button"
@@ -157,7 +158,7 @@ function ChangePasswordContent() {
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
             >
               {show ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
-              {show ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+              {show ? t("common.hidePassword") : t("common.showPassword")}
             </button>
 
             {errors.form && (
@@ -172,7 +173,7 @@ function ChangePasswordContent() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white hover:bg-[#0d5ea6] disabled:opacity-60"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ShieldCheck className="h-4 w-4" aria-hidden />}
-              Đổi mật khẩu
+              {t("changePassword.submitBtn")}
             </button>
           </form>
         )}
@@ -183,7 +184,7 @@ function ChangePasswordContent() {
           className="mx-auto mt-5 flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900"
         >
           <LogOut className="h-4 w-4" aria-hidden />
-          Đăng xuất
+          {t("nav.logout")}
         </button>
       </div>
     </main>
