@@ -1,8 +1,8 @@
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
 export class GoogleLoginDto {
-  @IsNotEmpty({ message: 'Google ID Token không được để trống.' })
-  @IsString({ message: 'Google ID Token phải là chuỗi ký tự.' })
-  @MaxLength(4096, { message: 'Google ID Token không hợp lệ.' })
+  @IsNotEmpty({ message: 'Thiếu mã xác thực Google.' })
+  @IsString({ message: 'Mã xác thực Google không hợp lệ.' })
+  @MaxLength(4096, { message: 'Mã xác thực Google không hợp lệ.' })
   idToken: string;
 }

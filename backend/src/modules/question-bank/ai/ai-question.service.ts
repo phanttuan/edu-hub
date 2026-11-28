@@ -129,7 +129,7 @@ export class AiQuestionService {
     }
     // Khóa đã lưu trữ là chỉ đọc — giao diện đã ẩn nút, máy chủ vẫn phải tự chặn
     if (lesson.module.course.status === CourseStatus.ARCHIVED) {
-      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể sinh câu hỏi mới từ bài học này');
+      throw new BadRequestException('Khóa học đã lưu trữ nên không thể sinh câu hỏi mới');
     }
     return lesson;
   }

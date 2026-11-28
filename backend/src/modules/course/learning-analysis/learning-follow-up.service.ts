@@ -193,7 +193,7 @@ export class LearningFollowUpService {
   }
 
   async link(courseId: bigint, groupId: bigint, quizIdText: string) {
-    const quizId = parseBigIntParam(quizIdText, 'quizId');
+    const quizId = parseBigIntParam(quizIdText, 'Mã đề kiểm tra');
     await assertCourseWritable(this.db, courseId);
     const group = await this.db.learningFollowUp.findFirst({
       where: { id: groupId, courseId },

@@ -31,7 +31,7 @@ export class LessonOwnerGuard implements CanActivate {
     const rawLessonId = req.params?.lessonId;
     const lessonId = parseBigIntParam(
       typeof rawLessonId === 'string' ? rawLessonId : '',
-      'Mã bài học (lessonId)',
+      'Mã bài học',
     );
     const lesson = await this.prisma.lesson.findUnique({
       where: { id: lessonId },

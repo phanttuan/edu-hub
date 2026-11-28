@@ -102,7 +102,7 @@ export function validatePlanInput(raw: unknown): TeachingPlanInput {
       true,
     ),
     mainTopics: text(v.mainTopics, 2000, 'chủ đề chính bắt buộc', true),
-    moduleCount: integer(v.moduleCount, 1, 30, 'số module'),
+    moduleCount: integer(v.moduleCount, 1, 30, 'số chủ đề'),
   };
 }
 
@@ -148,17 +148,17 @@ export function validatePlanModules(
   applying: boolean,
 ): TeachingPlanModule[] {
   if (!Array.isArray(raw) || raw.length !== input.moduleCount)
-    invalid('số module không khớp');
+    invalid('số chủ đề không khớp');
   const keys = new Set<string>();
   let total = 0;
   return raw.map((rawModule) => {
-    const m = planRecord(rawModule, ['title', 'items'], 'module');
+    const m = planRecord(rawModule, ['title', 'items'], 'chủ đề');
     if (!Array.isArray(m.items) || !m.items.length || m.items.length > 20)
-      invalid('mỗi module cần 1–20 mục');
+      invalid('mỗi chủ đề cần 1–20 mục');
     total += m.items.length;
     if (total > 200) invalid('tối đa 200 mục');
     return {
-      title: text(m.title, 255, 'tên module', true),
+      title: text(m.title, 255, 'tên chủ đề', true),
       items: m.items.map((rawItem) => {
         const v = planRecord(
           rawItem,

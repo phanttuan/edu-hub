@@ -39,11 +39,9 @@ export async function assertCourseWritable(
 /** Phiên bản đồng bộ khi đã có sẵn trạng thái khóa học (tránh truy vấn lại) */
 export function assertCourseStatusWritable(status: CourseStatus, options: { creating?: boolean } = {}): void {
   if (status === CourseStatus.ARCHIVED) {
-    throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể chỉnh sửa');
+    throw new BadRequestException('Khóa học đã lưu trữ nên không thể chỉnh sửa');
   }
   if (options.creating && status === CourseStatus.CLOSED) {
-    throw new BadRequestException(
-      'Khóa học đã kết thúc, không thể tạo hoạt động hoặc nội dung mới. Nội dung đã có vẫn chỉnh sửa và chấm điểm được.',
-    );
+    throw new BadRequestException('Khóa học đã kết thúc, không thể thêm nội dung mới.');
   }
 }

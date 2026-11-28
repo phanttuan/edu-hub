@@ -81,9 +81,9 @@ export class AdminService {
         'Thời gian bắt đầu phải trước thời gian kết thúc',
       );
     if (actorId && BigInt(actorId) > 9223372036854775807n)
-      throw new BadRequestException('ID người thực hiện không hợp lệ');
+      throw new BadRequestException('Mã người thực hiện không hợp lệ');
     if (entityId && BigInt(entityId) > 9223372036854775807n)
-      throw new BadRequestException('ID đối tượng không hợp lệ');
+      throw new BadRequestException('Mã đối tượng không hợp lệ');
     const where: Prisma.AuditLogWhereInput = {
       ...(action && { action }),
       ...(entityType && { entityType }),
@@ -297,7 +297,7 @@ export class AdminService {
         throw new ConflictException(`Email ${email} đã có tài khoản trong hệ thống`);
       if (err instanceof BadRequestException) {
         throw new BadRequestException(
-          'Không gửi được email mời nên chưa tạo tài khoản. Vui lòng kiểm tra cấu hình email (RESEND_API_KEY) hoặc thử lại sau.',
+          'Không gửi được email mời nên chưa tạo tài khoản. Vui lòng kiểm tra cấu hình email hoặc thử lại sau.',
         );
       }
       throw err;
@@ -377,7 +377,7 @@ export class AdminService {
     } catch (err) {
       if (err instanceof BadRequestException) {
         throw new BadRequestException(
-          'Không gửi được email chứa mật khẩu tạm nên chưa đặt lại mật khẩu. Vui lòng kiểm tra cấu hình email hoặc thử lại sau.',
+          'Không gửi được email mật khẩu tạm nên chưa đặt lại mật khẩu. Vui lòng thử lại sau.',
         );
       }
       throw err;

@@ -67,7 +67,7 @@ const sameTime = (a: Date | null | undefined, b: Date | null | undefined) =>
   (a?.getTime() ?? null) === (b?.getTime() ?? null);
 
 const CUTOFF_BEFORE_DUE_MESSAGE =
-  'Hạn chót nhận bài trễ (cutoffAt) phải sau hoặc bằng hạn nộp (dueAt)';
+  'Hạn chót nhận bài trễ phải sau hoặc bằng hạn nộp';
 
 @Injectable()
 export class AssignmentService {
@@ -100,7 +100,7 @@ export class AssignmentService {
       dueAt <= openAt
     ) {
       throw new BadRequestException(
-        'Hạn nộp (dueAt) phải lớn hơn thời gian mở bài tập (openAt)',
+        'Hạn nộp phải sau thời gian mở bài tập',
       );
     }
 
@@ -112,7 +112,7 @@ export class AssignmentService {
 
     if (!module || module.courseId !== courseId) {
       throw new BadRequestException(
-        'Chủ đề (moduleId) không tồn tại hoặc không thuộc khóa học này',
+        'Chủ đề không tồn tại hoặc không thuộc khóa học này',
       );
     }
 
@@ -173,7 +173,7 @@ export class AssignmentService {
     if (moduleIdFilter !== undefined) {
       const trimmed = moduleIdFilter.trim();
       if (!/^[1-9]\d*$/.test(trimmed)) {
-        throw new BadRequestException('Mã chủ đề (moduleId) không hợp lệ');
+        throw new BadRequestException('Mã chủ đề không hợp lệ');
       }
       parsedModuleId = BigInt(trimmed);
     }
@@ -351,7 +351,7 @@ export class AssignmentService {
         nextDueAt <= nextOpenAt
       ) {
         throw new BadRequestException(
-          'Hạn nộp (dueAt) phải lớn hơn thời gian mở bài tập (openAt)',
+          'Hạn nộp phải sau thời gian mở bài tập',
         );
       }
     }
@@ -365,7 +365,7 @@ export class AssignmentService {
       });
       if (!mod || mod.courseId !== courseId) {
         throw new BadRequestException(
-          'Chủ đề (moduleId) không tồn tại hoặc không thuộc khóa học này',
+          'Chủ đề không tồn tại hoặc không thuộc khóa học này',
         );
       }
       dataToUpdate.module = { connect: { id: newModuleId } };
@@ -633,14 +633,12 @@ export class AssignmentService {
     }
 
     if (existing.status !== ActivityStatus.DRAFT) {
-      throw new ConflictException(
-        'Chỉ có thể xuất bản bài tập đang ở trạng thái nháp (DRAFT)',
-      );
+      throw new ConflictException('Chỉ xuất bản được bài tập đang ở bản nháp');
     }
 
     if (existing.dueAt <= existing.openAt) {
       throw new BadRequestException(
-        'Hạn nộp (dueAt) phải lớn hơn thời gian mở bài tập (openAt)',
+        'Hạn nộp phải sau thời gian mở bài tập',
       );
     }
 
@@ -682,9 +680,7 @@ export class AssignmentService {
     }
 
     if (existing.status !== ActivityStatus.PUBLISHED) {
-      throw new ConflictException(
-        'Chỉ có thể đóng bài tập đang ở trạng thái đã xuất bản (PUBLISHED)',
-      );
+      throw new ConflictException('Chỉ đóng được bài tập đã xuất bản');
     }
 
     const updated = await this.prisma.assignment.update({
@@ -1140,8 +1136,8 @@ function blockedDeleteMessage(submissions: number, grades: number, histories: nu
     grades === 0 && histories > 0 ? 'lịch sử điểm' : null,
   ].filter(Boolean);
   return (
-    `Bài tập đã có ${parts.join(', ')} nên không thể xóa (giữ lịch sử học tập). ` +
-    'Hãy đóng bài tập để ngừng nhận bài thay vì xóa.'
+    `Bài tập đã có ${parts.join(', ')} nên không thể xóa. ` +
+    'Hãy đóng bài tập để ngừng nhận bài.'
   );
 }
 
@@ -1196,7 +1192,7 @@ function resolveSubmissionOptions(dto: {
   };
   if (!options.allowTextSubmission && !options.allowFileSubmission) {
     throw new BadRequestException(
-      'Phải cho phép ít nhất một hình thức nộp bài (bài làm văn bản hoặc tệp đính kèm)',
+      'Cần bật ít nhất một hình thức nộp bài: văn bản hoặc tệp đính kèm',
     );
   }
   return options;

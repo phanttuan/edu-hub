@@ -725,7 +725,7 @@ export class CourseService {
 
     // Khóa học lưu trữ là chỉ đọc (cũng không khôi phục thành viên được) → gỡ ở đây là không hoàn tác được
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể gỡ thành viên');
+      throw new BadRequestException('Khóa học đã lưu trữ nên không thể gỡ học viên');
     }
 
     const enrollment = await this.prisma.enrollment.findUnique({
@@ -777,7 +777,7 @@ export class CourseService {
     });
     if (!course) throw new NotFoundException('Khóa học không tồn tại');
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể khôi phục thành viên');
+      throw new BadRequestException('Khóa học đã lưu trữ nên không thể khôi phục học viên');
     }
 
     const enrollment = await this.prisma.enrollment.findFirst({
@@ -821,7 +821,7 @@ export class CourseService {
     });
     if (!course) throw new NotFoundException('Khóa học không tồn tại');
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể rời khóa học');
+      throw new BadRequestException('Khóa học đã lưu trữ nên không thể rời khóa học');
     }
     const enrollment = await this.prisma.enrollment.findUnique({
       where: { uk_enrollments_course_student: { courseId, studentId } },
@@ -889,9 +889,7 @@ export class CourseService {
     });
     if (!existing) throw new NotFoundException('Khóa học không tồn tại');
     if (existing.status !== CourseStatus.ACTIVE) {
-      throw new BadRequestException(
-        'Chỉ đổi được mã của khóa học đang diễn ra (khóa đã kết thúc hoặc lưu trữ không nhận học viên mới)',
-      );
+      throw new BadRequestException('Chỉ đổi được mã cho khóa học đang hoạt động');
     }
 
     for (let attempt = 1; attempt <= 5; attempt++) {
@@ -930,7 +928,7 @@ export class CourseService {
     });
     if (!course) throw new NotFoundException('Khóa học không tồn tại');
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc). Hãy khôi phục khóa học trước khi xóa.');
+      throw new BadRequestException('Khóa học đã lưu trữ. Hãy khôi phục trước khi xóa.');
     }
 
     const [submissions, attempts, grades, histories, progresses] = await Promise.all([
@@ -942,8 +940,7 @@ export class CourseService {
     ]);
     if (submissions + attempts + grades + histories + progresses > 0) {
       throw new ConflictException(
-        'Khóa học đã có dữ liệu học tập (bài nộp, lượt làm, điểm hoặc tiến độ của học viên) nên không thể xóa. ' +
-          'Hãy chuyển khóa học sang "Đã kết thúc" hoặc lưu trữ để giữ lại lịch sử học tập.',
+        'Khóa học đã có dữ liệu học tập nên không thể xóa. Hãy kết thúc hoặc lưu trữ khóa học.',
       );
     }
 

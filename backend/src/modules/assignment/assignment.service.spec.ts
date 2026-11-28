@@ -250,7 +250,7 @@ describe('AssignmentService', () => {
           openAt: '2026-10-15T08:00:00.000Z',
           dueAt: '2026-10-20T23:59:59.000Z',
         }),
-      ).rejects.toThrow('Chủ đề (moduleId) không tồn tại hoặc không thuộc khóa học này');
+      ).rejects.toThrow('Chủ đề không tồn tại hoặc không thuộc khóa học này');
     });
 
     it('should throw BadRequestException when dueAt <= openAt', async () => {
@@ -690,13 +690,13 @@ describe('AssignmentService', () => {
       prisma.assignment.findUnique.mockResolvedValue({ ...baseAssignment, allowLateSubmission: true, cutoffAt: null });
       await expect(
         service.update(teacherId, courseId, assignmentId, { cutoffAt: '2026-10-19T00:00:00.000Z' }),
-      ).rejects.toThrow(/cutoffAt/);
+      ).rejects.toThrow('Hạn chót nhận bài trễ phải sau hoặc bằng hạn nộp');
       await expect(
         service.create(teacherId, courseId, {
           moduleId: '50', title: 'x', maxScore: 10, allowLateSubmission: true,
           openAt: '2026-10-15T08:00:00.000Z', dueAt: '2026-10-20T23:59:59.000Z', cutoffAt: '2026-10-20T00:00:00.000Z',
         }),
-      ).rejects.toThrow(/cutoffAt/);
+      ).rejects.toThrow('Hạn chót nhận bài trễ phải sau hoặc bằng hạn nộp');
     });
 
     it('CS-10: không xuất bản bài tập đã quá hạn nộp', async () => {

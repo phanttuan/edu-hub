@@ -69,7 +69,7 @@ export class QuestionBankController {
   ) {
     const data = await this.questionBankService.updateSet(
       BigInt(req.user!.id),
-      parseId(setId, 'Mã bộ câu hỏi (setId)'),
+      parseId(setId, 'Mã bộ câu hỏi'),
       dto,
     );
     return { message: 'Đổi tên bộ câu hỏi thành công', data };
@@ -82,7 +82,7 @@ export class QuestionBankController {
   ) {
     const data = await this.questionBankService.removeSet(
       BigInt(req.user!.id),
-      parseId(setId, 'Mã bộ câu hỏi (setId)'),
+      parseId(setId, 'Mã bộ câu hỏi'),
     );
     return { message: 'Xóa bộ câu hỏi thành công', data };
   }
@@ -113,7 +113,7 @@ export class QuestionBankController {
     // CS-17: phân trang phía máy chủ; CS-18: status=HIDDEN xem câu đã ẩn
     const upper = status?.trim().toUpperCase();
     if (upper && upper !== 'ACTIVE' && upper !== 'HIDDEN') {
-      throw new BadRequestException('Trạng thái lọc (status) phải là ACTIVE hoặc HIDDEN');
+      throw new BadRequestException('Bộ lọc trạng thái câu hỏi không hợp lệ');
     }
     const toInt = (raw: string | undefined, label: string) => {
       if (raw === undefined || raw === '') return undefined;
@@ -128,8 +128,8 @@ export class QuestionBankController {
       unfiled === 'true',
       {
         status: upper as 'ACTIVE' | 'HIDDEN' | undefined,
-        page: toInt(page, 'Số trang (page)'),
-        limit: toInt(limit, 'Số câu mỗi trang (limit)'),
+        page: toInt(page, 'Số trang'),
+        limit: toInt(limit, 'Số câu mỗi trang'),
       },
     );
     return { message: 'Lấy ngân hàng câu hỏi thành công', data };

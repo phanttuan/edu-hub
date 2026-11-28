@@ -88,7 +88,7 @@ export class QuizController {
   ) {
     const data = await this.quizService.findOne(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       {
         id: BigInt(req.user!.id),
         role: req.user!.role as UserRole,
@@ -109,7 +109,7 @@ export class QuizController {
     const data = await this.quizService.update(
       BigInt(req.user!.id),
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       dto,
     );
     return { message: 'Cập nhật đề kiểm tra thành công', data };
@@ -126,7 +126,7 @@ export class QuizController {
   ) {
     const data = await this.quizService.publish(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
     );
     return { message: 'Xuất bản đề kiểm tra thành công', data };
   }
@@ -142,7 +142,7 @@ export class QuizController {
   ) {
     const data = await this.quizService.close(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
     );
     return { message: 'Đóng đề kiểm tra thành công', data };
   }
@@ -162,7 +162,7 @@ export class QuizController {
   ) {
     const data = await this.quizService.reopen(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       body?.acknowledgeAnswerExposure,
     );
     return { message: 'Mở lại đề kiểm tra thành công', data };
@@ -179,7 +179,7 @@ export class QuizController {
   ) {
     const data = await this.quizService.unpublish(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       BigInt(req.user!.id),
     );
     return { message: 'Đã gỡ công bố, đề kiểm tra trở về nháp', data };
@@ -195,7 +195,7 @@ export class QuizController {
   ) {
     const data = await this.quizService.remove(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       BigInt(req.user!.id),
     );
     return { message: 'Xóa đề kiểm tra thành công', data };
@@ -214,7 +214,7 @@ export class QuizController {
     const data = await this.quizService.addQuestion(
       BigInt(req.user!.id),
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       dto,
     );
     return { message: 'Thêm câu hỏi vào đề kiểm tra thành công', data };
@@ -232,7 +232,7 @@ export class QuizController {
     const data = await this.quizService.replaceQuestions(
       BigInt(req.user!.id),
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
       dto,
     );
     return { message: 'Cập nhật danh sách câu hỏi của đề kiểm tra thành công', data };
@@ -250,8 +250,8 @@ export class QuizController {
   ) {
     const data = await this.quizService.updateQuestion(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
-      parseId(quizQuestionIdParam, 'câu hỏi trong đề (quizQuestionId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
+      parseId(quizQuestionIdParam, 'câu hỏi trong đề'),
       dto,
     );
     return { message: 'Cập nhật điểm câu hỏi thành công', data };
@@ -268,8 +268,8 @@ export class QuizController {
   ) {
     const data = await this.quizService.removeQuestion(
       req.course!.id,
-      parseId(quizIdParam, 'đề kiểm tra (quizId)'),
-      parseId(quizQuestionIdParam, 'câu hỏi trong đề (quizQuestionId)'),
+      parseId(quizIdParam, 'đề kiểm tra'),
+      parseId(quizQuestionIdParam, 'câu hỏi trong đề'),
     );
     return { message: 'Xóa câu hỏi khỏi đề kiểm tra thành công', data };
   }

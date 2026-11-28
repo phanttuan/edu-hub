@@ -212,7 +212,7 @@ export class UserService {
     // Tài khoản Google chưa có mật khẩu -> báo rõ thay vì "mật khẩu hiện tại không chính xác" (CS-46)
     if (!user.passwordHash) {
       throw new BadRequestException(
-        'Tài khoản này đăng nhập bằng Google và chưa có mật khẩu. Để đặt mật khẩu đầu tiên, hãy đăng xuất rồi dùng "Quên mật khẩu" ở màn hình đăng nhập.',
+        'Tài khoản Google này chưa đặt mật khẩu. Hãy đăng xuất và chọn "Quên mật khẩu" để tạo mật khẩu.',
       );
     }
 

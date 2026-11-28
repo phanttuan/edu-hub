@@ -85,7 +85,7 @@ const BLOCK_MESSAGES: Record<SubmissionBlockReason, string> = {
   NOT_OPEN: 'Bài tập chưa đến thời gian mở nộp bài',
   PAST_DUE: 'Đã quá hạn nộp bài và bài tập này không cho phép nộp trễ',
   PAST_CUTOFF: 'Đã qua hạn chót nhận bài nộp trễ',
-  COURSE_ARCHIVED: 'Khóa học đã lưu trữ (chỉ đọc), không thể nộp bài',
+  COURSE_ARCHIVED: 'Khóa học đã lưu trữ nên không thể nộp bài',
   COURSE_CLOSED: 'Khóa học đã kết thúc, không thể nộp bài',
   GRADED: 'Bài nộp đã được chấm điểm, không thể thay đổi',
   // CS-10: giáo viên nhập điểm trong sổ điểm khi học viên chưa nộp (nộp giấy, miễn nộp…)
@@ -489,9 +489,7 @@ export class SubmissionService {
         eventKey: buildNotificationEventKey(NotificationEventSeed.submissionReceived(assignment.id, bucket)),
         type: NotificationType.SUBMISSION_NEW,
         title: `Bài nộp mới: ${assignment.title}`,
-        message:
-          `${saved.student.fullName} vừa ${resubmitted ? 'cập nhật bài nộp' : 'nộp bài'}${saved.isLate ? ' (nộp trễ)' : ''}. ` +
-          'Các bài nộp khác của bài tập này trong cùng giờ được gộp vào thông báo này.',
+        message: `${saved.student.fullName} vừa ${resubmitted ? 'cập nhật bài nộp' : 'nộp bài'}${saved.isLate ? ' (nộp trễ)' : ''}.`,
         targetType: NotificationTarget.ASSIGNMENT,
         targetId: assignment.id,
       });

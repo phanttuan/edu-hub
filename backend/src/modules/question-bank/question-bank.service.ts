@@ -121,7 +121,7 @@ export class QuestionBankService {
     }
 
     if (setId?.trim()) {
-      where.setId = parsePositiveId(setId, 'Mã bộ câu hỏi (setId)');
+      where.setId = parsePositiveId(setId, 'Mã bộ câu hỏi');
     } else if (unfiled === true) {
       where.setId = null;
     }
@@ -229,7 +229,7 @@ export class QuestionBankService {
   ) {
     let setId: bigint | null = null;
     if (dto.setId !== undefined) {
-      setId = parsePositiveId(dto.setId, 'Mã bộ câu hỏi (setId)');
+      setId = parsePositiveId(dto.setId, 'Mã bộ câu hỏi');
       await this.assertSetOwned(ownerId, setId, db);
     }
 
@@ -237,7 +237,7 @@ export class QuestionBankService {
 
     let objectiveId = extra.objectiveId ?? null;
     if (extra.objectiveId === undefined && dto.objectiveId) {
-      objectiveId = parsePositiveId(dto.objectiveId, 'Mã mục tiêu học tập (objectiveId)');
+      objectiveId = parsePositiveId(dto.objectiveId, 'Mã mục tiêu học tập');
       await this.assertObjectiveOwned(ownerId, objectiveId, db);
     }
 
@@ -291,7 +291,7 @@ export class QuestionBankService {
       if (dto.setId === null) {
         nextSetId = null;
       } else {
-        nextSetId = parsePositiveId(dto.setId, 'Mã bộ câu hỏi (setId)');
+        nextSetId = parsePositiveId(dto.setId, 'Mã bộ câu hỏi');
         await this.assertSetOwned(ownerId, nextSetId);
       }
     }
@@ -326,7 +326,7 @@ export class QuestionBankService {
     // Mục tiêu học tập: không gửi = giữ nguyên, null = bỏ gắn, có mã = gắn (phải thuộc khóa học của chính giáo viên)
     let nextObjectiveId = existing.objectiveId ?? null;
     if (dto.objectiveId !== undefined) {
-      nextObjectiveId = dto.objectiveId === null ? null : parsePositiveId(dto.objectiveId, 'Mã mục tiêu học tập (objectiveId)');
+      nextObjectiveId = dto.objectiveId === null ? null : parsePositiveId(dto.objectiveId, 'Mã mục tiêu học tập');
       if (nextObjectiveId !== null && nextObjectiveId !== (existing.objectiveId ?? null)) {
         await this.assertObjectiveOwned(ownerId, nextObjectiveId);
       }

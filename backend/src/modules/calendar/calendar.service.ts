@@ -75,7 +75,7 @@ export class CalendarService {
   }): { startAt: Date; endAt: Date } {
     const startAt = new Date(input.startAt);
     if (Number.isNaN(startAt.getTime())) {
-      throw new BadRequestException('Thời gian bắt đầu (startAt) không hợp lệ');
+      throw new BadRequestException('Thời gian bắt đầu không hợp lệ');
     }
 
     if (input.withoutDuration === true) {
@@ -96,7 +96,7 @@ export class CalendarService {
     if (input.endAt) {
       const endAt = new Date(input.endAt);
       if (Number.isNaN(endAt.getTime())) {
-        throw new BadRequestException('Thời gian kết thúc (endAt) không hợp lệ');
+        throw new BadRequestException('Thời gian kết thúc không hợp lệ');
       }
       if (endAt.getTime() < startAt.getTime()) {
         throw new BadRequestException(
@@ -146,13 +146,13 @@ export class CalendarService {
 
     if (course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
-        'Khóa học đã lưu trữ (chỉ đọc), không thể tạo hoặc chỉnh sửa sự kiện',
+        'Khóa học đã lưu trữ nên không thể tạo hoặc sửa sự kiện',
       );
     }
 
     if (options.creating && course.status === CourseStatus.CLOSED) {
       throw new BadRequestException(
-        'Khóa học đã kết thúc, không thể tạo sự kiện mới. Sự kiện đã có vẫn chỉnh sửa hoặc xóa được.',
+        'Khóa học đã kết thúc, không thể tạo sự kiện mới.',
       );
     }
 
@@ -248,7 +248,7 @@ export class CalendarService {
     }
     if (ev.sourceType !== EventSource.MANUAL) {
       throw new BadRequestException(
-        `Không thể ${action} sự kiện tự động của hệ thống (hạn bài tập / đề kiểm tra)`,
+        `Không thể ${action} lịch hạn tự động của bài tập hoặc đề kiểm tra`,
       );
     }
     if (ev.scope === CalendarEventScope.COURSE) {
@@ -264,7 +264,7 @@ export class CalendarService {
       }
       if (ev.course.status === CourseStatus.ARCHIVED) {
         throw new ConflictException(
-          `Khóa học đã lưu trữ (chỉ đọc), không thể ${action} sự kiện`,
+          `Khóa học đã lưu trữ nên không thể ${action} sự kiện`,
         );
       }
     }
@@ -424,7 +424,7 @@ export class CalendarService {
     if (dto.scope === CalendarEventScope.COURSE) {
       if (!dto.courseId) {
         throw new BadRequestException(
-          'Vui lòng chọn khóa học (courseId) cho sự kiện khóa học',
+          'Vui lòng chọn khóa học cho sự kiện này',
         );
       }
       courseId = BigInt(dto.courseId);
@@ -882,7 +882,7 @@ export class CalendarService {
         dto.courseId ?? (existing.courseId ? existing.courseId.toString() : null);
       if (!targetCourseIdStr) {
         throw new BadRequestException(
-          'Vui lòng chọn khóa học (courseId) cho sự kiện khóa học',
+          'Vui lòng chọn khóa học cho sự kiện này',
         );
       }
       nextCourseId = BigInt(targetCourseIdStr);

@@ -5,7 +5,7 @@ import { ArrayMinSize, IsArray, IsIn, IsNotEmpty, Matches, ValidateNested,
 } from 'class-validator';
 
 export class ReorderItemDto {
-  @IsIn(['LESSON', 'ASSIGNMENT', 'QUIZ'], { message: 'Loại mục phải là LESSON, ASSIGNMENT hoặc QUIZ' })
+  @IsIn(['LESSON', 'ASSIGNMENT', 'QUIZ'], { message: 'Loại mục không hợp lệ' })
   type!: 'LESSON' | 'ASSIGNMENT' | 'QUIZ';
 
   @IsNotEmpty({ message: 'Mã mục không được để trống' })
@@ -15,7 +15,7 @@ export class ReorderItemDto {
 
 /** Thứ tự mới của toàn bộ mục (bài học + bài tập + đề kiểm tra) trong một chủ đề (CS-25) */
 export class ReorderItemsDto {
-  @IsArray({ message: 'Danh sách mục phải là mảng' })
+  @IsArray({ message: 'Danh sách mục không hợp lệ' })
   @ArrayMinSize(1, { message: 'Danh sách mục không được rỗng' })
   @ValidateNested({ each: true })
   @Type(() => ReorderItemDto)

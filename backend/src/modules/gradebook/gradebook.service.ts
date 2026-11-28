@@ -190,7 +190,7 @@ export class GradebookService {
 
     if (course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
-        'Khóa học đã lưu trữ (chỉ đọc), không thể thay đổi cấu hình trọng số điểm',
+        'Khóa học đã lưu trữ nên không thể đổi cấu hình điểm',
       );
     }
 
@@ -543,7 +543,7 @@ export class GradebookService {
   ) {
     const course = await this.assertTeacherOwnerOr404(courseId, viewer);
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new ConflictException('Khóa học đã lưu trữ (chỉ đọc), không thể sửa điểm');
+      throw new ConflictException('Khóa học đã lưu trữ nên không thể sửa điểm');
     }
     const item = await this.loadEditableGradeItem(courseId, gradeItemId);
     await this.assertStudentEnrolledOr404(courseId, studentId);
@@ -751,7 +751,7 @@ export class GradebookService {
   ) {
     const course = await this.assertTeacherOwnerOr404(courseId, viewer);
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new ConflictException('Khóa học đã lưu trữ (chỉ đọc), không thể xóa điểm');
+      throw new ConflictException('Khóa học đã lưu trữ nên không thể xóa điểm');
     }
     const item = await this.loadEditableGradeItem(courseId, gradeItemId);
     await this.assertStudentEnrolledOr404(courseId, studentId);
@@ -821,7 +821,7 @@ export class GradebookService {
   async fillMissingWithZero(courseId: bigint, viewer: GradebookViewer, gradeItemId: bigint) {
     const course = await this.assertTeacherOwnerOr404(courseId, viewer);
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new ConflictException('Khóa học đã lưu trữ (chỉ đọc), không thể nhập điểm');
+      throw new ConflictException('Khóa học đã lưu trữ nên không thể nhập điểm');
     }
     const item = await this.loadEditableGradeItem(courseId, gradeItemId);
     const activity = item.assignment ?? item.quiz!;

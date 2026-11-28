@@ -28,7 +28,7 @@ export class LearningObjectiveController {
       message: 'Đã lưu mục tiêu học tập',
       data: await this.objectives.save(
         req.course!.id,
-        parseBigIntParam(moduleId, 'Mã chủ đề (moduleId)'),
+        parseBigIntParam(moduleId, 'Mã chủ đề'),
         BigInt(req.user!.id),
         dto.objectives,
       ),
@@ -43,7 +43,7 @@ export class LearningObjectiveController {
       message: 'Gợi ý mục tiêu học tập',
       data: await this.objectives.suggest(
         req.course!.id,
-        parseBigIntParam(moduleId, 'Mã chủ đề (moduleId)'),
+        parseBigIntParam(moduleId, 'Mã chủ đề'),
         BigInt(req.user!.id),
       ),
     };

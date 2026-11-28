@@ -20,23 +20,23 @@ import { SCORE_MAX } from '../../../common/constants/score.js';
 import { QuestionType } from '../../../generated/prisma/enums.js';
 
 export class CreateQuestionChoiceDto {
-  @IsString({ message: 'Nội dung lựa chọn phải là chuỗi' })
+  @IsString({ message: 'Nội dung lựa chọn không hợp lệ' })
   @IsNotEmpty({ message: 'Nội dung lựa chọn không được để trống' })
   @MaxLength(2000, { message: 'Nội dung lựa chọn quá dài (tối đa 2.000 ký tự)' })
   content!: string;
 
-  @IsBoolean({ message: 'Đáp án đúng phải là true/false' })
+  @IsBoolean({ message: 'Đáp án đúng không hợp lệ' })
   isCorrect!: boolean;
 }
 
 export class CreateQuestionDto {
-  @IsString({ message: 'Nội dung câu hỏi phải là chuỗi' })
+  @IsString({ message: 'Nội dung câu hỏi không hợp lệ' })
   @IsNotEmpty({ message: 'Nội dung câu hỏi không được để trống' })
   @MaxLength(5000, { message: 'Nội dung câu hỏi quá dài' })
   content!: string;
 
   @IsEnum(QuestionType, {
-    message: 'Loại câu hỏi phải là SINGLE hoặc MULTIPLE',
+    message: 'Loại câu hỏi không hợp lệ',
   })
   questionType!: QuestionType;
 
@@ -51,12 +51,12 @@ export class CreateQuestionDto {
 
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @Matches(/^[1-9]\d*$/, { message: 'Mã bộ câu hỏi (setId) không hợp lệ' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã bộ câu hỏi không hợp lệ' })
   setId?: string;
 
   /** Giải thích vì sao đáp án đúng (không bắt buộc) */
   @IsOptional()
-  @IsString({ message: 'Giải thích đáp án phải là chuỗi' })
+  @IsString({ message: 'Giải thích đáp án không hợp lệ' })
   @MaxLength(1500, { message: 'Giải thích đáp án tối đa 1.500 ký tự' })
   explanation?: string;
 
@@ -65,7 +65,7 @@ export class CreateQuestionDto {
   @Matches(/^[1-9]\d{0,17}$/, { message: 'Mã mục tiêu học tập không hợp lệ' })
   objectiveId?: string;
 
-  @IsArray({ message: 'Danh sách lựa chọn phải là mảng' })
+  @IsArray({ message: 'Danh sách lựa chọn không hợp lệ' })
   @ArrayMinSize(2, { message: 'Câu hỏi phải có ít nhất 2 lựa chọn' })
   @ValidateNested({ each: true })
   @Type(() => CreateQuestionChoiceDto)

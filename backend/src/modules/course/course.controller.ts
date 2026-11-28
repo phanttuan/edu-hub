@@ -194,7 +194,7 @@ export class CourseController {
     @Param('userId') userIdParam: string,
   ) {
     if (!userIdParam || !/^[1-9]\d*$/.test(userIdParam.trim())) {
-      throw new BadRequestException('Mã người dùng (userId) không hợp lệ');
+      throw new BadRequestException('Mã người dùng không hợp lệ');
     }
     const studentId = BigInt(userIdParam.trim());
     const courseId = req.course!.id;
@@ -213,7 +213,7 @@ export class CourseController {
     @Req() req: RequestWithCourseContext,
     @Param('userId') userIdParam: string,
   ) {
-    const studentId = parseBigIntParam(userIdParam, 'Mã người dùng (userId)');
+    const studentId = parseBigIntParam(userIdParam, 'Mã người dùng');
     return this.courseService.restoreMember(req.course!.id, studentId, BigInt(req.user!.id));
   }
 
@@ -228,7 +228,7 @@ export class CourseController {
   ) {
     return this.courseService.leaveCourse(
       BigInt(req.user!.id),
-      parseBigIntParam(courseIdParam, 'Mã khóa học (courseId)'),
+      parseBigIntParam(courseIdParam, 'Mã khóa học'),
     );
   }
 

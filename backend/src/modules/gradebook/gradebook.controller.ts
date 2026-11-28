@@ -33,13 +33,13 @@ function parseId(raw: string, label: string): bigint {
 }
 
 function parseCourseId(raw: string): bigint {
-  return parseId(raw, 'Mã khóa học (courseId)');
+  return parseId(raw, 'Mã khóa học');
 }
 
 function parseExportFormat(raw: string | undefined): GradebookExportFormat {
   const value = (raw ?? 'csv').trim().toLowerCase();
   if (value !== 'csv' && value !== 'xlsx') {
-    throw new BadRequestException('Định dạng xuất (format) phải là csv hoặc xlsx');
+    throw new BadRequestException('Định dạng xuất chỉ hỗ trợ CSV hoặc Excel');
   }
   return value;
 }
@@ -121,8 +121,8 @@ export class GradebookController {
     const data = await this.gradebookService.getGradeHistory(
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
-      parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
-      parseId(studentIdParam, 'Mã học viên (studentId)'),
+      parseId(gradeItemIdParam, 'Mã đầu điểm'),
+      parseId(studentIdParam, 'Mã học viên'),
     );
     return { message: 'Lấy lịch sử điểm thành công', data };
   }
@@ -143,8 +143,8 @@ export class GradebookController {
     const data = await this.gradebookService.deleteGrade(
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
-      parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
-      parseId(studentIdParam, 'Mã học viên (studentId)'),
+      parseId(gradeItemIdParam, 'Mã đầu điểm'),
+      parseId(studentIdParam, 'Mã học viên'),
       body?.reason || undefined,
     );
     return { message: 'Đã xóa điểm', data };
@@ -161,7 +161,7 @@ export class GradebookController {
     const data = await this.gradebookService.fillMissingWithZero(
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
-      parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
+      parseId(gradeItemIdParam, 'Mã đầu điểm'),
     );
     return {
       message: data.created > 0 ? `Đã cho 0 điểm ${data.created} học viên chưa nộp` : 'Không có học viên nào cần cho 0 điểm',
@@ -186,8 +186,8 @@ export class GradebookController {
     const data = await this.gradebookService.updateGrade(
       parseCourseId(courseIdParam),
       { id: BigInt(req.user!.id), role: req.user!.role },
-      parseId(gradeItemIdParam, 'Mã đầu điểm (gradeItemId)'),
-      parseId(studentIdParam, 'Mã học viên (studentId)'),
+      parseId(gradeItemIdParam, 'Mã đầu điểm'),
+      parseId(studentIdParam, 'Mã học viên'),
       dto,
     );
     return { message: 'Cập nhật điểm thành công', data };

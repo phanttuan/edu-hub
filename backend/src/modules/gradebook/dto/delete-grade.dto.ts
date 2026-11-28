@@ -8,7 +8,7 @@ import { IsOptional, IsString, MaxLength } from 'class-validator';
 export class DeleteGradeDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString({ message: 'Lý do phải là chuỗi ký tự' })
+  @IsString({ message: 'Lý do không hợp lệ' })
   @MaxLength(255, { message: 'Lý do tối đa 255 ký tự' })
   reason?: string;
 }

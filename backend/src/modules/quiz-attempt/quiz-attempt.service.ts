@@ -85,7 +85,7 @@ const BLOCK_MESSAGES: Record<AttemptBlockReason, string> = {
   CLOSED: 'Giáo viên đã đóng đề kiểm tra',
   NOT_OPEN: 'Đề kiểm tra chưa đến thời gian mở',
   PAST_DUE: 'Đã quá hạn làm bài',
-  COURSE_ARCHIVED: 'Khóa học đã lưu trữ (chỉ đọc)',
+  COURSE_ARCHIVED: 'Khóa học đã lưu trữ, chỉ có thể xem',
   COURSE_CLOSED: 'Khóa học đã kết thúc, không thể bắt đầu lượt mới',
   NO_QUESTIONS: 'Đề kiểm tra chưa có câu hỏi',
   NO_ATTEMPTS_LEFT: 'Bạn đã dùng hết số lượt làm bài',
@@ -882,9 +882,7 @@ export class QuizAttemptService {
     const count = await this.countAnswerExposure(quizId, change);
     if (count > 0) {
       throw new ConflictException({
-        message:
-          `${count} học viên đã được xem đáp án của đề này và sẽ làm lại được sau thay đổi — ` +
-          'lượt làm mới có thể chỉ là chép lại đáp án. Hãy xác nhận nếu vẫn muốn tiếp tục.',
+        message: `${count} học viên đã được xem đáp án và sẽ có thể làm lại sau thay đổi này. Hãy xác nhận nếu vẫn muốn tiếp tục.`,
         code: ANSWERS_EXPOSED,
         errors: { code: ANSWERS_EXPOSED, count: String(count) },
       });
@@ -929,7 +927,7 @@ export class QuizAttemptService {
 
     const dueAt = dto.dueAt ? new Date(dto.dueAt) : null;
     if (dueAt && dueAt <= quiz.openAt) {
-      throw new BadRequestException('Hạn riêng (dueAt) phải sau thời gian mở đề kiểm tra');
+      throw new BadRequestException('Hạn riêng phải sau thời gian mở đề kiểm tra');
     }
     const value: AttemptOverride = {
       extraAttempts: dto.extraAttempts ?? 0,
@@ -1036,7 +1034,7 @@ export class QuizAttemptService {
     const quiz = await this.loadQuiz(courseId, quizId);
     const attempt = await this.loadAttempt(quizId, attemptId);
     if (attempt.status === AttemptStatus.IN_PROGRESS) {
-      throw new ConflictException('Học viên đang làm lượt này — hãy chờ học viên nộp bài (hoặc hết giờ) rồi mới hủy lượt');
+      throw new ConflictException('Học viên đang làm lượt này. Hãy chờ nộp bài hoặc hết giờ rồi mới hủy lượt.');
     }
     await this.assertNoAnswerExposure(quizId, { removedAttempt: { studentId: attempt.studentId, id: attemptId } }, acknowledged);
     await this.prisma.$transaction(async (tx) => {

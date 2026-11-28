@@ -23,7 +23,7 @@ export class LearningObjectiveItemDto {
   id?: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g, ' ') : value))
-  @IsString({ message: 'Nội dung mục tiêu phải là chuỗi' })
+  @IsString({ message: 'Nội dung mục tiêu không hợp lệ' })
   @MinLength(OBJECTIVE_MIN_LENGTH, { message: `Mỗi mục tiêu cần ít nhất ${OBJECTIVE_MIN_LENGTH} ký tự` })
   @MaxLength(OBJECTIVE_MAX_LENGTH, { message: `Mỗi mục tiêu tối đa ${OBJECTIVE_MAX_LENGTH} ký tự` })
   content!: string;
@@ -39,7 +39,7 @@ export class LearningObjectiveItemDto {
 
 /** Lưu toàn bộ danh sách mục tiêu của một chủ đề: mục có mã được cập nhật, mục mới được thêm, mục vắng mặt bị xóa */
 export class SaveLearningObjectivesDto {
-  @IsArray({ message: 'Danh sách mục tiêu phải là mảng' })
+  @IsArray({ message: 'Danh sách mục tiêu không hợp lệ' })
   @ArrayMaxSize(MAX_OBJECTIVES_PER_MODULE, { message: `Mỗi chủ đề có tối đa ${MAX_OBJECTIVES_PER_MODULE} mục tiêu` })
   @ValidateNested({ each: true })
   @Type(() => LearningObjectiveItemDto)

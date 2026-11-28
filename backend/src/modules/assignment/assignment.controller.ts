@@ -29,7 +29,7 @@ import type { RequestWithCourseContext } from '../../common/interfaces/request-w
 function parseAssignmentId(raw: string): bigint {
   const trimmed = (raw ?? '').trim();
   if (!/^[1-9]\d*$/.test(trimmed)) {
-    throw new BadRequestException('Mã bài tập (assignmentId) không hợp lệ');
+    throw new BadRequestException('Mã bài tập không hợp lệ');
   }
   return BigInt(trimmed);
 }
@@ -283,7 +283,7 @@ export class AssignmentController {
 function parseStudentId(raw: string): bigint {
   const trimmed = (raw ?? '').trim();
   if (!/^[1-9]\d*$/.test(trimmed)) {
-    throw new BadRequestException('Mã học viên (studentId) không hợp lệ');
+    throw new BadRequestException('Mã học viên không hợp lệ');
   }
   return BigInt(trimmed);
 }

@@ -11,7 +11,7 @@ export class GenerateAiQuestionsDto {
   @Max(GENERATE_MAX, { message: `Mỗi lần sinh tối đa ${GENERATE_MAX} câu` })
   count!: number;
 
-  @IsIn(['SINGLE', 'MULTIPLE', 'MIXED'], { message: 'Loại câu hỏi phải là SINGLE, MULTIPLE hoặc MIXED' })
+  @IsIn(['SINGLE', 'MULTIPLE', 'MIXED'], { message: 'Chế độ loại câu hỏi không hợp lệ' })
   mode!: GenerationMode;
 }
 

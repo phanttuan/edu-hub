@@ -34,7 +34,7 @@ export class LearningObjectiveService {
     });
     if (!module) throw new NotFoundException('Chủ đề không tồn tại trong khóa học này');
     if (module.course.status === CourseStatus.ARCHIVED) {
-      throw new BadRequestException('Khóa học đã lưu trữ (chỉ đọc), không thể chỉnh sửa mục tiêu học tập');
+      throw new BadRequestException('Khóa học đã lưu trữ nên không thể sửa mục tiêu học tập');
     }
     return module;
   }

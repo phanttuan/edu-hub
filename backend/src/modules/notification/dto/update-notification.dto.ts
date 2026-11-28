@@ -8,6 +8,6 @@ export class UpdateNotificationDto {
    * (kể cả "false") thành true, nên chỉ nhận đúng kiểu boolean của JSON.
    */
   @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.read)
-  @IsBoolean({ message: 'read phải là true hoặc false' })
+  @IsBoolean({ message: 'Trạng thái đã đọc không hợp lệ' })
   read!: boolean;
 }

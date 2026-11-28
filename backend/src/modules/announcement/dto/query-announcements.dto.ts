@@ -5,14 +5,14 @@ import { IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class
 export class QueryAnnouncementsDto {
   /** Lấy các bài có id nhỏ hơn giá trị này (id bài cuối của trang trước) */
   @IsOptional()
-  @Matches(/^[1-9]\d{0,18}$/, { message: 'before không hợp lệ' })
+  @Matches(/^[1-9]\d{0,18}$/, { message: 'Vị trí phân trang không hợp lệ' })
   before?: string;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt({ message: 'limit phải là số nguyên' })
-  @Min(1, { message: 'limit tối thiểu là 1' })
-  @Max(50, { message: 'limit tối đa là 50' })
+  @IsInt({ message: 'Số lượng hiển thị không hợp lệ' })
+  @Min(1, { message: 'Số lượng hiển thị tối thiểu là 1' })
+  @Max(50, { message: 'Số lượng hiển thị tối đa là 50' })
   limit?: number;
 
   /** Tìm theo tiêu đề / nội dung */

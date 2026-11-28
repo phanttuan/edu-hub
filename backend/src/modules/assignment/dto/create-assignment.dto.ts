@@ -17,36 +17,36 @@ import { ASSIGNMENT_DESCRIPTION_MAX_LENGTH } from '../../../common/constants/fee
 export class CreateAssignmentDto {
   /** Cho phép học viên nộp sau hạn (bài nộp được đánh dấu "Nộp trễ") */
   @IsOptional()
-  @IsBoolean({ message: 'Tùy chọn cho phép nộp trễ phải là true/false' })
+  @IsBoolean({ message: 'Tùy chọn nộp trễ không hợp lệ' })
   allowLateSubmission?: boolean;
 
   /** Cho phép học viên trả lời bằng trình soạn thảo (bài làm văn bản) */
   @IsOptional()
-  @IsBoolean({ message: 'Tùy chọn bài làm văn bản phải là true/false' })
+  @IsBoolean({ message: 'Tùy chọn bài làm văn bản không hợp lệ' })
   allowTextSubmission?: boolean;
 
   /** Cho phép học viên đính kèm tệp */
   @IsOptional()
-  @IsBoolean({ message: 'Tùy chọn đính kèm tệp phải là true/false' })
+  @IsBoolean({ message: 'Tùy chọn đính kèm tệp không hợp lệ' })
   allowFileSubmission?: boolean;
 
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim() : String(value ?? ''),
   )
-  @IsString({ message: 'Mã chủ đề (moduleId) phải là chuỗi' })
-  @IsNotEmpty({ message: 'Mã chủ đề (moduleId) không được để trống' })
-  @Matches(/^[1-9]\d*$/, { message: 'Mã chủ đề (moduleId) không hợp lệ' })
+  @IsString({ message: 'Mã chủ đề không hợp lệ' })
+  @IsNotEmpty({ message: 'Vui lòng chọn chủ đề' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã chủ đề không hợp lệ' })
   moduleId!: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString({ message: 'Tiêu đề bài tập phải là chuỗi' })
-  @IsNotEmpty({ message: 'Tiêu đề bài tập không được để trống' })
-  @MaxLength(255, { message: 'Tiêu đề bài tập không được vượt quá 255 ký tự' })
+  @IsString({ message: 'Tiêu đề bài tập không hợp lệ' })
+  @IsNotEmpty({ message: 'Vui lòng nhập tiêu đề bài tập' })
+  @MaxLength(255, { message: 'Tiêu đề bài tập tối đa 255 ký tự' })
   title!: string;
 
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString({ message: 'Mô tả bài tập phải là chuỗi' })
+  @IsString({ message: 'Mô tả bài tập không hợp lệ' })
   @MaxLength(ASSIGNMENT_DESCRIPTION_MAX_LENGTH, {
     message: 'Mô tả bài tập quá dài',
   })
@@ -54,24 +54,24 @@ export class CreateAssignmentDto {
 
   @IsNumber(
     { maxDecimalPlaces: 2 },
-    { message: 'Điểm tối đa phải là số, tối đa 2 chữ số thập phân' },
+    { message: 'Điểm tối đa chỉ nhận tối đa 2 chữ số thập phân' },
   )
-  @Max(SCORE_MAX, { message: `Điểm tối đa không được vượt quá ${SCORE_MAX}` })
-  @Min(0.01, { message: 'Điểm tối đa phải lớn hơn hoặc bằng 0.01' })
+  @Max(SCORE_MAX, { message: `Điểm tối đa không vượt quá ${SCORE_MAX}` })
+  @Min(0.01, { message: 'Điểm tối đa từ 0.01 trở lên' })
   maxScore!: number;
 
   @IsDateString(
     {},
-    { message: 'Thời gian mở (openAt) phải là chuỗi ngày hợp lệ (ISO 8601)' },
+    { message: 'Thời gian mở không hợp lệ' },
   )
-  @IsNotEmpty({ message: 'Thời gian mở (openAt) không được để trống' })
+  @IsNotEmpty({ message: 'Vui lòng chọn thời gian mở' })
   openAt!: string;
 
   @IsDateString(
     {},
-    { message: 'Hạn nộp (dueAt) phải là chuỗi ngày hợp lệ (ISO 8601)' },
+    { message: 'Hạn nộp không hợp lệ' },
   )
-  @IsNotEmpty({ message: 'Hạn nộp (dueAt) không được để trống' })
+  @IsNotEmpty({ message: 'Vui lòng chọn hạn nộp' })
   dueAt!: string;
 
   /**
@@ -79,11 +79,11 @@ export class CreateAssignmentDto {
    * Phải ≥ dueAt; chỉ có ý nghĩa khi allowLateSubmission = true.
    */
   @IsOptional()
-  @IsDateString({}, { message: 'Hạn chót nhận bài trễ (cutoffAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  @IsDateString({}, { message: 'Hạn chót nhận bài trễ không hợp lệ' })
   cutoffAt?: string | null;
 
   /** CS-05: công bố điểm thủ công — học viên chỉ thấy điểm khi giáo viên bấm "Công bố điểm" */
   @IsOptional()
-  @IsBoolean({ message: 'Tùy chọn công bố điểm thủ công phải là true/false' })
+  @IsBoolean({ message: 'Tùy chọn công bố điểm thủ công không hợp lệ' })
   manualGradeRelease?: boolean;
 }

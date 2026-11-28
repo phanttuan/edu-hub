@@ -574,7 +574,7 @@ export class ResourceUploadService {
     isDownload: boolean = true,
   ): Promise<ResourceUrlResponse> {
     if (!storageKey || typeof storageKey !== 'string') {
-      throw new BadRequestException('Mã lưu trữ tệp (storageKey) không hợp lệ');
+      throw new BadRequestException('Mã lưu trữ tệp không hợp lệ');
     }
 
     const course = await this.prisma.course.findUnique({

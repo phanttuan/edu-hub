@@ -151,7 +151,7 @@ export class QuizService {
   ) {
     const parsedModuleId = this.parseOptionalId(
       moduleIdFilter,
-      'Mã chủ đề (moduleId) không hợp lệ',
+      'Mã chủ đề không hợp lệ',
     );
 
     if (viewer.role === UserRole.STUDENT) {
@@ -298,7 +298,7 @@ export class QuizService {
       dto.scoringEnabled !== existing.scoringEnabled
     ) {
       throw new ConflictException(
-        'Không thể bật / tắt chấm điểm vào sổ sau khi đề đã xuất bản (tổng điểm đã được chốt)',
+        'Không thể bật hoặc tắt tính điểm sau khi đề đã xuất bản',
       );
     }
 
@@ -461,7 +461,7 @@ export class QuizService {
     }
     if (existing.status !== ActivityStatus.DRAFT) {
       throw new ConflictException(
-        'Chỉ có thể xuất bản đề kiểm tra đang ở trạng thái nháp (DRAFT)',
+        'Chỉ xuất bản được đề kiểm tra đang ở bản nháp',
       );
     }
 
@@ -479,7 +479,7 @@ export class QuizService {
     // Đề đã quá hạn đóng mà vẫn xuất bản → học viên không bao giờ làm được; yêu cầu gia hạn trước
     if (existing.dueAt.getTime() <= Date.now()) {
       throw new BadRequestException(
-        'Hạn đóng đề kiểm tra đã qua, hãy gia hạn (dueAt) trước khi xuất bản',
+        'Hạn đóng đề kiểm tra đã qua, hãy gia hạn trước khi xuất bản',
       );
     }
     const published = await this.prisma.$transaction(async (tx) => {
@@ -541,7 +541,7 @@ export class QuizService {
     }
     if (existing.status !== ActivityStatus.PUBLISHED) {
       throw new ConflictException(
-        'Chỉ có thể đóng đề kiểm tra đang ở trạng thái đã xuất bản (PUBLISHED)',
+        'Chỉ đóng được đề kiểm tra đã xuất bản',
       );
     }
 
@@ -580,7 +580,7 @@ export class QuizService {
     }
     if (existing.status !== ActivityStatus.CLOSED) {
       throw new ConflictException(
-        'Chỉ có thể mở lại đề kiểm tra đang ở trạng thái đã đóng (CLOSED)',
+        'Chỉ mở lại được đề kiểm tra đã đóng',
       );
     }
 
@@ -682,7 +682,7 @@ export class QuizService {
         ]);
         if (attempts > 0) {
           throw new ConflictException(
-            `Đề đã có ${attempts} lượt làm bài nên không thể xóa (để giữ lịch sử học tập). Hãy đóng đề thay vì xóa.`,
+            `Đề đã có ${attempts} lượt làm bài nên không thể xóa. Hãy đóng đề thay vì xóa.`,
           );
         }
         if (grades > 0) {
@@ -693,7 +693,7 @@ export class QuizService {
         // Lịch sử điểm (kể cả điểm đã xóa) giữ ràng buộc Restrict với cột điểm → không xóa được đề
         const histories = await tx.gradeHistory.count({ where: { gradeItem: { quizId } } });
         if (histories > 0) {
-          throw new ConflictException('Đề đã từng có điểm trong sổ điểm (còn lịch sử điểm) nên không thể xóa. Hãy đóng đề thay vì xóa.');
+          throw new ConflictException('Đề còn lịch sử điểm trong sổ điểm nên không thể xóa. Hãy đóng đề thay vì xóa.');
         }
         await tx.quiz.delete({ where: { id: quizId } });
         await this.audit?.recordIn(tx, {
@@ -863,7 +863,7 @@ export class QuizService {
       // Đọc lại trạng thái trong giao dịch: đề vừa được xuất bản song song thì không thay câu hỏi nữa
       const quiz = await tx.quiz.findUnique({ where: { id: quizId }, select: { status: true } });
       if (quiz?.status !== ActivityStatus.DRAFT) {
-        throw new ConflictException('Chỉ có thể thay đổi câu hỏi khi đề kiểm tra ở trạng thái nháp (DRAFT)');
+        throw new ConflictException('Chỉ thay đổi được câu hỏi khi đề kiểm tra ở bản nháp');
       }
       const existing = await tx.quizQuestion.findMany({ where: { quizId } });
       const skills = new Map(existing.flatMap(({ questionId, questionSnapshot }) => {
@@ -929,7 +929,7 @@ export class QuizService {
       dueAt <= openAt
     ) {
       throw new BadRequestException(
-        'Hạn đóng (dueAt) phải lớn hơn thời gian mở đề kiểm tra (openAt)',
+        'Hạn đóng phải sau thời gian mở đề kiểm tra',
       );
     }
   }
@@ -941,7 +941,7 @@ export class QuizService {
     });
     if (!module || module.courseId !== courseId) {
       throw new BadRequestException(
-        'Chủ đề (moduleId) không tồn tại hoặc không thuộc khóa học này',
+        'Chủ đề không tồn tại hoặc không thuộc khóa học này',
       );
     }
   }
@@ -957,7 +957,7 @@ export class QuizService {
     }
     if (quiz.status !== ActivityStatus.DRAFT) {
       throw new ConflictException(
-        'Chỉ có thể thay đổi câu hỏi khi đề kiểm tra ở trạng thái nháp (DRAFT)',
+        'Chỉ thay đổi được câu hỏi khi đề kiểm tra ở bản nháp',
       );
     }
     return quiz;

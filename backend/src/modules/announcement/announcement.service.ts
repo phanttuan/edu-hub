@@ -52,7 +52,7 @@ const DEFAULT_PAGE_SIZE = 10;
 const MAX_PAGE_SIZE = 50;
 
 function parseCursor(value: string): bigint {
-  if (!/^[1-9]\d{0,18}$/.test(value)) throw new BadRequestException('Con trỏ phân trang (before) không hợp lệ');
+  if (!/^[1-9]\d{0,18}$/.test(value)) throw new BadRequestException('Vị trí phân trang không hợp lệ');
   return BigInt(value);
 }
 
@@ -104,7 +104,7 @@ export class AnnouncementService {
     }
     if (write && course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
-        'Khóa học đã lưu trữ (chỉ đọc), không thể thay đổi thông báo',
+        'Khóa học đã lưu trữ nên không thể thay đổi thông báo',
       );
     }
     return course;

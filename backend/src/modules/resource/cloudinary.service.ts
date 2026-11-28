@@ -134,9 +134,7 @@ export class CloudinaryService {
 
   private assertConfigured() {
     if (!this.configured) {
-      throw new ServiceUnavailableException(
-        'Chưa cấu hình Cloudinary (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET trong .env)',
-      );
+      throw new ServiceUnavailableException('Dịch vụ lưu trữ tệp hiện chưa sẵn sàng.');
     }
   }
 
@@ -231,11 +229,11 @@ export class CloudinaryService {
     const detail = typeof err?.message === 'string' && err.message ? err.message : 'Upload Cloudinary thất bại';
     if (httpCode === 401 || httpCode === 403) {
       return new ServiceUnavailableException(
-        'Cloudinary từ chối upload (HTTP 401/403): sai CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET, key đã bị thu hồi, hoặc key bị giới hạn quyền (thiếu quyền upload/create — kiểm tra Access Keys trong Cloudinary Console). Kiểm tra lại file backend/.env rồi restart server',
+        'Dịch vụ lưu trữ tệp từ chối xác thực. Vui lòng liên hệ quản trị viên kiểm tra cấu hình.',
       );
     }
     return new ServiceUnavailableException(
-      `Upload lên Cloudinary thất bại${httpCode ? ` (HTTP ${httpCode})` : ''}: ${detail}`,
+      `Tải tệp lên kho lưu trữ thất bại${httpCode ? ` (HTTP ${httpCode})` : ''}: ${detail}`,
     );
   }
 

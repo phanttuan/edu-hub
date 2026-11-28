@@ -197,7 +197,7 @@ describe('QuizService', () => {
           dueAt: '2026-11-05T23:59:59.000Z',
         }),
       ).rejects.toThrow(
-        'Chủ đề (moduleId) không tồn tại hoặc không thuộc khóa học này',
+        'Chủ đề không tồn tại hoặc không thuộc khóa học này',
       );
     });
 

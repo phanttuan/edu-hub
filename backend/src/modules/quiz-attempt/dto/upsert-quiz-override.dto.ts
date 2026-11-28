@@ -19,11 +19,11 @@ export class UpsertQuizOverrideDto {
   /** Hạn đóng riêng (ISO 8601); null / bỏ trống = dùng hạn của đề */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
-  @IsDateString({}, { message: 'Hạn riêng (dueAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  @IsDateString({}, { message: 'Hạn riêng không hợp lệ' })
   dueAt?: string | null;
 
   /** CS-12: xác nhận vẫn cấp dù học viên đã được xem đáp án */
   @IsOptional()
-  @IsBoolean({ message: 'Xác nhận (acknowledgeAnswerExposure) phải là true/false' })
+  @IsBoolean({ message: 'Xác nhận lộ đáp án không hợp lệ' })
   acknowledgeAnswerExposure?: boolean;
 }

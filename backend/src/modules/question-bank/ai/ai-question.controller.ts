@@ -22,7 +22,7 @@ export class AiQuestionController {
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   async generate(@Req() req: RequestWithUser, @Param('lessonId') lessonId: string, @Body() dto: GenerateAiQuestionsDto) {
-    const result = await this.service.generate(BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học (lessonId)'), dto);
+    const result = await this.service.generate(BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học'), dto);
     return {
       message:
         (result.discarded

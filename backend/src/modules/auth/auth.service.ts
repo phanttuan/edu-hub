@@ -126,8 +126,8 @@ function publicUser(user: {
 export function lockedAccountMessage(lockReason?: string | null): string {
   const reason = lockReason?.trim().replace(/[.。\s]+$/u, '');
   return reason
-    ? `Tài khoản của bạn đã bị Quản trị viên khóa. Lý do: ${reason}. Vui lòng liên hệ quản trị viên nếu cần hỗ trợ.`
-    : 'Tài khoản của bạn hiện đang bị khóa bởi Quản trị viên. Vui lòng liên hệ hỗ trợ.';
+    ? `Tài khoản đã bị khóa. Lý do: ${reason}. Vui lòng liên hệ quản trị viên.`
+    : 'Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.';
 }
 
 interface SessionFamily {
@@ -387,7 +387,7 @@ export class AuthService {
     // 2. Kiểm tra hạn mã OTP
     if (otpRecord.expiresAt < now) {
       throw new BadRequestException(
-        'Mã xác thực OTP đã hết hạn (5 phút). Vui lòng yêu cầu gửi lại mã mới.',
+        'Mã OTP đã hết hạn. Vui lòng yêu cầu gửi mã mới.',
       );
     }
 
@@ -828,7 +828,7 @@ export class AuthService {
     const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
     if (!clientId) {
       throw new BadRequestException(
-        'Hệ thống chưa được cấu hình GOOGLE_CLIENT_ID. Vui lòng cấu hình GOOGLE_CLIENT_ID trong file .env.',
+        'Chức năng đăng nhập Google hiện chưa sẵn sàng.',
       );
     }
 
@@ -909,7 +909,7 @@ export class AuthService {
 
     if (!payload.emailVerified) {
       throw new BadRequestException(
-        'Google chưa xác minh địa chỉ email này nên không thể dùng để đăng ký. Vui lòng xác minh email trong tài khoản Google hoặc đăng ký bằng email và mật khẩu.',
+        'Google chưa xác minh email này. Hãy xác minh trên Google hoặc đăng ký bằng mật khẩu.',
       );
     }
     // 1. Đã có tài khoản (cùng mã Google hoặc cùng email) → một thông báo chung, hướng sang đăng nhập Google:
@@ -979,12 +979,12 @@ export class AuthService {
       }
       if (byEmail.googleSub) {
         throw new BadRequestException(
-          'Email này đã được liên kết với một tài khoản Google khác. Vui lòng đăng nhập bằng đúng tài khoản Google đó hoặc bằng email và mật khẩu.',
+          'Email này đã liên kết với tài khoản Google khác. Hãy dùng đúng tài khoản Google đó hoặc đăng nhập bằng mật khẩu.',
         );
       }
       if (!payload.emailVerified) {
         throw new BadRequestException(
-          'Google chưa xác minh địa chỉ email này nên không thể liên kết với tài khoản EduHub. Vui lòng đăng nhập bằng email và mật khẩu.',
+          'Google chưa xác minh email này nên không thể liên kết tài khoản. Hãy đăng nhập bằng mật khẩu.',
         );
       }
       if (byEmail.status === UserStatus.LOCKED) {
@@ -1045,7 +1045,7 @@ export class AuthService {
   async refreshToken(refreshTokenRaw: string | undefined, res: Response) {
     if (!refreshTokenRaw) {
       throw new UnauthorizedException(
-        'Không tìm thấy Refresh Token. Vui lòng đăng nhập lại.',
+        'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.',
       );
     }
 
@@ -1234,7 +1234,7 @@ export class AuthService {
         // Vẫn đăng xuất thiết bị này, nhưng không cho đăng xuất mọi thiết bị bằng token đã hết hạn
         await this.logout({ refreshTokenRaw, accessTokenRaw, allDevices: false }, res);
         throw new UnauthorizedException(
-          'Phiên đăng nhập đã hết hạn nên chỉ đăng xuất được thiết bị này. Vui lòng đăng nhập lại rồi chọn "Đăng xuất mọi thiết bị".',
+          'Phiên đăng nhập đã hết hạn, chỉ đăng xuất được thiết bị này.',
         );
       }
       return this.logoutAllDevices(verifiedUserId, accessTokenRaw, res);

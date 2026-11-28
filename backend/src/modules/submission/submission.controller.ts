@@ -57,7 +57,7 @@ export class SubmissionController {
   ) {
     const data = await this.submissionService.getMySubmission(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
       BigInt(req.user!.id),
     );
     return { message: 'Lấy bài nộp thành công', data };
@@ -82,7 +82,7 @@ export class SubmissionController {
   ) {
     const data = await this.submissionService.upsert(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
       BigInt(req.user!.id),
       dto,
       file,
@@ -99,7 +99,7 @@ export class SubmissionController {
   ) {
     return this.submissionService.remove(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
       BigInt(req.user!.id),
     );
   }
@@ -113,7 +113,7 @@ export class SubmissionController {
   ) {
     const data = await this.submissionService.listForTeacher(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
     );
     return { message: 'Lấy danh sách bài nộp thành công', data };
   }
@@ -128,7 +128,7 @@ export class SubmissionController {
   ) {
     const { archive, fileName, total } = await this.submissionService.buildSubmissionsArchive(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
     );
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
@@ -152,8 +152,8 @@ export class SubmissionController {
   ) {
     const data = await this.submissionService.grade(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
-      parseId(submissionIdParam, 'Mã bài nộp (submissionId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
+      parseId(submissionIdParam, 'Mã bài nộp'),
       BigInt(req.user!.id),
       dto,
     );
@@ -170,8 +170,8 @@ export class SubmissionController {
   ) {
     const data = await this.submissionService.ungrade(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
-      parseId(submissionIdParam, 'Mã bài nộp (submissionId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
+      parseId(submissionIdParam, 'Mã bài nộp'),
       BigInt(req.user!.id),
     );
     return { message: 'Đã bỏ chấm bài nộp', data };
@@ -187,8 +187,8 @@ export class SubmissionController {
   ) {
     const data = await this.submissionService.getOneForTeacher(
       req.course!.id,
-      parseId(assignmentIdParam, 'Mã bài tập (assignmentId)'),
-      parseId(submissionIdParam, 'Mã bài nộp (submissionId)'),
+      parseId(assignmentIdParam, 'Mã bài tập'),
+      parseId(submissionIdParam, 'Mã bài nộp'),
     );
     return { message: 'Lấy chi tiết bài nộp thành công', data };
   }

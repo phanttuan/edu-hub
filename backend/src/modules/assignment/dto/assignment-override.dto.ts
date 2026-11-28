@@ -6,10 +6,10 @@ import { IsDateString, IsOptional } from 'class-validator';
  */
 export class UpsertAssignmentOverrideDto {
   @IsOptional()
-  @IsDateString({}, { message: 'Hạn nộp riêng (dueAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  @IsDateString({}, { message: 'Hạn nộp riêng không hợp lệ' })
   dueAt?: string | null;
 
   @IsOptional()
-  @IsDateString({}, { message: 'Hạn chót nộp trễ riêng (cutoffAt) phải là chuỗi ngày hợp lệ (ISO 8601)' })
+  @IsDateString({}, { message: 'Hạn chót nộp trễ riêng không hợp lệ' })
   cutoffAt?: string | null;
 }

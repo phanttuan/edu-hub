@@ -56,7 +56,7 @@ export class ResourceUploadController {
     @Param('lessonId') lessonIdParam: string,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học (lessonId)');
+    const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học');
     const data = await this.uploadService.uploadLessonFiles(
       toUser(req),
       lessonId,
@@ -72,7 +72,7 @@ export class ResourceUploadController {
   ) {
     const resourceId = parseBigIntParam(
       resourceIdParam,
-      'Mã tài liệu (resourceId)',
+      'Mã tài liệu',
     );
     return this.uploadService.deleteResource(toUser(req), resourceId);
   }
@@ -90,7 +90,7 @@ export class ResourceUploadController {
     @Param('courseId') courseIdParam: string,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học (courseId)');
+    const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học');
     const data = await this.uploadService.uploadContentImage(
       toUser(req),
       courseId,
@@ -111,7 +111,7 @@ export class ResourceUploadController {
     @Param('courseId') courseIdParam: string,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học (courseId)');
+    const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học');
     const data = await this.uploadService.uploadContentAttachment(
       toUser(req),
       courseId,
@@ -131,9 +131,9 @@ export class ResourceUploadController {
     @Query('fileName') fileNameParam?: string,
     @Query('action') actionParam?: string,
   ) {
-    const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học (courseId)');
+    const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học');
     if (!keyParam) {
-      throw new BadRequestException('Thiếu tham số key của tệp đính kèm');
+      throw new BadRequestException('Thiếu mã tệp đính kèm');
     }
     const user = toUser(req);
     const isDownload = actionParam !== 'preview';
