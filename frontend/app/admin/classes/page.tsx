@@ -1,4 +1,5 @@
 "use client";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -11,9 +12,9 @@ import {
 } from "lucide-react";
 import AdminDrawer from "../components/AdminDrawer";
 import AdminSelect from "../components/AdminSelect";
-import { AdminPageHeader } from "../components/admin-shared";
 import AdminShell, { Toast } from "../components/AdminShell";
 import {
+  AdminPageHeader,
   ClassStatusBadge,
   courseStatusLabels,
   adminInputClass,
@@ -25,11 +26,16 @@ import {
   changeAdminCourseStatus,
 } from "@/lib/api/admin-api";
 import type { AdminPage } from "@/lib/types/admin";
-import type { CourseDto } from "@/lib/types/course";
+import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 
 type Filters = { search: string; status: string; limit: number };
+
 export default function Page() {
+  const { t } = useI18n();
+  usePageTitle(t("admin.classes.pageTitle"));
   const [filters, setFilters] = useState<Filters>({
     search: "",
     status: "",
@@ -38,7 +44,7 @@ export default function Page() {
   return (
     <AdminShell
       activeId="classes"
-      searchPlaceholder="Tìm tên hoặc mã khóa học…"
+      searchPlaceholder={t("admin.classes.searchPlaceholder")}
       searchValue={filters.search}
       onSearchChange={(search) => setFilters({ ...filters, search })}
     >
@@ -50,6 +56,7 @@ export default function Page() {
     </AdminShell>
   );
 }
+
 function Content({
   filters,
   onFilterChange,
@@ -57,6 +64,7 @@ function Content({
   filters: Filters;
   onFilterChange: (patch: Partial<Filters>) => void;
 }) {
+  const { t, intlLocale } = useI18n();
   const { search, status, limit } = filters;
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
@@ -69,6 +77,7 @@ function Content({
   const [toast, setToast] = useState("");
   const [mutationError, setMutationError] = useState("");
   const [saving, setSaving] = useState(false);
+
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
@@ -86,9 +95,7 @@ function Content({
         })
         .catch((e) => {
           if (active) {
-            setError(
-              e instanceof Error ? e.message : "Không thể tải danh sách",
-            );
+            setError(e instanceof Error ? e.message : t("admin.common.loadListFailed"));
             setDetail(null);
           }
         })
@@ -100,7 +107,8 @@ function Content({
       active = false;
       clearTimeout(timer);
     };
-  }, [search, status, page, limit, version]);
+  }, [search, status, page, limit, version, t]);
+
   useEffect(() => {
     let active = true;
     if (selectedId)
@@ -110,48 +118,49 @@ function Content({
         })
         .catch((e) => {
           if (active)
-            setDetailError(
-              e instanceof Error ? e.message : "Không thể tải chi tiết",
-            );
+            setDetailError(e instanceof Error ? e.message : t("admin.common.loadDetailFailed"));
         });
     return () => {
       active = false;
     };
-  }, [selectedId, version]);
+  }, [selectedId, version, t]);
+
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 3000);
     return () => clearTimeout(timer);
   }, [toast]);
+
   function reload() {
     setDetail(null);
     setDetailError("");
     setLoading(true);
     setVersion((v) => v + 1);
   }
+
   return (
     <>
       <AdminPageHeader kind="classes" total={result?.meta.total} />
       <div className="mb-5 flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200/70 bg-white/90 p-4 shadow-sm shadow-slate-200/30">
         <AdminSelect
-          label="Trạng thái"
+          label={t("admin.common.statusLabel")}
           value={status}
           onChange={(value) => onFilterChange({ status: value })}
           options={[
-            { value: "", label: "Tất cả trạng thái" },
-            ...Object.entries(courseStatusLabels).map(([value, label]) => ({
+            { value: "", label: t("admin.common.allStatuses") },
+            ...(["ACTIVE", "CLOSED", "ARCHIVED"] as const).map((value) => ({
               value,
-              label,
+              label: courseStatusLabels[value],
             })),
           ]}
         />
         <AdminSelect
-          label="Số dòng"
+          label={t("admin.common.rowsLabel")}
           value={String(limit)}
           onChange={(value) => onFilterChange({ limit: Number(value) })}
           options={[10, 20, 50].map((n) => ({
             value: String(n),
-            label: `${n} dòng / trang`,
+            label: t("admin.common.rowsPerPage", { count: n }),
           }))}
         />
       </div>
@@ -161,17 +170,17 @@ function Content({
       <div>
         <section
           className="admin-table-card min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-200/30"
-          aria-label="Danh sách"
+          aria-label={t("admin.classes.listTitle")}
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
             <div className="flex items-center gap-2.5">
               <span className="h-2 w-2 rounded-full bg-indigo-500" />
               <h2 className="text-sm font-bold text-slate-800">
-                Danh sách khóa học
+                {t("admin.classes.listTitle")}
               </h2>
             </div>
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
-              {result ? `${result.items.length} hiển thị` : "Đang cập nhật"}
+              {result ? t("admin.common.shownCount", { count: result.items.length }) : t("admin.common.updating")}
             </span>
           </div>
           {loading ? (
@@ -180,13 +189,13 @@ function Content({
               className="flex min-h-60 flex-col items-center justify-center gap-3 text-sm text-slate-500"
             >
               <LoaderCircle className="h-7 w-7 animate-spin text-indigo-500" />
-              Đang tải dữ liệu…
+              {t("admin.common.loadingData")}
             </div>
           ) : error ? (
-            <div role="alert">
-              {error}
+            <div role="alert" className="space-y-3 p-6 text-sm text-red-700">
+              <p>{error}</p>
               <button className={adminButtonClass} onClick={reload}>
-                Thử lại
+                {t("common.retry")}
               </button>
             </div>
           ) : (
@@ -196,10 +205,10 @@ function Content({
                   <div className="flex min-h-60 flex-col items-center justify-center gap-3 px-5 text-center">
                     <SearchX className="h-9 w-9 text-slate-300" />
                     <p className="font-semibold text-slate-700">
-                      Không tìm thấy kết quả
+                      {t("admin.common.noResultsTitle")}
                     </p>
                     <p className="text-sm text-slate-500">
-                      Thử đổi từ khóa hoặc bộ lọc để tìm kiếm lại.
+                      {t("admin.common.noResultsHint")}
                     </p>
                   </div>
                 ) : (
@@ -207,10 +216,10 @@ function Content({
                     <table className="admin-table w-full text-left text-sm">
                       <thead>
                         <tr className="border-b text-slate-500">
-                          <th className="p-3">Khóa học</th>
-                          <th className="p-3">Giáo viên / Học viên</th>
-                          <th className="p-3">Trạng thái</th>
-                          <th className="p-3 text-right">Thao tác</th>
+                          <th className="p-3">{t("admin.classes.courseCol")}</th>
+                          <th className="p-3">{t("admin.classes.teacherStudentsCol")}</th>
+                          <th className="p-3">{t("admin.common.statusLabel")}</th>
+                          <th className="p-3 text-right">{t("admin.common.actionsCol")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -221,14 +230,12 @@ function Content({
                           >
                             <td className="p-3">
                               <span className="font-semibold">{item.name}</span>
-                              <p className="text-slate-500">
-                                {item.courseCode}
-                              </p>
+                              <p className="text-slate-500">{item.courseCode}</p>
                             </td>
                             <td className="p-3">
                               {item.owner?.fullName}
                               <p className="text-slate-500">
-                                {item._count?.enrollments ?? 0} học viên
+                                {t("admin.classes.studentCount", { count: item._count?.enrollments ?? 0 })}
                               </p>
                             </td>
                             <td className="p-3">
@@ -237,7 +244,7 @@ function Content({
                             <td className="p-3">
                               <button
                                 className="ml-auto flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500"
-                                aria-label={`Xem chi tiết ${item.name}`}
+                                aria-label={t("admin.common.viewDetailAria", { name: item.name })}
                                 onClick={() => {
                                   setMutationError("");
                                   if (selectedId === item.id) reload();
@@ -248,7 +255,7 @@ function Content({
                                   }
                                 }}
                               >
-                                Chi tiết{" "}
+                                {t("admin.common.detailBtn")}{" "}
                                 <ArrowUpRight className="h-3.5 w-3.5" />
                               </button>
                             </td>
@@ -260,8 +267,11 @@ function Content({
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 px-5 py-4 text-xs text-slate-500">
                   <span>
-                    {result.meta.total} kết quả · Trang {page}/
-                    {Math.max(1, result.meta.totalPages)}
+                    {t("admin.common.paginationSummary", {
+                      total: result.meta.total,
+                      page,
+                      totalPages: Math.max(1, result.meta.totalPages),
+                    })}
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -272,7 +282,7 @@ function Content({
                         setPage(page - 1);
                       }}
                     >
-                      Trước
+                      {t("admin.common.prev")}
                     </button>
                     <button
                       className={adminButtonClass}
@@ -282,7 +292,7 @@ function Content({
                         setPage(page + 1);
                       }}
                     >
-                      Sau
+                      {t("admin.common.next")}
                     </button>
                   </div>
                 </div>
@@ -290,25 +300,23 @@ function Content({
             )
           )}
         </section>
+
         {selectedId && (
           <AdminDrawer
-            title="Chi tiết khóa học"
+            title={t("admin.classes.detailDrawerTitle")}
             busy={saving}
             onClose={() => setSelectedId(null)}
           >
             {mutationError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-red-50 p-3 text-sm text-red-700"
-              >
+              <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
                 {mutationError}
               </div>
             )}
             {detailError ? (
-              <div role="alert">
-                {detailError}
+              <div role="alert" className="space-y-2">
+                <p>{detailError}</p>
                 <button className={adminButtonClass} onClick={reload}>
-                  Thử lại
+                  {t("common.retry")}
                 </button>
               </div>
             ) : detail?.id === selectedId ? (
@@ -325,12 +333,12 @@ function Content({
                   </h3>
                 </div>
                 <p className="whitespace-pre-wrap break-words">
-                  {detail.description || "Chưa có mô tả"}
+                  {detail.description || t("admin.classes.noDescription")}
                 </p>
                 <div className="grid gap-3 rounded-xl border border-slate-200 p-4 text-sm">
                   <div>
                     <p className="mb-1 text-xs text-slate-500">
-                      Giáo viên phụ trách
+                      {t("admin.classes.ownerLabel")}
                     </p>
                     <p className="font-semibold">{detail.owner?.fullName}</p>
                     <p className="break-words text-xs text-slate-500">
@@ -339,23 +347,22 @@ function Content({
                   </div>
                   <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
                     <Users className="h-4 w-4 text-indigo-500" />
-                    <strong>{detail._count?.enrollments ?? 0}</strong> học viên
-                    đang tham gia
+                    <strong>{detail._count?.enrollments ?? 0}</strong> {t("admin.classes.enrolledCount")}
                   </div>
                 </div>
                 <ClassStatusBadge status={detail.status} />
                 <p className="text-sm text-slate-500">
-                  Tạo: {new Date(detail.createdAt).toLocaleString("vi-VN")}
+                  {t("admin.common.createdAt", { date: new Date(detail.createdAt).toLocaleString(intlLocale) })}
                 </p>
                 <p className="text-sm text-slate-500">
-                  Cập nhật: {new Date(detail.updatedAt).toLocaleString("vi-VN")}
+                  {t("admin.common.updatedAt", { date: new Date(detail.updatedAt).toLocaleString(intlLocale) })}
                 </p>
                 <Link
                   href={`/teacher/content/courses/${detail.id}`}
                   className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
                 >
                   <Eye className="h-4 w-4" aria-hidden />
-                  Xem nội dung khóa học (chỉ đọc)
+                  {t("admin.classes.viewCourseReadOnly")}
                   <ArrowUpRight className="h-4 w-4" aria-hidden />
                 </Link>
                 <StatusForm
@@ -371,7 +378,7 @@ function Content({
                 />
               </>
             ) : (
-              <p role="status">Đang tải chi tiết…</p>
+              <p role="status">{t("admin.common.loadingDetail")}</p>
             )}
           </AdminDrawer>
         )}
@@ -380,6 +387,7 @@ function Content({
     </>
   );
 }
+
 function StatusForm({
   detail,
   onReload,
@@ -393,6 +401,7 @@ function StatusForm({
   onError: (message: string) => void;
   onPendingChange: (pending: boolean) => void;
 }) {
+  const { t } = useI18n();
   const confirm = useConfirm();
   const [status, setStatus] = useState<CourseDto["status"]>(
     detail.status === "ACTIVE" ? "CLOSED" : "ACTIVE",
@@ -400,13 +409,18 @@ function StatusForm({
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+
+  const allowedStatuses = (["ACTIVE", "CLOSED", "ARCHIVED"] as BackendCourseStatus[]).filter(
+    (value) => value !== detail.status && (detail.status !== "ARCHIVED" || value === "ACTIVE"),
+  );
+
   return (
     <form
       className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-5"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!reason.trim()) {
-          setError("Vui lòng nhập lý do.");
+          setError(t("admin.common.reasonMissingErr"));
           return;
         }
         setPending(true);
@@ -415,24 +429,24 @@ function StatusForm({
         try {
           if (
             !(await confirm({
-              title: "Xác nhận thay đổi trạng thái",
+              title: t("admin.common.confirmStatusTitle"),
               message: (
                 <>
                   <strong>{detail.name}</strong> → {courseStatusLabels[status]}.
                   <br />
-                  Lý do: {reason.trim()}
+                  {t("admin.common.reasonPrefix", { reason: reason.trim() })}
                 </>
               ),
-              confirmText: "Xác nhận",
+              confirmText: t("common.confirm"),
               tone: "warning",
             }))
           )
             return;
           await changeAdminCourseStatus(detail.id, status, reason.trim());
-          onSuccess("Đã cập nhật trạng thái.");
+          onSuccess(t("admin.common.statusUpdated"));
           onReload();
         } catch (e) {
-          onError(e instanceof Error ? e.message : "Không thể cập nhật");
+          onError(e instanceof Error ? e.message : t("admin.common.updateFailed"));
           onReload();
         } finally {
           setPending(false);
@@ -442,32 +456,26 @@ function StatusForm({
     >
       <div>
         <p className="mb-1 text-sm font-bold text-slate-900">
-          Quản lý trạng thái
+          {t("admin.common.manageStatusTitle")}
         </p>
         <p className="mb-4 text-xs leading-relaxed text-slate-500">
-          Nhập lý do và xác nhận trước khi áp dụng thay đổi.
+          {t("admin.common.manageStatusHint")}
         </p>
         <AdminSelect
-          label="Trạng thái mới"
+          label={t("admin.common.newStatusLabel")}
           value={status}
           disabled={pending}
           onChange={(value) => setStatus(value as CourseDto["status"])}
-          options={Object.entries(courseStatusLabels)
-            .filter(
-              ([value]) =>
-                value !== detail.status &&
-                (detail.status !== "ARCHIVED" || value === "ACTIVE"),
-            )
-            .map(([value, label]) => ({ value, label }))}
+          options={allowedStatuses.map((value) => ({ value, label: courseStatusLabels[value] }))}
         />
       </div>
       <label className="block text-sm" htmlFor="admin-reason">
-        Lý do (bắt buộc)
+        {t("admin.common.reasonRequiredLabel")}
       </label>
       <textarea
         id="admin-reason"
         className={`${adminInputClass} min-h-28 w-full resize-y`}
-        placeholder="Nhập lý do thay đổi trạng thái…"
+        placeholder={t("admin.common.reasonPlaceholder")}
         value={reason}
         maxLength={1000}
         required
@@ -488,10 +496,10 @@ function StatusForm({
         {pending ? (
           <>
             <LoaderCircle className="h-4 w-4 animate-spin" />
-            Đang xử lý…
+            {t("common.processing")}
           </>
         ) : (
-          "Xác nhận thay đổi"
+          t("admin.common.confirmChangeBtn")
         )}
       </button>
     </form>

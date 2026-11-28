@@ -15,14 +15,20 @@ import {
 import { fetchStudentTodo, type StudentMissingItem, type StudentTodoItem } from "@/lib/api/dashboard-api";
 import { isForbiddenError } from "@/lib/api/http-client";
 import { dateLabel, dateTimeLabel, dueBadge, usePageData } from "@/lib/dashboard/use-dashboard";
+import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 
 function TodoBadge({ item, now }: { item: StudentTodoItem; now: Date }) {
-  if (item.inProgress) return <Badge tone="amber">Đang làm dở</Badge>;
-  if (item.opensAt) return <Badge>Chưa mở</Badge>;
+  const { t } = useI18n();
+  if (item.inProgress) return <Badge tone="amber">{t("dashboard.todoBadgeInProgress")}</Badge>;
+  if (item.opensAt) return <Badge>{t("dashboard.todoBadgeNotOpen")}</Badge>;
   if (item.overdue)
     return (
-      <Badge tone="rose">{item.lateUntil ? `Quá hạn · nộp trễ tới ${dateLabel(item.lateUntil)}` : "Quá hạn · còn nộp trễ"}</Badge>
+      <Badge tone="rose">
+        {item.lateUntil
+          ? t("dashboard.todoBadgeOverdueUntil", { date: dateLabel(item.lateUntil) })
+          : t("dashboard.todoBadgeOverdueLate")}
+      </Badge>
     );
   const due = dueBadge(item.dueAt, now);
   return <Badge tone={due.urgent ? "rose" : "slate"}>{due.label}</Badge>;
@@ -31,12 +37,9 @@ function TodoBadge({ item, now }: { item: StudentTodoItem; now: Date }) {
 const matches = (item: { title: string; course: { name: string } }, q: string) =>
   !q || `${item.title} ${item.course.name}`.toLowerCase().includes(q);
 
-/**
- * CS-55: "Việc cần làm" tổng hợp mọi khóa học đang học — bài tập chưa nộp, đề kiểm tra chưa làm (theo hạn riêng
- * của học viên, kể cả gia hạn) và mục "Thiếu bài" cho bài đã quá hạn / đã đóng mà chưa nộp (CS-35).
- */
 export default function StudentTodoPage() {
-  usePageTitle(["Việc cần làm"]);
+  const { t, locale } = useI18n();
+  usePageTitle([t("studentTodo.pageTitle")]);
   const [search, setSearch] = useState("");
   const [courseFilter, setCourseFilter] = useState("ALL");
   const { data, loading, error, reload } = usePageData(fetchStudentTodo);
@@ -47,39 +50,39 @@ export default function StudentTodoPage() {
     for (const item of [...(data?.todo ?? []), ...(data?.missing ?? [])]) {
       map.set(item.course.id, item.course.name);
     }
-    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "vi"));
-  }, [data]);
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], locale));
+  }, [data, locale]);
 
   const q = search.trim().toLowerCase();
   const inCourse = (c: { id: string }) => courseFilter === "ALL" || c.id === courseFilter;
   const todo = (data?.todo ?? []).filter((i) => inCourse(i.course) && matches(i, q));
   const missing = (data?.missing ?? []).filter((i) => inCourse(i.course) && matches(i, q));
 
-  const errorMessage = error ? (error as Error).message || "Không tải được việc cần làm." : "";
+  const errorMessage = error ? (error as Error).message || t("studentTodo.loadFailed") : "";
 
   return (
     <StudentShell
       activeId="todo"
-      searchPlaceholder="Lọc theo tên bài, khóa học…"
+      searchPlaceholder={t("studentTodo.searchPlaceholder")}
       searchValue={search}
       onSearchChange={setSearch}
     >
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">Việc cần làm</h1>
+          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">{t("studentTodo.pageTitle")}</h1>
           <p className="mt-1 text-[13.5px] text-slate-500">
-            Bài tập chưa nộp và đề kiểm tra chưa làm của mọi khóa học bạn đang tham gia, theo hạn gần nhất.
+            {t("studentTodo.subtitle")}
           </p>
         </div>
         {courses.length > 1 && (
           <label className="flex items-center gap-2 text-[13px] text-slate-600">
-            Khóa học
+            {t("dashboard.courseFilterLabel")}
             <select
               value={courseFilter}
               onChange={(e) => setCourseFilter(e.target.value)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px]"
             >
-              <option value="ALL">Tất cả khóa học</option>
+              <option value="ALL">{t("dashboard.allCoursesOption")}</option>
               {courses.map(([id, label]) => (
                 <option key={id} value={id}>
                   {label}
@@ -91,16 +94,16 @@ export default function StudentTodoPage() {
       </div>
 
       {isForbiddenError(error) ? (
-        <AccessDenied variant="inline" message={errorMessage} backHref="/student" backLabel="Về trang tổng quan" />
+        <AccessDenied variant="inline" message={errorMessage} backHref="/student" backLabel={t("common.backToOverview")} />
       ) : (
         <div className="space-y-5">
-          <DashboardCard title="Cần làm" count={todo.length}>
+          <DashboardCard title={t("studentTodo.todoCardTitle")} count={todo.length}>
             <PanelState
               loading={loading}
               error={errorMessage}
               empty={todo.length === 0}
-              emptyTitle={q || courseFilter !== "ALL" ? "Không có việc nào khớp bộ lọc" : "Bạn đã hoàn thành mọi việc"}
-              emptyHint="Bài tập và đề kiểm tra mới sẽ xuất hiện ở đây khi giáo viên công bố."
+              emptyTitle={q || courseFilter !== "ALL" ? t("studentTodo.emptyFiltered") : t("studentTodo.emptyAll")}
+              emptyHint={t("studentTodo.emptyTodoHint")}
               onRetry={reload}
             />
             {!loading && !error && todo.length > 0 && (
@@ -114,7 +117,9 @@ export default function StudentTodoPage() {
                     subtitle={
                       <>
                         {activityKindLabel(item.kind)} · {item.course.name} ·{" "}
-                        {item.opensAt ? `Mở lúc ${dateTimeLabel(item.opensAt)}` : `Hạn ${dateTimeLabel(item.dueAt)}`}
+                        {item.opensAt
+                          ? t("dashboard.opensAtPrefix", { time: dateTimeLabel(item.opensAt) })
+                          : t("dashboard.dueAtPrefix", { time: dateTimeLabel(item.dueAt) })}
                       </>
                     }
                     trailing={<TodoBadge item={item} now={now} />}
@@ -125,19 +130,19 @@ export default function StudentTodoPage() {
           </DashboardCard>
 
           <section id="thieu-bai" className="scroll-mt-24">
-            <DashboardCard title="Thiếu bài" count={missing.length}>
+            <DashboardCard title={t("studentTodo.missingCardTitle")} count={missing.length}>
               <PanelState
                 loading={loading}
                 error={errorMessage}
                 empty={missing.length === 0}
-                emptyTitle="Không thiếu bài nào"
-                emptyHint="Bài đã quá hạn hoặc đã đóng mà bạn chưa nộp sẽ hiện ở đây."
+                emptyTitle={t("studentTodo.emptyMissingTitle")}
+                emptyHint={t("studentTodo.emptyMissingHint")}
                 onRetry={reload}
               />
               {!loading && !error && missing.length > 0 && (
                 <>
                   <p className="mb-2 text-[12.5px] text-slate-500">
-                    Các bài này không còn nhận bài nộp. Hãy liên hệ giáo viên nếu bạn cần được gia hạn.
+                    {t("studentTodo.missingNotice")}
                   </p>
                   <ul>
                     {missing.map((item: StudentMissingItem) => (
@@ -148,10 +153,10 @@ export default function StudentTodoPage() {
                         title={item.title}
                         subtitle={
                           <>
-                            {activityKindLabel(item.kind)} · {item.course.name} · Hạn {dateTimeLabel(item.dueAt)}
+                            {activityKindLabel(item.kind)} · {item.course.name} · {t("dashboard.dueAtPrefix", { time: dateTimeLabel(item.dueAt) })}
                           </>
                         }
-                        trailing={<Badge tone="rose">{item.reason === "CLOSED" ? "Đã đóng" : "Quá hạn"}</Badge>}
+                        trailing={<Badge tone="rose">{item.reason === "CLOSED" ? t("dashboard.closedBadge") : t("dashboard.overdue")}</Badge>}
                       />
                     ))}
                   </ul>

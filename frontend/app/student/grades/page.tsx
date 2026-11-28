@@ -9,13 +9,19 @@ import { ActivityIcon, activityKindLabel, Badge, PanelState, StatGrid, StatTile 
 import { fetchStudentGrades, type StudentCourseGrades } from "@/lib/api/dashboard-api";
 import { isForbiddenError } from "@/lib/api/http-client";
 import { dateLabel, scoreLabel, usePageData } from "@/lib/dashboard/use-dashboard";
+import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 
-const STATUS_LABEL = { ACTIVE: null, CLOSED: "Đã kết thúc", ARCHIVED: "Đã lưu trữ" } as const;
-
 function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const status = STATUS_LABEL[c.course.status];
+  const status =
+    c.course.status === "ACTIVE"
+      ? null
+      : c.course.status === "CLOSED"
+        ? t("courseStatus.CLOSED")
+        : t("courseStatus.ARCHIVED");
+
   return (
     <section className="rounded-2xl border border-slate-200/70 bg-white">
       <button
@@ -31,8 +37,12 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
             {status && <Badge>{status}</Badge>}
           </span>
           <span className="mt-0.5 block text-[12.5px] text-slate-500">
-            Đã có điểm {c.gradedCount}/{c.itemCount} đầu điểm · Bài tập {scoreLabel(c.assignmentWeight)}% · Đề
-            kiểm tra {scoreLabel(c.quizWeight)}%
+            {t("studentGrades.gradedRatio", {
+              graded: c.gradedCount,
+              total: c.itemCount,
+              assignWeight: scoreLabel(c.assignmentWeight),
+              quizWeight: scoreLabel(c.quizWeight),
+            })}
           </span>
         </span>
         <span className="shrink-0 text-right">
@@ -40,20 +50,26 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
             {c.finalScore !== null ? scoreLabel(c.finalScore) : "—"}
             <span className="text-[12.5px] font-medium text-slate-600"> /10</span>
           </span>
-          <span className="block text-[11.5px] text-slate-600">{c.weightNormalized ? "Tổng kết (quy đổi trọng số)" : "Tổng kết"}</span>
+          <span className="block text-[11.5px] text-slate-600">
+            {c.weightNormalized ? t("studentGrades.finalNormalized") : t("studentGrades.finalLabel")}
+          </span>
         </span>
       </button>
       {open && (
         <div className="border-t border-slate-100 px-4 pb-4 sm:px-5">
           <div className="flex flex-wrap gap-x-6 gap-y-1 py-3 text-[12.5px] text-slate-600">
-            <span>TB bài tập: <b>{c.assignmentAvg !== null ? `${scoreLabel(c.assignmentAvg)}/10` : "—"}</b></span>
-            <span>TB đề kiểm tra: <b>{c.quizAvg !== null ? `${scoreLabel(c.quizAvg)}/10` : "—"}</b></span>
+            <span>
+              {t("studentGrades.assignmentAvg")} <b>{c.assignmentAvg !== null ? `${scoreLabel(c.assignmentAvg)}/10` : "—"}</b>
+            </span>
+            <span>
+              {t("studentGrades.quizAvg")} <b>{c.quizAvg !== null ? `${scoreLabel(c.quizAvg)}/10` : "—"}</b>
+            </span>
             <Link href={`/student/content/courses/${c.course.id}?tab=grades`} className="font-semibold text-blue-600 hover:underline">
-              Xem chi tiết trong khóa học →
+              {t("studentGrades.viewInCourse")}
             </Link>
           </div>
           {c.items.length === 0 ? (
-            <p className="py-4 text-center text-[13px] text-slate-500">Khóa học chưa có đầu điểm nào.</p>
+            <p className="py-4 text-center text-[13px] text-slate-500">{t("studentGrades.noGradeItems")}</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {c.items.map((item) => (
@@ -64,14 +80,17 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
                       {item.title}
                     </span>
                     <span className="block text-[12px] text-slate-500">
-                      {activityKindLabel(item.kind)} · Hạn {dateLabel(item.dueAt)}
-                      {item.gradedAt && ` · Chấm ngày ${dateLabel(item.gradedAt)}`}
+                      {activityKindLabel(item.kind)} · {t("studentGrades.duePrefix", { date: dateLabel(item.dueAt) })}
+                      {item.gradedAt && ` · ${t("studentGrades.gradedDatePrefix", { date: dateLabel(item.gradedAt) })}`}
                     </span>
                   </span>
                   <span className="shrink-0 text-right">
                     {item.pendingRelease ? (
-                      <span className="inline-flex items-center gap-1 text-[12.5px] text-slate-500" title="Giáo viên chưa công bố điểm">
-                        <EyeOff className="h-3.5 w-3.5" aria-hidden /> Chưa công bố
+                      <span
+                        className="inline-flex items-center gap-1 text-[12.5px] text-slate-500"
+                        title={t("studentGrades.unreleasedTooltip")}
+                      >
+                        <EyeOff className="h-3.5 w-3.5" aria-hidden /> {t("studentGrades.unreleasedLabel")}
                       </span>
                     ) : item.score !== null ? (
                       <>
@@ -82,7 +101,7 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
                         <span className="block text-[11.5px] text-slate-600">{scoreLabel(item.scoreOn10 ?? "0")}/10</span>
                       </>
                     ) : (
-                      <span className="text-[12.5px] text-slate-600">Chưa có điểm</span>
+                      <span className="text-[12.5px] text-slate-600">{t("studentGrades.noScoreYet")}</span>
                     )}
                   </span>
                 </li>
@@ -95,32 +114,34 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
   );
 }
 
-/**
- * CS-55: "Điểm số" tổng hợp mọi khóa học — điểm tổng kết từng khóa tính bằng đúng hàm của sổ điểm (CS-35);
- * điểm bài tập giáo viên chưa công bố không hiện (CS-05).
- */
 export default function StudentGradesPage() {
-  usePageTitle(["Điểm số"]);
+  const { t } = useI18n();
+  usePageTitle([t("studentGrades.pageTitle")]);
   const [search, setSearch] = useState("");
   const { data, loading, error, reload } = usePageData(fetchStudentGrades);
   const q = search.trim().toLowerCase();
   const courses = (data?.courses ?? []).filter(
     (c) => !q || c.course.name.toLowerCase().includes(q),
   );
-  const errorMessage = error ? (error as Error).message || "Không tải được điểm số." : "";
+  const errorMessage = error ? (error as Error).message || t("studentGrades.loadFailed") : "";
   const gradedTotal = (data?.courses ?? []).reduce((s, c) => s + c.gradedCount, 0);
 
   return (
-    <StudentShell activeId="grades" searchPlaceholder="Lọc theo tên khóa học…" searchValue={search} onSearchChange={setSearch}>
+    <StudentShell
+      activeId="grades"
+      searchPlaceholder={t("studentGrades.searchPlaceholder")}
+      searchValue={search}
+      onSearchChange={setSearch}
+    >
       <div className="mb-5">
-        <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">Điểm số</h1>
+        <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">{t("studentGrades.pageTitle")}</h1>
         <p className="mt-1 text-[13.5px] text-slate-500">
-          Điểm tổng kết của từng khóa học, tính theo trọng số giáo viên đã thiết lập trong sổ điểm.
+          {t("studentGrades.subtitle")}
         </p>
       </div>
 
       {isForbiddenError(error) ? (
-        <AccessDenied variant="inline" message={errorMessage} backHref="/student" backLabel="Về trang tổng quan" />
+        <AccessDenied variant="inline" message={errorMessage} backHref="/student" backLabel={t("common.backToOverview")} />
       ) : (
         <>
           <StatGrid>
@@ -128,18 +149,18 @@ export default function StudentGradesPage() {
               icon={Award}
               tone="emerald"
               value={data?.averageScore != null ? scoreLabel(data.averageScore) : "—"}
-              label="Điểm tổng kết trung bình"
+              label={t("studentGrades.statAvgFinal")}
               hint={
                 data
                   ? data.averageCourseCount > 0
-                    ? `Trên ${data.averageCourseCount} khóa học có điểm (không tính khóa đã lưu trữ)`
-                    : "Chưa có khóa học nào có điểm"
+                    ? t("studentGrades.avgCourseCountHint", { count: data.averageCourseCount })
+                    : t("studentGrades.noScoredCoursesHint")
                   : undefined
               }
               loading={loading}
             />
-            <StatTile icon={BookOpen} tone="blue" value={data?.courses.length ?? 0} label="Khóa học" loading={loading} />
-            <StatTile icon={CheckCircle2} tone="violet" value={gradedTotal} label="Đầu điểm đã có điểm" loading={loading} />
+            <StatTile icon={BookOpen} tone="blue" value={data?.courses.length ?? 0} label={t("studentGrades.statCourses")} loading={loading} />
+            <StatTile icon={CheckCircle2} tone="violet" value={gradedTotal} label={t("studentGrades.statGradedItems")} loading={loading} />
           </StatGrid>
           <div className="mt-5 space-y-3">
             {(loading || error || courses.length === 0) && (
@@ -148,7 +169,7 @@ export default function StudentGradesPage() {
                   loading={loading}
                   error={errorMessage}
                   empty={courses.length === 0}
-                  emptyTitle={q ? "Không có khóa học nào khớp bộ lọc" : "Bạn chưa tham gia khóa học nào"}
+                  emptyTitle={q ? t("studentGrades.emptyFiltered") : t("studentGrades.emptyAll")}
                   onRetry={reload}
                 />
               </div>

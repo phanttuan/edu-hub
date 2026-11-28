@@ -1,18 +1,20 @@
 import type { TeacherClass } from './teacher';
 import type { StudentClass, StudentClassStatus } from './student';
+import { getIntlLocale, translate } from '../i18n';
 
-/**
- * Trạng thái khóa học (CS-21): ACTIVE = đang diễn ra; CLOSED = đã kết thúc (không tạo hoạt động mới, không nhận
- * học viên; học viên cũ vẫn xem lại, giáo viên vẫn chấm và sửa); ARCHIVED = lưu trữ, chỉ đọc.
- * Việc nhận học viên mới bằng mã là cờ riêng `joinEnabled`.
- */
 export type BackendCourseStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
 
 /** Nhãn trạng thái khóa học dùng chung cho mọi màn hình */
 export const COURSE_STATUS_LABEL: Record<BackendCourseStatus, string> = {
-  ACTIVE: 'Đang diễn ra',
-  CLOSED: 'Đã kết thúc',
-  ARCHIVED: 'Đã lưu trữ',
+  get ACTIVE() {
+    return translate('courseStatus.ACTIVE');
+  },
+  get CLOSED() {
+    return translate('courseStatus.CLOSED');
+  },
+  get ARCHIVED() {
+    return translate('courseStatus.ARCHIVED');
+  },
 };
 
 export interface CourseDto {
@@ -108,7 +110,7 @@ export function mapCourseDtoToTeacherClass(dto: CourseDto): TeacherClass {
 
   const dateObj = new Date(dto.updatedAt);
   const formattedDate = !isNaN(dateObj.getTime())
-    ? dateObj.toLocaleDateString('vi-VN')
+    ? dateObj.toLocaleDateString(getIntlLocale())
     : dto.updatedAt;
 
   return {
@@ -142,14 +144,13 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
   const coverGradient = gradients[hash % gradients.length];
   const coverEmoji = emojis[hash % emojis.length];
 
-  // CS-21: CLOSED = đã kết thúc (như ARCHIVED, học viên chỉ xem lại); ACTIVE = đang học
   const status: StudentClassStatus = dto.status === 'ACTIVE' ? 'studying' : 'finished';
 
   return {
     id: dto.id,
     code: '',
     name: dto.name,
-    teacher: dto.owner?.fullName || 'Giáo viên',
+    teacher: dto.owner?.fullName || translate('roles.TEACHER'),
     status,
     memberCount: dto._count?.enrollments ?? 0,
     coverGradient,
@@ -159,8 +160,12 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
     lessonsDone: 0,
     lessonsTotal: dto._count?.modules ?? 0,
     currentScore: null,
-    assignmentNote: dto._count?.assignments ? `${dto._count.assignments} bài tập` : undefined,
-    quizNote: dto._count?.quizzes ? `${dto._count.quizzes} đề kiểm tra` : undefined,
+    assignmentNote: dto._count?.assignments
+      ? translate('courseStatus.assignmentCount', { count: dto._count.assignments })
+      : undefined,
+    quizNote: dto._count?.quizzes
+      ? translate('courseStatus.quizCount', { count: dto._count.quizzes })
+      : undefined,
   };
 }
 

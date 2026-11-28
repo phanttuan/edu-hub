@@ -25,33 +25,31 @@ import CourseCoverCard, { CourseAccessFooter } from "../components/course/Course
 import { fetchTeacherCourses } from "@/lib/api/course-api";
 import type { TeacherDashboard, TeacherDraftItem } from "@/lib/api/dashboard-api";
 import { dateLabel, useDashboard, useTodayLabel } from "@/lib/dashboard/use-dashboard";
+import { useI18n } from "@/lib/i18n";
 import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useDisplayName } from "@/lib/use-display-name";
+import { usePageTitle } from "@/lib/use-page-title";
 
-/** Số khóa học hiển thị trên trang tổng quan (quản lý đầy đủ ở trang "Khóa học") */
 const COURSE_PREVIEW = 3;
 
-const STATUS_LABEL: Record<BackendCourseStatus, string> = {
-  ACTIVE: "Đang mở",
-  CLOSED: "Đã kết thúc",
-  ARCHIVED: "Đã lưu trữ",
-};
-
-/** Nơi soạn tiếp một bản nháp: bài học mở thẳng trình soạn; bài tập / đề kiểm tra mở trang của nó (có nút sửa, xuất bản) */
 function draftHref(item: TeacherDraftItem): string {
   if (item.kind === "LESSON") return `/teacher/content/courses/${item.course.id}/lessons/${item.id}/edit`;
   return activityHref("teacher", { kind: item.kind, id: item.id, course: item.course });
 }
 
-/**
- * Trang tổng quan của giáo viên (FR-117–126): trọng tâm là việc của chính giáo viên — bài nộp đang chờ
- * chấm và nội dung đang soạn dở (bản nháp chưa xuất bản) — bên dưới là khóa học, lịch và thông báo. Tạo / sửa / lưu trữ khóa học nằm ở trang "Khóa học".
- */
 export default function TeacherDashboardPage() {
+  const { t } = useI18n();
+  usePageTitle(t("dashboard.teacher.pageTitle"));
   const [search, setSearch] = useState("");
   const name = useDisplayName();
   const today = useTodayLabel();
   const { data, loading, error, reload } = useDashboard<TeacherDashboard>();
+
+  const statusLabels: Record<BackendCourseStatus, string> = {
+    ACTIVE: t("courseStatus.openShort"),
+    CLOSED: t("courseStatus.CLOSED"),
+    ARCHIVED: t("courseStatus.ARCHIVED"),
+  };
 
   const [courses, setCourses] = useState<CourseDto[]>([]);
   const [coursesLoading, setCoursesLoading] = useState(true);
@@ -67,8 +65,7 @@ export default function TeacherDashboardPage() {
         setCoursesError("");
       })
       .catch((err) => {
-        // Lỗi tải ≠ "chưa có khóa học nào": báo lỗi và cho thử lại
-        if (active) setCoursesError((err as Error)?.message || "Không tải được danh sách khóa học.");
+        if (active) setCoursesError((err as Error)?.message || t("dashboard.coursesLoadFailed"));
       })
       .finally(() => {
         if (active) setCoursesLoading(false);
@@ -76,9 +73,8 @@ export default function TeacherDashboardPage() {
     return () => {
       active = false;
     };
-  }, [coursesAttempt]);
+  }, [coursesAttempt, t]);
 
-  // Menu 3 chấm + hộp thoại sửa khóa học dùng chung với trang "Khóa học"; đổi xong thì tải lại danh sách và số liệu
   const courseActions = useCourseActions({
     notify: (message) => toast.info(message),
     onChanged: () => {
@@ -98,18 +94,18 @@ export default function TeacherDashboardPage() {
   return (
     <TeacherShell
       activeId="home"
-      searchPlaceholder="Tìm kiếm khóa học của bạn..."
+      searchPlaceholder={t("dashboard.teacher.searchPlaceholder")}
       searchValue={search}
       onSearchChange={setSearch}
     >
-      <GreetingHeader name={name} subtitle="Đây là những việc cần xử lý trong các khóa học bạn phụ trách." dateLabel={today} />
+      <GreetingHeader name={name} subtitle={t("dashboard.teacher.subtitle")} dateLabel={today} />
 
       <StatGrid>
         <StatTile
           icon={BookOpen}
           tone="blue"
           value={stats?.courses ?? 0}
-          label="Khóa học đang phụ trách"
+          label={t("dashboard.teacher.statCourses")}
           href="/teacher/content/courses"
           loading={loading}
         />
@@ -117,15 +113,15 @@ export default function TeacherDashboardPage() {
           icon={FilePen}
           tone="amber"
           value={stats?.drafts ?? 0}
-          label="Bản nháp chưa xuất bản"
-          hint={stats ? (stats.drafts > 0 ? "Học viên chưa nhìn thấy" : "Mọi nội dung đã xuất bản") : undefined}
+          label={t("dashboard.teacher.statDrafts")}
+          hint={stats ? (stats.drafts > 0 ? t("dashboard.teacher.draftsHiddenHint") : t("dashboard.teacher.allPublishedHint")) : undefined}
           loading={loading}
         />
         <StatTile
           icon={PenLine}
           tone="rose"
           value={stats?.toGrade ?? 0}
-          label="Bài nộp chờ chấm"
+          label={t("dashboard.teacher.statToGrade")}
           href="/teacher/grading"
           loading={loading}
         />
@@ -133,87 +129,90 @@ export default function TeacherDashboardPage() {
           icon={ClipboardList}
           tone="violet"
           value={stats?.openActivities ?? 0}
-          label="Bài tập / đề kiểm tra đang mở"
+          label={t("dashboard.teacher.statOpenActivities")}
           loading={loading}
         />
       </StatGrid>
 
-      {/* Hàng 1: chờ chấm | hạn sắp tới — hai cột bằng nhau, cùng chiều cao */}
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <DashboardCard title="Bài nộp chờ chấm" count={stats?.toGrade} actionHref="/teacher/grading" actionLabel="Cần chấm">
-            <PanelState
-              loading={loading}
-              error={error}
-              empty={(data?.toGrade.length ?? 0) === 0}
-              emptyTitle="Không còn bài nào chờ chấm"
-              emptyHint="Bài nộp mới của học viên sẽ xuất hiện ở đây."
-              onRetry={reload}
-            />
-            {!loading && !error && data && data.toGrade.length > 0 && (
-              <ul>
-                {data.toGrade.map((item) => (
-                  <RowLink
-                    key={item.id}
-                    href={activityHref("teacher", { kind: "ASSIGNMENT", id: item.id, course: item.course })}
-                    leading={<ActivityIcon kind="ASSIGNMENT" />}
-                    title={item.title}
-                    subtitle={
-                      <>
-                        {item.course.courseCode} · Bài chờ lâu nhất nộp ngày {dateLabel(item.oldestSubmittedAt)}
-                      </>
-                    }
-                    trailing={<Badge tone="rose">{item.pending} bài chờ chấm</Badge>}
-                  />
-                ))}
-              </ul>
-            )}
-          </DashboardCard>
+        <DashboardCard
+          title={t("dashboard.teacher.toGradeTitle")}
+          count={stats?.toGrade}
+          actionHref="/teacher/grading"
+          actionLabel={t("dashboard.teacher.toGradeAction")}
+        >
+          <PanelState
+            loading={loading}
+            error={error}
+            empty={(data?.toGrade.length ?? 0) === 0}
+            emptyTitle={t("dashboard.teacher.emptyToGradeTitle")}
+            emptyHint={t("dashboard.teacher.emptyToGradeHint")}
+            onRetry={reload}
+          />
+          {!loading && !error && data && data.toGrade.length > 0 && (
+            <ul>
+              {data.toGrade.map((item) => (
+                <RowLink
+                  key={item.id}
+                  href={activityHref("teacher", { kind: "ASSIGNMENT", id: item.id, course: item.course })}
+                  leading={<ActivityIcon kind="ASSIGNMENT" />}
+                  title={item.title}
+                  subtitle={
+                    <>
+                      {item.course.courseCode} · {t("dashboard.teacher.oldestSubmittedPrefix", { date: dateLabel(item.oldestSubmittedAt) })}
+                    </>
+                  }
+                  trailing={<Badge tone="rose">{t("dashboard.teacher.pendingBadge", { count: item.pending })}</Badge>}
+                />
+              ))}
+            </ul>
+          )}
+        </DashboardCard>
 
-          <DashboardCard title="Đang soạn dở" count={stats?.drafts}>
-            <PanelState
-              loading={loading}
-              error={error}
-              empty={(data?.drafts.length ?? 0) === 0}
-              emptyTitle="Không có bản nháp nào"
-              emptyHint="Bài học, bài tập và đề kiểm tra bạn lưu nháp sẽ hiện ở đây để soạn tiếp và xuất bản."
-              onRetry={reload}
-            />
-            {!loading && !error && data && data.drafts.length > 0 && (
-              <ul>
-                {data.drafts.map((item) => (
-                  <RowLink
-                    key={`${item.kind}-${item.id}`}
-                    href={draftHref(item)}
-                    leading={
-                      item.kind === "LESSON" ? (
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-                          <FileText className="h-[18px] w-[18px]" aria-hidden />
-                        </span>
-                      ) : (
-                        <ActivityIcon kind={item.kind} />
-                      )
-                    }
-                    title={item.title}
-                    subtitle={
-                      <>
-                        {item.kind === "LESSON" ? "Bài học" : activityKindLabel(item.kind)} · {item.course.courseCode} · Sửa lần
-                        cuối {dateLabel(item.updatedAt)}
-                      </>
-                    }
-                    trailing={<Badge tone="amber">Nháp</Badge>}
-                  />
-                ))}
-              </ul>
-            )}
-          </DashboardCard>
+        <DashboardCard title={t("dashboard.teacher.draftsTitle")} count={stats?.drafts}>
+          <PanelState
+            loading={loading}
+            error={error}
+            empty={(data?.drafts.length ?? 0) === 0}
+            emptyTitle={t("dashboard.teacher.emptyDraftsTitle")}
+            emptyHint={t("dashboard.teacher.emptyDraftsHint")}
+            onRetry={reload}
+          />
+          {!loading && !error && data && data.drafts.length > 0 && (
+            <ul>
+              {data.drafts.map((item) => (
+                <RowLink
+                  key={`${item.kind}-${item.id}`}
+                  href={draftHref(item)}
+                  leading={
+                    item.kind === "LESSON" ? (
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                        <FileText className="h-[18px] w-[18px]" aria-hidden />
+                      </span>
+                    ) : (
+                      <ActivityIcon kind={item.kind} />
+                    )
+                  }
+                  title={item.title}
+                  subtitle={
+                    <>
+                      {item.kind === "LESSON" ? t("dashboard.teacher.lessonKind") : activityKindLabel(item.kind)} · {item.course.courseCode} ·{" "}
+                      {t("dashboard.teacher.lastEditedPrefix", { date: dateLabel(item.updatedAt) })}
+                    </>
+                  }
+                  trailing={<Badge tone="amber">{t("dashboard.teacher.draftBadge")}</Badge>}
+                />
+              ))}
+            </ul>
+          )}
+        </DashboardCard>
       </div>
 
-      {/* Hàng 2: khóa học — thẻ giống hệt trang "Khóa học" */}
       <section className="mt-7">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-[16px] font-extrabold tracking-tight text-slate-900">Khóa học của tôi</h2>
+          <h2 className="text-[16px] font-extrabold tracking-tight text-slate-900">{t("dashboard.myCourses")}</h2>
           <Link href="/teacher/content/courses" className="shrink-0 text-[13px] font-semibold text-blue-600 hover:text-blue-700">
-            Quản lý khóa học <span aria-hidden>→</span>
+            {t("dashboard.manageCourses")} <span aria-hidden>→</span>
           </Link>
         </div>
         {(coursesLoading || coursesError) && (
@@ -233,19 +232,19 @@ export default function TeacherDashboardPage() {
         {!coursesLoading && !coursesError && courses.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-10 text-center">
             <BookOpen className="mx-auto h-9 w-9 text-slate-300" aria-hidden />
-            <p className="mt-2 text-[14px] font-semibold text-slate-700">Bạn chưa có khóa học nào</p>
-            <p className="mt-0.5 text-[12.5px] text-slate-500">Tạo khóa học đầu tiên để bắt đầu soạn nội dung.</p>
+            <p className="mt-2 text-[14px] font-semibold text-slate-700">{t("dashboard.teacher.noCoursesTitle")}</p>
+            <p className="mt-0.5 text-[12.5px] text-slate-500">{t("dashboard.teacher.noCoursesHint")}</p>
             <Link
               href="/teacher/content/courses"
               className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
             >
-              <Plus className="h-4 w-4" aria-hidden /> Tạo khóa học
+              <Plus className="h-4 w-4" aria-hidden /> {t("dashboard.teacher.createCourseBtn")}
             </Link>
           </div>
         )}
         {!coursesLoading && !coursesError && courses.length > 0 && visibleCourses.length === 0 && (
           <p className="rounded-2xl border border-slate-200/70 bg-white py-8 text-center text-[13px] text-slate-500">
-            Không có khóa học nào khớp “{search.trim()}”.
+            {t("dashboard.noMatchSearch", { query: search.trim() })}
           </p>
         )}
         {!coursesLoading && !coursesError && visibleCourses.length > 0 && (
@@ -258,7 +257,7 @@ export default function TeacherDashboardPage() {
                   href={href}
                   code={c.courseCode ?? ""}
                   name={c.name}
-                  subtitle={c.description || STATUS_LABEL[c.status]}
+                  subtitle={c.description || statusLabels[c.status]}
                   muted={c.status === "ARCHIVED"}
                   badges={
                     c.status !== "ACTIVE" && (
@@ -267,18 +266,18 @@ export default function TeacherDashboardPage() {
                           c.status === "ARCHIVED" ? "bg-slate-200/90 text-slate-700" : "bg-amber-300/90 text-amber-900"
                         }`}
                       >
-                        {STATUS_LABEL[c.status]}
+                        {statusLabels[c.status]}
                       </span>
                     )
                   }
                   topRight={
                     <KebabMenu
-                      label={`Thao tác với ${c.name}`}
+                      label={t("dashboard.courseActionsAria", { name: c.name })}
                       items={courseActions.actionsFor(c)}
                       triggerClassName="grid h-8 w-8 place-items-center rounded-lg bg-black/20 text-white backdrop-blur-md transition hover:bg-black/40"
                     />
                   }
-                  bannerNote={`${c._count?.modules ?? 0} chủ đề`}
+                  bannerNote={t("dashboard.modulesCount", { count: c._count?.modules ?? 0 })}
                 >
                   <CourseAccessFooter href={href} studentCount={c._count?.enrollments ?? 0} />
                 </CourseCoverCard>
@@ -288,7 +287,6 @@ export default function TeacherDashboardPage() {
         )}
       </section>
 
-      {/* Hàng 3: lịch | thông báo */}
       <div className="mt-7 grid grid-cols-1 gap-5 lg:grid-cols-2">
         <EventsCard audience="teacher" events={data?.events ?? []} loading={loading} error={error} onRetry={reload} />
         <RecentNotificationsCard audience="teacher" />
