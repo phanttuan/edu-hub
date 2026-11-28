@@ -3,10 +3,9 @@
 import { useEffect, useState } from "react";
 import { fetchUserProfile } from "@/lib/api/user-api";
 import type { TeacherProfile } from "@/lib/types/teacher";
+import { translate, useI18n } from "@/lib/i18n";
 
-/** Hồ sơ hiển thị ở khung giao diện (thanh trên, băng chỉ xem) */
 export interface ShellProfile extends TeacherProfile {
-  /** Mã vai trò gốc từ máy chủ: ADMIN | TEACHER | STUDENT */
   roleCode: string;
 }
 
@@ -17,9 +16,10 @@ const DEFAULT_AVATAR: Record<string, string> = {
 };
 
 export function roleLabelOf(role?: string | null): string {
-  if (role === "ADMIN") return "Quản trị viên";
-  if (role === "TEACHER") return "Giáo viên";
-  if (role === "STUDENT") return "Học viên";
+  const code = role?.toUpperCase();
+  if (code === "ADMIN") return translate("roles.ADMIN");
+  if (code === "TEACHER") return translate("roles.TEACHER");
+  if (code === "STUDENT") return translate("roles.STUDENT");
   return role || "";
 }
 
@@ -36,7 +36,6 @@ function toShellProfile(u: RawUser, prev?: ShellProfile | null): ShellProfile {
   };
 }
 
-/** Giữ giữa các lần chuyển trang (chỉ phía client) → tên / ảnh không nháy khi đổi trang; xóa khi đăng xuất */
 let cachedProfile: ShellProfile | null = null;
 if (typeof window !== "undefined") {
   window.addEventListener("auth:session-cleared", () => {
@@ -44,12 +43,9 @@ if (typeof window !== "undefined") {
   });
 }
 
-/**
- * Hồ sơ người đang đăng nhập cho các khung giao diện (TeacherShell, StudentShell, CourseShell).
- * Trả `null` cho tới khi biết tên thật — KHÔNG dùng tên giả "gv-001 / st-001" (CS-57); thanh trên hiện khung chờ.
- * Đọc nhanh bản lưu cục bộ rồi xác nhận với máy chủ; nghe sự kiện `user-profile-updated` khi người dùng sửa hồ sơ.
- */
 export function useShellProfile(): ShellProfile | null {
+  // Đăng ký theo dõi ngôn ngữ để nhãn vai trò tự cập nhật khi chuyển VI / EN
+  useI18n();
   const [profile, setProfile] = useState<ShellProfile | null>(() => cachedProfile);
 
   useEffect(() => {
@@ -58,7 +54,6 @@ export function useShellProfile(): ShellProfile | null {
 
   useEffect(() => {
     let active = true;
-    // Đặt state qua microtask để không set-state đồng bộ trong effect
     queueMicrotask(() => {
       if (!active) return;
       try {
@@ -87,5 +82,9 @@ export function useShellProfile(): ShellProfile | null {
     };
   }, []);
 
-  return profile?.fullName ? profile : null;
+  if (!profile?.fullName) return null;
+  return {
+    ...profile,
+    role: roleLabelOf(profile.roleCode || profile.role),
+  };
 }

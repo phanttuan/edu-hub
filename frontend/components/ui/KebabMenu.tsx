@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MoreVertical, type LucideIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export type KebabMenuTone = "default" | "danger" | "warning" | "success";
 
@@ -43,7 +44,9 @@ type MenuPosition = { right: number; top?: number; bottom?: number; dropUp: bool
  * Menu được render qua portal với vị trí cố định nên không bị phần tử cha có overflow-hidden cắt mất;
  * tự mở lên trên khi sát mép dưới màn hình, đóng khi cuộn / đổi kích thước cửa sổ.
  */
-export default function KebabMenu({ items, label = "Thao tác", triggerClassName }: KebabMenuProps) {
+export default function KebabMenu({ items, label, triggerClassName }: KebabMenuProps) {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("common.actions");
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -103,10 +106,10 @@ export default function KebabMenu({ items, label = "Thao tác", triggerClassName
       <button
         ref={triggerRef}
         type="button"
-        aria-label={label}
+        aria-label={resolvedLabel}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={label}
+        title={resolvedLabel}
         onClick={toggle}
         className={
           triggerClassName ??

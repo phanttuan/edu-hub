@@ -10,114 +10,71 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { LessonDisplayMode, LessonTypeKey } from "@/lib/types/learning-content";
+import { translate, type TranslationKey } from "./i18n";
 
 export interface ChooserItem {
   key: string;
-  /** Loại bài tương ứng — null nếu chưa hỗ trợ */
   type: LessonTypeKey | null;
   category: "activity" | "resource";
   label: string;
-  /** Mô tả ngắn như thẻ thông tin trong bộ chọn của Moodle */
   summary: string;
   icon: LucideIcon;
-  /** Màu theo nhóm: hoạt động (hồng / tím), tài nguyên (xanh) — giống Moodle 4 */
   iconClass: string;
 }
 
-/** Danh sách trong bộ chọn "Thêm hoạt động hoặc tài nguyên" */
+function makeChooserItem(
+  base: Omit<ChooserItem, "label" | "summary">,
+  labelKey: TranslationKey,
+  summaryKey: TranslationKey,
+): ChooserItem {
+  return {
+    ...base,
+    get label() {
+      return translate(labelKey);
+    },
+    get summary() {
+      return translate(summaryKey);
+    },
+  };
+}
+
+function makeDisplayOption(value: LessonDisplayMode, labelKey: TranslationKey): { value: LessonDisplayMode; label: string } {
+  return {
+    value,
+    get label() {
+      return translate(labelKey);
+    },
+  };
+}
+
 export const CHOOSER_ITEMS: ChooserItem[] = [
-  {
-    key: "assign",
-    type: null,
-    category: "activity",
-    label: "Bài tập",
-    summary: "Giao bài, nhận bài nộp của học viên, chấm điểm và phản hồi.",
-    icon: ClipboardList,
-    iconClass: "bg-pink-50 text-pink-600",
-  },
-  {
-    key: "quiz",
-    type: null,
-    category: "activity",
-    label: "Đề kiểm tra",
-    summary: "Đề kiểm tra trắc nghiệm có thời gian, chấm điểm tự động.",
-    icon: CheckSquare,
-    iconClass: "bg-pink-50 text-pink-600",
-  },
-  {
-    key: "forum",
-    type: null,
-    category: "activity",
-    label: "Diễn đàn",
-    summary: "Trao đổi, thảo luận không đồng bộ giữa giáo viên và học viên.",
-    icon: MessagesSquare,
-    iconClass: "bg-violet-50 text-violet-600",
-  },
-  {
-    key: "page",
-    type: "PAGE",
-    category: "resource",
-    label: "Trang",
-    summary:
-      "Trang nội dung soạn bằng trình soạn thảo: văn bản, hình ảnh, bảng, video, liên kết… Phù hợp cho bài giảng lý thuyết.",
-    icon: FileText,
-    iconClass: "bg-sky-50 text-sky-600",
-  },
-  {
-    key: "resource",
-    type: "FILE",
-    category: "resource",
-    label: "Tệp",
-    summary: "Cung cấp một tệp (PDF, Word, slide, video…) để học viên xem trực tiếp hoặc tải về.",
-    icon: File,
-    iconClass: "bg-sky-50 text-sky-600",
-  },
-  {
-    key: "folder",
-    type: "FOLDER",
-    category: "resource",
-    label: "Thư mục",
-    summary: "Gom nhiều tệp liên quan vào một thư mục, giúp trang khóa học gọn gàng.",
-    icon: Folder,
-    iconClass: "bg-sky-50 text-sky-600",
-  },
-  {
-    key: "url",
-    type: "URL",
-    category: "resource",
-    label: "URL",
-    summary: "Liên kết tới trang web bên ngoài: tài liệu online, nhóm Zalo, phòng họp Google Meet…",
-    icon: LinkIcon,
-    iconClass: "bg-sky-50 text-sky-600",
-  },
-  {
-    key: "label",
-    type: "LABEL",
-    category: "resource",
-    label: "Văn bản và phương tiện",
-    summary: "Chèn văn bản, hình ảnh hoặc video hiển thị ngay trên trang khóa học, giữa các hoạt động.",
-    icon: Type,
-    iconClass: "bg-sky-50 text-sky-600",
-  },
+  makeChooserItem({ key: "assign", type: null, category: "activity", icon: ClipboardList, iconClass: "bg-pink-50 text-pink-600" }, "lessonTypes.assignLabel", "lessonTypes.assignSummary"),
+  makeChooserItem({ key: "quiz", type: null, category: "activity", icon: CheckSquare, iconClass: "bg-pink-50 text-pink-600" }, "lessonTypes.quizLabel", "lessonTypes.quizSummary"),
+  makeChooserItem({ key: "forum", type: null, category: "activity", icon: MessagesSquare, iconClass: "bg-violet-50 text-violet-600" }, "lessonTypes.forumLabel", "lessonTypes.forumSummary"),
+  makeChooserItem({ key: "page", type: "PAGE", category: "resource", icon: FileText, iconClass: "bg-sky-50 text-sky-600" }, "lessonTypes.pageLabel", "lessonTypes.pageSummary"),
+  makeChooserItem({ key: "resource", type: "FILE", category: "resource", icon: File, iconClass: "bg-sky-50 text-sky-600" }, "lessonTypes.fileLabel", "lessonTypes.fileSummary"),
+  makeChooserItem({ key: "folder", type: "FOLDER", category: "resource", icon: Folder, iconClass: "bg-sky-50 text-sky-600" }, "lessonTypes.folderLabel", "lessonTypes.folderSummary"),
+  makeChooserItem({ key: "url", type: "URL", category: "resource", icon: LinkIcon, iconClass: "bg-sky-50 text-sky-600" }, "lessonTypes.urlLabel", "lessonTypes.urlSummary"),
+  makeChooserItem({ key: "label", type: "LABEL", category: "resource", icon: Type, iconClass: "bg-sky-50 text-sky-600" }, "lessonTypes.labelLabel", "lessonTypes.labelSummary"),
 ];
 
 export const LESSON_TYPE_META: Record<LessonTypeKey, ChooserItem> = Object.fromEntries(
-  CHOOSER_ITEMS.filter((i) => i.type).map((i) => [i.type, i])
+  CHOOSER_ITEMS.filter((i) => i.type).map((i) => [i.type, i]),
 ) as Record<LessonTypeKey, ChooserItem>;
 
 export const DISPLAY_OPTIONS: Record<"FILE" | "URL", { value: LessonDisplayMode; label: string }[]> = {
   FILE: [
-    { value: "AUTO", label: "Tự động" },
-    { value: "EMBED", label: "Nhúng vào trang" },
-    { value: "DOWNLOAD", label: "Bắt buộc tải xuống" },
-    { value: "OPEN", label: "Mở trực tiếp" },
-    { value: "NEW_WINDOW", label: "Mở trong cửa sổ mới" },
+    makeDisplayOption("AUTO", "lessonTypes.displayAuto"),
+    makeDisplayOption("EMBED", "lessonTypes.displayEmbed"),
+    makeDisplayOption("DOWNLOAD", "lessonTypes.displayDownload"),
+    makeDisplayOption("OPEN", "lessonTypes.displayOpen"),
+    makeDisplayOption("NEW_WINDOW", "lessonTypes.displayNewWindow"),
   ],
   URL: [
-    { value: "AUTO", label: "Tự động" },
-    { value: "EMBED", label: "Nhúng vào trang" },
-    { value: "OPEN", label: "Mở trực tiếp" },
-    { value: "NEW_WINDOW", label: "Mở trong cửa sổ mới" },
+    makeDisplayOption("AUTO", "lessonTypes.displayAuto"),
+    makeDisplayOption("EMBED", "lessonTypes.displayEmbed"),
+    makeDisplayOption("OPEN", "lessonTypes.displayOpen"),
+    makeDisplayOption("NEW_WINDOW", "lessonTypes.displayNewWindow"),
   ],
 };
 

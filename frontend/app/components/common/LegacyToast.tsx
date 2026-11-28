@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { toast } from "./Toast";
 
-const ERROR_HINT = /lỗi|không thể|không được|thất bại|chưa|vui lòng/i;
+const ERROR_HINT = /lỗi|không thể|không được|thất bại|chưa|vui lòng|error|failed|cannot|could not|invalid|unable|please/i;
 
 /**
  * Toast kiểu cũ `<Toast message={…} />` — giữ để các trang hiện có không phải sửa ngay, nhưng KHÔNG còn tự vẽ:

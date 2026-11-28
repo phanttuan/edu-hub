@@ -166,7 +166,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
 
   const currentUser = useCurrentUser(role);
   // Quản trị viên chỉ được xem nội dung khóa học (backend chặn mọi thao tác ghi của admin)
-  const isAdminViewer = currentUser?.role === "Quản trị viên";
+  const isAdminViewer = currentUser?.roleCode === "ADMIN";
 
   // Chế độ chỉnh sửa cho Giáo viên
   const [editModeSetting, setEditMode] = useState(role === "TEACHER");

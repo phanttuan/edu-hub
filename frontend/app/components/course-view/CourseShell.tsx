@@ -15,10 +15,9 @@ import { isForbiddenError } from "@/lib/api/http-client";
 import { LESSON_TYPE_META } from "@/lib/lesson-types";
 import { usePageTitle } from "@/lib/use-page-title";
 import TeacherTopbar from "@/app/teacher/components/TeacherTopbar";
-import type { TeacherProfile } from "@/lib/types/teacher";
 import { APP_NAV, COURSE_LIST_HREF } from "@/app/components/common/app-nav";
 import ReadOnlyBanner from "@/app/components/common/ReadOnlyBanner";
-import { useShellProfile } from "@/app/components/common/use-shell-profile";
+import { roleLabelOf, useShellProfile, type ShellProfile } from "@/app/components/common/use-shell-profile";
 
 export type CourseRole = "TEACHER" | "STUDENT";
 
@@ -142,13 +141,14 @@ export function useCourseContent(courseId: string) {
  * Hồ sơ người đang đăng nhập cho các trang trong khóa học.
  * Chưa tải xong thì id / tên rỗng — không còn tên tạm "gv-001 / st-001" (CS-57).
  */
-export function useCurrentUser(role: CourseRole): TeacherProfile {
+export function useCurrentUser(role: CourseRole): ShellProfile {
   const profile = useShellProfile();
   return (
     profile ?? {
       id: "",
       fullName: "",
-      role: role === "TEACHER" ? "Giáo viên" : "Học viên",
+      role: roleLabelOf(role),
+      roleCode: role,
       avatarUrl: role === "TEACHER" ? "/images/teacher.webp" : "/images/student.webp",
     }
   );

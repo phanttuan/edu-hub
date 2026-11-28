@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, HelpCircle, Trash2, X, type LucideIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export type ConfirmTone = "danger" | "warning" | "primary";
 
@@ -44,6 +45,7 @@ const TONES: Record<ConfirmTone, { icon: LucideIcon; iconBox: string; button: st
  * Đóng (= Hủy) khi bấm ra ngoài, nút X hoặc phím Esc; Enter để đồng ý.
  */
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
   const resolverRef = useRef<((value: boolean) => void) | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -114,7 +116,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
           <button
             type="button"
-            aria-label="Đóng"
+            aria-label={t("common.close")}
             tabIndex={-1}
             onClick={() => close(false)}
             className="animate-[confirmFade_150ms_ease-out] absolute inset-0 cursor-default bg-slate-900/50 backdrop-blur-[3px]"
@@ -130,7 +132,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => close(false)}
-              aria-label="Đóng"
+              aria-label={t("common.close")}
               className="absolute right-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-600"
             >
               <X className="h-4 w-4" />
@@ -162,7 +164,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 onClick={() => close(false)}
                 className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[14px] font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-100"
               >
-                {options.cancelText ?? "Hủy"}
+                {options.cancelText ?? t("common.cancel")}
               </button>
               <button
                 ref={confirmRef}
@@ -170,7 +172,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 onClick={() => close(true)}
                 className={`flex-1 rounded-xl px-4 py-2.5 text-[14px] font-semibold text-white shadow-md transition focus-visible:outline-none focus-visible:ring-4 ${tone.button}`}
               >
-                {options.confirmText ?? "Đồng ý"}
+                {options.confirmText ?? t("common.agree")}
               </button>
             </div>
           </div>

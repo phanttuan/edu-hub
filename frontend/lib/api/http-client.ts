@@ -1,4 +1,5 @@
 import { handleAuthError } from './handle-auth-error';
+import { translate } from '../i18n';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 
@@ -207,7 +208,7 @@ export async function apiFetchRaw(
     // CS-71: 502/503/504 không kèm lời giải thích = proxy báo máy chủ vừa khởi động lại / ngắt giữa chừng (hay gặp ở lời gọi AI dài)
     const interrupted = !serverMessage && GATEWAY_STATUSES.has(response.status);
     throw new ApiError(
-      serverMessage || (interrupted ? INTERRUPTED_REQUEST_MESSAGE : fallbackErrorMessage(response.status)),
+      serverMessage || (interrupted ? translate('errors.interrupted') : fallbackErrorMessage(response.status)),
       response.status,
       Number.isFinite(retry) && retry > 0 ? retry : undefined,
       interrupted,
@@ -269,9 +270,7 @@ async function fetchOrFriendlyError(url: RequestInfo | URL, init: RequestInit, m
     // nhưng kết nối bị cắt (khởi động lại / mất mạng giữa chừng). Ngược lại: không kết nối được ngay từ đầu.
     const interrupted = method !== 'GET' || Date.now() - startedAt >= INTERRUPT_THRESHOLD_MS;
     throw new ApiError(
-      interrupted
-        ? INTERRUPTED_REQUEST_MESSAGE
-        : 'Không kết nối được tới máy chủ. Vui lòng kiểm tra kết nối mạng rồi thử lại.',
+      interrupted ? translate('errors.interrupted') : translate('errors.networkUnreachable'),
       0,
       undefined,
       interrupted,
@@ -281,11 +280,11 @@ async function fetchOrFriendlyError(url: RequestInfo | URL, init: RequestInit, m
 
 /** Thông báo khi máy chủ không trả kèm lời giải thích (body không phải JSON, proxy trả lỗi…) */
 function fallbackErrorMessage(status: number): string {
-  if (status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
-  if (status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
-  if (status === 404) return 'Không tìm thấy dữ liệu yêu cầu.';
-  if (status === 413) return 'Dữ liệu gửi lên vượt quá dung lượng cho phép.';
-  if (status === 429) return 'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.';
-  if (status >= 500) return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau ít phút.';
-  return 'Yêu cầu không thực hiện được. Vui lòng thử lại.';
+  if (status === 401) return translate('errors.sessionExpired');
+  if (status === 403) return translate('errors.forbidden');
+  if (status === 404) return translate('errors.notFound');
+  if (status === 413) return translate('errors.payloadTooLarge');
+  if (status === 429) return translate('errors.tooManyRequests');
+  if (status >= 500) return translate('errors.serverError');
+  return translate('errors.requestFailed');
 }

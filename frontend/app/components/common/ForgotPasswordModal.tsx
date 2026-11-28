@@ -4,10 +4,10 @@ import React, { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, MailCheck, X } from "lucide-react";
 import { toast } from "./Toast";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
+import { useI18n } from "@/lib/i18n";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
-/** Khớp quy tắc mật khẩu của backend (PASSWORD_PATTERN): ≥ 8 ký tự, có chữ hoa, chữ thường và chữ số */
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,64}$/;
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -33,10 +33,6 @@ async function postJson(path: string, body: unknown): Promise<{ ok: boolean; res
 const firstError = (result: ApiResult, fallback: string) =>
   (result.errors && Object.values(result.errors)[0]) || result.message || fallback;
 
-/**
- * Quên mật khẩu 2 bước: (1) nhập email → backend gửi mã OTP 6 số; (2) nhập mã + mật khẩu mới.
- * Đặt lại thành công thì mọi phiên cũ bị đăng xuất; người dùng đăng nhập lại bằng mật khẩu mới.
- */
 export function ForgotPasswordModal({
   initialEmail,
   onClose,
@@ -44,9 +40,9 @@ export function ForgotPasswordModal({
 }: {
   initialEmail?: string;
   onClose: () => void;
-  /** Gọi khi đặt lại thành công — trang đăng nhập điền sẵn email */
   onDone?: (email: string) => void;
 }) {
+  const { t } = useI18n();
   const dialogRef = useDialogFocus<HTMLDivElement>();
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState(initialEmail ?? "");
@@ -75,7 +71,7 @@ export function ForgotPasswordModal({
   const requestCode = async () => {
     const trimmed = email.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setError("Email không đúng định dạng (vd: name@domain.com).");
+      setError(t("forgotPassword.invalidEmail"));
       return;
     }
     setError(null);
@@ -83,14 +79,14 @@ export function ForgotPasswordModal({
     try {
       const { ok, result } = await postJson("/auth/forgot-password", { email: trimmed });
       if (!ok) {
-        setError(firstError(result, "Không gửi được mã. Vui lòng thử lại."));
+        setError(firstError(result, t("forgotPassword.sendFailed")));
         return;
       }
       setStep("reset");
       setCooldown(RESEND_COOLDOWN_SECONDS);
-      toast.success("Đã gửi yêu cầu", result.message || "Vui lòng kiểm tra hộp thư của bạn.");
+      toast.success(t("forgotPassword.requestSentTitle"), result.message || t("forgotPassword.requestSentMsg"));
     } catch {
-      setError("Không thể kết nối đến máy chủ. Vui lòng thử lại sau.");
+      setError(t("errors.networkUnreachable"));
     } finally {
       setLoading(false);
     }
@@ -98,15 +94,15 @@ export function ForgotPasswordModal({
 
   const submitReset = async () => {
     if (!/^\d{6}$/.test(otp.trim())) {
-      setError("Mã xác thực gồm đúng 6 chữ số.");
+      setError(t("forgotPassword.invalidOtp"));
       return;
     }
     if (!PASSWORD_RULE.test(newPassword)) {
-      setError("Mật khẩu mới cần 8–64 ký tự, gồm chữ hoa, chữ thường và chữ số.");
+      setError(t("forgotPassword.passwordRule"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("Mật khẩu nhập lại không khớp.");
+      setError(t("forgotPassword.passwordMismatch"));
       return;
     }
     setError(null);
@@ -118,13 +114,13 @@ export function ForgotPasswordModal({
         newPassword,
       });
       if (!ok) {
-        setError(firstError(result, "Không đặt lại được mật khẩu. Vui lòng thử lại."));
+        setError(firstError(result, t("forgotPassword.resetFailed")));
         return;
       }
       setStep("done");
-      toast.success("Đặt lại mật khẩu thành công", "Hãy đăng nhập bằng mật khẩu mới.");
+      toast.success(t("forgotPassword.titleDone"), t("forgotPassword.resetSuccessMsg"));
     } catch {
-      setError("Không thể kết nối đến máy chủ. Vui lòng thử lại sau.");
+      setError(t("errors.networkUnreachable"));
     } finally {
       setLoading(false);
     }
@@ -134,11 +130,10 @@ export function ForgotPasswordModal({
     "w-full px-4 py-3 text-[15px] bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition";
 
   return (
-    // overflow-y-auto + my-auto: màn hình thấp (điện thoại xoay ngang) vẫn cuộn tới được nút gửi
     <div className="fixed inset-0 z-50 flex justify-center overflow-y-auto p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
       <button
         type="button"
-        aria-label="Đóng"
+        aria-label={t("common.close")}
         tabIndex={-1}
         onClick={() => !loading && onClose()}
         className="fixed inset-0 cursor-default"
@@ -154,7 +149,7 @@ export function ForgotPasswordModal({
           type="button"
           onClick={onClose}
           disabled={loading}
-          aria-label="Đóng"
+          aria-label={t("common.close")}
           className="absolute top-5 right-5 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
         >
           <X className="w-5 h-5" />
@@ -167,10 +162,10 @@ export function ForgotPasswordModal({
             </div>
             <div className="space-y-2">
               <h3 id="forgot-password-title" className="text-[22px] font-extrabold tracking-tight text-slate-900">
-                Đã đặt lại mật khẩu
+                {t("forgotPassword.titleDone")}
               </h3>
               <p className="text-[14.5px] text-slate-500 leading-relaxed max-w-[340px] mx-auto">
-                Mọi phiên đăng nhập cũ đã được đăng xuất. Hãy đăng nhập lại bằng mật khẩu mới.
+                {t("forgotPassword.descDone")}
               </p>
             </div>
             <button
@@ -181,7 +176,7 @@ export function ForgotPasswordModal({
               }}
               className="w-full py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 cursor-pointer transition"
             >
-              Đăng nhập ngay
+              {t("forgotPassword.loginNow")}
             </button>
           </div>
         ) : (
@@ -198,15 +193,16 @@ export function ForgotPasswordModal({
             </div>
             <div className="space-y-2 text-center">
               <h3 id="forgot-password-title" className="text-[22px] font-extrabold tracking-tight text-slate-900">
-                {step === "email" ? "Quên mật khẩu?" : "Đặt mật khẩu mới"}
+                {step === "email" ? t("forgotPassword.titleEmail") : t("forgotPassword.titleReset")}
               </h3>
               <p className="text-[14.5px] text-slate-500 leading-relaxed max-w-[360px] mx-auto">
                 {step === "email" ? (
-                  "Nhập email tài khoản của bạn, chúng tôi sẽ gửi mã xác thực 6 số để đặt lại mật khẩu. Tài khoản đăng nhập bằng Google cũng dùng cách này để đặt mật khẩu đầu tiên."
+                  t("forgotPassword.descEmail")
                 ) : (
                   <>
-                    Nhập mã 6 số vừa gửi tới <span className="font-semibold text-slate-700">{email.trim()}</span> (hiệu
-                    lực 5 phút) và mật khẩu mới.
+                    {t("forgotPassword.descResetPrefix")}
+                    <span className="font-semibold text-slate-700">{email.trim()}</span>
+                    {t("forgotPassword.descResetSuffix")}
                   </>
                 )}
               </p>
@@ -215,7 +211,7 @@ export function ForgotPasswordModal({
             {step === "email" ? (
               <div className="space-y-2">
                 <label htmlFor="forgot-email" className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide">
-                  Email đã đăng ký
+                  {t("forgotPassword.emailLabel")}
                 </label>
                 <input
                   id="forgot-email"
@@ -232,7 +228,7 @@ export function ForgotPasswordModal({
               <div className="space-y-4">
                 <div className="space-y-2">
                   <label htmlFor="forgot-otp" className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide">
-                    Mã xác thực
+                    {t("forgotPassword.otpLabel")}
                   </label>
                   <input
                     id="forgot-otp"
@@ -248,7 +244,7 @@ export function ForgotPasswordModal({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="forgot-new-password" className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide">
-                    Mật khẩu mới
+                    {t("forgotPassword.newPasswordLabel")}
                   </label>
                   <div className="relative">
                     <input
@@ -257,13 +253,13 @@ export function ForgotPasswordModal({
                       autoComplete="new-password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Tối thiểu 8 ký tự"
+                      placeholder={t("forgotPassword.newPasswordPlaceholder")}
                       className={`${inputClass} pr-11`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                      aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
                       className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
@@ -275,7 +271,7 @@ export function ForgotPasswordModal({
                     htmlFor="forgot-confirm-password"
                     className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide"
                   >
-                    Nhập lại mật khẩu mới
+                    {t("forgotPassword.confirmPasswordLabel")}
                   </label>
                   <input
                     id="forgot-confirm-password"
@@ -287,14 +283,14 @@ export function ForgotPasswordModal({
                   />
                 </div>
                 <p className="text-center text-[13.5px] text-slate-500">
-                  Không nhận được mã?{" "}
+                  {t("forgotPassword.noCodeYet")}{" "}
                   <button
                     type="button"
                     disabled={cooldown > 0 || loading}
                     onClick={() => void requestCode()}
                     className="font-semibold text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
                   >
-                    {cooldown > 0 ? `Gửi lại sau ${cooldown}s` : "Gửi lại mã"}
+                    {cooldown > 0 ? t("forgotPassword.resendIn", { seconds: cooldown }) : t("forgotPassword.resendCode")}
                   </button>
                   {" · "}
                   <button
@@ -307,7 +303,7 @@ export function ForgotPasswordModal({
                     }}
                     className="font-semibold text-slate-600 hover:underline cursor-pointer"
                   >
-                    Đổi email
+                    {t("forgotPassword.changeEmail")}
                   </button>
                 </p>
               </div>
@@ -330,14 +326,18 @@ export function ForgotPasswordModal({
                 disabled={loading}
                 className="w-1/2 py-3 text-[15px] font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer transition"
               >
-                Hủy
+                {t("common.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={loading}
                 className="w-1/2 py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {loading ? "Đang xử lý..." : step === "email" ? "Gửi mã" : "Đặt lại mật khẩu"}
+                {loading
+                  ? t("common.processing")
+                  : step === "email"
+                    ? t("forgotPassword.sendCode")
+                    : t("forgotPassword.resetAction")}
               </button>
             </div>
           </form>

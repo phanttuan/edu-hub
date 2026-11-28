@@ -1,5 +1,6 @@
 import { toast } from '@/app/components/common/Toast';
 import { AUTH_COOKIE_NAME, ROLE_COOKIE_NAME } from './auth/auth-constants';
+import { translate } from './i18n';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
@@ -125,8 +126,8 @@ export async function logoutUser(
     // Đặt flash toast để trang đích (/login) hiển thị thông báo đăng xuất
     toast.flash(
       'info',
-      'Đăng xuất thành công',
-      'Phiên làm việc của bạn đã được đóng an toàn.',
+      translate('toast.logoutSuccessTitle'),
+      translate('toast.logoutSuccessMsg'),
       { icon: 'logout' },
     );
 
@@ -137,7 +138,7 @@ export async function logoutUser(
 
     return {
       success: true, // Vẫn trả về true để client cho phép redirect về login êm đẹp
-      message: 'Đã đóng phiên đăng nhập cục bộ.',
+      message: translate('toast.logoutLocalMsg'),
     };
   }
 }

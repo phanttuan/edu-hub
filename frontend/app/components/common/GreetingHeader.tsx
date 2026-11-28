@@ -3,12 +3,8 @@
 import { useEffect, useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { formatLongDate } from "@/lib/format-date";
+import { useI18n } from "@/lib/i18n";
 
-/**
- * Khối chào mừng đầu trang dùng chung cho cả 3 role
- * (student / teacher / admin): tiêu đề + mô tả bên trái,
- * hộp ngày "Hôm nay" bên phải.
- */
 export default function GreetingHeader({
   name,
   subtitle,
@@ -16,22 +12,20 @@ export default function GreetingHeader({
 }: {
   name: string;
   subtitle: string;
-  /** Bỏ trống → tự tính ngày hôm nay ở trình duyệt bằng formatLongDate (lib/format-date.ts) */
   dateLabel?: string;
 }) {
+  const { locale, t } = useI18n();
   const [today, setToday] = useState("");
   useEffect(() => {
     if (dateLabel) return;
-    // Tính ở trình duyệt (múi giờ người dùng), qua microtask để không set-state đồng bộ trong effect
     queueMicrotask(() => setToday(formatLongDate(new Date())));
-  }, [dateLabel]);
+  }, [dateLabel, locale]);
 
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 className="text-[24px] font-extrabold tracking-tight sm:text-[28px]">
-          {/* Chưa biết tên (đang tải hồ sơ) → chỉ "Xin chào", không hiện tên mẫu */}
-          Xin chào{name ? `, ${name}` : ""} <span aria-hidden>👋</span>
+          {name ? t("greeting.helloName", { name }) : t("greeting.hello")} <span aria-hidden>👋</span>
         </h1>
         <p className="mt-1 text-[14px] text-slate-600">{subtitle}</p>
       </div>
@@ -40,8 +34,7 @@ export default function GreetingHeader({
           <CalendarDays className="h-5 w-5" />
         </span>
         <span>
-          <span className="block text-[12px] text-slate-500">Hôm nay</span>
-          {/* min-h giữ chỗ khi ngày chưa có (tính ở trình duyệt) để khối không nhảy */}
+          <span className="block text-[12px] text-slate-500">{t("common.today")}</span>
           <span className="block min-h-[21px] text-[14px] font-bold text-slate-900">{dateLabel || today}</span>
         </span>
       </div>

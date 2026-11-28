@@ -7,24 +7,25 @@ import { useRef } from "react";
 import { ChevronLeft, ChevronRight, User } from "lucide-react";
 import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { useI18n } from "@/lib/i18n";
 import { APP_NAV, PROFILE_HREF, resolveActiveNavId, type AppArea, type AppNavItem } from "./app-nav";
 import { useMediaQuery } from "./use-media-query";
 
-function Logo({ collapsed }: { collapsed?: boolean }) {
+function Logo({ collapsed, homeLabel }: { collapsed?: boolean; homeLabel: string }) {
   if (collapsed) {
     return (
       <Link
         href="/"
-        aria-label="Về trang chủ"
+        aria-label={homeLabel}
         className="flex items-center justify-center rounded-xl p-0.5 transition-transform duration-200 hover:scale-105 active:scale-95"
-        title="Về trang chủ EduHub"
+        title={homeLabel}
       >
         <Image src="/images/favicon.png" alt="EduHub" width={40} height={40} priority className="h-10 w-10 object-contain drop-shadow-sm" />
       </Link>
     );
   }
   return (
-    <Link href="/" aria-label="Về trang chủ" className="inline-block px-1 py-1">
+    <Link href="/" aria-label={homeLabel} className="inline-block px-1 py-1">
       <Image src="/images/logo.webp" alt="EduHub" width={160} height={44} priority className="h-9 w-auto object-contain" />
     </Link>
   );
@@ -79,12 +80,6 @@ function NavLink({
   );
 }
 
-/**
- * Thanh bên chính dùng chung cho khu giáo viên, học viên và quản trị (CS-57: bỏ ba bản gần như giống nhau).
- * - Máy tính: cố định bên trái, thu gọn được.
- * - Di động: ngăn kéo trượt vào; khi đóng thì `inert` (không nhận Tab / trình đọc màn hình),
- *   khi mở thì giữ tiêu điểm bên trong và Esc để đóng.
- */
 export default function AppSidebar({
   area,
   mobileOpen,
@@ -97,13 +92,12 @@ export default function AppSidebar({
   area: AppArea;
   mobileOpen: boolean;
   onClose: () => void;
-  /** id mục đang chọn (vd. "home", "content"); không khớp mục nào thì dò theo đường dẫn */
   activeId?: string;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
-  /** Nội dung phụ ở đáy thanh bên (khi mở rộng) */
   footer?: React.ReactNode;
 }) {
+  const { t } = useI18n();
   useSidebarWidthVar(collapsed);
   const pathname = usePathname();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
@@ -113,8 +107,9 @@ export default function AppSidebar({
 
   const items = APP_NAV[area];
   const profileHref = PROFILE_HREF[area];
+  const profileLabel = t("nav.profile");
   const current = resolveActiveNavId(
-    profileHref ? [...items, { id: "profile", label: "Hồ sơ cá nhân", href: profileHref, icon: User }] : items,
+    profileHref ? [...items, { id: "profile", label: profileLabel, href: profileHref, icon: User }] : items,
     activeId,
     pathname,
   );
@@ -125,7 +120,7 @@ export default function AppSidebar({
         <button
           type="button"
           tabIndex={-1}
-          aria-label="Đóng menu"
+          aria-label={t("common.closeMenu")}
           onClick={onClose}
           className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
         />
@@ -133,8 +128,7 @@ export default function AppSidebar({
 
       <aside
         ref={asideRef}
-        aria-label="Điều hướng chính"
-        // Di động + đang đóng: nằm ngoài màn hình → loại khỏi thứ tự Tab và cây trợ năng (CS-57)
+        aria-label={t("common.mainNavigation")}
         inert={!isDesktop && !mobileOpen}
         role={drawerOpen ? "dialog" : undefined}
         aria-modal={drawerOpen ? true : undefined}
@@ -146,8 +140,8 @@ export default function AppSidebar({
           <button
             type="button"
             onClick={onToggleCollapse}
-            aria-label={collapsed ? "Mở rộng menu" : "Thu gọn menu"}
-            title={collapsed ? "Mở rộng menu" : "Thu gọn menu"}
+            aria-label={collapsed ? t("common.expandMenu") : t("common.collapseMenu")}
+            title={collapsed ? t("common.expandMenu") : t("common.collapseMenu")}
             className="absolute -right-3.5 top-1/2 z-50 hidden h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-md transition-all hover:scale-110 hover:border-brand hover:text-brand active:scale-95 lg:flex"
           >
             {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
@@ -155,7 +149,7 @@ export default function AppSidebar({
         )}
 
         <div className={`flex h-[68px] items-center border-b border-slate-200/80 bg-white transition-all ${collapsed ? "justify-center px-2" : "px-4"}`}>
-          <Logo collapsed={collapsed} />
+          <Logo collapsed={collapsed} homeLabel={t("common.backHome")} />
         </div>
 
         <nav className={`flex-1 overflow-y-auto pb-4 pt-3 ${collapsed ? "px-2" : "px-3"}`}>
@@ -170,7 +164,7 @@ export default function AppSidebar({
               <div className="my-4 border-t border-slate-100" />
               <ul>
                 <NavLink
-                  item={{ id: "profile", label: "Hồ sơ cá nhân", href: profileHref, icon: User }}
+                  item={{ id: "profile", label: profileLabel, href: profileHref, icon: User }}
                   active={current === "profile"}
                   collapsed={collapsed}
                   onNavigate={onClose}

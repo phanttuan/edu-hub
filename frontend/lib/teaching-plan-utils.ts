@@ -3,6 +3,7 @@ import type {
   TeachingPlanModule,
   TeachingPlanInput,
 } from "./types/teaching-plan";
+import { translate } from "./i18n";
 export function orderPlanModules(modules: TeachingPlanModule[]) {
   return modules.map((m) => ({
     ...m,
@@ -38,9 +39,8 @@ export function newPlanItem(
  * trả lời cho TỪNG mục để giao diện chỉ đích danh mục cần bổ sung thay vì một câu lỗi chung.
  */
 export function planItemIssue(i: TeachingPlanItem): string {
-  if (!i.title.trim()) return "Chưa có tiêu đề";
+  if (!i.title.trim()) return translate("teachingPlan.missingTitle");
   if (i.kind === "LESSON") {
-    // CS-73: học liệu để NHÁP được áp dụng khi chưa có nội dung / liên kết / tệp — tạo bản nháp, điền sau
     const draft = i.status === "DRAFT";
     if (
       !draft &&
@@ -51,9 +51,9 @@ export function planItemIssue(i: TeachingPlanItem): string {
         .trim() &&
       !/<(img|iframe|table|hr)\b/i.test(i.content ?? "")
     )
-      return "Chưa có nội dung";
+      return translate("teachingPlan.missingContent");
     if (i.lessonType === "URL") {
-      if (!i.externalUrl?.trim()) return draft ? "" : "Chưa có liên kết";
+      if (!i.externalUrl?.trim()) return draft ? "" : translate("teachingPlan.missingUrl");
       try {
         const url = new URL(
           /^[a-z][a-z\d+.-]*:/i.test(i.externalUrl)
@@ -61,9 +61,9 @@ export function planItemIssue(i: TeachingPlanItem): string {
             : `https://${i.externalUrl}`,
         );
         if (!["http:", "https:"].includes(url.protocol))
-          return "Liên kết phải bắt đầu bằng http hoặc https";
+          return translate("teachingPlan.invalidProtocol");
       } catch {
-        return "Liên kết không hợp lệ";
+        return translate("teachingPlan.invalidUrl");
       }
     }
     if (
@@ -71,7 +71,7 @@ export function planItemIssue(i: TeachingPlanItem): string {
       (i.lessonType === "FILE" || i.lessonType === "FOLDER") &&
       !i.fileTokens?.length
     )
-      return "Chưa tải tệp";
+      return translate("teachingPlan.missingFile");
     return "";
   }
   if (
@@ -80,16 +80,16 @@ export function planItemIssue(i: TeachingPlanItem): string {
     !Number.isFinite(Date.parse(i.openAt)) ||
     !Number.isFinite(Date.parse(i.dueAt))
   )
-    return "Chưa đặt giờ mở và hạn (dùng “Đặt lịch hàng loạt”)";
+    return translate("teachingPlan.missingSchedule");
   if (Date.parse(i.openAt) >= Date.parse(i.dueAt))
-    return "Hạn phải sau giờ mở";
+    return translate("teachingPlan.dueBeforeOpen");
   if (i.kind === "QUIZ" && i.status !== "DRAFT")
-    return "Đề chưa có câu hỏi nên chỉ tạo được bản nháp";
+    return translate("teachingPlan.quizMustBeDraft");
   if (
     i.kind === "ASSIGNMENT" &&
     (!i.maxScore || i.maxScore < 0.01 || i.maxScore > 1000)
   )
-    return "Điểm tối đa phải từ 0,01 đến 1000";
+    return translate("teachingPlan.invalidMaxScore");
   return "";
 }
 
@@ -103,26 +103,30 @@ export function planPreviewError(
     !input.learningObjectives.trim() ||
     !input.mainTopics.trim()
   )
-    return "Tên khóa học, mục tiêu học tập, nội dung chính và đề cương là bắt buộc.";
+    return translate("teachingPlan.requiredInputs");
   if (
     !Number.isInteger(input.moduleCount) ||
     input.moduleCount < 1 ||
     input.moduleCount > 30 ||
     modules.length !== input.moduleCount
   )
-    return "Số chủ đề (1–30) phải khớp với bản xem trước.";
+    return translate("teachingPlan.moduleCountMismatch");
   if (
     modules.some(
       (m) => !m.title.trim() || !m.items.length || m.items.length > 20,
     ) ||
     modules.reduce((n, m) => n + m.items.length, 0) > 200
   )
-    return "Mỗi chủ đề cần tên và 1–20 mục; tối đa 200 mục.";
-  // Cùng quy tắc với planItemIssue (học liệu nháp được thiếu nội dung — CS-73)
+    return translate("teachingPlan.moduleItemsInvalid");
   for (const m of modules)
     for (const i of m.items) {
       const issue = planItemIssue(i);
-      if (issue) return `Mục "${i.title.trim() || "chưa đặt tên"}": ${issue}.`;
+      if (issue) {
+        return translate("teachingPlan.itemError", {
+          title: i.title.trim() || translate("teachingPlan.unnamedItem"),
+          issue,
+        });
+      }
     }
   return "";
 }

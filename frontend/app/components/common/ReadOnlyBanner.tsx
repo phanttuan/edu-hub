@@ -1,11 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import { Eye } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-/**
- * Băng "Chế độ chỉ xem" (CS-55): quản trị viên mở khu giáo viên / học viên chỉ để xem — mọi thao tác ghi bị
- * máy chủ chặn (403). Báo trước để không ai mất công nhập rồi mới biết.
- */
 export default function ReadOnlyBanner({ areaLabel }: { areaLabel: string }) {
+  const { t } = useI18n();
+
   return (
     <div
       role="status"
@@ -13,13 +14,11 @@ export default function ReadOnlyBanner({ areaLabel }: { areaLabel: string }) {
     >
       <span className="inline-flex items-center gap-1.5 font-semibold">
         <Eye className="h-4 w-4" aria-hidden />
-        Chế độ chỉ xem
+        {t("readOnly.title")}
       </span>
-      <span>
-        Bạn đang xem {areaLabel} bằng tài khoản quản trị viên; các thao tác thay đổi dữ liệu sẽ bị từ chối.
-      </span>
+      <span>{t("readOnly.desc", { area: areaLabel })}</span>
       <Link href="/admin" className="font-semibold text-amber-900 underline underline-offset-2 hover:text-amber-950">
-        Về trang quản trị
+        {t("readOnly.backAdmin")}
       </Link>
     </div>
   );

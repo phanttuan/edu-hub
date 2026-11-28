@@ -120,7 +120,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
 
   // Quản trị viên chỉ được xem bài nộp và điểm (backend chặn mọi thao tác chấm của admin)
   const viewer = useCurrentUser("TEACHER");
-  const isAdminViewer = viewer?.role === "Quản trị viên";
+  const isAdminViewer = viewer?.roleCode === "ADMIN";
   const [score, setScore] = useState("");
   const [feedback, setFeedback] = useState("");
   const [dirty, setDirty] = useState(false);

@@ -1,3 +1,5 @@
+import { translate } from "./i18n";
+
 /** Tệp AI đọc được để sinh câu hỏi: PDF có lớp văn bản, Word (.docx), tệp văn bản — tối đa 10 MB (khớp với backend) */
 const READABLE_FILE = /\.(pdf|docx|txt|md)$/i;
 const READABLE_FILE_MAX_BYTES = 10 * 1024 * 1024;
@@ -27,8 +29,8 @@ const BLOCKED_EXTENSIONS = new Set([
  */
 export function lessonFileProblem(file: File): string | null {
   const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
-  if (file.size === 0) return `Tệp "${file.name}" rỗng`;
-  if (file.size > LESSON_FILE_MAX_BYTES) return `Tệp "${file.name}" vượt quá ${LESSON_FILE_MAX_MB} MB`;
-  if (ext && BLOCKED_EXTENSIONS.has(ext)) return `Không cho phép tải lên loại tệp ".${ext}" (${file.name})`;
+  if (file.size === 0) return translate("lessonTypes.fileEmpty", { name: file.name });
+  if (file.size > LESSON_FILE_MAX_BYTES) return translate("lessonTypes.fileTooLarge", { name: file.name, maxMb: LESSON_FILE_MAX_MB });
+  if (ext && BLOCKED_EXTENSIONS.has(ext)) return translate("lessonTypes.fileBlocked", { ext, name: file.name });
   return null;
 }
