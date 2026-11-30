@@ -51,7 +51,8 @@ test.describe("chưa đăng nhập", () => {
     expect(status).toBe(200);
     await page.waitForURL(/\/student(\/|$|\?)/);
 
-    await page.getByRole("button", { name: /^Menu tài khoản/ }).click();
+    // Nhãn truy cập bắt đầu bằng chữ hiển thị trên nút (WCAG 2.5.3): "<tên> <vai trò>, mở menu tài khoản"
+    await page.getByRole("button", { name: /mở menu tài khoản$/ }).click();
     await page.getByRole("menuitem", { name: "Đăng xuất" }).or(page.getByRole("button", { name: "Đăng xuất" })).first().click();
     await expect(page).toHaveURL(/\/(login)?(\?|$)/);
 
