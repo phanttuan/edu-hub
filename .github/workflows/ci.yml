@@ -281,8 +281,10 @@ jobs:
         working-directory: frontend
         # Job đặt NODE_ENV=development cho backend (seed, cookie không Secure). `next build` / `next start` phải chạy
         # với production — nếu không Next trộn React bản phát triển vào bản build và prerender lỗi (useContext null).
+        # PORT của job (5000) dành cho backend; `next start` cũng đọc PORT nên phải đặt lại 3000.
         env:
           NODE_ENV: production
+          PORT: "3000"
         run: |
           npm run build
           nohup npm run start > "$RUNNER_TEMP/frontend.log" 2>&1 &
