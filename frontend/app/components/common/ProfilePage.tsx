@@ -8,13 +8,11 @@ import {
   Camera,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   Lock,
   Mail,
   Pencil,
   RotateCw,
-  ShieldCheck,
   User,
 } from "lucide-react";
 import { useShellPage } from "./AppShell";
@@ -305,9 +303,8 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_330px]">
-        <div className="min-w-0 space-y-4">
-          {!user ? (
+      <div className="mt-4 space-y-4">
+        {!user ? (
             profileLoading ? <ProfileSkeleton ariaLabel={t("profile.loadingAria")} /> : null
           ) : (
             <>
@@ -422,15 +419,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                            <div>
-                              <label className="mb-1.5 block text-[13px] text-slate-600">{t("profile.userId")}</label>
-                              <input
-                                value={`#${user.id}`}
-                                disabled
-                                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-500 outline-none"
-                              />
-                            </div>
+                          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                             <div>
                               <label className="mb-1.5 block text-[13px] text-slate-600">{t("profile.role")}</label>
                               <input
@@ -567,80 +556,6 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
               </section>
             </>
           )}
-        </div>
-
-        <div className="min-w-0 space-y-4">
-          <section className="rounded-xl border border-slate-200/70 bg-white p-4">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold">
-              <ShieldCheck className="h-5 w-5 text-brand" /> {t("profile.accountInfoTitle")}
-            </h2>
-            {user ? (
-              <dl className="mt-3 space-y-2.5 text-[13px]">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.userId")}</dt>
-                  <dd className="font-semibold text-slate-700">#{user.id}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.role")}</dt>
-                  <dd className="font-semibold text-brand">{roleLabelOf(user.role)}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.joinedDate")}</dt>
-                  <dd className="font-medium">{formatDate(user.createdAt, t("common.notUpdated"))}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.status")}</dt>
-                  <dd className={`flex items-center gap-1.5 font-medium ${user.status === "ACTIVE" ? "text-green-600" : "text-red-600"}`}>
-                    <span className={`h-2 w-2 rounded-full ${user.status === "ACTIVE" ? "bg-green-500" : "bg-red-500"}`} />
-                    {statusText}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <div className="mt-3 animate-pulse space-y-2.5">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="flex justify-between gap-3">
-                    <span className="h-3.5 w-24 rounded bg-slate-100" />
-                    <span className="h-3.5 w-28 rounded bg-slate-200" />
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-slate-200/70 bg-white p-4">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold">
-              <KeyRound className="h-5 w-5 text-brand" /> {t("profile.securityTitle")}
-            </h2>
-            <ul className="mt-3 space-y-3 text-[13px]">
-              <li className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500">
-                  <KeyRound className="h-4 w-4" />
-                </span>
-                {isGoogleAccount ? (
-                  <span className="flex-1">
-                    <b className="block">{t("profile.googleSignInTitle")}</b>
-                    <span className="text-slate-500">{t("profile.googleNoPasswordDesc")}</span>
-                  </span>
-                ) : (
-                  <>
-                    <span className="flex-1">
-                      <b className="block">{t("profile.passwordLabel")}</b>
-                      <span className="tracking-widest text-slate-500">••••••••</span>
-                    </span>
-                    <button
-                      onClick={() => setTab("password")}
-                      disabled={!user}
-                      className="rounded-lg border border-brand/40 px-3 py-1.5 text-[12px] font-semibold text-brand hover:bg-brand-soft disabled:opacity-40"
-                    >
-                      {t("profile.tabPassword")}
-                    </button>
-                  </>
-                )}
-              </li>
-            </ul>
-          </section>
-        </div>
       </div>
 
     </>

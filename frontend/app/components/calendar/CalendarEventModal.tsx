@@ -238,7 +238,7 @@ export default function CalendarEventModal({
           />
         </div>
 
-        {role === "TEACHER" && itemType === "EVENT" ? (
+        {role === "TEACHER" && itemType === "EVENT" && (
           <fieldset className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
             <legend className="mb-2 px-1 text-xs font-semibold text-slate-700">{t("calendar.modal.visibilityLabel")}</legend>
             <div className="grid grid-cols-2 gap-2">
@@ -287,11 +287,6 @@ export default function CalendarEventModal({
               </label>
             </div>
           </fieldset>
-        ) : (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-2 text-xs text-emerald-700">
-            <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
-            <span>{itemType === "TASK" ? t("calendar.modal.personalTaskNote") : t("calendar.modal.personalEventNote")}</span>
-          </div>
         )}
 
         {scope === "COURSE" && (
