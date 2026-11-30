@@ -15,7 +15,7 @@ import { formatFileSize } from "@/lib/format-number";
 import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Spinner } from "@/components/ui";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { translate, useI18n } from "@/lib/i18n";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";

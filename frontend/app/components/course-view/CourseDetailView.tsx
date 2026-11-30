@@ -2,27 +2,34 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ModuleDto, ResourceDto } from "@/lib/types/learning-content";
 import AccessDenied from "@/app/components/common/AccessDenied";
-import DocumentPreview from "@/components/resource/DocumentPreview";
 import { TabPanel, Tabs, type TabItem } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import CourseShell, { coursePathOf, useCurrentUser } from "./CourseShell";
 import { useCourseAssignments, useCourseContent, useCourseQuizzes } from "./course-data";
 import CourseSkeleton from "./CourseSkeleton";
-import CourseGradebookTab from "./CourseGradebookTab";
-import LearningAnalysisTab from "./LearningAnalysisTab";
-import StudentGradesView from "./StudentGradesView";
 import CourseContentTab from "./course-detail/CourseContentTab";
 import CourseHeader, { EditModeSwitch } from "./course-detail/CourseHeader";
-import MembersTab from "./course-detail/MembersTab";
 import ModuleTitleDialog from "./course-detail/ModuleTitleDialog";
-import TrashTab from "./course-detail/TrashTab";
 import { buildModuleItems, filterModules } from "./course-detail/module-items";
 import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "./course-detail/scroll-anchor";
 import { useContentActions } from "./course-detail/useContentActions";
 import { useCourseReorder } from "./course-detail/useCourseReorder";
+
+/**
+ * Tab phụ và khung xem tài liệu tải khi cần (NC-C10): trang khóa học mở ở tab "Nội dung", không cần tải trước
+ * sổ điểm, phân tích học tập, thành viên, thùng rác hay bộ xem tệp (docx / xlsx) → gói JS tải lần đầu nhỏ hơn nhiều.
+ */
+const tabFallback = () => <div className="h-40 animate-pulse rounded-xl border border-slate-200/90 bg-white" aria-hidden />;
+const CourseGradebookTab = dynamic(() => import("./CourseGradebookTab"), { loading: tabFallback });
+const LearningAnalysisTab = dynamic(() => import("./LearningAnalysisTab"), { loading: tabFallback });
+const StudentGradesView = dynamic(() => import("./StudentGradesView"), { loading: tabFallback });
+const MembersTab = dynamic(() => import("./course-detail/MembersTab"), { loading: tabFallback });
+const TrashTab = dynamic(() => import("./course-detail/TrashTab"), { loading: tabFallback });
+const DocumentPreview = dynamic(() => import("@/components/resource/DocumentPreview"), { ssr: false });
 
 const COURSE_TABS = ["course", "members", "grades", "competency", "learning-analysis", "trash"] as const;
 type CourseTab = (typeof COURSE_TABS)[number];
@@ -300,7 +307,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
         </TabPanel>
         <TabPanel idBase={tabsId} tabKey="grades" active={shownTab === "grades"}>
           {role === "TEACHER" ? (
-<CourseGradebookTab courseId={courseId} coursePath={coursePath} isArchived={isArchived || isAdminViewer} />
+            <CourseGradebookTab courseId={courseId} coursePath={coursePath} isArchived={isArchived || isAdminViewer} />
           ) : (
             <StudentGradesView courseId={courseId} coursePath={coursePath} />
           )}
@@ -327,14 +334,16 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
         />
       )}
 
-      <DocumentPreview
-        isOpen={!!previewResource}
-        resourceId={previewResource?.id ?? null}
-        initialFileName={previewResource?.fileName}
-        initialFileSize={previewResource?.fileSizeBytes}
-        initialMimeType={previewResource?.mimeType}
-        onClose={() => setPreviewResource(null)}
-      />
+      {previewResource && (
+        <DocumentPreview
+          isOpen
+          resourceId={previewResource?.id ?? null}
+          initialFileName={previewResource?.fileName}
+          initialFileSize={previewResource?.fileSizeBytes}
+          initialMimeType={previewResource?.mimeType}
+          onClose={() => setPreviewResource(null)}
+        />
+      )}
     </CourseShell>
   );
 }

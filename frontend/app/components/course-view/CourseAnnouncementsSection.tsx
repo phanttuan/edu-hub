@@ -6,7 +6,7 @@ import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/r
 import { Loader2, Megaphone, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, Dialog } from "@/components/ui";
 import RichContent from "@/components/content/RichContent";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import KebabMenu from "@/components/ui/KebabMenu";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import {

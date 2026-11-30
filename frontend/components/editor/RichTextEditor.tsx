@@ -61,7 +61,7 @@ export interface AttachmentUploadResult {
   mimeType?: string;
 }
 
-interface RichTextEditorProps {
+export interface RichTextEditorProps {
   /**
    * Tên truy cập của vùng soạn thảo (role=textbox) — thường trùng nhãn của ô. Bắt buộc: vùng contenteditable
    * không nối được với `<label htmlFor>` nên trình đọc màn hình chỉ biết tên ô qua thuộc tính này (NC-C8).

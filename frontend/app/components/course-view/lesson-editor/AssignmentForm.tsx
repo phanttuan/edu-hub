@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import type { ModuleDto } from "@/lib/types/learning-content";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
 import { useI18n } from "@/lib/i18n";
 import { Checkbox, Field, Fieldset } from "../form-controls";

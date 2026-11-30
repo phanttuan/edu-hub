@@ -3,7 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { Button, Dialog } from "@/components/ui";
 import { UploadProgress } from "@/components/ui/UploadProgress";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { LESSON_TYPE_META } from "@/lib/lesson-types";
 import { localPlanTime } from "@/lib/teaching-plan-utils";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";

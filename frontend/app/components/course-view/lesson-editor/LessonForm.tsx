@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import type { LessonDisplayMode, ModuleDto } from "@/lib/types/learning-content";
 import { DISPLAY_OPTIONS } from "@/lib/lesson-types";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { UploadProgress } from "@/components/ui/UploadProgress";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
 import { cn } from "@/components/ui";

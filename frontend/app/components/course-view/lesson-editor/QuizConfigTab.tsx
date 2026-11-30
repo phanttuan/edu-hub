@@ -5,7 +5,7 @@ import type { AnswerReviewMode } from "@/lib/types/quiz";
 import { ANSWER_REVIEW_LABEL } from "@/lib/types/quiz";
 import type { ModuleDto } from "@/lib/types/learning-content";
 import { ATTEMPT_GRADING_OPTIONS } from "@/lib/quiz-utils";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
 import { cn } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";

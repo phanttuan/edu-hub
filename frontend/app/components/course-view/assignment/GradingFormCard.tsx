@@ -6,7 +6,7 @@ import type { SubmissionDto } from "@/lib/types/submission";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
 import { formatDateTime, formatScore } from "@/lib/assignment-utils";
 import RichContent from "@/components/content/RichContent";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { useI18n } from "@/lib/i18n";
 import { Card } from "./assignment-ui";
 
