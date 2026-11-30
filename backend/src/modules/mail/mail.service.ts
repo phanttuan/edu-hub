@@ -40,10 +40,10 @@ export class MailService {
 
     if (apiKey && apiKey.trim() !== '') {
       this.resend = new Resend(apiKey.trim());
-      this.logger.log('✅ Resend Mail Service đã được khởi tạo thành công.');
+      this.logger.log('Email (Resend) sẵn sàng');
     } else {
       this.logger.warn(
-        '⚠️ Chưa tìm thấy RESEND_API_KEY hợp lệ trong file .env. Hệ thống sẵn sàng gửi mail ngay khi bạn điền key.',
+        'Chưa cấu hình RESEND_API_KEY — chưa gửi được email (OTP, thông báo tài khoản)',
       );
     }
   }

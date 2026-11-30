@@ -136,7 +136,7 @@ async function bootstrap() {
   await app.listen(port);
 
   logger.log(
-    `🚀 Ứng dụng sẵn sàng: http://localhost:${port}/${apiPrefix} [${nodeEnv}]${trustProxy ? ' (trust proxy)' : ''}`,
+    `Sẵn sàng tại http://localhost:${port}/${apiPrefix} (${nodeEnv}${trustProxy ? ', trust proxy' : ''})`,
   );
 }
 

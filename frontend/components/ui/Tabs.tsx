@@ -65,7 +65,9 @@ export function Tabs<K extends string = string>({ items, value, onChange, label,
       ref={listRef}
       role="tablist"
       aria-label={label}
-      className={cn("flex gap-1 overflow-x-auto border-b border-line", className)}
+      // pb-px: tab dùng -mb-px để gạch chân đè lên viền dưới; thiếu khoảng này danh sách tràn 1px theo chiều dọc
+      // và trình duyệt hiện thanh cuộn dọc thừa
+      className={cn("flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line pb-px", className)}
     >
       {items.map((item) => {
         const selected = item.key === value;

@@ -247,12 +247,12 @@ export class PgJobQueueService extends JobQueue implements OnApplicationBootstra
 
   onApplicationBootstrap(): void {
     if (!this.settings.enabled) {
-      this.logger.log('Worker việc nền đang TẮT (JOB_WORKER_ENABLED=false hoặc môi trường kiểm thử) — chỉ nhận việc vào hàng đợi');
+      this.logger.log('Hàng đợi việc nền: chỉ nhận việc, không xử lý (JOB_WORKER_ENABLED=false hoặc đang chạy kiểm thử)');
       return;
     }
     if (this.loopPromise) return;
-    const limits = this.settings.queues.map((q) => `${q}=${this.settings.concurrency[q]}`).join(' ');
-    this.logger.log(`Worker việc nền bắt đầu (${this.workerId}): ${limits}`);
+    const limits = this.settings.queues.map((q) => `${q} ${this.settings.concurrency[q]}`).join(' · ');
+    this.logger.log(`Hàng đợi việc nền đang chạy (${limits})`);
     this.loopPromise = this.loop();
   }
 

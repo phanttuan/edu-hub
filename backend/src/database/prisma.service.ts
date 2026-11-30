@@ -129,17 +129,17 @@ export class PrismaService
       (this as unknown as QueryEventSource).$on('query', createQueryLogHandler(new Logger('PrismaQuery'), queryLog));
     }
     this.logger.log(
-      `Pool PostgreSQL: max=${pool.max} min=${pool.min} connectTimeout=${pool.connectionTimeoutMillis}ms ` +
-        `statementTimeout=${pool.statement_timeout ?? 'tắt'}${pool.statement_timeout ? 'ms' : ''} ssl=${pool.ssl ? 'bật' : 'theo DATABASE_URL'}`,
+      `Cơ sở dữ liệu: ${pool.min}–${pool.max} kết nối, giới hạn mỗi câu lệnh ` +
+        `${pool.statement_timeout ? `${Math.round(Number(pool.statement_timeout) / 1000)} giây` : 'không giới hạn'}${pool.ssl ? ', SSL bật' : ''}`,
     );
   }
 
   async onModuleInit() {
     try {
       await this.$connect();
-      this.logger.log('✅ Kết nối cơ sở dữ liệu PostgreSQL thành công qua Prisma 7 Driver Adapter.');
+      this.logger.log('Đã kết nối cơ sở dữ liệu PostgreSQL');
     } catch (err: any) {
-      this.logger.error(`❌ Lỗi kết nối PostgreSQL: ${err.message}`, err.stack);
+      this.logger.error(`Không kết nối được PostgreSQL: ${err.message}`, err.stack);
       throw err;
     }
   }

@@ -1,7 +1,8 @@
 import { Writable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pino } from 'pino';
-import { PinoLoggerService, REDACT_PATHS, resolveLoggerOptions } from './logger.js';
+import { PassThrough } from 'node:stream';
+import { createRootLogger, PinoLoggerService, prettyStreamOptions, REDACT_PATHS, resolveLoggerOptions } from './logger.js';
 
 function capture(level = 'debug') {
   const lines: Record<string, unknown>[] = [];
@@ -63,5 +64,26 @@ describe('resolveLoggerOptions', () => {
       level: 'debug',
     });
     expect(resolveLoggerOptions({ nodeEnv: 'development', format: 'json' }).transport).toBeUndefined();
+  });
+
+  it('writes pretty logs through process.stdout in the main thread (no worker transport)', () => {
+    expect(resolveLoggerOptions({ nodeEnv: 'development' }).transport).toBeUndefined();
+    const fakeTty = Object.assign(new PassThrough(), { isTTY: true });
+    expect(prettyStreamOptions(fakeTty)).toMatchObject({ destination: fakeTty, colorize: true, sync: true });
+    expect(prettyStreamOptions(new PassThrough())).toMatchObject({ colorize: false });
+  });
+
+  it('keeps Vietnamese text intact in pretty output', () => {
+    let text = '';
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      text += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      return true;
+    }) as typeof process.stdout.write);
+    try {
+      createRootLogger({ nodeEnv: 'development' }).info('Đã kết nối cơ sở dữ liệu');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(text).toContain('Đã kết nối cơ sở dữ liệu');
   });
 });

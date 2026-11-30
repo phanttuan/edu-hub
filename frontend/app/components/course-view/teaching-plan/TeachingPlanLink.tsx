@@ -22,7 +22,7 @@ export function TeachingPlanLink({ courseId }: { courseId: string }) {
   const { data: context } = useTeachingPlanQuery(courseId);
   if (context && !context.plan && context.course.status !== "ACTIVE") return null;
   return (
-    <Link className={`${planButton} mt-3`} href={`/teacher/content/courses/${courseId}/teaching-plan`}>
+    <Link className={planButton} href={`/teacher/content/courses/${courseId}/teaching-plan`}>
       <Route className="h-4 w-4" aria-hidden />
       {context?.plan ? t("teachingPlan.viewOriginalBtn") : t("teachingPlan.proposeStructureBtn")}
     </Link>

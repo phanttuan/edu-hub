@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ModuleDto, ResourceDto } from "@/lib/types/learning-content";
@@ -20,6 +20,7 @@ import MembersTab from "./course-detail/MembersTab";
 import ModuleTitleDialog from "./course-detail/ModuleTitleDialog";
 import TrashTab from "./course-detail/TrashTab";
 import { buildModuleItems, filterModules } from "./course-detail/module-items";
+import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "./course-detail/scroll-anchor";
 import { useContentActions } from "./course-detail/useContentActions";
 import { useCourseReorder } from "./course-detail/useCourseReorder";
 
@@ -74,6 +75,16 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
   const isArchived = course?.status === "ARCHIVED";
   const isReadOnly = isArchived || isAdminViewer;
   const editMode = editModeSetting && !isReadOnly;
+  // Bật / tắt chỉnh sửa làm mỗi chủ đề cao / thấp đi (nút "Thêm nội dung", mục tiêu học tập) → giữ nguyên nội dung đang xem
+  const editScrollAnchor = useRef<ScrollAnchor | null>(null);
+  const toggleEditMode = useCallback(() => {
+    editScrollAnchor.current = captureScrollAnchor();
+    setEditMode((prev) => !prev);
+  }, []);
+  useLayoutEffect(() => {
+    restoreScrollAnchor(editScrollAnchor.current);
+    editScrollAnchor.current = null;
+  }, [editMode]);
   const isCourseOwner =
     role === "TEACHER" && !!course?.owner?.id && !!currentUser?.id && String(currentUser.id) === String(course.owner.id);
 
@@ -215,7 +226,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
       onAddTopic={canAddTopic ? openCreateModule : undefined}
       actionRight={
         <div className="flex items-center gap-2">
-          {role === "TEACHER" && !isReadOnly && <EditModeSwitch on={editMode} onToggle={() => setEditMode((prev) => !prev)} />}
+          {role === "TEACHER" && !isReadOnly && <EditModeSwitch on={editMode} onToggle={toggleEditMode} />}
           {role === "STUDENT" && (
             <div className="hidden items-center gap-2 rounded-xl border border-brand/25 bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand sm:flex">
               <span>{t("courseDetail.progressTopLabel")}</span>

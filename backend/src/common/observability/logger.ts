@@ -33,7 +33,15 @@ export const REDACT_PATHS = [
 const LEVELS: ReadonlySet<string> = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 
 /** Log khởi tạo rườm rà của Nest (mỗi module / route một dòng) → hạ xuống debug */
-const NOISY_CONTEXTS = new Set(['InstanceLoader', 'RoutesResolver', 'RouterExplorer', 'WebSocketsController']);
+const NOISY_CONTEXTS = new Set([
+  'InstanceLoader',
+  'RoutesResolver',
+  'RouterExplorer',
+  'WebSocketsController',
+  // "Starting Nest application…" / "Nest application successfully started": đã có dòng "Sẵn sàng" của ứng dụng
+  'NestFactory',
+  'NestApplication',
+]);
 
 export interface LoggerSettings {
   nodeEnv?: string;
@@ -43,40 +51,65 @@ export interface LoggerSettings {
   format?: string;
 }
 
-function hasPinoPretty(): boolean {
+type PrettyFactory = (options: Record<string, unknown>) => NodeJS.WritableStream;
+
+/** pino-pretty là devDependency: không có (image production) thì dùng JSON */
+function loadPinoPretty(): PrettyFactory | null {
   try {
-    createRequire(import.meta.url).resolve('pino-pretty');
-    return true;
+    const mod = createRequire(import.meta.url)('pino-pretty') as PrettyFactory & { default?: PrettyFactory };
+    return mod.default ?? mod;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Định dạng dễ đọc khi phát triển (mặc định ngoài production), hoặc theo LOG_FORMAT */
+export function usesPrettyLogs(settings: LoggerSettings): boolean {
+  const wantsPretty = settings.format ? settings.format === 'pretty' : settings.nodeEnv !== 'production';
+  return wantsPretty && loadPinoPretty() !== null;
+}
+
+/**
+ * Tùy chọn pino-pretty. Ghi qua `process.stdout` NGAY TRONG tiến trình chính, không dùng `transport` (luồng phụ):
+ * transport ghi thẳng byte UTF-8 vào fd 1 nên console Windows (code page 437/1252) hiển thị sai tiếng Việt;
+ * `process.stdout` của Node dùng API Unicode của console nên chữ có dấu luôn đúng.
+ */
+export function prettyStreamOptions(stdout: NodeJS.WritableStream & { isTTY?: boolean } = process.stdout) {
+  return {
+    colorize: Boolean(stdout.isTTY),
+    translateTime: 'SYS:HH:MM:ss.l',
+    // Gọn khi phát triển: tên module đưa lên đầu dòng; chi tiết yêu cầu HTTP (đã nằm trong câu "GET /x 200") được ẩn.
+    // Production vẫn ghi JSON đầy đủ các trường này.
+    ignore: 'pid,hostname,service,context,req,res,reqId,route,userId,responseTime',
+    messageFormat: (log: Record<string, unknown>, messageKey: string) => {
+      const context = typeof log.context === 'string' ? `[${log.context}] ` : '';
+      const ms = typeof log.responseTime === 'number' ? ` · ${Math.round(log.responseTime)}ms` : '';
+      return `${context}${String(log[messageKey] ?? '')}${ms}`;
+    },
+    singleLine: true,
+    destination: stdout,
+    sync: true,
+  };
 }
 
 export function resolveLoggerOptions(settings: LoggerSettings): LoggerOptions {
   const level = settings.level && LEVELS.has(settings.level) ? settings.level : 'info';
-  const wantsPretty = settings.format ? settings.format === 'pretty' : settings.nodeEnv !== 'production';
-  const pretty = wantsPretty && hasPinoPretty();
+  const pretty = usesPrettyLogs(settings);
   const base: LoggerOptions = {
     level,
     redact: { paths: REDACT_PATHS, censor: '[ẩn]' },
     base: { service: 'eduhub-backend' },
     timestamp: pino.stdTimeFunctions.isoTime,
   };
-  if (pretty) {
-    return {
-      ...base,
-      transport: {
-        target: 'pino-pretty',
-        options: { colorize: true, translateTime: 'SYS:HH:MM:ss.l', ignore: 'pid,hostname,service', singleLine: true },
-      },
-    };
-  }
+  if (pretty) return base;
   // JSON: ghi nhãn mức dạng chữ ("level":"error") thay cho số — dễ lọc ở hệ thống thu log
   return { ...base, formatters: { level: (label) => ({ level: label }) } };
 }
 
 export function createRootLogger(settings: LoggerSettings): PinoLogger {
-  return pino(resolveLoggerOptions(settings));
+  const options = resolveLoggerOptions(settings);
+  const pretty = usesPrettyLogs(settings) ? loadPinoPretty() : null;
+  return pretty ? pino(options, pretty(prettyStreamOptions())) : pino(options);
 }
 
 /** Nest truyền ngữ cảnh (tên lớp) ở tham số cuối; `error` có thể kèm stack ở tham số đầu */

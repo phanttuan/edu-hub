@@ -8,8 +8,12 @@ import { cn } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import CourseHero, { type HeroStatusTone } from "../CourseHero";
 import { TeachingPlanLink } from "../TeachingPlanView";
+import { planButton } from "../teaching-plan/plan-ui";
 import type { CourseRole } from "../CourseShell";
 import type { ContentActions } from "./useContentActions";
+
+/** Nút thao tác dưới ảnh bìa: cùng kích thước / kiểu với lối tắt "Đề xuất cấu trúc khóa học" */
+const headerActionClass = planButton;
 
 /** Công tắc "Chế độ chỉnh sửa" trên thanh trên cùng (giáo viên) */
 export function EditModeSwitch({ on, onToggle }: { on: boolean; onToggle: () => void }) {
@@ -120,27 +124,30 @@ export default function CourseHeader({
           tone: statusTone[course.status] ?? "slate",
         }}
       />
-      {isCourseOwner && <TeachingPlanLink courseId={course.id} />}
-      {(isCourseOwner && course.status === "ACTIVE") || (role === "STUDENT" && !isArchived) ? (
-        <div className="mt-2 flex flex-wrap justify-end gap-2">
-          {isCourseOwner && course.status === "ACTIVE" && (
-            <button
-              type="button"
-              onClick={actions.regenerateCode}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <KeyRound className="h-4 w-4" aria-hidden /> {t("courseDetail.changeCourseCodeBtn")}
-            </button>
-          )}
-          {role === "STUDENT" && !isArchived && (
-            <button
-              type="button"
-              onClick={actions.leave}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:border-red-200 hover:bg-danger-soft hover:text-red-700"
-            >
-              <LogOut className="h-4 w-4" aria-hidden /> {t("courseDetail.leaveCourseBtn")}
-            </button>
-          )}
+      {/* Một hàng thao tác dưới ảnh bìa: lối tắt kế hoạch giảng dạy bên trái, thao tác khóa học bên phải */}
+      {isCourseOwner || (role === "STUDENT" && !isArchived) ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {isCourseOwner && <TeachingPlanLink courseId={course.id} />}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {isCourseOwner && course.status === "ACTIVE" && (
+              <button
+                type="button"
+                onClick={actions.regenerateCode}
+                className={headerActionClass}
+              >
+                <KeyRound className="h-4 w-4" aria-hidden /> {t("courseDetail.changeCourseCodeBtn")}
+              </button>
+            )}
+            {role === "STUDENT" && !isArchived && (
+              <button
+                type="button"
+                onClick={actions.leave}
+                className={cn(headerActionClass, "hover:border-red-200 hover:bg-danger-soft hover:text-red-700")}
+              >
+                <LogOut className="h-4 w-4" aria-hidden /> {t("courseDetail.leaveCourseBtn")}
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
 
