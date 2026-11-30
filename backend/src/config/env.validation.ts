@@ -305,6 +305,12 @@ export class EnvironmentVariables {
   @Transform(({ value }) => toBoolean(value))
   @IsOptional()
   SWAGGER_ENABLED?: boolean;
+
+  // Khóa bí mật Cloudflare Turnstile để xác thực CAPTCHA ở đăng nhập / đăng ký (bỏ trống = tắt)
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsOptional()
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 function toBoolean(value: unknown): unknown {

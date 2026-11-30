@@ -10,6 +10,7 @@ import {
 import type { Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
+import { TurnstileService } from './turnstile.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto.js';
@@ -22,7 +23,10 @@ import { Public } from '../../common/decorators/public.decorator.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly turnstileService: TurnstileService,
+  ) {}
 
   /**
    * BƯỚC 1: Đăng ký tài khoản (Gửi OTP qua email)
@@ -32,7 +36,8 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('register')
   @HttpCode(HttpStatus.OK)
-  async register(@Body() dto: RegisterDto) {
+  async register(@Body() dto: RegisterDto, @Req() req: Request) {
+    await this.turnstileService.verify(dto.turnstileToken, req.ip);
     return this.authService.register(dto);
   }
 
@@ -97,8 +102,10 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    await this.turnstileService.verify(dto.turnstileToken, req.ip);
     return this.authService.login(dto, res);
   }
 

@@ -11,10 +11,13 @@ import {
   GraduationCap,
   BookOpenCheck,
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
 import { toast } from "@/components/ui/Toast";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
+import TurnstileWidget, { isTurnstileEnabled } from "../components/common/TurnstileWidget";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 import styles from "./register.module.css";
@@ -35,6 +38,7 @@ function RegisterFormContent() {
   const searchParams = useSearchParams();
 
   const initialRoleParam = searchParams.get("role")?.toUpperCase();
+  const hasPresetRole = initialRoleParam === "TEACHER" || initialRoleParam === "STUDENT";
   const [role, setRole] = useState<RoleKey>(
     initialRoleParam === "TEACHER" ? "TEACHER" : "STUDENT",
   );
@@ -44,7 +48,14 @@ function RegisterFormContent() {
     TEACHER: { label: t("roles.TEACHER"), icon: GraduationCap, description: t("register.teacherDesc") },
   } as const;
 
-  const [step, setStep] = useState<"form" | "otp">("form");
+  const [step, setStep] = useState<"role" | "form" | "otp">(hasPresetRole ? "form" : "role");
+
+  const handleSelectRole = (nextRole: RoleKey) => {
+    setRole(nextRole);
+    setErrorMessage(null);
+    setSuggestLogin(false);
+    setStep("form");
+  };
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -63,6 +74,8 @@ function RegisterFormContent() {
   }>({});
 
   const [isLoading, setIsLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   // Thời gian chờ gửi lại / hạn mã do máy chủ trả về khi đăng ký — bước OTP tự đếm ngược từ đây
   const [otpTiming, setOtpTiming] = useState({ cooldown: 60, expiry: 300 });
@@ -121,6 +134,11 @@ function RegisterFormContent() {
       return;
     }
 
+    if (isTurnstileEnabled && !turnstileToken) {
+      setErrorMessage(t("turnstile.required"));
+      return;
+    }
+
     setFieldErrors({});
     setIsLoading(true);
 
@@ -135,6 +153,7 @@ function RegisterFormContent() {
           email: trimmedEmail,
           password,
           role,
+          ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
 
@@ -158,6 +177,7 @@ function RegisterFormContent() {
           isAlreadyRegistered ? t("register.accountExistsTitle") : t("register.registerFailedTitle"),
           msg,
         );
+        setTurnstileResetKey((k) => k + 1);
         setIsLoading(false);
         return;
       }
@@ -173,6 +193,7 @@ function RegisterFormContent() {
       const networkError = t("errors.networkUnreachable");
       setErrorMessage(networkError);
       toast.error(t("login.connectionErrorTitle"), networkError);
+      setTurnstileResetKey((k) => k + 1);
       setIsLoading(false);
     }
   };
@@ -207,10 +228,103 @@ function RegisterFormContent() {
       </div>
 
       <main className={`relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-2.5 sm:py-3 ${step === "form" ? styles.formMain : ""}`}>
-        <div className={`w-full max-w-[700px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-6 sm:px-11 sm:py-6.5 transition-all duration-300 overflow-hidden ${step === "form" ? styles.formCard : ""}`}>
+        <div className={`w-full ${step === "role" ? "max-w-[640px]" : "max-w-[700px]"} bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-7 py-6 sm:px-11 sm:py-7 transition-all duration-300 overflow-hidden ${step === "form" ? styles.formCard : ""}`}>
+          {step === "role" && (
+            <div>
+              <div className="text-center">
+                <div className="flex justify-center mb-2">
+                  <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
+                    <Image
+                      src="/images/logo.webp"
+                      alt={t("common.appName")}
+                      width={140}
+                      height={36}
+                      priority
+                      className="h-8 w-auto object-contain"
+                    />
+                  </Link>
+                </div>
+                <h1 className="text-2xl sm:text-[26px] font-bold text-slate-900 tracking-tight leading-snug">
+                  {t("register.roleStepHeading")}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                  {t("register.roleStepSubtitle")}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
+                {(["STUDENT", "TEACHER"] as const).map((value) => {
+                  const { icon: Icon, label, description } = signupRoles[value];
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => handleSelectRole(value)}
+                      className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-brand hover:bg-brand-soft/35 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand cursor-pointer"
+                    >
+                      <div>
+                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-700 transition-colors group-hover:bg-brand group-hover:text-white">
+                          <Icon aria-hidden="true" className="h-5 w-5" />
+                        </span>
+                        <h2 className="mt-4 text-base font-bold text-slate-900">
+                          {label}
+                        </h2>
+                        <p className="mt-1.5 text-xs sm:text-[13px] leading-relaxed text-slate-600">
+                          {description}
+                        </p>
+                      </div>
+
+                      <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs sm:text-[13px] font-semibold text-brand">
+                        <span>{t("register.continueAsRole", { role: label })}</span>
+                        <ArrowRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
+                {t("register.haveAccount")}{" "}
+                <Link
+                  href="/login"
+                  className="font-semibold text-brand hover:text-brand-hover hover:underline"
+                >
+                  {t("register.loginLink")}
+                </Link>
+              </div>
+            </div>
+          )}
+
           {step === "form" && (
             <>
-              <div className={`text-center mb-3 sm:mb-3.5 ${styles.formHeader}`}>
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMessage(null);
+                    setSuggestLogin(false);
+                    setStep("role");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-xs sm:text-[13px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                  <span>{t("register.changeRole")}</span>
+                </button>
+
+                {(() => {
+                  const SelectedIcon = signupRoles[role].icon;
+                  return (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/20 bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">
+                      <SelectedIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>
+                        {t("register.selectedRolePrefix")} {signupRoles[role].label}
+                      </span>
+                    </span>
+                  );
+                })()}
+              </div>
+
+              <div className={`text-center mb-4 ${styles.formHeader}`}>
                 <div className={`flex justify-center mb-1.5 ${styles.cardLogo}`}>
                   <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
                     <Image
@@ -227,7 +341,7 @@ function RegisterFormContent() {
                   {t("register.heading")}
                 </h1>
                 <p className={`text-xs sm:text-sm text-slate-500 mt-0.5 ${styles.intro}`}>
-                  {t("register.subtitle")}
+                  {signupRoles[role].description}
                 </p>
               </div>
 
@@ -251,36 +365,6 @@ function RegisterFormContent() {
                   )}
                 </div>
               )}
-
-              <div className={`mb-3.5 sm:mb-4 ${styles.rolePicker}`}>
-                <fieldset className="min-w-0">
-                  <legend className="sr-only">{t("register.roleLegend")}</legend>
-                  <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl">
-                    {(["STUDENT", "TEACHER"] as const).map((value) => {
-                      const { icon: Icon, label } = signupRoles[value];
-                      return (
-                        <label key={value} className="relative min-w-0 cursor-pointer">
-                          <input
-                            type="radio"
-                            name="signup-role"
-                            value={value}
-                            checked={role === value}
-                            onChange={() => setRole(value)}
-                            className="peer sr-only"
-                          />
-                          <span className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-white/60 hover:text-slate-900 peer-checked:bg-white peer-checked:text-brand peer-checked:shadow-sm peer-checked:ring-1 peer-checked:ring-brand/25 peer-checked:ring-inset peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand sm:text-sm">
-                            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                            {label}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-                <p aria-live="polite" className={`mt-2 text-center text-xs text-slate-600 leading-relaxed ${styles.roleHint}`}>
-                  {signupRoles[role].description}
-                </p>
-              </div>
 
               <form onSubmit={handleRegisterSubmit} noValidate>
                 <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 ${styles.fields}`}>
@@ -378,9 +462,19 @@ function RegisterFormContent() {
                   </label>
                 </div>
 
+                <TurnstileWidget
+                  action="register"
+                  resetKey={turnstileResetKey}
+                  onToken={(token) => {
+                    setTurnstileToken(token);
+                    if (token) setErrorMessage(null);
+                  }}
+                  className="mt-2.5"
+                />
+
                 <button
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || (isTurnstileEnabled && !turnstileToken)}
                   className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
                 >
                   {isLoading ? (

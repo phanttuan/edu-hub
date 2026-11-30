@@ -704,6 +704,10 @@
     "connectionErrorTitle": "Connection error",
     "welcomeBack": "Welcome back, {name}."
   },
+  "turnstile": {
+    "required": "Please complete the security check before continuing.",
+    "loadFailed": "Could not load the security check. Please reload the page."
+  },
   "register": {
     "pageTitle": "Create account",
     "homeLinkTitle": "EduHub Home",
@@ -712,8 +716,13 @@
     "subtitle": "Start teaching and learning on EduHub",
     "loginNow": "Sign in now",
     "roleLegend": "Account role",
-    "studentDesc": "Join courses, submit work, and check grades.",
-    "teacherDesc": "Create courses, assign work, and grade students.",
+    "roleStepHeading": "Choose your role",
+    "roleStepSubtitle": "Select your role to continue creating your EduHub account.",
+    "continueAsRole": "Continue as {role}",
+    "changeRole": "Change role",
+    "selectedRolePrefix": "Role:",
+    "studentDesc": "Join courses, view lessons, submit assignments, and track your grades.",
+    "teacherDesc": "Create courses, publish lessons, assign work, run quizzes, and grade students.",
     "fullNameLabel": "Full name",
     "fullNamePlaceholder": "Alex Nguyen",
     "fullNameMin": "At least 2 characters",

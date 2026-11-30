@@ -704,6 +704,10 @@
     "connectionErrorTitle": "Lỗi kết nối",
     "welcomeBack": "Chào mừng {name} quay lại EduHub."
   },
+  "turnstile": {
+    "required": "Vui lòng hoàn tất xác minh bảo mật trước khi tiếp tục.",
+    "loadFailed": "Không tải được khung xác minh bảo mật. Hãy tải lại trang."
+  },
   "register": {
     "pageTitle": "Đăng ký tài khoản",
     "homeLinkTitle": "Về trang chủ EduHub",
@@ -712,8 +716,13 @@
     "subtitle": "Bắt đầu dạy và học trên EduHub",
     "loginNow": "Đăng nhập ngay",
     "roleLegend": "Vai trò tài khoản",
-    "studentDesc": "Tham gia khóa học, nộp bài và xem điểm.",
-    "teacherDesc": "Tạo khóa học, giao bài và chấm điểm.",
+    "roleStepHeading": "Chọn vai trò của bạn",
+    "roleStepSubtitle": "Chọn vai trò phù hợp để tiếp tục tạo tài khoản EduHub.",
+    "continueAsRole": "Tiếp tục với vai trò {role}",
+    "changeRole": "Đổi vai trò",
+    "selectedRolePrefix": "Vai trò:",
+    "studentDesc": "Tham gia khóa học, xem bài giảng, nộp bài và theo dõi điểm số.",
+    "teacherDesc": "Tạo lớp học, soạn bài giảng, giao bài tập, tổ chức kiểm tra và chấm điểm.",
     "fullNameLabel": "Họ và tên",
     "fullNamePlaceholder": "Nguyễn Minh Anh",
     "fullNameMin": "Tối thiểu 2 ký tự",

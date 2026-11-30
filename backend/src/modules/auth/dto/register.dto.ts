@@ -53,4 +53,9 @@ export class RegisterDto {
     message: 'Vai trò đăng ký không hợp lệ.',
   })
   role: UserRole = UserRole.STUDENT;
+
+  @IsOptional()
+  @IsString({ message: 'Mã xác minh bảo mật không hợp lệ.' })
+  @MaxLength(4096, { message: 'Mã xác minh bảo mật không hợp lệ.' })
+  turnstileToken?: string;
 }

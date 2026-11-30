@@ -35,7 +35,13 @@ const unique = (list: (string | null | false | undefined)[]) => Array.from(new S
 function buildCsp(): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": unique(["'self'", "'unsafe-inline'", isDev && "'unsafe-eval'", "https://accounts.google.com"]),
+    "script-src": unique([
+      "'self'",
+      "'unsafe-inline'",
+      isDev && "'unsafe-eval'",
+      "https://accounts.google.com",
+      "https://challenges.cloudflare.com",
+    ]),
     "style-src": ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
     "img-src": unique(["'self'", "data:", "blob:", "https:", "http:"]),
     "media-src": unique(["'self'", "blob:", "data:", "https:", apiOrigin]),
@@ -50,6 +56,7 @@ function buildCsp(): string {
       "https://api.cloudinary.com",
       "https://accounts.google.com",
       "https://www.googleapis.com",
+      "https://challenges.cloudflare.com",
       "wss:",
       isDev && "ws:",
     ]),
