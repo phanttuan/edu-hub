@@ -1,0 +1,59 @@
+# NC-A9: cập nhật phụ thuộc tự động. Bản minor / patch gộp thành MỘT pull request mỗi tuần cho mỗi gói để dễ duyệt;
+# bản major tách riêng (thường có thay đổi phá vỡ, cần đọc ghi chú phát hành và kiểm thử kỹ).
+# Bản vá bảo mật vẫn được mở ngay, không chờ lịch.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps-backend)"
+    groups:
+      backend-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps-frontend)"
+    groups:
+      frontend-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Ho_Chi_Minh
+    commit-message:
+      prefix: "chore(deps-ci)"
+    groups:
+      github-actions:
+        update-types: [minor, patch, major]
+
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Ho_Chi_Minh
+    commit-message:
+      prefix: "chore(deps-docker)"
+    # Giữ Node 24 (LTS dự án đang dùng): chỉ nhận bản vá / minor của image
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]

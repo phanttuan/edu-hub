@@ -21,3 +21,8 @@ playwright-report/
 # Nhật ký và tệp tạm
 *.log
 .tmp/
+
+# Biến môi trường cục bộ đặt cạnh docker-compose.yml (không bao giờ commit)
+.env
+.env.*
+!.env.example
