@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import StudentShell from "../components/StudentShell";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import {
   ActivityIcon,
@@ -17,6 +16,7 @@ import { isForbiddenError } from "@/lib/api/http-client";
 import { dateLabel, dateTimeLabel, dueBadge, usePageData } from "@/lib/dashboard/use-dashboard";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 function TodoBadge({ item, now }: { item: StudentTodoItem; now: Date }) {
   const { t } = useI18n();
@@ -60,13 +60,16 @@ export default function StudentTodoPage() {
 
   const errorMessage = error ? (error as Error).message || t("studentTodo.loadFailed") : "";
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "todo",
+    searchPlaceholder: t("studentTodo.searchPlaceholder"),
+    searchValue: search,
+    onSearchChange: setSearch,
+  });
+
   return (
-    <StudentShell
-      activeId="todo"
-      searchPlaceholder={t("studentTodo.searchPlaceholder")}
-      searchValue={search}
-      onSearchChange={setSearch}
-    >
+    <>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">{t("studentTodo.pageTitle")}</h1>
@@ -166,6 +169,6 @@ export default function StudentTodoPage() {
           </section>
         </div>
       )}
-    </StudentShell>
+    </>
   );
 }

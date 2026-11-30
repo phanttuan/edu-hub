@@ -7,7 +7,7 @@ const FOCUSABLE =
 
 /**
  * Giữ tiêu điểm bàn phím bên trong một hộp thoại / ngăn kéo đang mở (WAI-ARIA dialog):
- * - khi mở: đưa tiêu điểm vào phần tử đầu tiên bấm được (hoặc chính vùng chứa);
+ * - khi mở: đưa tiêu điểm vào phần tử có `data-autofocus`, không có thì phần tử đầu tiên bấm được (hoặc chính vùng chứa);
  * - Tab / Shift+Tab xoay vòng trong vùng chứa, không lọt ra trang phía sau;
  * - Esc gọi `onEscape` (nếu có);
  * - khi đóng: trả tiêu điểm về phần tử đã mở hộp thoại.
@@ -26,7 +26,8 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
 
     // Không cướp tiêu điểm nếu nội dung đã tự đặt (vd. ô nhập có autoFocus)
     if (!container.contains(document.activeElement)) {
-      const first = focusables()[0];
+      // Ưu tiên phần tử đánh dấu `data-autofocus` (vd. nút Hủy của hộp xác nhận xóa), sau đó tới phần tử đầu tiên
+      const first = container.querySelector<HTMLElement>("[data-autofocus]") ?? focusables()[0];
       if (first) first.focus({ preventScroll: true });
       else {
         if (!container.hasAttribute("tabindex")) container.setAttribute("tabindex", "-1");

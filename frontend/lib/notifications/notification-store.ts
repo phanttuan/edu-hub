@@ -146,6 +146,37 @@ function retryWhenBack() {
   socket.connect();
 }
 
+/**
+ * Sự kiện realtime khác (vd. `job:update` của công việc nền — NC-A3) đi chung kết nối Socket.IO này:
+ * mỗi người dùng chỉ một kết nối, không mở kết nối thứ hai.
+ */
+const realtimeListeners = new Map<string, Set<(payload: unknown) => void>>();
+
+/**
+ * Lắng nghe một sự kiện Socket.IO trên kết nối dùng chung (tự kết nối nếu chưa). Trả về hàm hủy đăng ký.
+ * Bộ nghe sống qua các lần nối lại / tạo lại socket.
+ *
+ *   const off = onRealtimeEvent<JobView>("job:update", (job) => …);
+ */
+export function onRealtimeEvent<T = unknown>(event: string, listener: (payload: T) => void): () => void {
+  let set = realtimeListeners.get(event);
+  if (!set) {
+    set = new Set();
+    realtimeListeners.set(event, set);
+  }
+  const wrapped = listener as (payload: unknown) => void;
+  set.add(wrapped);
+  startNotifications();
+  return () => {
+    set?.delete(wrapped);
+  };
+}
+
+/** Kết nối realtime đang mở (để quyết định có cần thăm dò dự phòng không) */
+export function isRealtimeConnected(): boolean {
+  return state.connected;
+}
+
 function connectSocket() {
   const s = io(`${SOCKET_URL}/notifications`, {
     withCredentials: true,
@@ -153,6 +184,16 @@ function connectSocket() {
     reconnectionDelayMax: 10000,
   });
   socket = s;
+
+  s.onAny((event: string, payload: unknown) => {
+    realtimeListeners.get(event)?.forEach((listener) => {
+      try {
+        listener(payload);
+      } catch (err) {
+        console.error(err);
+      }
+    });
+  });
 
   s.on("connect", () => {
     reauthAttempts = 0;

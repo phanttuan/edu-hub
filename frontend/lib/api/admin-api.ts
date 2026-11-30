@@ -28,19 +28,22 @@ function queryString(query: AdminQuery | AdminAuditQuery) {
     if (value !== "" && value !== undefined) params.set(key, String(value));
   return params.toString();
 }
-async function read<T>(path: string) {
+type ReadOptions = { signal?: AbortSignal };
+async function read<T>(path: string, options: ReadOptions = {}) {
   // Tải lại sau mutation phải tạo request mới, tránh dùng chung GET đang chạy từ trước mutation.
-  const response = await apiFetchRaw(path, { cache: "no-store" });
+  // `signal`: `useQuery` hủy yêu cầu cũ khi người dùng gõ tiếp ô tìm kiếm / đổi bộ lọc.
+  const response = await apiFetchRaw(path, { cache: "no-store", signal: options.signal });
   return ((await response.json()) as { data: T }).data;
 }
-export const fetchAdminUsers = (query: AdminQuery) =>
-  read<AdminPage<AdminUser>>(`/admin/users?${queryString(query)}`);
-export const fetchAdminUser = (id: string) =>
-  read<AdminUser>(`/admin/users/${id}`);
-export const fetchAdminCourses = (query: AdminQuery) =>
-  read<AdminPage<CourseDto>>(`/admin/courses?${queryString(query)}`);
-export const fetchAdminCourse = (id: string) =>
-  read<CourseDto>(`/admin/courses/${id}`);
+/** Tìm theo tên / email: máy chủ xếp hạng bằng chỉ mục trigram — giao diện không lọc thêm */
+export const fetchAdminUsers = (query: AdminQuery, options?: ReadOptions) =>
+  read<AdminPage<AdminUser>>(`/admin/users?${queryString(query)}`, options);
+export const fetchAdminUser = (id: string, options?: ReadOptions) =>
+  read<AdminUser>(`/admin/users/${id}`, options);
+export const fetchAdminCourses = (query: AdminQuery, options?: ReadOptions) =>
+  read<AdminPage<CourseDto>>(`/admin/courses?${queryString(query)}`, options);
+export const fetchAdminCourse = (id: string, options?: ReadOptions) =>
+  read<CourseDto>(`/admin/courses/${id}`, options);
 export async function changeAdminUserStatus(
   id: string,
   status: AdminUser["status"],
@@ -100,5 +103,5 @@ export async function forceAdminUserLogout(id: string, reason: string) {
   ).data;
 }
 
-export const fetchAuditLogs = (query: AdminAuditQuery) =>
-  read<AdminPage<AdminAuditLog>>(`/admin/audit-logs?${queryString(query)}`);
+export const fetchAuditLogs = (query: AdminAuditQuery, options?: ReadOptions) =>
+  read<AdminPage<AdminAuditLog>>(`/admin/audit-logs?${queryString(query)}`, options);

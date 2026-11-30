@@ -48,8 +48,11 @@ import {
   Unlink,
   MonitorPlay as YoutubeIcon,
 } from "lucide-react";
-import { formatFileSize } from "@/lib/lesson-types";
+import { formatFileSize } from "@/lib/format-number";
 import { translate, useI18n } from "@/lib/i18n";
+import { isAbortError } from "@/lib/api/http-client";
+import { UploadProgress } from "@/components/ui/UploadProgress";
+import type { UploadProgressInfo } from "@/lib/upload";
 
 export interface AttachmentUploadResult {
   url: string;
@@ -59,11 +62,23 @@ export interface AttachmentUploadResult {
 }
 
 interface RichTextEditorProps {
+  /**
+   * Tên truy cập của vùng soạn thảo (role=textbox) — thường trùng nhãn của ô. Bắt buộc: vùng contenteditable
+   * không nối được với `<label htmlFor>` nên trình đọc màn hình chỉ biết tên ô qua thuộc tính này (NC-C8).
+   */
+  ariaLabel: string;
   onUploadStateChange?: (uploading: boolean) => void;
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
-  onUploadImage?: (file: File) => Promise<string>;
+  /**
+   * Tải ảnh lên, trả URL công khai. Nhận thêm `onProgress` / `signal` (NC-A8: tải thẳng lên kho lưu trữ) để
+   * trình soạn thảo hiện tiến độ và cho phép hủy — nơi gọi chỉ nhận `file` vẫn chạy như cũ.
+   */
+  onUploadImage?: (
+    file: File,
+    options?: { onProgress?: (info: UploadProgressInfo) => void; signal?: AbortSignal },
+  ) => Promise<string>;
   onUploadAttachment?: (file: File) => Promise<AttachmentUploadResult>;
   minHeight?: number;
   compact?: boolean;
@@ -98,7 +113,7 @@ function ToolbarButton({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={`grid h-8 min-w-8 place-items-center rounded-md px-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-35 ${
-        active ? "bg-blue-100 text-blue-700 hover:bg-blue-100 hover:text-blue-800" : ""
+        active ? "bg-brand-soft text-brand-hover hover:bg-brand-soft hover:text-brand-hover" : ""
       }`}
     >
       {children}
@@ -186,6 +201,8 @@ function TableSizePicker({ onPick }: { onPick: (rows: number, cols: number) => v
   const [hover, setHover] = useState({ r: 0, c: 0 });
   return (
     <div className="w-[142px] shrink-0">
+      {/* Chỉ xóa vùng tô khi rê chuột ra ngoài; từng ô là nút bấm được bằng bàn phím */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div className="grid grid-cols-8 gap-0.5" onMouseLeave={() => setHover({ r: 0, c: 0 })}>
         {Array.from({ length: 64 }, (_, i) => {
           const r = Math.floor(i / 8) + 1;
@@ -199,7 +216,7 @@ function TableSizePicker({ onPick }: { onPick: (rows: number, cols: number) => v
               onMouseEnter={() => setHover({ r, c })}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(r, c)}
-              className={`h-4 w-4 rounded-[3px] border ${on ? "border-blue-500 bg-blue-200" : "border-slate-200 bg-white"}`}
+              className={`h-4 w-4 rounded-[3px] border ${on ? "border-brand bg-blue-200" : "border-slate-200 bg-white"}`}
             />
           );
         })}
@@ -237,6 +254,7 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
     <div className="w-72 space-y-2">
       <label className="block text-xs font-semibold text-slate-700">{t("richEditor.linkUrlLabel")}</label>
       <input
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- ô đầu tiên của hộp thoại / khung nổi vừa mở: đặt tiêu điểm sẵn là chủ ý
         autoFocus
         value={url}
         onChange={(e) => setUrl(e.target.value)}
@@ -247,7 +265,7 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
           }
         }}
         placeholder="https://..."
-        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-blue-500"
+        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-brand"
       />
       <label className="flex items-center gap-2 text-xs text-slate-600">
         <input type="checkbox" checked={newTab} onChange={(e) => setNewTab(e.target.checked)} />
@@ -257,7 +275,7 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
         <button type="button" onClick={onDone} className="rounded-md px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100">
           {t("richEditor.cancel")}
         </button>
-        <button type="button" onClick={apply} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+        <button type="button" onClick={apply} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover">
           {t("richEditor.apply")}
         </button>
       </div>
@@ -287,6 +305,7 @@ function MediaUrlForm({
     <div className="w-72 space-y-2">
       <label className="block text-xs font-semibold text-slate-700">{label}</label>
       <input
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- ô đầu tiên của hộp thoại / khung nổi vừa mở: đặt tiêu điểm sẵn là chủ ý
         autoFocus
         value={url}
         onChange={(e) => {
@@ -300,11 +319,11 @@ function MediaUrlForm({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-blue-500"
+        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-brand"
       />
       {error && <p className="text-xs text-red-600">{error}</p>}
       <div className="flex justify-end">
-        <button type="button" onClick={submit} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+        <button type="button" onClick={submit} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover">
           {t("richEditor.insert")}
         </button>
       </div>
@@ -350,6 +369,7 @@ function readToolbarState(e: Editor) {
 }
 
 export default function RichTextEditor({
+  ariaLabel,
   onUploadStateChange,
   value,
   onChange,
@@ -365,6 +385,9 @@ export default function RichTextEditor({
   const [uploading, setUploading] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  /** Ảnh đang tải lên (tiến độ + hủy, NC-A8) */
+  const [imageProgress, setImageProgress] = useState<{ fileName: string; loaded: number; total: number } | null>(null);
+  const imageAbortRef = useRef<AbortController | null>(null);
   const [popover, setPopover] = useState<null | "color" | "highlight" | "link" | "image" | "youtube" | "table">(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
@@ -415,19 +438,31 @@ export default function RichTextEditor({
   const insertImageFiles = async (editor: Editor, files: File[], pos?: number) => {
     const upload = uploadRef.current;
     if (!upload) return;
+    const controller = new AbortController();
+    imageAbortRef.current = controller;
     setUploading(true);
     beginUpload();
     setUploadError("");
     try {
       for (const file of files) {
-        const src = await upload(file);
+        setImageProgress({ fileName: file.name, loaded: 0, total: file.size });
+        const src = await upload(file, {
+          signal: controller.signal,
+          onProgress: (p) => setImageProgress({ fileName: file.name, loaded: p.loaded, total: p.total }),
+        });
         const chain = editor.chain().focus();
         if (pos !== undefined) chain.insertContentAt(pos, { type: "image", attrs: { src, alt: file.name } }).run();
         else chain.setImage({ src, alt: file.name }).run();
       }
     } catch (err) {
-      setUploadError((err as Error)?.message || translate("richEditor.errUploadImage"));
+      setUploadError(
+        isAbortError(err)
+          ? translate("richEditor.imageUploadCancelled")
+          : (err as Error)?.message || translate("richEditor.errUploadImage"),
+      );
     } finally {
+      if (imageAbortRef.current === controller) imageAbortRef.current = null;
+      setImageProgress(null);
       setUploading(false);
       endUpload();
     }
@@ -456,7 +491,7 @@ export default function RichTextEditor({
     ],
     content: value,
     editorProps: {
-      attributes: { class: "rich-content focus:outline-none" },
+      attributes: { class: "rich-content focus:outline-none", "aria-label": ariaLabel, "aria-multiline": "true" },
       handlePaste: (view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
         if (!files.length || !uploadRef.current || !editorRef.current) return false;
@@ -480,6 +515,17 @@ export default function RichTextEditor({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  // Nhãn đổi theo ngôn ngữ giao diện → cập nhật thuộc tính của vùng soạn thảo đã tạo
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.setOptions({
+      editorProps: {
+        ...editor.options.editorProps,
+        attributes: { class: "rich-content focus:outline-none", "aria-label": ariaLabel, "aria-multiline": "true" },
+      },
+    });
+  }, [editor, ariaLabel]);
 
   useEffect(() => {
     if (!editor) return;
@@ -519,7 +565,7 @@ export default function RichTextEditor({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden border border-slate-300 bg-white focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-100 ${
+      className={`flex flex-col overflow-hidden border border-slate-300 bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand-soft ${
         fullscreen ? "fixed inset-0 z-[100] rounded-none" : "rounded-xl"
       }`}
     >
@@ -737,11 +783,11 @@ export default function RichTextEditor({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex w-72 items-center justify-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50/60 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50"
+                      className="flex w-72 items-center justify-center gap-2 rounded-lg border border-dashed border-brand/40 bg-brand-soft/60 py-3 text-sm font-semibold text-brand-hover hover:bg-brand-soft"
                     >
                       <ImagePlus className="h-4 w-4" /> {t("richEditor.uploadFromComputer")}
                     </button>
-                    <p className="text-center text-[11px] text-slate-400">{t("richEditor.imageFormatHint")}</p>
+                    <p className="text-center text-[11px] text-slate-500">{t("richEditor.imageFormatHint")}</p>
                   </>
                 )}
                 <MediaUrlForm
@@ -803,8 +849,8 @@ export default function RichTextEditor({
       </div>
 
       {state.table && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-blue-50/60 px-2 py-1 text-[12px]">
-          <span className="mr-1 font-semibold text-blue-800">{t("richEditor.tableLabel")}</span>
+        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-brand-soft/60 px-2 py-1 text-[12px]">
+          <span className="mr-1 font-semibold text-brand-hover">{t("richEditor.tableLabel")}</span>
           {[
             [t("richEditor.addRowBefore"), () => chain().addRowBefore().run()],
             [t("richEditor.addRowAfter"), () => chain().addRowAfter().run()],
@@ -850,6 +896,8 @@ export default function RichTextEditor({
         }}
       />
 
+      {/* Bấm vào khoảng trống quanh nội dung để đặt con trỏ — vùng soạn thảo bên trong tự nhận tiêu điểm bằng bàn phím */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
       <div
         className={`flex-1 cursor-text overflow-y-auto px-5 py-4 ${fullscreen ? "mx-auto w-full max-w-4xl" : ""}`}
         style={fullscreen ? undefined : { minHeight }}
@@ -858,7 +906,17 @@ export default function RichTextEditor({
         <EditorContent editor={editor} />
       </div>
 
-      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-3 py-1 text-[11.5px] text-slate-400">
+      {imageProgress && (
+        <UploadProgress
+          className="mx-3 mb-2"
+          fileName={imageProgress.fileName}
+          loaded={imageProgress.loaded}
+          total={imageProgress.total}
+          onCancel={() => imageAbortRef.current?.abort()}
+        />
+      )}
+
+      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-3 py-1 text-[11.5px] text-slate-500">
         <span className="text-red-600">{uploadError}</span>
         <span>
           {t("richEditor.wordCharCount", { words: state.words, chars: state.chars })}

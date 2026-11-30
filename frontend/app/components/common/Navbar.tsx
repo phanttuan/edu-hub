@@ -152,7 +152,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                 key={item.href}
                 href={item.href}
                 className={`text-sm font-medium transition-colors duration-500 whitespace-nowrap ${
-                  solid ? "text-slate-600 hover:text-blue-600" : "text-white/85 hover:text-white"
+                  solid ? "text-slate-600 hover:text-brand" : "text-white/85 hover:text-white"
                 }`}
               >
                 {item.label}
@@ -219,7 +219,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                           {currentUser?.email || ""}
                         </div>
                         <div className="mt-1">
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold border border-blue-200/80">
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-brand-soft text-brand-hover text-[10px] font-bold border border-brand/40/80">
                             {roleLabel}
                           </span>
                         </div>
@@ -230,7 +230,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                       <Link
                         href={dashboardHref}
                         onClick={() => setProfileMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors"
+                        className="flex items-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-brand transition-colors"
                       >
                         <LayoutDashboard className="w-4 h-4 text-slate-400" />
                         <span>{t("nav.overview")}</span>
@@ -239,7 +239,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                         <Link
                           href={profileHref}
                           onClick={() => setProfileMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors"
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-brand transition-colors"
                         >
                           <UserIcon className="w-4 h-4 text-slate-400" />
                           <span>{t("nav.profile")}</span>
@@ -316,7 +316,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2.5 text-[15px] font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg"
+                className="px-3 py-2.5 text-[15px] font-medium text-slate-700 hover:bg-brand-soft hover:text-brand rounded-lg"
               >
                 {item.label}
               </Link>
@@ -393,7 +393,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                   <Link
                     href="/register"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="w-full text-center py-2.5 text-sm font-semibold text-white bg-brand rounded-full shadow-sm shadow-blue-500/30"
+                    className="w-full text-center py-2.5 text-sm font-semibold text-white bg-brand rounded-full shadow-sm shadow-brand/30"
                   >
                     {t("nav.register")}
                   </Link>

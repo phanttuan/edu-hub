@@ -78,13 +78,8 @@ export const DISPLAY_OPTIONS: Record<"FILE" | "URL", { value: LessonDisplayMode;
   ],
 };
 
-export function formatFileSize(bytes: number | string | undefined): string {
-  const n = Number(bytes);
-  if (!n || Number.isNaN(n)) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
+/** NC-C6: đã gộp vào lib/format-number.ts — giữ tên cũ cho nơi gọi hiện có */
+export { formatFileSize } from "./format-number";
 
 export function fileTypeLabel(fileName: string, mimeType?: string): string {
   const ext = fileName.includes(".") ? fileName.split(".").pop()!.toUpperCase() : "";

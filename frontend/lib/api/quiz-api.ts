@@ -1,6 +1,8 @@
 import { apiFetch, API_CACHE_TTL, ApiError } from './http-client';
 import { translate } from '../i18n';
+import { runJob, type RunJobOptions } from '../jobs';
 import type {
+  AttemptListFilter,
   AddQuizQuestionPayload,
   AiDraftStatus,
   AiGenerationMode,
@@ -284,13 +286,17 @@ export interface QuestionBankFilters {
   status?: 'ACTIVE' | 'HIDDEN';
 }
 
-/** Một trang ngân hàng câu hỏi kèm tổng số (CS-17: phân trang phía máy chủ) */
+/** Số dòng tối đa một trang ngân hàng câu hỏi (NC-A2) */
+export const QUESTION_BANK_MAX_LIMIT = 100;
+
+/** Một trang ngân hàng câu hỏi `{ items, meta }` (CS-17: phân trang phía máy chủ) */
 export async function fetchQuestionBankPage(
   search?: string,
   questionType?: QuestionTypeKey,
   filters?: QuestionBankFilters,
   page = 1,
   limit = 50,
+  signal?: AbortSignal,
 ): Promise<QuestionBankPage> {
   const query = new URLSearchParams();
   if (search?.trim()) query.set('search', search.trim());
@@ -299,10 +305,11 @@ export async function fetchQuestionBankPage(
   if (filters?.unfiled) query.set('unfiled', 'true');
   if (filters?.status) query.set('status', filters.status);
   query.set('page', String(page));
-  query.set('limit', String(limit));
+  // NC-A2: máy chủ chỉ nhận tối đa 100 dòng / trang
+  query.set('limit', String(Math.min(QUESTION_BANK_MAX_LIMIT, Math.max(1, limit))));
   const res = await apiFetch<ApiEnvelope<QuestionBankPage> | QuestionBankPage>(
     `/question-bank?${query.toString()}`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, signal },
   );
   return unwrap(res);
 }
@@ -318,9 +325,9 @@ export async function fetchQuestionBank(
 ): Promise<QuestionBankQuestionDto[]> {
   const all: QuestionBankQuestionDto[] = [];
   for (let page = 1; ; page++) {
-    const chunk = await fetchQuestionBankPage(search, questionType, filters, page, 200);
+    const chunk = await fetchQuestionBankPage(search, questionType, filters, page, QUESTION_BANK_MAX_LIMIT);
     all.push(...chunk.items);
-    if (page >= chunk.totalPages || chunk.items.length === 0) break;
+    if (page >= chunk.meta.totalPages || chunk.items.length === 0) break;
   }
   return all;
 }
@@ -456,28 +463,42 @@ export async function fetchQuizAnalysis(courseId: string, quizId: string): Promi
   return unwrap(res);
 }
 
-/** Nhờ AI diễn giải các câu đã bị đánh dấu bất thường */
-export async function requestQuizAdvice(courseId: string, quizId: string): Promise<ItemAdvice> {
-  const res = await apiFetch<ApiEnvelope<ItemAdvice> | ItemAdvice>(
-    `/courses/${courseId}/quizzes/${quizId}/analysis/advice`,
-    { method: 'POST', skipAuthRedirect: true },
-  );
-  return unwrap(res);
+/**
+ * Nhờ AI diễn giải các câu đã bị đánh dấu bất thường — NC-A3: máy chủ trả 202 `{ jobId }`, hàm chờ việc nền xong
+ * rồi trả `{ items, createdAt, stale }`. Theo dõi tiến độ qua `options.onStart` / `onUpdate`.
+ */
+export async function requestQuizAdvice(
+  courseId: string,
+  quizId: string,
+  options: RunJobOptions<ItemAdvice> = {},
+): Promise<ItemAdvice> {
+  return runJob<ItemAdvice>(() => startQuizAdvice(courseId, quizId), options);
+}
+
+/** Chỉ khởi chạy việc AI diễn giải (202 `{ jobId }`) — dùng với `useStoredAiJob` để theo dõi qua nhiều lần vào trang */
+export function startQuizAdvice(courseId: string, quizId: string): Promise<unknown> {
+  return apiFetch(`/courses/${courseId}/quizzes/${quizId}/analysis/advice`, { method: 'POST', skipAuthRedirect: true });
 }
 
 /* =========================================================================
  * SINH CÂU HỎI BẰNG AI TỪ BÀI HỌC (CH-157)
  * ========================================================================= */
 
+/**
+ * Sinh câu hỏi nháp bằng AI — NC-A3: 202 `{ jobId }` rồi chờ việc nền; `result` có `message` tóm tắt.
+ * 409 khi bài học đang có lần sinh khác chạy dở; `partialReason: 'QUOTA_EXCEEDED'` khi hết lượt AI giữa chừng.
+ */
 export async function generateAiQuestions(
   lessonId: string,
   payload: { count: number; mode: AiGenerationMode },
+  options: RunJobOptions<GenerateAiQuestionsResult> = {},
 ): Promise<GenerateAiQuestionsResult> {
-  const res = await apiFetch<ApiEnvelope<GenerateAiQuestionsResult> | GenerateAiQuestionsResult>(
-    `/lessons/${lessonId}/ai-questions`,
-    { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true },
-  );
-  return unwrap(res);
+  return runJob<GenerateAiQuestionsResult>(() => startAiQuestionGeneration(lessonId, payload), options);
+}
+
+/** Chỉ khởi chạy việc sinh câu hỏi (202 `{ jobId }`; 409 khi đang có lần sinh khác) — dùng với `useStoredAiJob` */
+export function startAiQuestionGeneration(lessonId: string, payload: { count: number; mode: AiGenerationMode }): Promise<unknown> {
+  return apiFetch(`/lessons/${lessonId}/ai-questions`, { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true });
 }
 
 export async function fetchAiQuestionDrafts(status: AiDraftStatus = 'PENDING'): Promise<AiQuestionDraftDto[]> {
@@ -576,10 +597,29 @@ export async function fetchQuizAttemptResult(courseId: string, quizId: string, a
   return unwrap(res);
 }
 
-/** Giáo viên: bảng lượt làm bài theo học viên */
-export async function fetchQuizAttempts(courseId: string, quizId: string): Promise<TeacherAttemptListResponse> {
-  const res = await apiFetch<ApiEnvelope<TeacherAttemptListResponse>>(attemptsBase(courseId, quizId), {
+export interface QuizAttemptListQuery {
+  page?: number;
+  limit?: number;
+  filter?: AttemptListFilter;
+  search?: string;
+}
+
+/** Giáo viên: bảng lượt làm bài theo học viên — NC-A2: phân trang, lọc, tìm ở máy chủ */
+export async function fetchQuizAttempts(
+  courseId: string,
+  quizId: string,
+  params: QuizAttemptListQuery = {},
+  signal?: AbortSignal,
+): Promise<TeacherAttemptListResponse> {
+  const query = new URLSearchParams();
+  if (params.page) query.set('page', String(params.page));
+  if (params.limit) query.set('limit', String(Math.min(100, params.limit)));
+  if (params.filter && params.filter !== 'all') query.set('filter', params.filter);
+  if (params.search?.trim()) query.set('search', params.search.trim());
+  const qs = query.toString();
+  const res = await apiFetch<ApiEnvelope<TeacherAttemptListResponse>>(`${attemptsBase(courseId, quizId)}${qs ? `?${qs}` : ''}`, {
     skipAuthRedirect: true,
+    signal,
   });
   return unwrap(res);
 }

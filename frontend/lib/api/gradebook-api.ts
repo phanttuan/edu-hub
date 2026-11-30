@@ -33,10 +33,11 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 /** Giáo viên chủ khóa học: tải ma trận Sổ điểm của khóa học */
 export async function fetchCourseGradebook(
   courseId: string,
+  signal?: AbortSignal,
 ): Promise<GradebookMatrixResponse> {
   const res = await apiFetch<ApiEnvelope<GradebookMatrixResponse>>(
     `/courses/${courseId}/gradebook`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, signal },
   );
   return unwrap(res);
 }
@@ -102,10 +103,11 @@ export async function fetchGradeHistory(
   courseId: string,
   gradeItemId: string,
   studentId: string,
+  signal?: AbortSignal,
 ): Promise<GradeHistoryResponse> {
   const res = await apiFetch<ApiEnvelope<GradeHistoryResponse>>(
     `/courses/${courseId}/gradebook/items/${gradeItemId}/students/${studentId}/history`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, signal },
   );
   return unwrap(res);
 }
@@ -144,10 +146,10 @@ export async function downloadCourseGradebook(
 }
 
 /** Học viên: điểm của chính mình trong một khóa học */
-export async function fetchMyCourseGrades(courseId: string): Promise<MyCourseGradesResponse> {
+export async function fetchMyCourseGrades(courseId: string, signal?: AbortSignal): Promise<MyCourseGradesResponse> {
   const res = await apiFetch<ApiEnvelope<MyCourseGradesResponse>>(
     `/courses/${courseId}/gradebook/me`,
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, signal },
   );
   return unwrap(res);
 }

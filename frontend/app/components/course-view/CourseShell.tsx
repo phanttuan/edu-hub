@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { usePathname, useRouter } from "next/navigation";
@@ -8,17 +8,17 @@ import { CheckCircle2, CheckSquare, ChevronDown, ClipboardList, Clock, EyeOff, L
 import type { CourseContentDto, LessonDto, ModuleDto } from "@/lib/types/learning-content";
 import type { AssignmentDto } from "@/lib/types/assignment";
 import type { QuizDto } from "@/lib/types/quiz";
-import { fetchCourseContent } from "@/lib/api/learning-content-api";
-import { fetchCourseAssignments } from "@/lib/api/assignment-api";
-import { fetchCourseQuizzes } from "@/lib/api/quiz-api";
-import { isForbiddenError } from "@/lib/api/http-client";
+import { useCourseAssignments, useCourseQuizzes } from "./course-data";
 import { LESSON_TYPE_META } from "@/lib/lesson-types";
 import { usePageTitle } from "@/lib/use-page-title";
 import TeacherTopbar from "@/app/teacher/components/TeacherTopbar";
 import { APP_NAV, COURSE_LIST_HREF } from "@/app/components/common/app-nav";
 import ReadOnlyBanner from "@/app/components/common/ReadOnlyBanner";
 import { roleLabelOf, useShellProfile, type ShellProfile } from "@/app/components/common/use-shell-profile";
-import { translate, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+
+/** NC-C4: hook dữ liệu khóa học nay dùng TanStack Query (`./course-data`) — giữ đường import cũ cho các trang khác */
+export { useCourseContent } from "./course-data";
 
 export type CourseRole = "TEACHER" | "STUDENT";
 
@@ -89,44 +89,6 @@ export function coursePathOf(role: CourseRole, courseId: string) {
   return role === "TEACHER" ? `/teacher/content/courses/${courseId}` : `/student/content/courses/${courseId}`;
 }
 
-export function useCourseContent(courseId: string) {
-  const [course, setCourse] = useState<CourseContentDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [forbidden, setForbidden] = useState(false);
-
-  const reload = useCallback(async () => {
-    try {
-      const data = await fetchCourseContent(courseId);
-      setCourse(data);
-      setError("");
-      setForbidden(false);
-      return data;
-    } catch (err) {
-      setError((err as Error)?.message || translate("courseShell.loadCourseFailed"));
-      setForbidden(isForbiddenError(err));
-      return null;
-    }
-  }, [courseId]);
-
-  useEffect(() => {
-    let active = true;
-    fetchCourseContent(courseId)
-      .then((data) => active && setCourse(data))
-      .catch((err) => {
-        if (!active) return;
-        setError((err as Error)?.message || translate("courseShell.loadCourseFailed"));
-        setForbidden(isForbiddenError(err));
-      })
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, [courseId]);
-
-  return { course, setCourse, loading, error, forbidden, reload };
-}
-
 export function useCurrentUser(role: CourseRole): ShellProfile {
   const profile = useShellProfile();
   return (
@@ -190,22 +152,10 @@ export default function CourseShell({
 
   usePageTitle([pageTitle, course?.name]);
 
-  const [assignments, setAssignments] = useState<AssignmentDto[]>([]);
-  const [quizzes, setQuizzes] = useState<QuizDto[]>([]);
   const courseIdForIndex = courseId ?? course?.id;
-  useEffect(() => {
-    if (!courseIdForIndex) return;
-    let active = true;
-    fetchCourseAssignments(courseIdForIndex)
-      .then((data) => active && setAssignments(data))
-      .catch(() => {});
-    fetchCourseQuizzes(courseIdForIndex)
-      .then((data) => active && setQuizzes(data))
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [courseIdForIndex]);
+  // Cùng bản đệm với trang chi tiết khóa học → mở mục lục không gọi lại API
+  const { assignments } = useCourseAssignments(courseIdForIndex);
+  const { quizzes } = useCourseQuizzes(courseIdForIndex);
 
   const coursePath = course ? coursePathOf(role, course.id) : courseIdForIndex ? coursePathOf(role, courseIdForIndex) : "";
   const area = role === "TEACHER" ? "teacher" : "student";
@@ -251,7 +201,7 @@ export default function CourseShell({
     item.kind === "lesson" ? item.key === `lesson-${activeLessonId}` : Boolean(item.href && pathname?.startsWith(item.href));
 
   return (
-    <div className="min-h-screen bg-[#f0f2f5] text-slate-800 antialiased font-sans">
+    <div className="min-h-screen bg-app text-slate-800 antialiased font-sans">
       <TeacherTopbar
         profile={profile}
         audience={area}
@@ -284,7 +234,9 @@ export default function CourseShell({
       </button>
 
       {drawerOpen && (
+        // Nền mờ chỉ để bấm chuột đóng; bàn phím đóng bằng Esc / nút X (useFocusTrap)
         <div
+          aria-hidden
           onClick={() => setDrawerOpen(false)}
           className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs transition-opacity"
         />
@@ -361,7 +313,7 @@ export default function CourseShell({
                         const isActive = isItemActive(item);
                         const className = `flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
                           isActive ? "bg-brand-soft font-semibold text-brand" : "text-slate-600 hover:bg-brand-soft hover:text-brand"
-                        } ${item.hidden ? "opacity-60" : ""}`;
+                        } ${item.hidden ? "italic" : ""}`;
                         const body = (
                           <>
                             <Icon className={`h-3.5 w-3.5 shrink-0 ${item.iconClass}`} aria-hidden />

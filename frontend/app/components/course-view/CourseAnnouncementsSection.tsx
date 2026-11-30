@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Loader2, Megaphone, Pencil, Plus, Trash2 } from "lucide-react";
-import Modal from "@/app/teacher/components/Modal";
+import { Button, Dialog } from "@/components/ui";
 import RichContent from "@/components/content/RichContent";
 import RichTextEditor from "@/components/editor/RichTextEditor";
 import KebabMenu from "@/components/ui/KebabMenu";
@@ -16,8 +16,9 @@ import {
   fetchCourseAnnouncements,
   updateCourseAnnouncement,
 } from "@/lib/api/announcement-api";
-import { formatDateTime } from "@/lib/assignment-utils";
-import type { AnnouncementDto } from "@/lib/types/announcement";
+import { formatDateAndTime } from "@/lib/format-date";
+import { queryKeys } from "@/lib/query/keys";
+import type { AnnouncementDto, AnnouncementPage } from "@/lib/types/announcement";
 import { uploadContentImage } from "@/lib/api/learning-content-api";
 import { translate, useI18n } from "@/lib/i18n";
 
@@ -39,13 +40,7 @@ export default function CourseAnnouncementsSection({
   const searchParams = useSearchParams();
   const focusId = searchParams?.get("announcement") ?? null;
 
-  const [announcements, setAnnouncements] = useState<AnnouncementDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState("");
-  const [reload, setReload] = useState(0);
+  const queryClient = useQueryClient();
   const [query, setQuery] = useState(searchQuery.trim());
   const [focused, setFocused] = useState<AnnouncementDto | null>(null);
   const [focusMissing, setFocusMissing] = useState("");
@@ -74,30 +69,37 @@ export default function CourseAnnouncementsSection({
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  useEffect(() => {
-    let active = true;
-    Promise.resolve()
-      .then(() => {
-        if (active) setLoading(true);
-        return fetchCourseAnnouncements(courseId, { limit: PAGE_SIZE, q: query });
-      })
-      .then((page) => {
-        if (!active) return;
-        setAnnouncements(page.items);
-        setNextCursor(page.nextCursor);
-        setTotal(page.total);
-        setLoadError("");
-      })
-      .catch((err) => {
-        if (active) setLoadError(err instanceof Error ? err.message : translate("announcements.loadFailed"));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [courseId, query, reload]);
+  // NC-C4: bảng tin qua TanStack Query, "Xem thêm" bằng con trỏ `before` = `meta.nextCursor` (NC-A2)
+  const listKey = queryKeys.notification.announcements(courseId, { q: query, limit: PAGE_SIZE });
+  const list = useInfiniteQuery({
+    queryKey: listKey,
+    queryFn: ({ pageParam, signal }) =>
+      fetchCourseAnnouncements(courseId, { before: pageParam, limit: PAGE_SIZE, q: query }, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.meta.nextCursor,
+    placeholderData: (prev) => prev,
+  });
+  const announcements = useMemo(() => {
+    const seen = new Set<string>();
+    return (list.data?.pages.flatMap((p) => p.items) ?? []).filter((a) => !seen.has(a.id) && !!seen.add(a.id));
+  }, [list.data]);
+  const total = list.data?.pages[0]?.meta.total ?? 0;
+  const loading = list.isFetching && !list.isFetchingNextPage;
+  const loadingMore = list.isFetchingNextPage;
+  const loadError =
+    list.isError && !list.data
+      ? list.error instanceof Error
+        ? list.error.message
+        : translate("announcements.loadFailed")
+      : "";
+
+  /** Sửa ngay các trang đã tải (bảng tin hiện tại), rồi tải lại toàn bộ bảng tin của khóa để tổng / thứ tự khớp máy chủ */
+  const patchLists = (fn: (items: AnnouncementDto[], pageIndex: number) => AnnouncementDto[]) => {
+    queryClient.setQueryData<InfiniteData<AnnouncementPage, string | null>>(listKey, (data) =>
+      data ? { ...data, pages: data.pages.map((p, i) => ({ ...p, items: fn(p.items, i) })) } : data,
+    );
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notification.announcements(courseId) });
+  };
 
   useEffect(() => {
     let active = true;
@@ -132,20 +134,13 @@ export default function CourseAnnouncementsSection({
     return () => window.cancelAnimationFrame(frame);
   }, [focused]);
 
-  const loadMore = useCallback(async () => {
-    if (!nextCursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const page = await fetchCourseAnnouncements(courseId, { before: nextCursor, limit: PAGE_SIZE, q: query });
-      setAnnouncements((items) => [...items, ...page.items.filter((p) => !items.some((i) => i.id === p.id))]);
-      setNextCursor(page.nextCursor);
-      setTotal(page.total);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : translate("announcements.loadMoreFailed"));
-    } finally {
-      setLoadingMore(false);
+  const loadMore = async () => {
+    if (!list.hasNextPage || loadingMore) return;
+    const res = await list.fetchNextPage();
+    if (res.isFetchNextPageError) {
+      setError(res.error instanceof Error ? res.error.message : translate("announcements.loadMoreFailed"));
     }
-  }, [courseId, nextCursor, loadingMore, query]);
+  };
 
   function openEditor(announcement?: AnnouncementDto) {
     setTitle(announcement?.title ?? "");
@@ -170,11 +165,10 @@ export default function CourseAnnouncementsSection({
         ? await updateCourseAnnouncement(courseId, modal.announcement.id, payload)
         : await createCourseAnnouncement(courseId, payload);
       if (modal?.announcement) {
-        setAnnouncements((items) => items.map((item) => (item.id === saved.id ? saved : item)));
+        patchLists((items) => items.map((item) => (item.id === saved.id ? saved : item)));
         setFocused((f) => (f?.id === saved.id ? saved : f));
       } else {
-        setAnnouncements((items) => [saved, ...items]);
-        setTotal((n) => n + 1);
+        patchLists((items, i) => (i === 0 ? [saved, ...items] : items));
       }
       setModal(null);
     } catch (err) {
@@ -202,9 +196,8 @@ export default function CourseAnnouncementsSection({
     setError("");
     try {
       await cancelCourseAnnouncement(courseId, announcement.id);
-      setAnnouncements((items) => items.filter((item) => item.id !== announcement.id));
+      patchLists((items) => items.filter((item) => item.id !== announcement.id));
       setFocused((f) => (f?.id === announcement.id ? null : f));
-      setTotal((n) => Math.max(0, n - 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("announcements.cancelFailed"));
     } finally {
@@ -249,9 +242,9 @@ export default function CourseAnnouncementsSection({
             </span>
           )}
           <span>
-            {item.author.fullName} · <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
+            {item.author.fullName} · <time dateTime={item.createdAt}>{formatDateAndTime(item.createdAt)}</time>
             {new Date(item.updatedAt) > new Date(item.createdAt) && (
-              <span>{t("announcements.editedSuffix", { time: formatDateTime(item.updatedAt) })}</span>
+              <span>{t("announcements.editedSuffix", { time: formatDateAndTime(item.updatedAt) })}</span>
             )}
           </span>
         </div>
@@ -288,7 +281,7 @@ export default function CourseAnnouncementsSection({
       {loadError ? (
         <div role="alert" className="p-4 text-sm text-red-600">
           {loadError}{" "}
-          <button type="button" className="underline" onClick={() => setReload((value) => value + 1)}>
+          <button type="button" className="underline" onClick={() => void list.refetch()}>
             {t("announcements.retry")}
           </button>
         </div>
@@ -301,7 +294,7 @@ export default function CourseAnnouncementsSection({
       ) : (
         <div className={`divide-y divide-slate-100 ${loading ? "opacity-60" : ""}`}>
           {visible.map(renderItem)}
-          {nextCursor && (
+          {list.hasNextPage && (
             <div className="p-3 text-center">
               <button
                 type="button"
@@ -321,71 +314,63 @@ export default function CourseAnnouncementsSection({
           {error}
         </p>
       )}
-      {modal &&
-        createPortal(
-          <Modal
-            open
-            onClose={() => {
-              if (!pending.current && !uploading.current) setModal(null);
-            }}
-            title={modal.announcement ? t("announcements.editModalTitle") : t("announcements.postModalTitle")}
-            widthClass="max-w-3xl"
-          >
-            <form onSubmit={save} className="max-h-[75vh] space-y-4 overflow-y-auto text-slate-900">
-              <fieldset disabled={busy} className="space-y-4">
-                <div>
-                  <label htmlFor="announcement-title" className="mb-1.5 block text-sm font-semibold text-slate-800">
-                    {t("announcements.titleLabel")}
-                  </label>
-                  <input
-                    id="announcement-title"
-                    autoFocus
-                    required
-                    maxLength={255}
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div role="group" aria-labelledby="announcement-content-label">
-                  <p id="announcement-content-label" className="mb-1.5 text-sm font-semibold text-slate-800">
-                    {t("announcements.contentLabel")}
-                  </p>
-                  <RichTextEditor value={content} onChange={setContent} onUploadImage={uploadImage} />
-                </div>
-              </fieldset>
-              {error && (
-                <p role="alert" className="text-sm text-red-600">
-                  {error}
-                </p>
-              )}
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy || imageUploads > 0}
-                  onClick={() => setModal(null)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm"
-                >
-                  {t("announcements.close")}
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy || imageUploads > 0 || !canManage}
-                  className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                >
-                  {imageUploads > 0
-                    ? t("announcements.uploadingImages")
-                    : busy
-                      ? t("announcements.saving")
-                      : modal.announcement
-                        ? t("announcements.saveChanges")
-                        : t("announcements.postBtn")}
-                </button>
+      {modal && (
+        <Dialog
+          open
+          size="lg"
+          dismissible={!busy && imageUploads === 0}
+          onClose={() => {
+            if (!pending.current && !uploading.current) setModal(null);
+          }}
+          title={modal.announcement ? t("announcements.editModalTitle") : t("announcements.postModalTitle")}
+          footer={
+            <>
+              <Button variant="secondary" disabled={busy || imageUploads > 0} onClick={() => setModal(null)}>
+                {t("announcements.close")}
+              </Button>
+              <Button type="submit" form="announcement-form" loading={busy} disabled={busy || imageUploads > 0 || !canManage}>
+                {imageUploads > 0
+                  ? t("announcements.uploadingImages")
+                  : busy
+                    ? t("announcements.saving")
+                    : modal.announcement
+                      ? t("announcements.saveChanges")
+                      : t("announcements.postBtn")}
+              </Button>
+            </>
+          }
+        >
+          <form id="announcement-form" onSubmit={save} className="space-y-4 text-slate-900">
+            <fieldset disabled={busy} className="space-y-4">
+              <div>
+                <label htmlFor="announcement-title" className="mb-1.5 block text-sm font-semibold text-slate-800">
+                  {t("announcements.titleLabel")}
+                </label>
+                <input
+                  id="announcement-title"
+                  data-autofocus
+                  required
+                  maxLength={255}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  className="w-full rounded-control border border-slate-300 px-3 py-2 text-sm"
+                />
               </div>
-            </form>
-          </Modal>,
-          document.body,
-        )}
+              <div role="group" aria-labelledby="announcement-content-label">
+                <p id="announcement-content-label" className="mb-1.5 text-sm font-semibold text-slate-800">
+                  {t("announcements.contentLabel")}
+                </p>
+                <RichTextEditor ariaLabel={t("announcements.contentLabel")} value={content} onChange={setContent} onUploadImage={uploadImage} />
+              </div>
+            </fieldset>
+            {error && (
+              <p role="alert" className="text-sm text-danger">
+                {error}
+              </p>
+            )}
+          </form>
+        </Dialog>
+      )}
     </section>
   );
 }

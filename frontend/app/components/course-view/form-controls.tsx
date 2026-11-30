@@ -19,12 +19,13 @@ export function Fieldset({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         className="flex w-full items-center gap-2 px-6 py-4 text-left text-[16px] font-bold text-slate-900 hover:text-brand"
       >
         {open ? (
-          <ChevronDown className="h-5 w-5 text-brand" />
+          <ChevronDown className="h-5 w-5 text-brand" aria-hidden />
         ) : (
-          <ChevronRight className="h-5 w-5 text-brand" />
+          <ChevronRight className="h-5 w-5 text-brand" aria-hidden />
         )}
         {title}
       </button>
@@ -38,18 +39,21 @@ export function Field({
   required,
   hint,
   error,
+  htmlFor,
   children,
 }: {
   label: string;
   required?: boolean;
   hint?: string;
   error?: string;
+  /** Id của ô nhập chính — nối nhãn với ô (trình đọc màn hình đọc đúng tên ô, bấm nhãn đưa con trỏ vào ô) */
+  htmlFor?: string;
   children: React.ReactNode;
 }) {
   const { t } = useI18n();
   return (
     <div className="grid gap-2 lg:grid-cols-[200px_1fr] lg:gap-6">
-      <label className="pt-2 text-[14px] font-medium text-slate-700">
+      <label htmlFor={htmlFor} className="pt-2 text-[14px] font-medium text-slate-700">
         {label}
         {required && (
           <span className="ml-1 text-red-600" title={t("courseShell.forms.requiredTitle")}>
@@ -59,10 +63,10 @@ export function Field({
       </label>
       <div className="min-w-0">
         {children}
-        {hint && !error && <p className="mt-1.5 text-[12.5px] text-slate-500">{hint}</p>}
+        {hint && !error && <p className="mt-1.5 text-[12.5px] text-slate-600">{hint}</p>}
         {error && (
-          <p className="mt-1.5 flex items-center gap-1 text-[12.5px] font-medium text-red-600">
-            <AlertCircle className="h-3.5 w-3.5" /> {error}
+          <p role="alert" className="mt-1.5 flex items-center gap-1 text-[12.5px] font-medium text-red-600">
+            <AlertCircle className="h-3.5 w-3.5" aria-hidden /> {error}
           </p>
         )}
       </div>

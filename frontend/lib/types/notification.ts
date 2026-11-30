@@ -1,3 +1,11 @@
+import type { PageMeta } from "./pagination";
+
+/** `meta` của danh sách lật trang được cả bằng số trang lẫn con trỏ (thông báo cá nhân, thông báo lớp) */
+export interface CursorPageMeta extends PageMeta {
+  /** id mục cuối trang — truyền vào `before` để lấy trang kế; null khi hết */
+  nextCursor: string | null;
+}
+
 export type NotificationType =
   | "ASSIGNMENT_NEW"
   | "QUIZ_NEW"
@@ -35,9 +43,13 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+/**
+ * Danh sách thông báo cá nhân (NC-A2): `{ items, meta, unreadCount }`. "Tải thêm" dùng con trỏ
+ * `before` = `meta.nextCursor` (ổn định khi thông báo mới chen vào đầu); `meta.total` = tổng khớp bộ lọc.
+ */
 export interface NotificationPage {
   items: NotificationItem[];
-  nextCursor: string | null;
+  meta: CursorPageMeta;
   unreadCount: number;
 }
 
@@ -58,6 +70,8 @@ export interface NotificationQuery {
   type?: NotificationType;
   courseId?: string;
   before?: string;
+  /** Số trang (bắt đầu từ 1) — bỏ qua khi có `before` */
+  page?: number;
   limit?: number;
 }
 

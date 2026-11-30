@@ -1,5 +1,7 @@
 import { apiFetch, API_CACHE_TTL, ApiError, invalidateApiCache, refreshSession } from './http-client';
 import { translate } from '../i18n';
+import { runJob, type RunJobOptions } from '../jobs';
+import { directUpload, type UploadProgressInfo } from '../upload';
 import type {
   CourseContentDto,
   CourseProgressSummaryDto,
@@ -37,10 +39,12 @@ export async function fetchMyCourseProgress(): Promise<CourseProgressSummaryDto[
   return unwrap(res);
 }
 
-export async function fetchCourseContent(courseId: string): Promise<CourseContentDto> {
-  const res = await apiFetch<ApiEnvelope<CourseContentDto> | CourseContentDto>(`/courses/${courseId}/content`, {
-    cacheTtl: API_CACHE_TTL,
-  });
+/** Có `signal` (gọi từ `useQuery`) → gọi thẳng mạng, TanStack Query tự giữ đệm; không có → đệm GET 30 giây như cũ */
+export async function fetchCourseContent(courseId: string, signal?: AbortSignal): Promise<CourseContentDto> {
+  const res = await apiFetch<ApiEnvelope<CourseContentDto> | CourseContentDto>(
+    `/courses/${courseId}/content`,
+    signal ? { signal } : { cacheTtl: API_CACHE_TTL },
+  );
   return unwrap(res);
 }
 
@@ -83,13 +87,25 @@ export async function saveModuleObjectives(
   return unwrap(res);
 }
 
-/** Nhờ AI gợi ý mục tiêu học tập cho chủ đề — chỉ gợi ý, không lưu */
-export async function suggestModuleObjectives(courseId: string, moduleId: string): Promise<ObjectiveSuggestionsDto> {
-  const res = await apiFetch<ApiEnvelope<ObjectiveSuggestionsDto> | ObjectiveSuggestionsDto>(
-    `/courses/${courseId}/modules/${moduleId}/objectives/suggest`,
-    { method: 'POST', skipAuthRedirect: true },
-  );
-  return unwrap(res);
+/**
+ * Nhờ AI gợi ý mục tiêu học tập cho chủ đề — chỉ gợi ý, không lưu.
+ * Máy chủ nhận việc và trả 202 `{ jobId }` (NC-A3); kết quả của việc là `{ suggestions, requestId }`.
+ * Trả nguyên phản hồi khởi chạy để `useStoredAiJob` theo dõi (`runJob` nếu cần chờ ngay kết quả).
+ */
+export function startObjectiveSuggestion(courseId: string, moduleId: string): Promise<unknown> {
+  return apiFetch(`/courses/${courseId}/modules/${moduleId}/objectives/suggest`, {
+    method: 'POST',
+    skipAuthRedirect: true,
+  });
+}
+
+/** Gợi ý mục tiêu và chờ việc nền xong (tiện cho nơi không cần nhớ jobId) */
+export async function suggestModuleObjectives(
+  courseId: string,
+  moduleId: string,
+  options: RunJobOptions<ObjectiveSuggestionsDto> = {},
+): Promise<ObjectiveSuggestionsDto> {
+  return runJob<ObjectiveSuggestionsDto>(() => startObjectiveSuggestion(courseId, moduleId), options);
 }
 
 export async function deleteModule(moduleId: string): Promise<{ message: string }> {
@@ -178,18 +194,23 @@ export async function toggleLessonProgress(
 // UPLOAD TÀI LIỆU (FILE / FOLDER) & ẢNH TRONG NỘI DUNG
 // =========================================================================
 
-/** Lưu nội dung và tệp cùng nhau. XMLHttpRequest báo tiến độ tải lên. */
+/**
+ * Lưu nội dung và tệp cùng nhau. XMLHttpRequest báo tiến độ tải lên.
+ * `uploadIds` (NC-A8): tệp đã tải thẳng lên kho lưu trữ bằng `directUpload` (purpose `lesson-file`) — gửi kèm
+ * trong `payload`, khi đó `files` thường rỗng (luồng multipart cũ chỉ dùng khi máy chủ không hỗ trợ tải thẳng).
+ */
 export async function saveLessonFileContent(
   lessonId: string,
   lesson: LessonPayload,
   files: File[],
   remove: string[],
   onProgress?: (fraction: number) => void,
+  uploadIds: string[] = [],
 ): Promise<LessonDto> {
   const send = () =>
     new Promise<{ status: number; body: unknown }>((resolve, reject) => {
       const form = new FormData();
-      form.append('payload', JSON.stringify({ lesson, remove }));
+      form.append('payload', JSON.stringify({ lesson, remove, ...(uploadIds.length ? { uploadIds } : {}) }));
       files.forEach((file) => form.append('files', file));
       const xhr = new XMLHttpRequest();
       xhr.open('PATCH', `${UPLOAD_BASE_URL}/lessons/${lessonId}/file-content`);
@@ -239,8 +260,25 @@ export async function deleteResource(resourceId: string): Promise<{ message: str
   return unwrap(res);
 }
 
-/** Ảnh chèn trong trình soạn thảo — trả về URL công khai */
-export async function uploadContentImage(courseId: string, file: File): Promise<string> {
+/**
+ * Ảnh chèn trong trình soạn thảo — trả về URL công khai.
+ * NC-A8: ưu tiên tải thẳng lên kho lưu trữ (purpose `content-image`) rồi gửi `{ uploadId }`;
+ * máy chủ không hỗ trợ tải thẳng (`mode: 'multipart'`) → gửi multipart như cũ.
+ */
+export async function uploadContentImage(
+  courseId: string,
+  file: File,
+  options: { onProgress?: (info: UploadProgressInfo) => void; signal?: AbortSignal } = {},
+): Promise<string> {
+  const direct = await directUpload(file, { purpose: 'content-image' }, options);
+  if (direct.mode === 'direct') {
+    const res = await apiFetch<ApiEnvelope<{ url: string }>>(`/courses/${courseId}/content-images`, {
+      method: 'POST',
+      body: JSON.stringify({ uploadId: direct.uploadId }),
+      signal: options.signal,
+    });
+    return unwrap(res).url;
+  }
   const form = new FormData();
   form.append('file', file);
   const res = await apiFetch<ApiEnvelope<{ url: string }>>(`/courses/${courseId}/content-images`, {

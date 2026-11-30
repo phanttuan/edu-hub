@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { GraduationCap, ScrollText, UserCheck, UserPlus, Users } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
-import AdminShell from "./components/AdminShell";
 import { auditActionLabels, auditEntityLabels } from "./components/admin-shared";
 import {
   Badge,
@@ -18,9 +17,10 @@ import { fetchAuditLogs } from "@/lib/api/admin-api";
 import type { AdminDashboard } from "@/lib/api/dashboard-api";
 import { dateTimeLabel, useDashboard, useTodayLabel } from "@/lib/dashboard/use-dashboard";
 import { useI18n } from "@/lib/i18n";
-import type { AdminAuditLog } from "@/lib/types/admin";
+import { queryKeys } from "@/lib/query/keys";
 import { useDisplayName } from "@/lib/use-display-name";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 const ACTION_LABELS = auditActionLabels;
 const ENTITY_LABELS = auditEntityLabels;
@@ -53,7 +53,7 @@ function ShareRow({
         <span className="text-slate-600">{label}</span>
         <span className="font-bold tabular-nums text-slate-900">
           {value.toLocaleString(intlLocale)}
-          <span className="ml-1.5 text-[12px] font-medium text-slate-400">{percent}%</span>
+          <span className="ml-1.5 text-[12px] font-medium text-slate-500">{percent}%</span>
         </span>
       </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
@@ -70,35 +70,28 @@ export default function AdminDashboardPage() {
   const today = useTodayLabel();
   const { data, loading, error, reload } = useDashboard<AdminDashboard>();
 
-  const [logs, setLogs] = useState<AdminAuditLog[]>([]);
-  const [logsLoading, setLogsLoading] = useState(true);
-  const [logsError, setLogsError] = useState("");
-  const [logsAttempt, setLogsAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    fetchAuditLogs({ page: 1, limit: 6 })
-      .then((page) => {
-        if (!active) return;
-        setLogs(page.items ?? []);
-        setLogsError("");
-      })
-      .catch((err) => {
-        if (active) setLogsError((err as Error)?.message || t("admin.overview.logsLoadError"));
-      })
-      .finally(() => {
-        if (active) setLogsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [logsAttempt, t]);
+  // NC-C4: vài thao tác gần nhất — dùng chung bộ đệm nhật ký với trang Nhật ký kiểm toán
+  const recentLogsQuery = { page: 1, limit: 6 };
+  const logsQuery = useQuery({
+    queryKey: queryKeys.admin.auditLogs(recentLogsQuery),
+    queryFn: ({ signal }) => fetchAuditLogs(recentLogsQuery, { signal }),
+    staleTime: 0,
+  });
+  const logs = logsQuery.data?.items ?? [];
+  const logsLoading = logsQuery.isPending;
+  const logsError =
+    logsQuery.isError && !logsQuery.data
+      ? (logsQuery.error as Error)?.message || t("admin.overview.logsLoadError")
+      : "";
 
   const s = data?.stats;
   const format = (n: number | undefined) => (n ?? 0).toLocaleString(intlLocale);
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({ activeId: "home" });
+
   return (
-    <AdminShell activeId="home">
+    <>
       <GreetingHeader name={name} subtitle={t("admin.overview.subtitle")} dateLabel={today} />
 
       <StatGrid>
@@ -157,10 +150,7 @@ export default function AdminDashboardPage() {
             empty={logs.length === 0}
             emptyTitle={t("admin.overview.emptyLogsTitle")}
             emptyHint={t("admin.overview.emptyLogsHint")}
-            onRetry={() => {
-              setLogsLoading(true);
-              setLogsAttempt((n) => n + 1);
-            }}
+            onRetry={() => void logsQuery.refetch()}
           />
           {!logsLoading && !logsError && logs.length > 0 && (
             <ul className="divide-y divide-slate-100">
@@ -191,6 +181,6 @@ export default function AdminDashboardPage() {
           )}
         </DashboardCard>
       </div>
-    </AdminShell>
+    </>
   );
 }

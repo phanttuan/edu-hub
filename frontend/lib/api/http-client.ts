@@ -1,5 +1,7 @@
 import { handleAuthError } from './handle-auth-error';
 import { translate } from '../i18n';
+import { getQueryClient } from '../query/client';
+import { queryKeys } from '../query/keys';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 
@@ -14,34 +16,76 @@ export interface ApiFetchOptions extends RequestInit {
    * chi tiết bài tập / đề kiểm tra / bài học, hồ sơ người dùng…). Trong hạn → trả ngay không gọi mạng, nên
    * chuyển trang trong khóa học hoặc bấm thông báo đã rê chuột qua gần như tức thì. Mọi request ghi
    * (POST / PATCH / PUT / DELETE) xóa sạch bộ đệm để không hiện dữ liệu cũ sau khi người dùng vừa sửa.
+   * Mã mới nên dùng `useQuery` + `queryKeys` (lib/query) thay cho tham số này.
    */
   cacheTtl?: number;
+  /**
+   * Hủy yêu cầu (vd. `signal` mà `useQuery` truyền vào queryFn, hoặc AbortController khi rời trang).
+   * Yêu cầu bị hủy ném `DOMException` tên `AbortError` — dùng `isAbortError(err)` để bỏ qua, không báo lỗi.
+   * GET có `signal` không đi qua bộ đệm / gộp request.
+   */
+  signal?: AbortSignal | null;
 }
 
 /** Hạn bộ đệm mặc định cho dữ liệu đọc (ms) */
 export const API_CACHE_TTL = 30_000;
 
-/** Request GET đang chạy theo URL — nhiều nơi cùng xin một dữ liệu (StrictMode, nhiều component) chỉ gọi mạng 1 lần */
-const inflight = new Map<string, Promise<unknown>>();
-/** Kết quả GET đã nhận, kèm thời điểm nhận (chỉ các request có cacheTtl) */
-const cache = new Map<string, { data: unknown; at: number }>();
-
 /**
- * Tăng mỗi lần xóa đệm. Request GET bắt đầu ở "thế hệ" cũ có thể mang dữ liệu trước thao tác ghi:
- * nó không được ghi kết quả vào đệm, và lần đọc sau không được dùng chung promise của nó.
+ * NC-C4: bộ đệm GET (`cacheTtl`) và việc gộp request trùng nay nằm trong QueryClient của TanStack Query
+ * (khóa `queryKeys.http`), thay cho Map tự viết. Hành vi giữ nguyên:
+ *  - nhiều nơi cùng xin một URL đang chạy → chỉ gọi mạng một lần;
+ *  - kết quả có `cacheTtl` được dùng lại trong hạn;
+ *  - mọi request ghi xóa bộ đệm; GET bắt đầu trước lần ghi không ghi kết quả (có thể đã cũ) vào đệm.
+ * Cách làm: khóa truy vấn mang "thế hệ" (epoch). Xóa đệm = gỡ các truy vấn đã xong + tăng thế hệ, nên truy vấn
+ * đang chạy vẫn trả kết quả cho nơi đang chờ (không bị hủy giữa chừng) nhưng lần đọc sau dùng khóa mới → gọi mạng lại.
  */
 let cacheEpoch = 0;
+/** Thế hệ riêng của từng URL — tăng khi xóa đệm theo tiền tố trúng một truy vấn đang chạy */
+const urlEpochs = new Map<string, number>();
 
-/** Xóa bộ đệm GET (toàn bộ, hoặc các URL bắt đầu bằng prefix) — tự gọi sau mỗi request ghi */
+function epochOf(url: string): string {
+  return `${cacheEpoch}.${urlEpochs.get(url) ?? 0}`;
+}
+
+/**
+ * Xóa bộ đệm GET (toàn bộ, hoặc các URL bắt đầu bằng prefix) — tự gọi sau mỗi request ghi.
+ * Không có prefix: đồng thời đánh dấu MỌI truy vấn `useQuery` là cũ (không tải lại ngay; trang đang mở giữ dữ liệu,
+ * lần mở sau lấy mới) — vừa sửa xong không bao giờ thấy lại dữ liệu trước khi sửa.
+ */
 export function invalidateApiCache(prefix?: string) {
-  cacheEpoch += 1;
+  const client = getQueryClient();
+  // Chỉ gỡ truy vấn đã xong — gỡ truy vấn đang chạy sẽ HỦY nó và làm nơi đang chờ nhận lỗi CancelledError
+  const idle = { queryKey: queryKeys.http.all, fetchStatus: 'idle' as const };
   if (!prefix) {
-    cache.clear();
-    inflight.clear();
+    cacheEpoch += 1;
+    urlEpochs.clear();
+    client.removeQueries(idle);
+    void client.invalidateQueries({ refetchType: 'none' });
     return;
   }
-  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
-  for (const key of inflight.keys()) if (key.startsWith(prefix)) inflight.delete(key);
+  const full = resolveUrl(prefix);
+  const matches = (url: unknown): url is string => typeof url === 'string' && (url.startsWith(prefix) || url.startsWith(full));
+  for (const query of client.getQueryCache().findAll({ queryKey: queryKeys.http.all })) {
+    const url = query.queryKey[2];
+    if (matches(url) && query.state.fetchStatus !== 'idle') urlEpochs.set(url, (urlEpochs.get(url) ?? 0) + 1);
+  }
+  client.removeQueries({ ...idle, predicate: (query) => matches(query.queryKey[2]) });
+}
+
+/**
+ * Bóc lớp vỏ `{ success, data }` mà backend bọc quanh mọi phản hồi (TransformInterceptor).
+ * Phản hồi không có vỏ → trả nguyên. Dùng cho API mới thay vì mỗi file tự viết `unwrap`.
+ */
+export function unwrapData<T>(res: unknown): T {
+  if (res && typeof res === 'object' && 'data' in res && (res as { data?: unknown }).data !== undefined) {
+    return (res as { data: T }).data;
+  }
+  return res as T;
+}
+
+/** Yêu cầu bị hủy bằng AbortSignal (không phải lỗi cần báo cho người dùng) */
+export function isAbortError(err: unknown): boolean {
+  return (err as { name?: unknown } | null)?.name === 'AbortError';
 }
 
 function resolveUrl(input: RequestInfo | URL): string {
@@ -88,42 +132,33 @@ async function parseJsonBody(response: Response): Promise<unknown> {
   return text ? JSON.parse(text) : undefined;
 }
 
+
 /**
  * Gọi API và trả về JSON đã parse (dùng cho hầu hết endpoint).
+ * GET: gộp các lần gọi trùng URL đang chạy; có `cacheTtl` thì dùng lại kết quả trong hạn (xem invalidateApiCache).
  */
 export async function apiFetch<T = unknown>(
   input: RequestInfo | URL,
   init?: ApiFetchOptions
 ): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
-  if (method !== 'GET') {
+  // Ghi; hoặc GET có AbortSignal riêng (hủy request này không được làm hỏng nơi khác đang chờ chung);
+  // hoặc đang chạy trên máy chủ (không dùng bộ đệm chung giữa các người dùng) → gọi thẳng
+  if (method !== 'GET' || init?.signal || typeof window === 'undefined') {
     const response = await apiFetchRaw(input, init);
     return (await parseJsonBody(response)) as T;
   }
 
-  const key = resolveUrl(input);
+  const url = resolveUrl(input);
   const ttl = init?.cacheTtl ?? 0;
-  if (ttl > 0) {
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < ttl) return hit.data as T;
-  }
-  const running = inflight.get(key);
-  if (running) return running as Promise<T>;
-
-  const epoch = cacheEpoch;
-  const request: Promise<T> = apiFetchRaw(input, init)
-    .then((response) => parseJsonBody(response) as Promise<T>)
-    .then((data) => {
-      // Có thao tác ghi xen giữa lúc gửi và lúc nhận → dữ liệu này có thể đã cũ, không đưa vào đệm
-      if (ttl > 0 && epoch === cacheEpoch) cache.set(key, { data, at: Date.now() });
-      return data;
-    })
-    .finally(() => {
-      // Chỉ gỡ khi vẫn là request đang đăng ký (sau khi xóa đệm, khóa này có thể đã thuộc request mới)
-      if (inflight.get(key) === request) inflight.delete(key);
-    });
-  inflight.set(key, request);
-  return request;
+  return getQueryClient().fetchQuery<T>({
+    queryKey: queryKeys.http.url(url, ttl > 0 ? 'cached' : 'live', epochOf(url)),
+    queryFn: async () => (await parseJsonBody(await apiFetchRaw(input, init))) as T,
+    // ttl = 0: luôn gọi mạng (chỉ gộp các lần gọi đang chạy cùng lúc) và không giữ kết quả
+    staleTime: ttl,
+    gcTime: ttl > 0 ? Math.max(ttl, 60_000) : 0,
+    retry: false,
+  });
 }
 
 /**
@@ -137,15 +172,7 @@ export async function apiFetchRaw(
   init?: ApiFetchOptions
 ): Promise<Response> {
   // 1. Tự động ghép tiền tố API_BASE_URL nếu truyền đường dẫn tương đối (vd: '/profile')
-  let url = input;
-  if (typeof input === 'string') {
-    if (input.startsWith('http://') || input.startsWith('https://')) {
-      url = input;
-    } else {
-      const normalizedPath = input.startsWith('/') ? input : `/${input}`;
-      url = `${API_BASE_URL}${normalizedPath}`;
-    }
-  }
+  const url = typeof input === 'string' ? resolveUrl(input) : input;
 
   // 2. Tự động set Content-Type là application/json khi gửi data
   const headers = new Headers(init?.headers);

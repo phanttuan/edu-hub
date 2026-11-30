@@ -1,12 +1,12 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import StudentShell from "../components/StudentShell";
 import GoogleCalendarView from "../../components/calendar/GoogleCalendarView";
 import { useCalendarCourses } from "../../components/calendar/useCalendarCourses";
 import { useFocusEventParam } from "../../components/calendar/useFocusEventParam";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 function ScheduleCalendar({ searchValue }: { searchValue: string }) {
   const { courses, isLoading } = useCalendarCourses();
@@ -29,16 +29,19 @@ export default function StudentSchedulePage() {
   usePageTitle(t("calendar.pageTitle"));
   const [searchValue, setSearchValue] = useState("");
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "schedule",
+    searchValue: searchValue,
+    onSearchChange: setSearchValue,
+    searchPlaceholder: t("calendar.studentSearchPlaceholder"),
+  });
+
   return (
-    <StudentShell
-      activeId="schedule"
-      searchValue={searchValue}
-      onSearchChange={setSearchValue}
-      searchPlaceholder={t("calendar.studentSearchPlaceholder")}
-    >
+    <>
       <Suspense fallback={null}>
         <ScheduleCalendar searchValue={searchValue} />
       </Suspense>
-    </StudentShell>
+    </>
   );
 }

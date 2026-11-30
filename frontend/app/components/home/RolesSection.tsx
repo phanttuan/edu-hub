@@ -70,7 +70,7 @@ export default function RolesSection() {
         {/* Top Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-12 sm:mb-14 gap-4">
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
-            <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-[1.18]">
+            <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-[1.18] text-balance">
               {t("home.roles.headingLine1")} <br className="hidden sm:inline" />
               <span className="text-blue-600">{t("home.roles.headingHighlight")}</span>
             </h2>

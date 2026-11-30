@@ -13,7 +13,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
-import { toast } from "../components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
@@ -318,7 +318,7 @@ function LoginFormContent() {
 
           <div className="flex items-center my-3.5 sm:my-4">
             <div className="flex-1 border-t border-slate-200" />
-            <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span className="px-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider">
               {t("login.or")}
             </span>
             <div className="flex-1 border-t border-slate-200" />

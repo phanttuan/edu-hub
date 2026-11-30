@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Dancing_Script } from "next/font/google";
 import "./globals.css";
 import SmoothScrollHandler from "./components/common/SmoothScrollHandler";
-import ToastProvider from "./components/common/Toast";
+import ToastProvider from "@/components/ui/Toast";
 import NavigationProgress from "./components/common/NavigationProgress";
 import SessionSync from "./components/common/SessionSync";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
+import { QueryProvider } from "@/lib/query/provider";
 import { I18nProvider } from "@/lib/i18n";
 import vi from "@/lib/i18n/vi.json";
 
@@ -45,9 +46,12 @@ export default function RootLayout({
           <NavigationProgress />
           {/* CS-57: đăng xuất ở một tab → các tab khác cũng rời khu vực cần đăng nhập */}
           <SessionSync />
-          <ToastProvider>
-            <ConfirmProvider>{children}</ConfirmProvider>
-          </ToastProvider>
+          {/* NC-C4: bộ đệm truy vấn dùng chung (TanStack Query) cho mọi trang */}
+          <QueryProvider>
+            <ToastProvider>
+              <ConfirmProvider>{children}</ConfirmProvider>
+            </ToastProvider>
+          </QueryProvider>
         </I18nProvider>
       </body>
     </html>

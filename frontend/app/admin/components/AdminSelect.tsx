@@ -57,7 +57,7 @@ export default function AdminSelect({
             setOpen(true);
           }
         }}
-        className={`flex min-h-11 w-full items-center justify-between gap-5 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm font-medium shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50 ${open ? "border-indigo-400 ring-4 ring-indigo-50" : "border-slate-200 hover:border-indigo-300"}`}
+        className={`flex min-h-11 w-full items-center justify-between gap-5 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm font-medium shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${open ? "border-brand/60 ring-4 ring-brand-soft" : "border-slate-200 hover:border-brand/40"}`}
       >
         <span id={`${id}-value`}>
           {options.find((option) => option.value === value)?.label ?? value}
@@ -71,6 +71,7 @@ export default function AdminSelect({
           ref={list}
           id={id}
           role="listbox"
+          tabIndex={-1}
           aria-labelledby={`${id}-label`}
           className="absolute left-0 right-0 top-full z-[160] mt-2 max-h-60 min-w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
           onKeyDown={(event) => {
@@ -114,7 +115,7 @@ export default function AdminSelect({
                 setOpen(false);
                 trigger.current?.focus();
               }}
-              className={`flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-sm outline-none transition focus:bg-indigo-50 ${option.value === value ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}
+              className={`flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-sm outline-none transition focus:bg-brand-soft ${option.value === value ? "bg-brand-soft font-semibold text-brand" : "text-slate-600 hover:bg-slate-50"}`}
             >
               {option.label}
               {option.value === value && <Check className="h-4 w-4 shrink-0" />}

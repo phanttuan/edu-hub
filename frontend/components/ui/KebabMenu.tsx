@@ -122,9 +122,12 @@ export default function KebabMenu({ items, label, triggerClassName }: KebabMenuP
       </button>
       {position &&
         createPortal(
+          // Chỉ chặn sự kiện chuột nổi lên thẻ cha; bàn phím đã có trên từng mục menu (button) và phím Esc
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events
           <div
             ref={menuRef}
             role="menu"
+            tabIndex={-1}
             // Sự kiện trong portal vẫn nổi lên cây React của component cha → chặn để không kích hoạt thẻ bên dưới
             onClick={(e) => e.stopPropagation()}
             style={{ position: "fixed", right: position.right, top: position.top, bottom: position.bottom }}

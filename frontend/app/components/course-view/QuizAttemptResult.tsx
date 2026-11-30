@@ -22,11 +22,11 @@ import {
 } from "lucide-react";
 import type { AttemptResultDto, AttemptWindowDto } from "@/lib/types/quiz";
 import { fetchMyQuizAttempts, fetchQuizAttemptResult, formatQuizApiError, startQuizAttempt } from "@/lib/api/quiz-api";
-import { toast } from "@/app/components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { isForbiddenError } from "@/lib/api/http-client";
 import AccessDenied from "@/app/components/common/AccessDenied";
-import { formatScore } from "@/lib/assignment-utils";
+import { formatScore } from "@/lib/format-number";
 import { formatDateTime } from "@/lib/format-date";
 import { attemptDuration, scoreRatio } from "@/lib/quiz-utils";
 import { translate, useI18n } from "@/lib/i18n";
@@ -187,7 +187,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
         {error && forbidden ? (
           <AccessDenied variant="inline" message={error} backHref={quizPath} backLabel={t("quizResult.backToQuiz")} />
         ) : error ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
+          <div role="alert" className="rounded-xl border border-danger/30 bg-danger-soft p-6 text-danger">{error}</div>
         ) : !result ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
             <Loader2 className="h-6 w-6 animate-spin text-brand" />
@@ -265,7 +265,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                                 : "border-slate-200";
                         return (
                           <div key={c.id} className={`flex items-start gap-3 rounded-xl border px-4 py-2.5 ${cls}`}>
-                            <span className="w-5 shrink-0 text-[13px] font-semibold text-slate-400">{String.fromCharCode(65 + cIdx)}.</span>
+                            <span className="w-5 shrink-0 text-[13px] font-semibold text-slate-500">{String.fromCharCode(65 + cIdx)}.</span>
                             <span className="min-w-0 flex-1 whitespace-pre-wrap text-[14px] text-slate-800">{c.content}</span>
                             <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] font-semibold">
                               {isSelected && <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-brand ring-1 ring-blue-200">{t("quizResult.yourChoiceBadge")}</span>}
@@ -283,7 +283,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                           </div>
                         );
                       })}
-                      {q.selectedChoiceIds.length === 0 && <p className="text-[12.5px] italic text-slate-400">{t("quizResult.unansweredNote")}</p>}
+                      {q.selectedChoiceIds.length === 0 && <p className="text-[12.5px] italic text-slate-500">{t("quizResult.unansweredNote")}</p>}
                       {revealed && q.explanation && (
                         <div className="flex gap-2.5 rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3">
                           <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
@@ -334,7 +334,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                 <div className="px-5 py-5 text-center">
                   <p className={`text-[40px] font-extrabold leading-none ${toneText}`}>
                     {formatScore(result.totalScore)}
-                    <span className="text-[18px] font-semibold text-slate-400"> / {formatScore(result.totalMaxScore)}</span>
+                    <span className="text-[18px] font-semibold text-slate-500"> / {formatScore(result.totalMaxScore)}</span>
                   </p>
                   <div className="mx-auto mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div className={`h-full rounded-full ${toneBar}`} style={{ width: `${(ratio ?? 0) * 100}%` }} />

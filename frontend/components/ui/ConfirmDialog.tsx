@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, HelpCircle, Trash2, X, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { Button } from "./Button";
+import { Dialog } from "./Dialog";
 
 export type ConfirmTone = "danger" | "warning" | "primary";
 
@@ -179,6 +181,60 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         </div>
       )}
     </ConfirmContext.Provider>
+  );
+}
+
+/**
+ * Hộp xác nhận dạng điều khiển (controlled) — dùng khi cần giữ hộp mở trong lúc chờ thao tác chạy xong
+ * (nút đồng ý hiện vòng quay, không đóng được giữa chừng). Trường hợp đơn giản dùng `useConfirm()`.
+ *
+ *   <ConfirmDialog open={!!target} title="Xóa chủ đề?" tone="danger" loading={deleting}
+ *                  onConfirm={doDelete} onCancel={() => setTarget(null)} />
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmText,
+  cancelText,
+  tone = "primary",
+  loading = false,
+  onConfirm,
+  onCancel,
+}: Omit<ConfirmOptions, "icon"> & {
+  open: boolean;
+  loading?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      role="alertdialog"
+      size="sm"
+      dismissible={!loading}
+      title={title}
+      description={message}
+      footer={
+        <>
+          {/* Thao tác nguy hiểm: tiêu điểm đầu ở nút Hủy để Enter vô tình không xóa dữ liệu */}
+          <Button variant="secondary" onClick={onCancel} disabled={loading} data-autofocus={tone === "danger" || undefined}>
+            {cancelText ?? t("common.cancel")}
+          </Button>
+          <Button
+            variant={tone === "danger" ? "danger" : "primary"}
+            className={tone === "warning" ? "bg-warning hover:bg-amber-800" : undefined}
+            onClick={onConfirm}
+            loading={loading}
+            data-autofocus={tone !== "danger" || undefined}
+          >
+            {confirmText ?? t("common.agree")}
+          </Button>
+        </>
+      }
+    />
   );
 }
 

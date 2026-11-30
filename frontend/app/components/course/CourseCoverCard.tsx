@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
@@ -26,13 +25,11 @@ export default function CourseCoverCard({
   muted?: boolean;
   children?: React.ReactNode;
 }) {
-  const router = useRouter();
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-xl">
-      <div
-        onClick={() => router.push(href)}
-        className="relative h-44 cursor-pointer overflow-hidden bg-slate-900 p-4 text-white transition-opacity group-hover:opacity-95"
-      >
+      <div className="relative h-44 overflow-hidden bg-slate-900 p-4 text-white transition-opacity group-hover:opacity-95">
+        {/* Bấm ảnh bìa = mở khóa học (cho chuột); bàn phím / trình đọc màn hình dùng liên kết tên khóa học bên dưới */}
+        <Link href={href} tabIndex={-1} aria-hidden className="absolute inset-0 z-[5]" />
         <div
           className={`absolute inset-0 bg-cover bg-center transition-transform duration-500 ease-out group-hover:scale-105 ${
             muted ? "grayscale opacity-70" : ""
@@ -41,7 +38,7 @@ export default function CourseCoverCard({
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-slate-950/40" />
 
-        <div className="relative z-10 flex h-full flex-col justify-between">
+        <div className="pointer-events-none relative z-10 flex h-full flex-col justify-between [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
           <div className="flex items-start justify-between gap-2">
             <span className="flex flex-wrap items-center gap-1.5">
               {code && <span className="rounded-md bg-white/20 px-2.5 py-1 text-[11px] font-bold backdrop-blur-md">{code}</span>}
@@ -57,7 +54,7 @@ export default function CourseCoverCard({
         <div>
           <Link
             href={href}
-            className="line-clamp-2 block text-[15.5px] font-black text-slate-900 transition hover:text-blue-600"
+            className="line-clamp-2 block text-[15.5px] font-black text-slate-900 transition hover:text-brand"
           >
             {name}
           </Link>
@@ -107,7 +104,7 @@ export function CourseAccessFooter({ href, studentCount }: { href: string; stude
   const { t } = useI18n();
   return (
     <div className="flex items-center justify-between">
-      <span className="text-[12px] text-slate-400">{t("courseCard.studentsCount", { count: studentCount })}</span>
+      <span className="text-[12px] text-slate-500">{t("courseCard.studentsCount", { count: studentCount })}</span>
       <Link href={href} className="flex items-center gap-1 text-[13px] font-bold text-blue-600 hover:underline">
         {t("courseCard.enter")} <span aria-hidden>→</span>
       </Link>

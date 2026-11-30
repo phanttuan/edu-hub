@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Pencil, Plus, Sparkles, Target, Trash2, X } from "lucide-react";
-import Modal from "@/app/teacher/components/Modal";
-import { useConfirm } from "@/components/ui/ConfirmDialog";
-import { saveModuleObjectives, suggestModuleObjectives } from "@/lib/api/learning-content-api";
+import { Check, Pencil, Plus, Sparkles, Target, Trash2, X } from "lucide-react";
+import { Button, Dialog, useConfirm } from "@/components/ui";
+import { JobProgress } from "@/components/ui/JobProgress";
+import { toast } from "@/components/ui/Toast";
+import { AiQuotaBadge } from "@/app/components/common/AiQuotaBadge";
+import { saveModuleObjectives, startObjectiveSuggestion } from "@/lib/api/learning-content-api";
+import { useStoredAiJob } from "./ai-job/use-stored-ai-job";
+import { aiJobStorageKey } from "./ai-job/ai-job-storage";
+import { describeAiError } from "./ai-job/ai-errors";
 import {
   BLOOM_LEVELS,
   BLOOM_META,
@@ -13,7 +18,7 @@ import {
   OBJECTIVE_MIN_LENGTH,
   objectiveKey,
 } from "@/lib/learning-objectives";
-import type { BloomLevel, LearningObjectiveDto, ModuleDto } from "@/lib/types/learning-content";
+import type { BloomLevel, LearningObjectiveDto, ModuleDto, ObjectiveSuggestionsDto } from "@/lib/types/learning-content";
 import { translate, useI18n } from "@/lib/i18n";
 
 function BloomBadge({ level }: { level: BloomLevel }) {
@@ -38,13 +43,11 @@ export default function ModuleObjectives({
   module,
   canEdit,
   onSaved,
-  notify,
 }: {
   courseId: string;
   module: ModuleDto;
   canEdit: boolean;
   onSaved: () => void | Promise<unknown>;
-  notify: (message: string) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -53,7 +56,7 @@ export default function ModuleObjectives({
   if (!objectives.length && !canEdit) return null;
 
   return (
-    <div className="mx-3 mt-3 mb-1 rounded-xl border border-blue-100 bg-blue-50/40 px-4 py-3">
+    <div className="mx-3 mt-3 mb-1 rounded-xl border border-brand/15 bg-brand-soft/40 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-[13px] font-bold text-slate-800">
           <Target className="h-4 w-4 text-brand" aria-hidden />
@@ -64,7 +67,7 @@ export default function ModuleObjectives({
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-brand transition hover:bg-blue-100/70"
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-brand transition hover:bg-brand-soft"
           >
             {objectives.length ? <Pencil className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             {objectives.length ? t("moduleObjectives.editBtn") : t("moduleObjectives.addBtn")}
@@ -78,7 +81,7 @@ export default function ModuleObjectives({
           <ol className="mt-1.5 space-y-1.5">
             {objectives.map((objective, index) => (
               <li key={objective.id} className="flex items-center gap-2.5 text-[13.5px] leading-relaxed text-slate-700">
-                <span className="w-5 shrink-0 text-right font-semibold tabular-nums text-slate-400">{index + 1}.</span>
+                <span className="w-5 shrink-0 text-right font-semibold tabular-nums text-slate-500">{index + 1}.</span>
                 <span className="min-w-0 flex-1">{objective.content}</span>
                 <BloomBadge level={objective.bloomLevel} />
               </li>
@@ -100,7 +103,7 @@ export default function ModuleObjectives({
               await onSaved();
             } finally {
               setOpen(false);
-              notify(translate("moduleObjectives.savedToast"));
+              toast.success(translate("moduleObjectives.savedToast"));
             }
           }}
         />
@@ -133,7 +136,21 @@ function ObjectivesEditor({
     initial.map((o) => ({ key: nextKey(), id: o.id, content: o.content, bloomLevel: o.bloomLevel })),
   );
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [suggesting, setSuggesting] = useState(false);
+  const [aiError, setAiError] = useState("");
+  /** Đang gửi yêu cầu khởi chạy (trước khi máy chủ trả jobId) */
+  const [starting, setStarting] = useState(false);
+  /**
+   * Gợi ý mục tiêu chạy qua hàng đợi (NC-A3 / NC-D1): máy chủ trả 202 + jobId; jobId được nhớ theo chủ đề trong
+   * sessionStorage nên đóng hộp thoại / rời trang rồi mở lại vẫn theo dõi tiếp và nhận kết quả.
+   */
+  const aiJob = useStoredAiJob<ObjectiveSuggestionsDto>(aiJobStorageKey("objective-suggest", courseId, module.id), {
+    onSuccess: ({ suggestions: items, requestId }) => {
+      setAiError(items.length ? "" : translate("moduleObjectives.errNoNewAi"));
+      setSuggestions(items.map((item) => ({ ...item, requestId })));
+    },
+    onFailure: ({ message, cancelled }) => setAiError(cancelled ? translate("moduleObjectives.aiCancelled") : message),
+  });
+  const suggesting = starting || aiJob.running;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!suggesting) return;
@@ -143,7 +160,6 @@ function ObjectivesEditor({
       setSlow(false);
     };
   }, [suggesting]);
-  const [aiError, setAiError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showErrors, setShowErrors] = useState(false);
@@ -176,16 +192,17 @@ function ObjectivesEditor({
   };
 
   const askAi = async () => {
-    setSuggesting(true);
+    setStarting(true);
     setAiError("");
     try {
-      const { suggestions: items, requestId } = await suggestModuleObjectives(courseId, module.id);
-      if (!items.length) setAiError(translate("moduleObjectives.errNoNewAi"));
-      setSuggestions(items.map((item) => ({ ...item, requestId })));
+      await aiJob.start(() => startObjectiveSuggestion(courseId, module.id));
     } catch (err) {
-      setAiError((err as Error)?.message || translate("moduleObjectives.errAiFailed"));
+      const info = describeAiError(err, translate("moduleObjectives.errAiFailed"));
+      setAiError(info.message);
+      // Hết lượt AI trong ngày (429 AI_QUOTA_EXCEEDED) → báo rõ bằng thông báo nổi
+      if (info.kind === "quota") toast.error(translate("moduleObjectives.aiQuotaTitle"), info.message);
     } finally {
-      setSuggesting(false);
+      setStarting(false);
     }
   };
 
@@ -246,8 +263,23 @@ function ObjectivesEditor({
   };
 
   return (
-    <Modal open onClose={close} title={t("moduleObjectives.modalTitle", { title: module.title })} widthClass="max-w-[760px]">
-      <div className="max-h-[min(70vh,640px)] space-y-4 overflow-y-auto pr-1">
+    <Dialog
+      open
+      onClose={close}
+      size="lg"
+      title={t("moduleObjectives.modalTitle", { title: module.title })}
+      footer={
+        <>
+          <Button variant="ghost" icon={X} onClick={close} disabled={saving}>
+            {t("common.cancel")}
+          </Button>
+          <Button onClick={save} loading={saving}>
+            {saving ? t("moduleObjectives.savingBtn") : t("moduleObjectives.saveBtn")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
         <p className="text-[13px] leading-relaxed text-slate-500">{t("moduleObjectives.modalGuide")}</p>
 
         <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
@@ -256,22 +288,31 @@ function ObjectivesEditor({
               <Sparkles className="h-4 w-4 text-brand" aria-hidden />
               {t("moduleObjectives.aiSectionTitle")}
             </p>
-            <button
-              type="button"
-              onClick={askAi}
-              disabled={suggesting || saving || full}
-              title={full ? t("moduleObjectives.maxReachedTitle") : undefined}
-              className="flex items-center gap-1.5 rounded-lg bg-brand text-white hover:bg-brand-hover px-3 py-1.5 text-[12.5px] font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {suggesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {suggesting ? t("moduleObjectives.suggestingBtn") : suggestions.length ? t("moduleObjectives.resuggestBtn") : t("moduleObjectives.suggestBtn")}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <AiQuotaBadge />
+              <Button
+                variant="ai"
+                size="sm"
+                icon={Sparkles}
+                onClick={askAi}
+                loading={suggesting}
+                disabled={saving || full}
+                title={full ? t("moduleObjectives.maxReachedTitle") : undefined}
+              >
+                {suggesting ? t("moduleObjectives.suggestingBtn") : suggestions.length ? t("moduleObjectives.resuggestBtn") : t("moduleObjectives.suggestBtn")}
+              </Button>
+            </div>
           </div>
 
           {suggesting && (
-            <p className="mt-2 text-[12.5px] text-slate-600" role="status">
-              {slow ? t("moduleObjectives.aiSlowHint") : t("moduleObjectives.aiReadingHint")}
-            </p>
+            <JobProgress
+              className="mt-3"
+              status={aiJob.job.status ?? "PENDING"}
+              progress={aiJob.job.progress}
+              label={slow ? t("moduleObjectives.aiSlowHint") : t("moduleObjectives.aiReadingHint")}
+              onCancel={aiJob.running ? () => void aiJob.job.cancel() : undefined}
+              cancelling={aiJob.job.cancelling}
+            />
           )}
           {suggesting && (
             <ul className="mt-3 space-y-2" aria-busy="true">
@@ -294,7 +335,7 @@ function ObjectivesEditor({
                       type="button"
                       onClick={() => accept(s)}
                       disabled={full}
-                      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-semibold text-brand transition hover:bg-blue-50 disabled:opacity-40"
+                      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-semibold text-brand transition hover:bg-brand-soft disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" /> {t("moduleObjectives.addSingleBtn")}
                     </button>
@@ -319,12 +360,12 @@ function ObjectivesEditor({
         <section>
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[13px] font-bold text-slate-800">
-              {t("moduleObjectives.listTitle")} <span className="font-medium text-slate-400">{drafts.length}/{MAX_OBJECTIVES_PER_MODULE}</span>
+              {t("moduleObjectives.listTitle")} <span className="font-medium text-slate-500">{drafts.length}/{MAX_OBJECTIVES_PER_MODULE}</span>
             </p>
           </div>
 
           {drafts.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-[13px] text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-[13px] text-slate-500">
               {t("moduleObjectives.emptyDrafts")}
             </div>
           ) : (
@@ -334,7 +375,7 @@ function ObjectivesEditor({
                 return (
                   <li key={d.key}>
                     <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                      <span className="w-5 shrink-0 text-right text-[13px] font-semibold tabular-nums text-slate-400">{index + 1}.</span>
+                      <span className="w-5 shrink-0 text-right text-[13px] font-semibold tabular-nums text-slate-500">{index + 1}.</span>
                       <textarea
                         style={{ flexBasis: "calc(100% - 28px)" }}
                         aria-label={t("moduleObjectives.objectiveInputAria", { index: index + 1 })}
@@ -347,7 +388,7 @@ function ObjectivesEditor({
                         className={`min-w-0 flex-1 resize-none rounded-lg border px-3 py-2 text-[13.5px] leading-relaxed outline-none transition focus:ring-4 ${
                           rowError
                             ? "border-rose-300 bg-rose-50/40 focus:border-rose-400 focus:ring-rose-100"
-                            : "border-slate-200 focus:border-blue-400 focus:ring-blue-100"
+                            : "border-slate-200 focus:border-brand focus:ring-brand/15"
                         }`}
                       />
                       <select
@@ -355,7 +396,7 @@ function ObjectivesEditor({
                         onChange={(e) => update(d.key, { bloomLevel: e.target.value as BloomLevel })}
                         aria-label={t("moduleObjectives.bloomSelectAria")}
                         title={BLOOM_META[d.bloomLevel].hint}
-                        className="h-10 w-[118px] shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                        className="h-10 w-[118px] shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-brand focus:ring-4 focus:ring-brand/15"
                       >
                         {BLOOM_LEVELS.map((level) => (
                           <option key={level} value={level}>
@@ -384,34 +425,18 @@ function ObjectivesEditor({
             type="button"
             onClick={() => addRow()}
             disabled={full}
-            className="mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-brand transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-brand transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="h-4 w-4" /> {t("moduleObjectives.addBtn")}
           </button>
         </section>
       </div>
 
-      {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{error}</p>}
-
-      <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-4">
-        <button
-          type="button"
-          onClick={close}
-          disabled={saving}
-          className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13.5px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
-        >
-          <X className="h-4 w-4" /> {t("common.cancel")}
-        </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className="flex items-center gap-1.5 rounded-lg bg-brand px-5 py-2 text-[13.5px] font-semibold text-white shadow-sm transition hover:bg-brand-hover disabled:opacity-60"
-        >
-          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-          {saving ? t("moduleObjectives.savingBtn") : t("moduleObjectives.saveBtn")}
-        </button>
-      </div>
-    </Modal>
+      {error && (
+        <p className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger" role="alert">
+          {error}
+        </p>
+      )}
+    </Dialog>
   );
 }

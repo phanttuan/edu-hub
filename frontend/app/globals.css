@@ -17,6 +17,36 @@
   --color-brand-hover: #0c599e;
   --color-brand-foreground: #ffffff;
   --color-brand-soft: #e8f1fa;
+
+  /* NC-C2: biến thiết kế dùng chung cho bộ thành phần components/ui (Button, Dialog, Tabs, Table, Toast…).
+     Mã mới dùng các class sinh từ đây (bg-danger, text-success, bg-app, rounded-control…) thay cho màu viết tay. */
+  /* Nút AI: xanh đặc như màu thương hiệu, không dùng tím / gradient */
+  --color-ai: #0f6cbf;
+  --color-ai-hover: #0c599e;
+  /* NC-C8: danger / success / warning dùng cả làm màu CHỮ (text-danger trên bg-danger-soft, nhãn trạng thái…)
+     nên phải đạt ≥ 4.5:1 trên nền trắng lẫn nền *-soft của chính nó:
+     danger #c81e1e: 5.74 (trắng) / 5.24 (danger-soft), chữ trắng trên nền danger 5.74 (cũ #dc2626: 4.41 trên soft);
+     success #047857: 5.48 / 5.21 (cũ #059669: 3.77 / 3.58); warning #b45309: 5.02 / 4.84 (cũ #d97706: 3.19 / 3.07) */
+  --color-danger: #c81e1e;
+  --color-danger-hover: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  /* Nền khu làm việc (teacher / student / admin), thanh bên + thanh đầu dùng trắng */
+  --color-app: #f6f8fb;
+  /* Đường kẻ / viền mặc định của thẻ, bảng, ô nhập */
+  --color-line: #e2e8f0;
+  /* NC-C8: slate-500 là màu "chữ phụ" dùng khắp nơi; bản gốc của Tailwind 4 (#62748e) chỉ đạt 4.77:1 trên trắng,
+     tụt dưới 4.5:1 trên nền xám nhạt (slate-100 4.35, nền khu làm việc #f6f8fb 4.48). Làm tối nhẹ để mọi nền
+     sáng đều đạt AA: 5.50 (trắng) / 5.17 (#f6f8fb) / 5.02 (slate-100). Chữ phụ không dùng slate-400 (2.63:1);
+     slate-400 chỉ dành cho biểu tượng trang trí, placeholder, viền. */
+  --color-slate-500: oklch(52% 0.046 257.417);
+  --color-muted: var(--color-slate-500);
+
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
 }
 
 @theme inline {

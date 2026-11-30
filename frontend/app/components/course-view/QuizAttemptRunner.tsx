@@ -1,9 +1,8 @@
 "use client";
 
-import QuestionContent from "@/components/content/QuestionContent";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, CheckSquare, ChevronLeft, ChevronRight, CloudOff, Flag, Loader2, Save, Send, Timer, WifiOff } from "lucide-react";
+import { AlertTriangle, Check, CheckSquare, ChevronLeft, ChevronRight, CloudOff, Loader2, Send, WifiOff } from "lucide-react";
 import type { AttemptAnswerInput, AttemptInProgressDto, AttemptQuestionDto } from "@/lib/types/quiz";
 import {
   fetchQuizAttempt,
@@ -15,14 +14,16 @@ import {
 } from "@/lib/api/quiz-api";
 import { isForbiddenError } from "@/lib/api/http-client";
 import { formatCountdown } from "@/lib/quiz-utils";
-import { formatScore } from "@/lib/assignment-utils";
 import { formatDateTime } from "@/lib/format-date";
+import { formatScore } from "@/lib/format-number";
 import AccessDenied from "@/app/components/common/AccessDenied";
-import { toast } from "@/app/components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { translate, useI18n } from "@/lib/i18n";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import CourseHero, { type HeroStat } from "./CourseHero";
+import { QuizRunnerQuestionCard, QuizRunnerSidebar } from "./quiz/QuizRunnerParts";
+import { readBackup, sameChoices, writeBackup } from "./quiz/attempt-backup";
 
 interface QuizAttemptRunnerProps {
   courseId: string;
@@ -34,37 +35,6 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 
 const QUESTIONS_PER_PAGE = 10;
 const RETRY_MAX_MS = 30_000;
-
-interface AnswerBackup {
-  answers: Record<string, string[]>;
-  changedAt: number | null;
-}
-
-const backupKeyOf = (attemptId: string) => `quiz-answers:${attemptId}`;
-
-function readBackup(attemptId: string): AnswerBackup | null {
-  try {
-    const raw = window.localStorage.getItem(backupKeyOf(attemptId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AnswerBackup;
-    return parsed && typeof parsed.answers === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeBackup(attemptId: string, backup: AnswerBackup | null) {
-  try {
-    if (!backup || Object.keys(backup.answers).length === 0) window.localStorage.removeItem(backupKeyOf(attemptId));
-    else window.localStorage.setItem(backupKeyOf(attemptId), JSON.stringify(backup));
-  } catch {}
-}
-
-const sameChoices = (a: string[] | undefined, b: string[] | undefined) => {
-  const x = [...(a ?? [])].sort().join(",");
-  const y = [...(b ?? [])].sort().join(",");
-  return x === y;
-};
 
 export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizAttemptRunnerProps) {
   const { t, intlLocale } = useI18n();
@@ -474,16 +444,16 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
           retryRef.current.attempts = 0;
           void flushSave();
         }}
-        className="flex items-center gap-1.5 text-red-600 hover:underline"
+        className="flex items-center gap-1.5 text-danger hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-danger-soft"
       >
         <CloudOff className="h-3.5 w-3.5" /> {t("quizRunner.saveErrorRetry")}
       </button>
     ) : savedAt ? (
-      <span className="flex items-center gap-1.5 text-emerald-700">
+      <span className="flex items-center gap-1.5 text-success">
         <Check className="h-3.5 w-3.5" /> {t("quizRunner.savedAtStatus", { time: savedAt.toLocaleTimeString(intlLocale) })}
       </span>
     ) : (
-      <span className="text-slate-400">{t("quizRunner.autoSaveHint")}</span>
+      <span className="text-slate-500">{t("quizRunner.autoSaveHint")}</span>
     );
 
   return (
@@ -509,7 +479,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
         {error && forbidden ? (
           <AccessDenied variant="inline" message={error} backHref={quizPath} backLabel={t("quizRunner.backToQuiz")} />
         ) : error ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
+          <div role="alert" className="rounded-xl border border-danger/30 bg-danger-soft p-6 text-danger">{error}</div>
         ) : !attempt ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
             <Loader2 className="h-6 w-6 animate-spin text-brand" />
@@ -520,7 +490,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
               {connectionLost && (
                 <div
                   role="alert"
-                  className="sticky top-2 z-20 flex items-start gap-3 rounded-xl border border-red-300 bg-red-600 px-4 py-3 text-[13.5px] text-white shadow-lg"
+                  className="sticky top-2 z-20 flex items-start gap-3 rounded-xl border border-danger bg-danger px-4 py-3 text-[13.5px] text-white shadow-lg"
                 >
                   <WifiOff className="mt-0.5 h-5 w-5 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -540,81 +510,22 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
                 </div>
               )}
               {urgent && (
-                <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
-                  <AlertTriangle className="h-4.5 w-4.5 shrink-0 text-amber-600" />
+                <div className="flex items-center gap-3 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-[13.5px] text-amber-900">
+                  <AlertTriangle className="h-4.5 w-4.5 shrink-0 text-warning" aria-hidden />
                   <span>{t("quizRunner.urgentBanner", { time: formatCountdown(remainMs) })}</span>
                 </div>
               )}
-              {pageQuestions.map((q, offset) => {
-                const idx = (currentPage - 1) * QUESTIONS_PER_PAGE + offset;
-                const selected = answers[q.id] ?? [];
-                const multiple = q.snapshot.questionType === "MULTIPLE";
-                const flagged = flags.has(q.id);
-                return (
-                  <section
-                    key={q.id}
-                    id={`q-${q.id}`}
-                    className={`rounded-2xl border bg-white shadow-xs transition ${flagged ? "border-amber-300 ring-2 ring-amber-100" : "border-slate-200/90"}`}
-                  >
-                    <div className={`flex items-start gap-3 border-b px-5 py-3.5 ${flagged ? "border-amber-100 bg-amber-50/50" : "border-slate-100"}`}>
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand text-[13px] font-bold text-white">{idx + 1}</span>
-                      <div className="min-w-0 flex-1">
-                        <QuestionContent content={q.snapshot.content} className="text-[15px] font-semibold leading-relaxed text-slate-900" />
-                        <p className="mt-1 text-[12px] text-slate-500">
-                          {multiple
-                            ? t("quizRunner.selectAllCorrect", { score: formatScore(q.maxScore) })
-                            : t("quizRunner.selectOneCorrect", { score: formatScore(q.maxScore) })}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {selected.length > 0 && (
-                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11.5px] font-semibold text-emerald-700">{t("quizRunner.answeredBadge")}</span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => toggleFlag(q.id)}
-                          aria-pressed={flagged}
-                          title={flagged ? t("quizRunner.unflagTitle") : t("quizRunner.flagTitle")}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-semibold transition ${
-                            flagged
-                              ? "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200"
-                              : "border-slate-200 bg-white text-slate-500 hover:border-amber-300 hover:text-amber-700"
-                          }`}
-                        >
-                          <Flag className={`h-3.5 w-3.5 ${flagged ? "fill-current" : ""}`} />
-                          {flagged ? t("quizRunner.flaggedBtn") : t("quizRunner.flagBtn")}
-                        </button>
-                      </div>
-                    </div>
-                    <div className="space-y-2 px-5 py-4">
-                      {q.snapshot.choices.map((c, cIdx) => {
-                        const active = selected.includes(c.id);
-                        return (
-                          <label
-                            key={c.id}
-                            className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition ${
-                              active ? "border-brand bg-blue-50/60 ring-2 ring-blue-100" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                            }`}
-                          >
-                            <input
-                              type={multiple ? "checkbox" : "radio"}
-                              name={`q-${q.id}`}
-                              checked={active}
-                              onChange={() => choose(q, c.id)}
-                              onClick={() => {
-                                if (!multiple && active) choose(q, c.id);
-                              }}
-                              className="mt-0.5 h-4 w-4 shrink-0 border-slate-300 text-brand focus:ring-brand"
-                            />
-                            <span className="w-5 shrink-0 text-[13px] font-semibold text-slate-400">{String.fromCharCode(65 + cIdx)}.</span>
-                            <span className="min-w-0 flex-1 whitespace-pre-wrap text-[14px] text-slate-800">{c.content}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </section>
-                );
-              })}
+              {pageQuestions.map((q, offset) => (
+                <QuizRunnerQuestionCard
+                  key={q.id}
+                  question={q}
+                  index={(currentPage - 1) * QUESTIONS_PER_PAGE + offset}
+                  selected={answers[q.id] ?? []}
+                  flagged={flags.has(q.id)}
+                  onToggleFlag={toggleFlag}
+                  onChoose={choose}
+                />
+              ))}
 
               <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-xs">
                 {pageCount > 1 && (
@@ -659,67 +570,18 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
               </div>
             </div>
 
-            <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">
-              <section className={`rounded-2xl border p-5 shadow-xs ${urgent ? "border-amber-200 bg-amber-50" : "border-slate-200/90 bg-white"}`}>
-                <p className="flex items-center gap-2 text-[13px] font-semibold text-slate-600">
-                  <Timer className="h-4 w-4 text-brand" /> {t("quizRunner.remainingCaption")}
-                </p>
-                <p className={`mt-1 font-mono text-[34px] font-extrabold tabular-nums leading-none ${urgent ? "text-amber-700" : "text-slate-900"}`}>
-                  {formatCountdown(remainMs)}
-                </p>
-                <p className="mt-2 text-[12px] text-slate-500">{t("quizRunner.deadlinePrefix", { date: formatDateTime(attempt.deadlineAt) })}</p>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <p className="text-[13px] font-semibold text-slate-600">{t("quizRunner.progressHeading")}</p>
-                  <p className="text-[13px] font-bold text-slate-800">
-                    {answeredCount}/{total}
-                  </p>
-                </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${total ? (answeredCount / total) * 100 : 0}%` }} />
-                </div>
-                <div className="mt-3 grid grid-cols-6 gap-1.5">
-                  {attempt.questions.map((q, idx) => {
-                    const done = (answers[q.id] ?? []).length > 0;
-                    const flagged = flags.has(q.id);
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        onClick={() => scrollTo(q.id, idx)}
-                        title={t("quizRunner.navButtonTitle", {
-                          num: idx + 1,
-                          done: done ? t("quizRunner.navDoneSuffix") : "",
-                          flagged: flagged ? t("quizRunner.navFlaggedSuffix") : "",
-                        })}
-                        className={`relative h-8 rounded-md text-[12px] font-semibold transition ${
-                          done ? "bg-brand text-white hover:bg-brand-hover" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        } ${flagged ? "ring-2 ring-amber-400 ring-offset-1" : ""}`}
-                      >
-                        {idx + 1}
-                        {flagged && (
-                          <Flag className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full bg-white fill-amber-500 p-0.5 text-amber-600 shadow-sm" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-3 flex items-center gap-1.5 text-[12px]">
-                  <Save className="h-3.5 w-3.5 text-slate-400" /> {saveLabel}
-                </p>
-              </section>
-
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleSubmitClick}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
-              >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t("quizRunner.submitBtn")}
-              </button>
-            </aside>
+            <QuizRunnerSidebar
+              attempt={attempt}
+              remainMs={remainMs}
+              urgent={urgent}
+              answers={answers}
+              flags={flags}
+              answeredCount={answeredCount}
+              saveLabel={saveLabel}
+              submitting={submitting}
+              onJump={scrollTo}
+              onSubmit={handleSubmitClick}
+            />
           </div>
         )}
       </main>

@@ -138,9 +138,15 @@ export async function reopenAssignment(courseId: string, assignmentId: string): 
   return unwrap(res);
 }
 
-/** CS-03: xóa bài tập chưa có bài nộp / điểm (đã có dữ liệu → máy chủ trả 409 kèm hướng dẫn) */
-export async function deleteAssignment(courseId: string, assignmentId: string): Promise<{ id: string; deleted: boolean }> {
-  const res = await apiFetch<ApiEnvelope<{ id: string; deleted: boolean }>>(
+/**
+ * CS-03 / NC-A5: xóa mềm bài tập — chuyển vào thùng rác cùng bài nộp và cột điểm, khôi phục được trong 30 ngày
+ * (máy chủ trả `trashed: true`).
+ */
+export async function deleteAssignment(
+  courseId: string,
+  assignmentId: string,
+): Promise<{ id: string; deleted?: boolean; trashed?: boolean }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string; deleted?: boolean; trashed?: boolean }>>(
     `/courses/${courseId}/assignments/${assignmentId}`,
     { method: 'DELETE', skipAuthRedirect: true },
   );

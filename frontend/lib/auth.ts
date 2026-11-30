@@ -1,4 +1,4 @@
-import { toast } from '@/app/components/common/Toast';
+import { toast } from '@/components/ui/Toast';
 import { AUTH_COOKIE_NAME, ROLE_COOKIE_NAME } from './auth/auth-constants';
 import { translate } from './i18n';
 

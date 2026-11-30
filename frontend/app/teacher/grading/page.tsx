@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import TeacherShell from "../components/TeacherShell";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import { ActivityIcon, activityHref, Badge, PanelState } from "@/app/components/dashboard/dashboard-ui";
 import { fetchTeacherGrading, type GradingQueueItem } from "@/lib/api/dashboard-api";
@@ -11,6 +10,7 @@ import { isForbiddenError } from "@/lib/api/http-client";
 import { dateLabel, dateTimeLabel, usePageData } from "@/lib/dashboard/use-dashboard";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 function GradingRow({ item }: { item: GradingQueueItem }) {
   const { t } = useI18n();
@@ -91,13 +91,16 @@ export default function TeacherGradingPage() {
   const pending = items.reduce((s, a) => s + a.pending, 0);
   const errorMessage = error ? (error as Error).message || t("gradingQueue.loadFailed") : "";
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "grading",
+    searchPlaceholder: t("gradingQueue.searchPlaceholder"),
+    searchValue: search,
+    onSearchChange: setSearch,
+  });
+
   return (
-    <TeacherShell
-      activeId="grading"
-      searchPlaceholder={t("gradingQueue.searchPlaceholder")}
-      searchValue={search}
-      onSearchChange={setSearch}
-    >
+    <>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">{t("gradingQueue.pageTitle")}</h1>
@@ -151,6 +154,6 @@ export default function TeacherGradingPage() {
           )}
         </section>
       )}
-    </TeacherShell>
+    </>
   );
 }

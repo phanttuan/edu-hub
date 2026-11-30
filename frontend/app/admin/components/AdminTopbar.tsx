@@ -48,6 +48,7 @@ export default function AdminTopbar({
     <header className="sticky top-0 z-30 border-b border-slate-200/60 bg-white/85 backdrop-blur-xl">
       <div className="flex h-[68px] items-center gap-3 px-4 sm:px-6">
         <button
+          type="button"
           onClick={onMenu}
           aria-label={t("common.openMenu")}
           className="grid h-10 w-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
@@ -79,7 +80,9 @@ export default function AdminTopbar({
 
           <div ref={profileRef} className="relative">
             <button
-              aria-label={t("nav.adminAccountMenu")}
+              type="button"
+              // WCAG 2.5.3: tên truy cập bắt đầu bằng đúng chữ đang hiển thị (tên + vai trò)
+              aria-label={t("nav.accountMenu", { name: profile.fullName, role: t("roles.ADMIN") })}
               aria-expanded={profileOpen}
               onClick={() => setProfileOpen((v) => !v)}
               className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-1 transition hover:bg-slate-100 sm:pr-2"
@@ -87,7 +90,7 @@ export default function AdminTopbar({
               <span className="relative h-10 w-10 overflow-hidden rounded-full bg-slate-200">
                 <Image
                   src={profile.avatarUrl || "/images/teacher.webp"}
-                  alt={profile.fullName}
+                  alt=""
                   width={80}
                   height={80}
                   className="h-full w-full object-cover"
@@ -96,7 +99,7 @@ export default function AdminTopbar({
               <span className="hidden text-left sm:block">
                 <span className="block max-w-[180px] truncate text-[14px] font-bold leading-tight text-slate-900">
                   {profile.fullName}
-                </span>
+                </span>{" "}
                 <span className="block text-[12px] leading-tight text-slate-500">
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
                     <ShieldCheck className="h-3 w-3" />
@@ -120,7 +123,7 @@ export default function AdminTopbar({
                     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                     window.location.href = "/login";
                   }}
-                  className="flex w-full cursor-pointer items-center gap-2 px-4 py-2.5 text-left text-sm text-red-600 transition hover:bg-red-50"
+                  className="flex w-full cursor-pointer items-center gap-2 px-4 py-2.5 text-left text-sm text-danger transition hover:bg-danger-soft"
                 >
                   <LogOut className="h-4 w-4" />
                   {t("nav.logout")}

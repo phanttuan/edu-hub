@@ -1,7 +1,7 @@
 .admin-table th {
   padding: 15px 20px;
   background: #f8fafc;
-  color: #64748b;
+  color: var(--color-muted);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;

@@ -1,32 +1,27 @@
 "use client";
 
-import React, { useState, useEffect, useRef, Suspense, useMemo } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
-import FieldError from "../components/common/FieldError";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Mail,
   Lock,
-  Eye,
-  EyeOff,
   User,
   GraduationCap,
   BookOpenCheck,
   AlertCircle,
-  CheckCircle2,
-  RefreshCw,
-  ShieldCheck,
-  Clock,
-  ArrowLeft,
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
-import { toast } from "../components/common/Toast";
-import { saveAuthSession } from "@/lib/auth";
+import { toast } from "@/components/ui/Toast";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 import styles from "./register.module.css";
+import PasswordStrength from "./_components/PasswordStrength";
+import RegisterField from "./_components/RegisterField";
+import RegisterOtpStep from "./_components/RegisterOtpStep";
+import RegisterSuccessDialog from "./_components/RegisterSuccessDialog";
 
 type RoleKey = "TEACHER" | "STUDENT";
 
@@ -55,8 +50,6 @@ function RegisterFormContent() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -71,56 +64,9 @@ function RegisterFormContent() {
 
   const [isLoading, setIsLoading] = useState(false);
 
-  const [otpDigits, setOtpDigits] = useState(["", "", "", "", "", ""]);
-  const [otpError, setOtpError] = useState<string | null>(null);
-  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(60);
-  const [expirySeconds, setExpirySeconds] = useState(300);
-  const [isResending, setIsResending] = useState(false);
+  // Thời gian chờ gửi lại / hạn mã do máy chủ trả về khi đăng ký — bước OTP tự đếm ngược từ đây
+  const [otpTiming, setOtpTiming] = useState({ cooldown: 60, expiry: 300 });
   const [successModalOpen, setSuccessModalOpen] = useState(false);
-
-  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (step === "otp") {
-      timer = setInterval(() => {
-        setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-        setExpirySeconds((prev) => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
-    }
-    return () => clearInterval(timer);
-  }, [step]);
-
-  useEffect(() => {
-    if (step === "otp") {
-      setTimeout(() => {
-        otpInputRefs.current[0]?.focus();
-      }, 200);
-    }
-  }, [step]);
-
-  const passwordStrength = useMemo(() => {
-    if (!password) return { score: 0, label: "", color: "bg-slate-200" };
-    let score = 0;
-    if (password.length >= 8) score += 1;
-    if (/[A-Z]/.test(password)) score += 1;
-    if (/[0-9]/.test(password)) score += 1;
-    if (/[^A-Za-z0-9]/.test(password)) score += 1;
-
-    switch (score) {
-      case 1:
-        return { score: 1, label: t("profile.strengthWeak"), color: "bg-rose-500" };
-      case 2:
-        return { score: 2, label: t("profile.strengthFair"), color: "bg-amber-500" };
-      case 3:
-        return { score: 3, label: t("profile.strengthGood"), color: "bg-blue-500" };
-      case 4:
-        return { score: 4, label: t("profile.strengthStrong"), color: "bg-emerald-500" };
-      default:
-        return { score: 1, label: t("profile.strengthWeak"), color: "bg-rose-500" };
-    }
-  }, [password, t]);
 
   const handleFieldChange = (field: keyof typeof fieldErrors) => {
     if (fieldErrors[field]) {
@@ -128,12 +74,6 @@ function RegisterFormContent() {
     }
     setErrorMessage(null);
     setSuggestLogin(false);
-  };
-
-  const formatTime = (secs: number) => {
-    const mins = Math.floor(secs / 60);
-    const remSecs = secs % 60;
-    return `${mins.toString().padStart(2, "0")}:${remSecs.toString().padStart(2, "0")}`;
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -224,140 +164,16 @@ function RegisterFormContent() {
 
       setIsLoading(false);
       setStep("otp");
-      setResendCooldown(result.data?.cooldownSeconds || 60);
-      setExpirySeconds(result.data?.expiresInSeconds || 300);
-      setOtpError(null);
+      setOtpTiming({
+        cooldown: result.data?.cooldownSeconds || 60,
+        expiry: result.data?.expiresInSeconds || 300,
+      });
       toast.info(t("register.otpSentTitle"), t("register.otpSentMsg", { email }));
     } catch {
       const networkError = t("errors.networkUnreachable");
       setErrorMessage(networkError);
       toast.error(t("login.connectionErrorTitle"), networkError);
       setIsLoading(false);
-    }
-  };
-
-  const handleOtpDigitChange = (index: number, val: string) => {
-    setOtpError(null);
-
-    if (val.length > 1) {
-      const pasted = val.replace(/\D/g, "").slice(0, 6);
-      if (pasted) {
-        const newDigits = [...otpDigits];
-        for (let i = 0; i < 6; i++) {
-          newDigits[i] = pasted[i] || "";
-        }
-        setOtpDigits(newDigits);
-        const nextIndex = Math.min(pasted.length, 5);
-        otpInputRefs.current[nextIndex]?.focus();
-        return;
-      }
-    }
-
-    const singleDigit = val.replace(/\D/g, "").slice(-1);
-    const newDigits = [...otpDigits];
-    newDigits[index] = singleDigit;
-    setOtpDigits(newDigits);
-
-    if (singleDigit && index < 5) {
-      otpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>,
-  ) => {
-    if (e.key === "Backspace" && !otpDigits[index] && index > 0) {
-      otpInputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const triggerVerifyOtp = async (codeToVerify?: string) => {
-    const code = codeToVerify || otpDigits.join("");
-    if (code.length !== 6) {
-      setOtpError(t("register.otpIncomplete"));
-      return;
-    }
-
-    if (expirySeconds === 0) {
-      setOtpError(t("register.otpExpired"));
-      return;
-    }
-
-    setIsVerifyingOtp(true);
-    setOtpError(null);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/verify-otp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          otp: code,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        const msg = result.message || t("register.otpInvalid");
-        setOtpError(msg);
-        toast.error(t("register.otpFailedTitle"), msg);
-        setIsVerifyingOtp(false);
-        return;
-      }
-
-      saveAuthSession(result.data?.tokens, result.data?.user);
-
-      setIsVerifyingOtp(false);
-      setSuccessModalOpen(true);
-      toast.registerSuccess(fullName);
-    } catch {
-      const networkError = t("register.otpNetworkError");
-      setOtpError(networkError);
-      toast.error(t("login.connectionErrorTitle"), networkError);
-      setIsVerifyingOtp(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    if (resendCooldown > 0 || isResending) return;
-
-    setIsResending(true);
-    setOtpError(null);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/resend-otp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        const msg = result.message || t("register.resendFailed");
-        setOtpError(msg);
-        toast.error(t("register.resendErrorTitle"), msg);
-        setIsResending(false);
-        return;
-      }
-
-      setResendCooldown(result.data?.cooldownSeconds || 60);
-      toast.success(t("register.resendSuccessTitle"), t("register.resendSuccessMsg"));
-      setIsResending(false);
-    } catch {
-      const err = t("register.resendNetworkError");
-      setOtpError(err);
-      toast.error(t("register.resendErrorTitle"), err);
-      setIsResending(false);
     }
   };
 
@@ -428,7 +244,7 @@ function RegisterFormContent() {
                     errorMessage.includes("đã được đăng ký")) && (
                     <Link
                       href={`/login${email ? `?email=${encodeURIComponent(email)}` : ""}`}
-                      className="shrink-0 px-3.5 py-1.5 bg-brand hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-all shadow-sm shadow-blue-600/20 active:scale-95 whitespace-nowrap"
+                      className="shrink-0 px-3.5 py-1.5 bg-brand hover:bg-brand-hover text-white font-semibold text-xs rounded-xl transition-all shadow-sm shadow-brand/20 active:scale-95 whitespace-nowrap"
                     >
                       {t("register.loginNow")}
                     </Link>
@@ -468,172 +284,62 @@ function RegisterFormContent() {
 
               <form onSubmit={handleRegisterSubmit} noValidate>
                 <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 ${styles.fields}`}>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <label
-                        htmlFor="fullname"
-                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                      >
-                        {t("register.fullNameLabel")}
-                      </label>
-                      <FieldError message={fieldErrors.fullName} />
-                    </div>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <User className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="fullname"
-                        type="text"
-                        value={fullName}
-                        onChange={(e) => {
-                          setFullName(e.target.value);
-                          handleFieldChange("fullName");
-                        }}
-                        placeholder={t("register.fullNamePlaceholder")}
-                        autoComplete="name"
-                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
-                          fieldErrors.fullName
-                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <label
-                        htmlFor="email"
-                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                      >
-                        {t("register.emailLabel")}
-                      </label>
-                      <FieldError message={fieldErrors.email} />
-                    </div>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <Mail className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="email"
-                        type="email"
-                        value={email}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          handleFieldChange("email");
-                        }}
-                        placeholder={t("register.emailPlaceholder")}
-                        autoComplete="email"
-                        className={`w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
-                          fieldErrors.email
-                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <label
-                        htmlFor="password"
-                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                      >
-                        {t("register.passwordLabel")}
-                      </label>
-                      {fieldErrors.password ? (
-                        <FieldError message={fieldErrors.password} />
-                      ) : password ? (
-                        <span
-                          className="flex items-center gap-1.5"
-                          title={t("register.strengthTooltip", { label: passwordStrength.label })}
-                        >
-                          <span className="grid h-1.5 w-16 grid-cols-4 gap-0.5">
-                            {[1, 2, 3, 4].map((stepIdx) => (
-                              <span
-                                key={stepIdx}
-                                className={`h-full rounded-full transition-colors ${stepIdx <= passwordStrength.score ? passwordStrength.color : "bg-slate-200"}`}
-                              />
-                            ))}
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-500">{passwordStrength.label}</span>
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <Lock className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="password"
-                        type={showPassword ? "text" : "password"}
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          handleFieldChange("password");
-                        }}
-                        placeholder={t("register.passwordPlaceholder")}
-                        autoComplete="new-password"
-                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
-                          fieldErrors.password
-                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                        aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <label
-                        htmlFor="confirm-password"
-                        className="shrink-0 text-xs font-semibold text-slate-700 uppercase tracking-wide"
-                      >
-                        {t("register.confirmPasswordLabel")}
-                      </label>
-                      <FieldError message={fieldErrors.confirmPassword} />
-                    </div>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <Lock className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="confirm-password"
-                        type={showConfirmPassword ? "text" : "password"}
-                        value={confirmPassword}
-                        onChange={(e) => {
-                          setConfirmPassword(e.target.value);
-                          handleFieldChange("confirmPassword");
-                        }}
-                        placeholder={t("register.confirmPasswordPlaceholder")}
-                        autoComplete="new-password"
-                        className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
-                          fieldErrors.confirmPassword
-                            ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                            : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                        aria-label={showConfirmPassword ? t("common.hidePassword") : t("common.showPassword")}
-                      >
-                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
+                  <RegisterField
+                    id="fullname"
+                    label={t("register.fullNameLabel")}
+                    icon={User}
+                    value={fullName}
+                    onChange={(v) => {
+                      setFullName(v);
+                      handleFieldChange("fullName");
+                    }}
+                    error={fieldErrors.fullName}
+                    placeholder={t("register.fullNamePlaceholder")}
+                    autoComplete="name"
+                  />
+                  <RegisterField
+                    id="email"
+                    type="email"
+                    label={t("register.emailLabel")}
+                    icon={Mail}
+                    value={email}
+                    onChange={(v) => {
+                      setEmail(v);
+                      handleFieldChange("email");
+                    }}
+                    error={fieldErrors.email}
+                    placeholder={t("register.emailPlaceholder")}
+                    autoComplete="email"
+                  />
+                  <RegisterField
+                    id="password"
+                    type="password"
+                    label={t("register.passwordLabel")}
+                    icon={Lock}
+                    value={password}
+                    onChange={(v) => {
+                      setPassword(v);
+                      handleFieldChange("password");
+                    }}
+                    error={fieldErrors.password}
+                    placeholder={t("register.passwordPlaceholder")}
+                    autoComplete="new-password"
+                    aside={<PasswordStrength password={password} />}
+                  />
+                  <RegisterField
+                    id="confirm-password"
+                    type="password"
+                    label={t("register.confirmPasswordLabel")}
+                    icon={Lock}
+                    value={confirmPassword}
+                    onChange={(v) => {
+                      setConfirmPassword(v);
+                      handleFieldChange("confirmPassword");
+                    }}
+                    error={fieldErrors.confirmPassword}
+                    placeholder={t("register.confirmPasswordPlaceholder")}
+                    autoComplete="new-password"
+                  />
                 </div>
 
                 <div className={`pt-2.5 ${styles.terms}`}>
@@ -650,7 +356,7 @@ function RegisterFormContent() {
                         handleFieldChange("acceptTerms");
                       }}
                       aria-invalid={!!fieldErrors.acceptTerms}
-                      className={`w-4 h-4 shrink-0 rounded text-blue-600 focus:ring-blue-500 transition-colors cursor-pointer ${
+                      className={`w-4 h-4 shrink-0 rounded text-brand focus:ring-brand transition-colors cursor-pointer ${
                         fieldErrors.acceptTerms ? "border-rose-500" : "border-slate-300"
                       }`}
                     />
@@ -660,11 +366,11 @@ function RegisterFormContent() {
                       }`}
                     >
                       {fieldErrors.acceptTerms ? t("register.termsErrorPrefix") : t("register.termsNormalPrefix")}
-                      <Link href="/terms" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
+                      <Link href="/terms" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">
                         {t("legal.common.termsLabel")}
                       </Link>
                       {t("register.termsAnd")}
-                      <Link href="/privacy" target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
+                      <Link href="/privacy" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">
                         {t("legal.common.privacyLabel")}
                       </Link>
                       .
@@ -675,7 +381,7 @@ function RegisterFormContent() {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
+                  className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
                 >
                   {isLoading ? (
                     <>
@@ -690,7 +396,7 @@ function RegisterFormContent() {
 
               <div className={`flex items-center my-3 ${styles.divider}`}>
                 <div className="flex-1 border-t border-slate-200" />
-                <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                <span className="px-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   {t("register.or")}
                 </span>
                 <div className="flex-1 border-t border-slate-200" />
@@ -715,7 +421,7 @@ function RegisterFormContent() {
                 {t("register.haveAccount")}{" "}
                 <Link
                   href="/login"
-                  className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+                  className="font-semibold text-brand hover:text-brand-hover hover:underline"
                 >
                   {t("register.loginLink")}
                 </Link>
@@ -724,160 +430,19 @@ function RegisterFormContent() {
           )}
 
           {step === "otp" && (
-            <div className="max-w-[480px] mx-auto space-y-4 animate-fadeIn py-1">
-              <button
-                type="button"
-                onClick={() => setStep("form")}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>{t("register.back")}</span>
-              </button>
-
-              <div className="text-center space-y-1.5">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-                  {t("register.verifyHeading")}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
-                  {t("register.verifyDescPrefix")}
-                  <strong className="text-slate-900 break-all">{email}</strong>
-                </p>
-              </div>
-
-              {otpError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-start gap-2 animate-fadeIn">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-                  <div className="leading-relaxed">{otpError}</div>
-                </div>
-              )}
-
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-center gap-2 sm:gap-3">
-                  {otpDigits.map((digit, index) => (
-                    <input
-                      key={index}
-                      ref={(el) => {
-                        otpInputRefs.current[index] = el;
-                      }}
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={digit}
-                      onChange={(e) => handleOtpDigitChange(index, e.target.value)}
-                      onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                      className={`w-11 h-13 sm:w-12 sm:h-14 text-center text-xl sm:text-2xl font-extrabold rounded-xl border transition-all focus:outline-none ${
-                        otpError
-                          ? "border-rose-300 bg-rose-50/20 text-rose-900 focus:ring-2 focus:ring-rose-400"
-                          : digit
-                            ? "border-blue-600 bg-blue-50/30 text-blue-900 ring-2 ring-blue-500/20"
-                            : "border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-600 focus:border-transparent text-slate-900"
-                      }`}
-                    />
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>
-                    {t("register.otpValidFor")}{" "}
-                    <strong className={expirySeconds < 60 ? "text-rose-600" : "text-blue-600"}>
-                      {formatTime(expirySeconds)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => triggerVerifyOtp()}
-                disabled={isVerifyingOtp || otpDigits.join("").length !== 6 || expirySeconds === 0}
-                className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99]"
-              >
-                {isVerifyingOtp ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                    <span>{t("register.verifying")}</span>
-                  </>
-                ) : (
-                  <span>{t("register.verifyBtn")}</span>
-                )}
-              </button>
-
-              <div className="pt-1 text-center text-xs text-slate-600 flex items-center justify-center gap-1">
-                <span>{t("register.noCodeYet")}</span>
-                {resendCooldown > 0 ? (
-                  <span className="text-slate-400 font-medium">
-                    {t("register.resendIn", { seconds: resendCooldown })}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleResendOtp}
-                    disabled={isResending}
-                    className="font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${isResending ? "animate-spin" : ""}`} />
-                    <span>{isResending ? t("register.sending") : t("register.resendBtn")}</span>
-                  </button>
-                )}
-              </div>
-
-              <p className="text-center text-[11px] text-slate-400 leading-relaxed pt-1">
-                {t("register.spamHint")}
-              </p>
-            </div>
+            <RegisterOtpStep
+              email={email}
+              fullName={fullName}
+              initialCooldown={otpTiming.cooldown}
+              initialExpiry={otpTiming.expiry}
+              onBack={() => setStep("form")}
+              onVerified={() => setSuccessModalOpen(true)}
+            />
           )}
         </div>
       </main>
 
-      {successModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <button
-            type="button"
-            aria-label={t("common.close")}
-            tabIndex={-1}
-            onClick={continueAfterRegister}
-            className="absolute inset-0 cursor-default"
-          />
-          <div className="relative w-full max-w-[560px] bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 text-center space-y-5">
-            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-              <CheckCircle2 className="w-10 h-10" />
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-xl font-bold text-slate-900">
-                {t("register.successHeading")}
-              </h3>
-              <div className="text-xs sm:text-sm text-slate-500 leading-relaxed px-2 sm:px-4">
-                <p className="break-words">
-                  {t("register.successAccountPrefix")}
-                  <strong className="text-slate-900 font-semibold break-all">{email}</strong>
-                </p>
-                <p className="mt-1">
-                  {t("register.successRolePrefix")}
-                  <span className="font-semibold text-blue-600">
-                    {role === "TEACHER" ? t("roles.TEACHER") : t("roles.STUDENT")}
-                  </span>
-                  {t("register.successRoleSuffix")}
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={continueAfterRegister}
-                className="w-full py-3 px-4 text-sm font-semibold rounded-xl bg-brand text-white hover:bg-blue-700 shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all hover:shadow-lg hover:shadow-blue-600/30"
-              >
-                <span>{t("register.continueExplore")}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <RegisterSuccessDialog open={successModalOpen} email={email} role={role} onContinue={continueAfterRegister} />
     </div>
   );
 }
@@ -887,7 +452,7 @@ export default function RegisterPage() {
     <Suspense
       fallback={
         <div className="min-h-screen flex items-center justify-center bg-slate-900">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-4 border-brand border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

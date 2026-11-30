@@ -4,7 +4,13 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight, BellOff } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { formatRelativeTime, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
+import {
+  formatRelativeTime,
+  isNotificationTargetGone,
+  notificationHref,
+  notificationsPageHref,
+  useNow,
+} from "@/lib/notifications/notification-meta";
 import { startNotifications, useNotificationState } from "@/lib/notifications/notification-store";
 import type { NotificationAudience } from "@/lib/types/notification";
 import { NotificationIcon, useOpenNotification, usePrefetchNotification } from "./NotificationRow";
@@ -35,7 +41,7 @@ export default function RecentNotificationsCard({
         <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight text-slate-900">
           {title ?? t("notificationsCenter.recentCardTitle")}
           {unreadCount > 0 && (
-            <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+            <span className="rounded-full bg-danger px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
@@ -74,7 +80,9 @@ export default function RecentNotificationsCard({
                 onClick={() => openNotification(item)}
                 onPointerEnter={() => prefetchNotification(item)}
                 onFocus={() => prefetchNotification(item)}
-                className="flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-slate-50"
+                className={`flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-slate-50 ${
+                  notificationHref(item, audience) ? "" : "cursor-default"
+                }`}
               >
                 <NotificationIcon item={item} size="sm" />
                 <span className="min-w-0 flex-1">
@@ -86,7 +94,7 @@ export default function RecentNotificationsCard({
                     >
                       {item.title}
                     </span>
-                    <span className={`shrink-0 text-[11px] ${item.isRead ? "text-slate-400" : "font-semibold text-blue-600"}`}>
+                    <span className={`shrink-0 text-[11px] ${item.isRead ? "text-slate-500" : "font-semibold text-blue-600"}`}>
                       {formatRelativeTime(item.createdAt, now)}
                     </span>
                   </span>
@@ -94,6 +102,11 @@ export default function RecentNotificationsCard({
                     {item.course ? `${item.course.courseCode ?? item.course.name} · ` : ""}
                     {item.message}
                   </span>
+                  {isNotificationTargetGone(item) && (
+                    <span className="mt-0.5 block text-[11.5px] italic text-slate-500">
+                      {t("notificationsCenter.unavailableInline")}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>

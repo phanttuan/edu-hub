@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { BookOpen, CalendarDays, CheckCircle2, Plus, TrendingUp } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
-import StudentShell, { Toast } from "./components/StudentShell";
+import { toast } from "@/components/ui/Toast";
+import { queryKeys } from "@/lib/query/keys";
 import JoinCourseModal from "./components/JoinCourseModal";
 import StudentCourseMenu from "./components/StudentCourseMenu";
 import RecentNotificationsCard from "../components/notifications/RecentNotificationsCard";
@@ -29,6 +31,7 @@ import type { CourseDto } from "@/lib/types/course";
 import type { CourseProgressSummaryDto } from "@/lib/types/learning-content";
 import { useDisplayName } from "@/lib/use-display-name";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 const COURSE_PREVIEW = 3;
 
@@ -52,41 +55,25 @@ export default function StudentDashboardPage() {
   const { t } = useI18n();
   usePageTitle(t("dashboard.student.pageTitle"));
   const [search, setSearch] = useState("");
-  const [toast, setToast] = useState("");
   const [joinOpen, setJoinOpen] = useState(false);
   const name = useDisplayName();
   const today = useTodayLabel();
   const { data, loading, error, reload } = useDashboard<StudentDashboard>();
 
-  const [courses, setCourses] = useState<CourseProgressSummaryDto[]>([]);
-  const [coursesLoading, setCoursesLoading] = useState(true);
-  const [coursesError, setCoursesError] = useState("");
-  const [coursesAttempt, setCoursesAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    fetchMyCourseProgress()
-      .then((list) => {
-        if (!active) return;
-        setCourses(list);
-        setCoursesError("");
-      })
-      .catch((err) => {
-        if (active) setCoursesError((err as Error)?.message || t("dashboard.coursesLoadFailed"));
-      })
-      .finally(() => {
-        if (active) setCoursesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [coursesAttempt, t]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 2500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+  // NC-C4: tiến độ các khóa học của học viên qua TanStack Query
+  const queryClient = useQueryClient();
+  const coursesQuery = useQuery({
+    queryKey: queryKeys.course.list({ view: "student-progress" }),
+    queryFn: () => fetchMyCourseProgress(),
+    staleTime: 0,
+  });
+  const courses: CourseProgressSummaryDto[] = useMemo(() => coursesQuery.data ?? [], [coursesQuery.data]);
+  const coursesLoading = coursesQuery.isPending;
+  const coursesError =
+    coursesQuery.isError && !coursesQuery.data
+      ? (coursesQuery.error as Error)?.message || t("dashboard.coursesLoadFailed")
+      : "";
+  const reloadCourses = () => void coursesQuery.refetch();
 
   const visibleCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -103,13 +90,16 @@ export default function StudentDashboardPage() {
   const now = new Date();
   const stats = data?.stats;
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "home",
+    searchPlaceholder: t("dashboard.student.searchPlaceholder"),
+    searchValue: search,
+    onSearchChange: setSearch,
+  });
+
   return (
-    <StudentShell
-      activeId="home"
-      searchPlaceholder={t("dashboard.student.searchPlaceholder")}
-      searchValue={search}
-      onSearchChange={setSearch}
-    >
+    <>
       <GreetingHeader name={name} subtitle={t("dashboard.student.subtitle")} dateLabel={today} />
 
       <StatGrid>
@@ -236,7 +226,7 @@ export default function StudentDashboardPage() {
                     </>
                   }
                   trailing={
-                    <span className="text-[15px] font-extrabold tabular-nums text-emerald-600">
+                    <span className="text-[15px] font-extrabold tabular-nums text-emerald-700">
                       {scoreLabel(g.score)}
                       <span className="text-[12.5px] font-medium text-slate-600"> / {scoreLabel(g.maxScore)}</span>
                     </span>
@@ -285,10 +275,7 @@ export default function StudentDashboardPage() {
               error={coursesError}
               empty={false}
               emptyTitle=""
-              onRetry={() => {
-                setCoursesLoading(true);
-                setCoursesAttempt((n) => n + 1);
-              }}
+              onRetry={reloadCourses}
             />
           </div>
         )}
@@ -344,17 +331,16 @@ export default function StudentDashboardPage() {
         <RecentNotificationsCard audience="student" />
       </div>
 
-      <Toast message={toast} />
       <JoinCourseModal
         open={joinOpen}
         onClose={() => setJoinOpen(false)}
         onSuccess={(_joined: CourseDto, message: string) => {
           setJoinOpen(false);
-          setToast(message);
-          setCoursesAttempt((n) => n + 1);
+          toast.success(message);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.course.all });
           reload();
         }}
       />
-    </StudentShell>
+    </>
   );
 }

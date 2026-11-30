@@ -63,7 +63,7 @@ export default function AdminDrawer({
       >
         <header className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
           <div>
-            <p className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-indigo-500">
+            <p className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-brand">
               <ShieldCheck className="h-3.5 w-3.5" /> {t("nav.systemAdmin")}
             </p>
             <h2 id={titleId} className="text-lg font-bold text-slate-900">
@@ -75,7 +75,7 @@ export default function AdminDrawer({
             aria-label={t("admin.drawerClose")}
             disabled={busy}
             onClick={onClose}
-            className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-40"
+            className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40"
           >
             <X className="h-5 w-5" />
           </button>

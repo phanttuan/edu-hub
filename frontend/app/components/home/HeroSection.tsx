@@ -48,7 +48,7 @@ export default function HeroSection() {
             <ScrollReveal variant="fade-up" delay={120} duration={1000}>
               {/* leading 1.3: tiếng Việt có dấu chồng (ộ, ả, ạ) cao hơn chữ Latin nên 1.18 làm dấu dòng dưới chạm
                   đuôi chữ dòng trên; 1.3 vừa đủ thoáng mà 3 dòng vẫn liền khối */}
-              <h1 className="mt-2 text-[34px] sm:text-[44px] xl:text-[52px] font-extrabold tracking-tight leading-[1.3] drop-shadow-[0_2px_16px_rgba(0,0,0,0.45)]">
+              <h1 className="mt-2 text-[34px] sm:text-[44px] xl:text-[52px] font-extrabold tracking-tight leading-[1.3] drop-shadow-[0_2px_16px_rgba(0,0,0,0.45)] text-balance">
                 {t("home.hero.titleLine1")}
                 <br />
                 {t("home.hero.titleLine2")}

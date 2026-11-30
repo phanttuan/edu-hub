@@ -17,7 +17,8 @@ import {
   fetchResourcePreview,
   triggerResourceDownload,
 } from '@/lib/api/resource-api';
-import { toast } from '@/app/components/common/Toast';
+import { toast } from '@/components/ui/Toast';
+import { formatFileSize } from '@/lib/format-number';
 import { sanitizeSheetHtml } from '@/lib/sanitize-sheet-html';
 import type { ResourcePreviewResponse } from '@/lib/types/resource';
 import { translate, useI18n } from '@/lib/i18n';
@@ -29,15 +30,6 @@ interface DocumentPreviewProps {
   initialFileName?: string;
   initialFileSize?: number | string;
   initialMimeType?: string;
-}
-
-function formatFileSize(bytes?: number | string): string {
-  if (!bytes) return '';
-  const num = typeof bytes === 'string' ? parseInt(bytes, 10) : bytes;
-  if (isNaN(num) || num <= 0) return '';
-  if (num < 1024) return `${num} B`;
-  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
-  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function getFileTypeCategory(mimeType: string, filename: string): 'pdf' | 'docx' | 'sheet' | 'image' | 'video' | 'other' {
@@ -84,7 +76,7 @@ function FileTypeIcon({ category }: { category: string }) {
     case 'pdf':
       return <FileText className="h-5 w-5 text-red-500" />;
     case 'docx':
-      return <FileText className="h-5 w-5 text-blue-500" />;
+      return <FileText className="h-5 w-5 text-brand" />;
     case 'sheet':
       return <FileSpreadsheet className="h-5 w-5 text-emerald-500" />;
     case 'image':
@@ -202,7 +194,7 @@ export default function DocumentPreview({
         container.innerHTML = `
           <div class="p-6 text-center text-slate-500">
             <p class="text-sm font-medium text-red-600 mb-2">${translate('docPreview.wordRenderFailed')}</p>
-            <p class="text-xs text-slate-400">${translate('docPreview.wordDownloadHint')}</p>
+            <p class="text-xs text-slate-500">${translate('docPreview.wordDownloadHint')}</p>
           </div>
         `;
       }
@@ -327,7 +319,7 @@ export default function DocumentPreview({
               <h3 className="text-base font-semibold text-slate-900 truncate max-w-md sm:max-w-xl" title={fileName}>
                 {fileName}
               </h3>
-              <div className="flex items-center space-x-2 text-xs text-slate-400 mt-0.5">
+              <div className="flex items-center space-x-2 text-xs text-slate-500 mt-0.5">
                 <span className="uppercase font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                   {category}
                 </span>
@@ -363,7 +355,7 @@ export default function DocumentPreview({
         <div className="flex-1 bg-slate-50 overflow-auto p-4 flex flex-col items-center justify-center relative">
           {loading ? (
             <div className="flex flex-col items-center space-y-3">
-              <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+              <div className="w-8 h-8 border-3 border-brand border-t-transparent rounded-full animate-spin" />
               <p className="text-sm font-medium text-slate-600">{t('docPreview.loadingPreview')}</p>
             </div>
           ) : error ? (
@@ -384,7 +376,7 @@ export default function DocumentPreview({
                 <button
                   onClick={handleDownload}
                   disabled={downloading}
-                  className="px-4 py-2 text-sm font-medium text-white bg-brand hover:bg-blue-700 rounded-lg transition flex items-center space-x-1.5"
+                  className="px-4 py-2 text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition flex items-center space-x-1.5"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>{t('docPreview.downloadToDevice')}</span>
@@ -446,6 +438,8 @@ export default function DocumentPreview({
 
               {category === 'video' && (
                 <div className="w-full h-full flex items-center justify-center p-4">
+                  {/* Video do người dùng tải lên, không có tệp phụ đề đi kèm */}
+                  {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                   <video
                     src={previewData.url}
                     controls
@@ -470,7 +464,7 @@ export default function DocumentPreview({
                   <button
                     onClick={handleDownload}
                     disabled={downloading}
-                    className="w-full py-3 px-5 text-sm font-semibold text-white bg-brand hover:bg-blue-700 rounded-xl transition flex items-center justify-center space-x-2 shadow-sm"
+                    className="w-full py-3 px-5 text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-xl transition flex items-center justify-center space-x-2 shadow-sm"
                   >
                     <Download className="h-4 w-4" />
                     <span>{downloading ? t('docPreview.preparingDownload') : t('docPreview.downloadFileBtn')}</span>
@@ -482,13 +476,13 @@ export default function DocumentPreview({
         </div>
 
         <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100 bg-white">
-          <div className="text-xs text-slate-400">
+          <div className="text-xs text-slate-500">
             {previewData?.url && (
               <a
                 href={previewData.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center space-x-1 text-blue-600 hover:underline"
+                className="inline-flex items-center space-x-1 text-brand hover:underline"
               >
                 <span>{t('docPreview.openInNewTab')}</span>
                 <ExternalLink className="h-3 w-3" />
@@ -506,7 +500,7 @@ export default function DocumentPreview({
             <button
               onClick={handleDownload}
               disabled={downloading || !previewData?.url}
-              className="px-4 py-2 text-sm font-semibold text-white bg-brand hover:bg-blue-700 rounded-xl transition flex items-center space-x-1.5 shadow-sm disabled:opacity-50"
+              className="px-4 py-2 text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-xl transition flex items-center space-x-1.5 shadow-sm disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
               <span>{downloading ? t('docPreview.downloading') : t('docPreview.download')}</span>

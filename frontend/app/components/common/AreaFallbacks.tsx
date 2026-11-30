@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import AppShell from "./AppShell";
 import { COURSE_LIST_HREF, type AppArea } from "./app-nav";
 import TeacherTopbar from "@/app/teacher/components/TeacherTopbar";
 import { useShellProfile } from "./use-shell-profile";
@@ -48,13 +47,13 @@ export function ErrorCard({ error, reset, backHref, backLabel }: { error: RouteE
 
 const HOME: Record<AppArea, string> = { teacher: "/teacher", student: "/student", admin: "/admin" };
 
-export function AreaError({ area, error, reset }: { area: "teacher" | "student"; error: RouteError; reset: () => void }) {
+/**
+ * Lỗi trong một khu vực (error.tsx): chỉ thay phần nội dung — khung (thanh bên, thanh đầu) do layout của khu vực
+ * vẽ và vẫn giữ nguyên (NC-C1), người dùng chuyển sang trang khác được ngay.
+ */
+export function AreaError({ area, error, reset }: { area: AppArea; error: RouteError; reset: () => void }) {
   const { t } = useI18n();
-  return (
-    <AppShell area={area} activeId="">
-      <ErrorCard error={error} reset={reset} backHref={HOME[area]} backLabel={t("common.backToOverview")} />
-    </AppShell>
-  );
+  return <ErrorCard error={error} reset={reset} backHref={HOME[area]} backLabel={t("common.backToOverview")} />;
 }
 
 export function CourseAreaError({ area, error, reset }: { area: "teacher" | "student"; error: RouteError; reset: () => void }) {
@@ -66,7 +65,7 @@ export function CourseAreaError({ area, error, reset }: { area: "teacher" | "stu
   const courseHref = match?.[1];
   const onCourseHome = courseHref === pathname;
   return (
-    <div className="min-h-screen bg-[#f0f2f5]">
+    <div className="min-h-screen bg-app">
       <TeacherTopbar
         profile={profile}
         audience={area}
@@ -108,10 +107,11 @@ export function ContentSkeleton() {
   );
 }
 
-export function AreaLoading({ area }: { area: "teacher" | "student" }) {
-  return (
-    <AppShell area={area} activeId="">
-      <ContentSkeleton />
-    </AppShell>
-  );
+/**
+ * Khung chờ của một khu vực (loading.tsx) — chỉ phần nội dung, khung do layout giữ nguyên (NC-C1).
+ * `area` giữ để tương thích nơi gọi cũ.
+ */
+export function AreaLoading({ area: _area }: { area?: AppArea }) {
+  void _area;
+  return <ContentSkeleton />;
 }

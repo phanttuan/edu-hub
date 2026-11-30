@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Archive, Eye, Flag, KeyRound, Loader2, Pencil, RotateCcw, Trash2, UserCheck, UserX, X } from "lucide-react";
+import { AlertCircle, Archive, Eye, Flag, KeyRound, Pencil, RotateCcw, Trash2, UserCheck, UserX } from "lucide-react";
 import {
   createCourse,
   deleteCourse,
@@ -13,6 +13,14 @@ import {
 import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useConfirm, type ConfirmOptions } from "@/components/ui/ConfirmDialog";
 import type { KebabMenuItem } from "@/components/ui/KebabMenu";
+import { Button, Dialog } from "@/components/ui";
+import { toast } from "@/components/ui/Toast";
+
+/** Thông báo kết quả thao tác — mặc định hiện bằng `toast` chung (NC-C2) */
+export type CourseActionNotify = (message: string, tone?: "success" | "error") => void;
+
+const defaultNotify: CourseActionNotify = (message, tone = "success") =>
+  tone === "error" ? toast.error(message) : toast.success(message);
 import { useI18n, type TranslateFn } from "@/lib/i18n";
 
 function buildCourseActions(
@@ -45,12 +53,14 @@ function buildCourseActions(
 }
 
 export function useCourseActions({
-  notify,
+  notify = defaultNotify,
   onChanged,
 }: {
-  notify: (message: string) => void;
+  /** Tùy chọn — bỏ trống để dùng thông báo nổi chung */
+  notify?: CourseActionNotify;
   onChanged: () => void | Promise<void>;
 }) {
+  const formId = useId();
   const router = useRouter();
   const confirm = useConfirm();
   const { t } = useI18n();
@@ -170,7 +180,7 @@ export function useCourseActions({
       await onChanged();
     } catch (err: unknown) {
       const error = err as { message?: string };
-      notify(error?.message || t("courseList.actions.errStatusFailed"));
+      notify(error?.message || t("courseList.actions.errStatusFailed"), "error");
     }
   };
 
@@ -208,7 +218,7 @@ export function useCourseActions({
       notify(enable ? t("courseList.actions.resumeJoinDone") : t("courseList.actions.pauseJoinDone"));
       await onChanged();
     } catch (err) {
-      notify((err as Error)?.message || t("courseList.actions.errJoinFailed"));
+      notify((err as Error)?.message || t("courseList.actions.errJoinFailed"), "error");
     }
   };
 
@@ -232,7 +242,7 @@ export function useCourseActions({
       notify(t("courseList.actions.regenDone", { code: updated.courseCode }));
       await onChanged();
     } catch (err) {
-      notify((err as Error)?.message || t("courseList.actions.errRegenFailed"));
+      notify((err as Error)?.message || t("courseList.actions.errRegenFailed"), "error");
     }
   };
 
@@ -254,7 +264,7 @@ export function useCourseActions({
       notify(t("courseList.actions.deleteDone"));
       await onChanged();
     } catch (err) {
-      notify((err as Error)?.message || t("courseList.actions.errDeleteFailed"));
+      notify((err as Error)?.message || t("courseList.actions.errDeleteFailed"), "error");
     }
   };
 
@@ -267,101 +277,82 @@ export function useCourseActions({
     remove: handleDelete,
   };
 
-  const modal = createOpen ? (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-      <button
-        type="button"
-        aria-label={t("courseList.actions.modalCloseAria")}
-        tabIndex={-1}
-        onClick={() => {
-          if (isSaving) return;
-          setCreateOpen(false);
-          setModalError(null);
-        }}
-        className="absolute inset-0 cursor-default"
-      />
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[18px] font-bold text-slate-900">
-            {editing ? t("courseList.actions.modalEditTitle") : t("courseList.actions.modalCreateTitle")}
-          </h3>
-          <button
-            type="button"
-            aria-label={t("courseList.actions.modalCloseAria")}
-            onClick={() => {
-              setCreateOpen(false);
-              setModalError(null);
-            }}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+  const closeModal = () => {
+    if (isSaving) return;
+    setCreateOpen(false);
+    setModalError(null);
+  };
 
+  // NC-C2: hộp thoại tạo / sửa khóa học dùng `Dialog` chung (giữ tiêu điểm, Esc, trả tiêu điểm về nút đã mở)
+  const modal = (
+    <Dialog
+      open={createOpen}
+      onClose={closeModal}
+      dismissible={!isSaving}
+      size="sm"
+      title={editing ? t("courseList.actions.modalEditTitle") : t("courseList.actions.modalCreateTitle")}
+      footer={
+        <>
+          <Button variant="ghost" disabled={isSaving} onClick={closeModal}>
+            {t("courseList.actions.cancel")}
+          </Button>
+          <Button type="submit" form={`${formId}-form`} loading={isSaving}>
+            {isSaving ? t("courseList.actions.saving") : t("courseList.actions.save")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={`${formId}-form`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSaveCourse();
+        }}
+      >
         {modalError && (
-          <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+          <div role="alert" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-danger-soft p-3 text-[13px] text-red-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" aria-hidden />
             <div className="flex-1 font-medium leading-relaxed">{modalError}</div>
           </div>
         )}
 
-        <div className="mt-4 space-y-3.5">
+        <div className="space-y-3.5">
           <div>
-            <label className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+            <label htmlFor={`${formId}-name`} className="mb-1.5 block text-[13px] font-semibold text-slate-700">
               {t("courseList.actions.fieldName")}
             </label>
             <input
+              id={`${formId}-name`}
               type="text"
+              data-autofocus
               value={courseTitleInput}
               onChange={(e) => {
                 setCourseTitleInput(e.target.value);
                 if (modalError) setModalError(null);
               }}
               placeholder={t("courseList.actions.fieldNamePlaceholder")}
-              className="h-11 w-full rounded-lg border border-slate-300 px-3.5 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              className="h-11 w-full rounded-lg border border-slate-300 px-3.5 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-brand/15"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+            <label htmlFor={`${formId}-desc`} className="mb-1.5 block text-[13px] font-semibold text-slate-700">
               {t("courseList.actions.fieldDesc")}
             </label>
             <textarea
+              id={`${formId}-desc`}
               value={courseDescInput}
               onChange={(e) => setCourseDescInput(e.target.value)}
               rows={3}
               maxLength={2000}
               placeholder={t("courseList.actions.fieldDescPlaceholder")}
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-brand/15"
             />
           </div>
         </div>
-
-        <div className="mt-6 flex justify-end gap-2.5">
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={() => {
-              setCreateOpen(false);
-              setModalError(null);
-            }}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
-          >
-            {t("courseList.actions.cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={handleSaveCourse}
-            className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60 transition"
-          >
-            {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{isSaving ? t("courseList.actions.saving") : t("courseList.actions.save")}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null;
+      </form>
+    </Dialog>
+  );
 
   return {
     actionsFor: (course: CourseDto) => buildCourseActions(course, t, handlers),

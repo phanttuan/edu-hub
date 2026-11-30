@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query/keys";
 import Link from "next/link";
 import CourseCoverCard, { CourseAccessFooter } from "@/app/components/course/CourseCoverCard";
 import {
@@ -11,12 +13,12 @@ import {
   Archive,
   ArrowLeft,
 } from "lucide-react";
-import TeacherShell from "../../components/TeacherShell";
 import { fetchTeacherCourses } from "@/lib/api/course-api";
 import { COURSE_STATUS_LABEL, type BackendCourseStatus, type CourseDto } from "@/lib/types/course";
 import KebabMenu from "@/components/ui/KebabMenu";
 import { useCourseActions } from "../../components/useCourseActions";
 import { getIntlLocale, translate, useI18n } from "@/lib/i18n";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 type CourseFilter = "current" | BackendCourseStatus;
 
@@ -31,23 +33,8 @@ export default function TeacherCoursesPage() {
   const [sort, setSort] = useState<"name" | "newest" | "updated">("updated");
   const [view, setView] = useState<"grid" | "list">("grid");
 
-  const [courses, setCourses] = useState<CourseDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [archivedCount, setArchivedCount] = useState(0);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  const [toast, setToast] = useState<{ message: string; id: number } | null>(null);
-  const toastMessage = toast?.message ?? "";
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-  const showToast = (message: string) => setToast((prev) => ({ message, id: (prev?.id ?? 0) + 1 }));
+  const queryClient = useQueryClient();
 
   const rawSearch = (query || topSearch).trim();
   const [search, setSearch] = useState("");
@@ -59,45 +46,34 @@ export default function TeacherCoursesPage() {
     return () => window.clearTimeout(timer);
   }, [rawSearch]);
 
-  useEffect(() => {
-    let isActive = true;
-    void Promise.resolve().then(() => {
-      if (!isActive) return;
-      setLoading(true);
-      setLoadError("");
-    });
-    Promise.all([
-      fetchTeacherCourses({
-        status: statusFilter === "current" ? undefined : statusFilter,
-        search: search || undefined,
-        page,
-        limit: PAGE_SIZE,
-      }),
-      fetchTeacherCourses({ status: "ARCHIVED", limit: 1 }),
-    ])
-      .then(([res, archived]) => {
-        if (!isActive) return;
-        setCourses(res?.items ?? []);
-        setTotal(res?.meta?.total ?? 0);
-        setTotalPages(Math.max(1, res?.meta?.totalPages ?? 1));
-        setArchivedCount(archived?.meta?.total ?? 0);
-      })
-      .catch((err) => {
-        if (!isActive) return;
-        setCourses([]);
-        setLoadError((err as Error)?.message || translate("courseList.loadFailedFallback"));
-      })
-      .finally(() => {
-        if (isActive) setLoading(false);
-      });
-    return () => {
-      isActive = false;
-    };
-  }, [statusFilter, search, page, reloadKey]);
+  // NC-C4: danh sách khóa học + số khóa đã lưu trữ qua TanStack Query (khóa `queryKeys.course.list`)
+  const listParams = {
+    status: statusFilter === "current" ? undefined : statusFilter,
+    search: search || undefined,
+    page,
+    limit: PAGE_SIZE,
+  };
+  const listQuery = useQuery({
+    queryKey: queryKeys.course.list(listParams),
+    queryFn: () => fetchTeacherCourses(listParams),
+    placeholderData: keepPreviousData,
+  });
+  const archivedQuery = useQuery({
+    queryKey: queryKeys.course.list({ status: "ARCHIVED", limit: 1 }),
+    queryFn: () => fetchTeacherCourses({ status: "ARCHIVED", limit: 1 }),
+  });
+  const courses: CourseDto[] = useMemo(() => (listQuery.error ? [] : listQuery.data?.items ?? []), [listQuery.data, listQuery.error]);
+  const total = listQuery.data?.meta?.total ?? 0;
+  const totalPages = Math.max(1, listQuery.data?.meta?.totalPages ?? 1);
+  const archivedCount = archivedQuery.data?.meta?.total ?? 0;
+  const loading = listQuery.isPending || (listQuery.isFetching && listQuery.isPlaceholderData);
+  const loadError = listQuery.error ? (listQuery.error as Error).message || translate("courseList.loadFailedFallback") : "";
 
-  const refreshData = async () => setReloadKey((k) => k + 1);
+  const refreshData = async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.course.all });
+  };
 
-  const courseActions = useCourseActions({ notify: showToast, onChanged: refreshData });
+  const courseActions = useCourseActions({ onChanged: refreshData });
 
   const filtered = useMemo(() => {
     const list = [...courses];
@@ -111,21 +87,17 @@ export default function TeacherCoursesPage() {
 
   const viewingArchived = statusFilter === "ARCHIVED";
 
-  return (
-    <TeacherShell
-      activeId="content"
-      activeHref="/teacher/content/courses"
-      searchPlaceholder={t("courseList.searchCoursesPlaceholder")}
-      searchValue={topSearch}
-      onSearchChange={setTopSearch}
-    >
-      <div className="mx-auto w-full">
-        {toastMessage && (
-          <div className="fixed bottom-6 right-6 z-[100] flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-[13.5px] font-medium text-white shadow-2xl">
-            <span>{toastMessage}</span>
-          </div>
-        )}
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "content",
+    searchPlaceholder: t("courseList.searchCoursesPlaceholder"),
+    searchValue: topSearch,
+    onSearchChange: setTopSearch,
+  });
 
+  return (
+    <>
+      <div className="mx-auto w-full">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-[26px] font-black tracking-tight text-slate-900">
@@ -247,7 +219,7 @@ export default function TeacherCoursesPage() {
             <h3 className="text-base font-bold text-rose-800">{t("courseList.loadFailedTitle")}</h3>
             <p className="mt-1 max-w-md text-sm text-rose-700">{loadError}</p>
             <button
-              onClick={() => setReloadKey((k) => k + 1)}
+              onClick={() => void listQuery.refetch()}
               className="mt-4 rounded-xl bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
             >
               {t("courseList.retryBtn")}
@@ -379,6 +351,6 @@ export default function TeacherCoursesPage() {
 
         {courseActions.modal}
       </div>
-    </TeacherShell>
+    </>
   );
 }

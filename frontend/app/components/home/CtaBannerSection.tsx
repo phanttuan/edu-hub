@@ -36,7 +36,7 @@ export default function CtaBannerSection() {
           {/* Cột giữa */}
           <div className="flex-1 max-w-[620px] w-full flex flex-col items-center text-center">
             <ScrollReveal variant="fade-up" delay={80} duration={800}>
-              <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0B132B] tracking-tight leading-[1.2] mb-3 sm:mb-4">
+              <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0B132B] tracking-tight leading-[1.2] mb-3 sm:mb-4 text-balance">
                 {t("home.cta.titleLine1")} <br />
                 <span>{t("home.cta.titleLine2")}</span>
               </h2>

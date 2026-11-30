@@ -1,6 +1,6 @@
-import { ContentSkeleton } from "@/app/components/common/AreaFallbacks";
+import { AreaLoading } from "@/app/components/common/AreaFallbacks";
 
-/** CS-56: khung chờ của khu quản trị */
+/** CS-56 / NC-C1: khung chờ của khu quản trị — thanh bên + thanh đầu do layout giữ nguyên */
 export default function AdminAreaLoading() {
-  return <ContentSkeleton />;
+  return <AreaLoading area="admin" />;
 }

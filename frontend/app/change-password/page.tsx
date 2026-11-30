@@ -8,7 +8,7 @@ import { invalidateApiCache } from "@/lib/api/http-client";
 import { logoutUser, safeCallbackPath } from "@/lib/auth";
 import { LanguageSwitch, useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
-import { toast } from "../components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import type { UserProfile } from "@/lib/types/user";
 
 const PASSWORD_MIN_LENGTH = 8;
