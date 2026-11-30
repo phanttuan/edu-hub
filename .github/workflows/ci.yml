@@ -279,6 +279,10 @@ jobs:
       - name: Build and start frontend
         if: steps.specs.outputs.present == 'true'
         working-directory: frontend
+        # Job đặt NODE_ENV=development cho backend (seed, cookie không Secure). `next build` / `next start` phải chạy
+        # với production — nếu không Next trộn React bản phát triển vào bản build và prerender lỗi (useContext null).
+        env:
+          NODE_ENV: production
         run: |
           npm run build
           nohup npm run start > "$RUNNER_TEMP/frontend.log" 2>&1 &
