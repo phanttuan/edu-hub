@@ -26,6 +26,6 @@ import { ResourceUploadService, resolveMaxFileBytes } from './resource-upload.se
   ],
   controllers: [ResourceController, LessonResourceController, ResourceUploadController],
   providers: [ResourceService, CloudinaryService, ResourceUploadService],
-  exports: [ResourceService, CloudinaryService, ResourceUploadService],
+  exports: [ResourceService, CloudinaryService, ResourceUploadService, MulterModule],
 })
 export class ResourceModule {}

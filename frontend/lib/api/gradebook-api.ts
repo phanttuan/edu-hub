@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchRaw } from './http-client';
+import { translate } from '../i18n';
 import type {
   GradebookExportFormat,
   GradebookMatrixResponse,
@@ -88,10 +89,10 @@ export async function deleteCourseGrade(
   studentId: string,
   reason?: string,
 ): Promise<GradeHistoryResponse> {
-  const qs = reason?.trim() ? `?reason=${encodeURIComponent(reason.trim())}` : '';
+  // CS-10: lý do đi trong body (không đưa vào URL — tránh lọt vào nhật ký truy cập)
   const res = await apiFetch<ApiEnvelope<GradeHistoryResponse>>(
-    `/courses/${courseId}/gradebook/items/${gradeItemId}/students/${studentId}${qs}`,
-    { method: 'DELETE', skipAuthRedirect: true },
+    `/courses/${courseId}/gradebook/items/${gradeItemId}/students/${studentId}`,
+    { method: 'DELETE', body: JSON.stringify({ reason: reason?.trim() || undefined }), skipAuthRedirect: true },
   );
   return unwrap(res);
 }
@@ -118,7 +119,7 @@ export async function downloadCourseGradebook(
     skipAuthRedirect: true,
   });
   if (!res.ok) {
-    let message = 'Không thể xuất sổ điểm';
+    let message = translate('apiErrors.exportGradebookFailed');
     try {
       const body = (await res.json()) as { message?: string };
       if (body?.message) message = body.message;
@@ -147,6 +148,15 @@ export async function fetchMyCourseGrades(courseId: string): Promise<MyCourseGra
   const res = await apiFetch<ApiEnvelope<MyCourseGradesResponse>>(
     `/courses/${courseId}/gradebook/me`,
     { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** CS-01: cho 0 mọi học viên chưa nộp / chưa làm của một cột (hoạt động đã quá hạn hoặc đã đóng) */
+export async function fillMissingWithZero(courseId: string, gradeItemId: string): Promise<{ created: number }> {
+  const res = await apiFetch<ApiEnvelope<{ created: number }>>(
+    `/courses/${courseId}/gradebook/items/${gradeItemId}/fill-missing-zero`,
+    { method: 'POST', skipAuthRedirect: true },
   );
   return unwrap(res);
 }

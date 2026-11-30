@@ -2,15 +2,15 @@ import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength } from 
 import { Transform } from 'class-transformer';
 
 export class LoginDto {
-  @IsNotEmpty({ message: 'Địa chỉ email không được để trống.' })
-  @IsEmail({}, { message: 'Địa chỉ email không đúng định dạng.' })
+  @IsNotEmpty({ message: 'Vui lòng nhập email.' })
+  @IsEmail({}, { message: 'Email không đúng định dạng.' })
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   email: string;
 
-  @IsNotEmpty({ message: 'Mật khẩu không được để trống.' })
-  @IsString({ message: 'Mật khẩu phải là chuỗi ký tự.' })
+  @IsNotEmpty({ message: 'Vui lòng nhập mật khẩu.' })
+  @IsString({ message: 'Mật khẩu không hợp lệ.' })
   @MaxLength(128, { message: 'Mật khẩu không hợp lệ.' })
   password: string;
 
@@ -20,6 +20,6 @@ export class LoginDto {
    */
   @IsOptional()
   @Transform(({ obj }) => (obj.rememberMe === 'false' ? false : obj.rememberMe === 'true' ? true : obj.rememberMe))
-  @IsBoolean({ message: 'Tùy chọn ghi nhớ đăng nhập phải là true/false.' })
+  @IsBoolean({ message: 'Tùy chọn ghi nhớ đăng nhập không hợp lệ.' })
   rememberMe?: boolean;
 }

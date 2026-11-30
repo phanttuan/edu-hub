@@ -1,8 +1,10 @@
+import { LISTED_ACTIVITY } from '../learning-content/learning-content.constants.js';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -10,6 +12,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { assertCourseWritable } from '../../common/utils/course-writable.js';
 import {
   ActivityStatus,
+  AnswerReviewMode,
   AttemptGradingMethod,
   AttemptStatus,
   EnrollmentStatus,
@@ -20,6 +23,8 @@ import {
 import { QuizGradeSyncService } from '../quiz-attempt/quiz-grade-sync.service.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { NotificationMessages } from '../notification/notification-messages.js';
+import { formatVnDateTime, NotificationTarget } from '../notification/notification.constants.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { aggregateAttemptScores } from '../quiz-attempt/quiz-grading.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -59,12 +64,15 @@ function sumScores(items: Array<{ maxScore: ScoreValue }>): Prisma.Decimal {
 
 @Injectable()
 export class QuizService {
+  private readonly logger = new Logger(QuizService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     // Tùy chọn để unit test cũ (new QuizService(prisma)) không phải truyền thêm
     @Optional() private readonly gradeSync?: QuizGradeSyncService,
     @Optional() private readonly attempts?: QuizAttemptService,
     @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   // =========================================================================
@@ -85,6 +93,8 @@ export class QuizService {
     const scoringEnabled = dto.scoringEnabled ?? true;
 
     const createDraft = async (tx: Prisma.TransactionClient) => {
+      // CS-25: đề nằm cuối dãy thứ tự chung của chủ đề (bài học, bài tập, đề kiểm tra)
+      const orderIndex = await nextActivityOrderIndex(tx, moduleId);
       const quiz = await tx.quiz.create({
         data: {
           courseId,
@@ -97,7 +107,9 @@ export class QuizService {
           durationMinutes: dto.durationMinutes ?? null,
           maxAttempts: dto.maxAttempts ?? 1,
           scoringEnabled,
-          showAnswersAfterSubmit: dto.showAnswersAfterSubmit ?? false,
+          answerReview: (dto.answerReview as AnswerReviewMode | undefined) ?? AnswerReviewMode.NEVER,
+          allowResponseReview: dto.allowResponseReview ?? true,
+          orderIndex,
           attemptGrading: (dto.attemptGrading as AttemptGradingMethod | undefined) ?? AttemptGradingMethod.HIGHEST,
           shuffleQuestions: dto.shuffleQuestions ?? false,
           shuffleChoices: dto.shuffleChoices ?? false,
@@ -139,20 +151,21 @@ export class QuizService {
   ) {
     const parsedModuleId = this.parseOptionalId(
       moduleIdFilter,
-      'Mã chủ đề (moduleId) không hợp lệ',
+      'Mã chủ đề không hợp lệ',
     );
 
     if (viewer.role === UserRole.STUDENT) {
       const where: Prisma.QuizWhereInput = {
         courseId,
+        ...LISTED_ACTIVITY,
         status: { in: [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED] },
       };
       if (parsedModuleId !== undefined) where.moduleId = parsedModuleId;
 
       const quizzes = await this.prisma.quiz.findMany({
         where,
-        // Quiz không có orderIndex: giữ thứ tự tạo (cũ → mới) theo trình tự nội dung.
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        // CS-25: theo thứ tự trong chủ đề (dãy chung với bài học / bài tập), rồi thứ tự tạo
+        orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         include: {
           gradeItem: { select: { id: true } },
           quizQuestions: { select: { maxScore: true } },
@@ -187,8 +200,8 @@ export class QuizService {
     const [quizzes, enrolledCount] = await Promise.all([
       this.prisma.quiz.findMany({
         where,
-        // Quiz không có orderIndex: giữ thứ tự tạo (cũ → mới) theo trình tự nội dung.
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        // CS-25: theo thứ tự trong chủ đề (dãy chung với bài học / bài tập), rồi thứ tự tạo
+        orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         include: {
           gradeItem: { select: { id: true } },
           quizQuestions: { select: { maxScore: true } },
@@ -253,7 +266,11 @@ export class QuizService {
     });
   }
 
-  /** Cập nhật cấu hình đề kiểm tra — chỉ khi DRAFT. */
+  /**
+   * Cập nhật cấu hình đề kiểm tra. Đề đã xuất bản sửa được cấu hình (trừ bật / tắt chấm điểm);
+   * CS-12: tăng lượt / gia hạn khi đã có học viên xem đáp án phải được giáo viên xác nhận;
+   * CS-31: đổi giờ mở / hạn đóng của đề đã công bố → gửi thông báo "đã đổi lịch" mới.
+   */
   async update(
     _teacherId: bigint,
     courseId: bigint,
@@ -281,14 +298,25 @@ export class QuizService {
       dto.scoringEnabled !== existing.scoringEnabled
     ) {
       throw new ConflictException(
-        'Không thể bật / tắt chấm điểm vào sổ sau khi đề đã xuất bản (tổng điểm đã được chốt)',
+        'Không thể bật hoặc tắt tính điểm sau khi đề đã xuất bản',
       );
     }
 
+    const nextOpenAt = dto.openAt !== undefined ? new Date(dto.openAt) : existing.openAt;
+    const nextDueAt = dto.dueAt !== undefined ? new Date(dto.dueAt) : existing.dueAt;
     if (dto.openAt !== undefined || dto.dueAt !== undefined) {
-      this.assertValidDateRange(
-        dto.openAt !== undefined ? new Date(dto.openAt) : existing.openAt,
-        dto.dueAt !== undefined ? new Date(dto.dueAt) : existing.dueAt,
+      this.assertValidDateRange(nextOpenAt, nextDueAt);
+    }
+
+    // CS-12: đề đã công bố, có học viên đã xem đáp án → tăng lượt / gia hạn cho họ làm lại phải được xác nhận
+    const moreAttempts = dto.maxAttempts !== undefined && dto.maxAttempts > existing.maxAttempts;
+    const earlierOpen = nextOpenAt < existing.openAt;
+    const laterDue = nextDueAt.getTime() > existing.dueAt.getTime();
+    if (existing.status === ActivityStatus.PUBLISHED && (moreAttempts || earlierOpen || laterDue)) {
+      await this.attempts?.assertNoAnswerExposure(
+        quizId,
+        { maxAttempts: dto.maxAttempts, openAt: nextOpenAt, dueAt: nextDueAt },
+        dto.acknowledgeAnswerExposure,
       );
     }
 
@@ -296,7 +324,11 @@ export class QuizService {
     if (dto.moduleId !== undefined) {
       const newModuleId = BigInt(dto.moduleId);
       await this.assertModuleInCourse(newModuleId, courseId);
-      data.module = { connect: { id: newModuleId } };
+      if (newModuleId !== existing.moduleId) {
+        data.module = { connect: { id: newModuleId } };
+        // CS-25: chuyển sang chủ đề khác → nằm cuối dãy thứ tự của chủ đề mới
+        data.orderIndex = await nextActivityOrderIndex(this.prisma, newModuleId);
+      }
     }
     if (dto.title !== undefined) data.title = dto.title.trim();
     if (dto.instructions !== undefined) data.instructions = normalizeInstructions(dto.instructions);
@@ -309,9 +341,8 @@ export class QuizService {
     if (dto.scoringEnabled !== undefined) {
       data.scoringEnabled = dto.scoringEnabled;
     }
-    if (dto.showAnswersAfterSubmit !== undefined) {
-      data.showAnswersAfterSubmit = dto.showAnswersAfterSubmit;
-    }
+    if (dto.answerReview !== undefined) data.answerReview = dto.answerReview as AnswerReviewMode;
+    if (dto.allowResponseReview !== undefined) data.allowResponseReview = dto.allowResponseReview;
     if (dto.attemptGrading !== undefined) {
       data.attemptGrading = dto.attemptGrading as AttemptGradingMethod;
     }
@@ -360,7 +391,7 @@ export class QuizService {
         }
       }
 
-      return this.formatQuiz(updated);
+      return this.formatQuiz(updated, { quizQuestions: updated.quizQuestions, gradeItem: updated.gradeItem });
     });
 
     // Đổi cách tính điểm nhiều lượt khi đã có lượt làm → tính lại điểm sổ của mọi học viên
@@ -368,18 +399,53 @@ export class QuizService {
       await this.gradeSync?.resyncQuizGrades(quizId);
     }
 
-    // Đề đã đăng mà đổi tên / giờ mở / hạn đóng / thời lượng → cập nhật thông báo đã gửi (không gửi thêm)
+    const durationLonger =
+      dto.durationMinutes !== undefined &&
+      existing.durationMinutes !== null &&
+      (dto.durationMinutes ?? 0) > existing.durationMinutes;
+    // CS-15: gia hạn đề / tăng thời lượng → nới hạn chót các lượt đang làm dở (không bao giờ rút ngắn)
+    if (existing.status === ActivityStatus.PUBLISHED && (laterDue || durationLonger)) {
+      await this.attempts?.extendOpenAttempts(quizId);
+    }
+
+    // Đề đã đăng mà đổi tên / giờ mở / hạn đóng / thời lượng → cập nhật nội dung thông báo "đề mới" đã gửi
     if (this.notifications && existing.status !== ActivityStatus.DRAFT) {
       const quiz = await this.prisma.quiz.findUnique({
         where: { id: quizId },
-        select: { id: true, title: true, openAt: true, dueAt: true, durationMinutes: true },
+        select: { id: true, courseId: true, title: true, openAt: true, dueAt: true, durationMinutes: true },
       });
       if (quiz) {
         const m = NotificationMessages.quizPublished(quiz);
         await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
+        // CS-31: lịch thật sự đổi → thông báo MỚI (học viên đã đọc thông báo cũ vẫn được báo)
+        const scheduleChanged =
+          quiz.openAt.getTime() !== existing.openAt.getTime() || quiz.dueAt.getTime() !== existing.dueAt.getTime();
+        if (scheduleChanged && existing.status === ActivityStatus.PUBLISHED) await this.notifySchedule(quiz);
       }
     }
     return result;
+  }
+
+  /** CS-31: thông báo "đề kiểm tra đã đổi lịch" — lỗi gửi không làm hỏng thao tác cập nhật */
+  private async notifySchedule(q: { id: bigint; courseId: bigint; title: string; openAt: Date; dueAt: Date }) {
+    if (!this.notifications) return;
+    try {
+      await this.notifications.notifyScheduleChanged({
+        courseId: q.courseId,
+        targetType: NotificationTarget.QUIZ,
+        targetId: q.id,
+        changeKey: [q.openAt.toISOString(), q.dueAt.toISOString()].join('|'),
+        title: `Đề kiểm tra đã đổi lịch: ${q.title}`,
+        message: [
+          q.openAt > new Date() ? `Mở: ${formatVnDateTime(q.openAt)}` : null,
+          `Hạn đóng mới: ${formatVnDateTime(q.dueAt)}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    } catch (err) {
+      this.logger.error(`Không gửi được thông báo đổi lịch đề kiểm tra ${q.id}: ${(err as Error).message}`);
+    }
   }
 
   /** Xuất bản DRAFT → PUBLISHED, chốt tổng điểm vào GradeItem. */
@@ -395,7 +461,7 @@ export class QuizService {
     }
     if (existing.status !== ActivityStatus.DRAFT) {
       throw new ConflictException(
-        'Chỉ có thể xuất bản đề kiểm tra đang ở trạng thái nháp (DRAFT)',
+        'Chỉ xuất bản được đề kiểm tra đang ở bản nháp',
       );
     }
 
@@ -413,7 +479,7 @@ export class QuizService {
     // Đề đã quá hạn đóng mà vẫn xuất bản → học viên không bao giờ làm được; yêu cầu gia hạn trước
     if (existing.dueAt.getTime() <= Date.now()) {
       throw new BadRequestException(
-        'Hạn đóng đề kiểm tra đã qua, hãy gia hạn (dueAt) trước khi xuất bản',
+        'Hạn đóng đề kiểm tra đã qua, hãy gia hạn trước khi xuất bản',
       );
     }
     const published = await this.prisma.$transaction(async (tx) => {
@@ -475,13 +541,13 @@ export class QuizService {
     }
     if (existing.status !== ActivityStatus.PUBLISHED) {
       throw new ConflictException(
-        'Chỉ có thể đóng đề kiểm tra đang ở trạng thái đã xuất bản (PUBLISHED)',
+        'Chỉ đóng được đề kiểm tra đã xuất bản',
       );
     }
 
     const updated = await this.prisma.quiz.update({
       where: { id: quizId },
-      data: { status: ActivityStatus.CLOSED },
+      data: { status: ActivityStatus.CLOSED, closedAt: new Date() },
       include: { gradeItem: { select: { id: true } } },
     });
 
@@ -497,10 +563,9 @@ export class QuizService {
   /**
    * Mở lại đề CLOSED → PUBLISHED (bấm nhầm "Đóng đề").
    * Chỉ cho phép khi chưa có lượt nào bị chốt DO việc đóng đề: khi đóng, lượt dở bị nộp với
-   * `submittedAt` = thời điểm đóng, còn `updatedAt` của đề cũng là thời điểm đóng (đề CLOSED không sửa được),
-   * nên lượt có `submittedAt >= updatedAt` chính là lượt bị chốt vì đóng đề.
+   * thời điểm đóng được lưu riêng để thao tác ẩn/hiện đề không thay đổi mốc kiểm tra.
    */
-  async reopen(courseId: bigint, quizId: bigint) {
+  async reopen(courseId: bigint, quizId: bigint, acknowledgeAnswerExposure?: boolean) {
     await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
@@ -515,7 +580,7 @@ export class QuizService {
     }
     if (existing.status !== ActivityStatus.CLOSED) {
       throw new ConflictException(
-        'Chỉ có thể mở lại đề kiểm tra đang ở trạng thái đã đóng (CLOSED)',
+        'Chỉ mở lại được đề kiểm tra đã đóng',
       );
     }
 
@@ -523,7 +588,7 @@ export class QuizService {
       where: {
         quizId,
         status: { not: AttemptStatus.IN_PROGRESS },
-        submittedAt: { gte: existing.updatedAt },
+        submittedAt: { gte: existing.closedAt ?? existing.updatedAt },
       },
     });
     if (forcedByClose > 0) {
@@ -531,10 +596,12 @@ export class QuizService {
         'Đã có lượt làm bài bị chốt khi đóng đề nên không thể mở lại; hãy tạo đề mới nếu cần',
       );
     }
+    // CS-12: đề đóng có thể đã công bố đáp án → mở lại cho người đã xem đáp án làm tiếp phải được xác nhận
+    await this.attempts?.assertNoAnswerExposure(quizId, { status: ActivityStatus.PUBLISHED }, acknowledgeAnswerExposure);
 
     const updated = await this.prisma.quiz.update({
       where: { id: quizId },
-      data: { status: ActivityStatus.PUBLISHED },
+      data: { status: ActivityStatus.PUBLISHED, hiddenFromCourse: false, closedAt: null },
       include: { gradeItem: { select: { id: true } } },
     });
 
@@ -544,25 +611,122 @@ export class QuizService {
     });
   }
 
-  /** Xóa đề kiểm tra — chỉ khi DRAFT. */
-  async remove(courseId: bigint, quizId: bigint) {
+  /**
+   * Gỡ công bố PUBLISHED → DRAFT (CS-13): chỉ khi chưa có lượt làm nào (đề chưa ai đụng tới — vd. sai chính tả
+   * phát hiện ngay sau khi công bố). Thu hồi thông báo "đề mới" / "đổi lịch" đã gửi; ghi nhật ký.
+   */
+  async unpublish(courseId: bigint, quizId: bigint, actorId: bigint | null = null) {
     await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.quiz.findFirst({
       where: { id: quizId, courseId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, title: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Đề kiểm tra không tồn tại trong khóa học này');
+    }
+    if (existing.status !== ActivityStatus.PUBLISHED) {
+      throw new ConflictException('Chỉ có thể gỡ công bố đề kiểm tra đang ở trạng thái đã xuất bản');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Kiểm tra trong giao dịch + điều kiện trạng thái: một học viên vừa bắt đầu làm bài thì không gỡ được
+      const attempts = await tx.quizAttempt.count({ where: { quizId } });
+      if (attempts > 0) {
+        throw new ConflictException(
+          `Đề đã có ${attempts} lượt làm bài nên không thể gỡ công bố. Hãy đóng đề, hoặc dùng "Chấm lại" nếu cần sửa đáp án.`,
+        );
+      }
+      const changed = await tx.quiz.updateMany({
+        where: { id: quizId, status: ActivityStatus.PUBLISHED },
+        data: { status: ActivityStatus.DRAFT, publishedAt: null },
+      });
+      if (changed.count === 0) throw new ConflictException('Đề kiểm tra vừa thay đổi trạng thái, vui lòng tải lại trang');
+      await this.audit?.recordIn(tx, {
+        actorId,
+        action: AuditAction.QUIZ_UNPUBLISHED,
+        entityType: 'Quiz',
+        entityId: quizId,
+        before: { status: ActivityStatus.PUBLISHED, title: existing.title },
+        after: { status: ActivityStatus.DRAFT },
+      });
+      return tx.quiz.findUniqueOrThrow({
+        where: { id: quizId },
+        include: { gradeItem: { select: { id: true } }, quizQuestions: { select: { maxScore: true } } },
+      });
+    });
+
+    await this.retractQuizNotifications(courseId, quizId);
+    return this.formatQuiz(updated, { quizQuestions: updated.quizQuestions, gradeItem: updated.gradeItem });
+  }
+
+  /**
+   * Xóa đề kiểm tra (CS-13 / CS-63): đề nháp, hoặc đề đã công bố / đã đóng nhưng CHƯA có lượt làm và chưa có điểm
+   * trong sổ. Kiểm tra trước để trả 409 dễ hiểu thay vì để ràng buộc cơ sở dữ liệu (Restrict) ném lỗi.
+   */
+  async remove(courseId: bigint, quizId: bigint, actorId: bigint | null = null) {
+    await assertCourseWritable(this.prisma, courseId);
+    const existing = await this.prisma.quiz.findFirst({
+      where: { id: quizId, courseId },
+      select: { id: true, status: true, title: true, moduleId: true, publishedAt: true },
     });
 
     if (!existing) {
       throw new NotFoundException('Đề kiểm tra không tồn tại trong khóa học này');
     }
-    if (existing.status !== ActivityStatus.DRAFT) {
-      throw new ConflictException(
-        'Chỉ có thể xóa đề kiểm tra khi ở trạng thái nháp (DRAFT)',
-      );
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const [attempts, grades] = await Promise.all([
+          tx.quizAttempt.count({ where: { quizId } }),
+          tx.grade.count({ where: { gradeItem: { quizId } } }),
+        ]);
+        if (attempts > 0) {
+          throw new ConflictException(
+            `Đề đã có ${attempts} lượt làm bài nên không thể xóa. Hãy đóng đề thay vì xóa.`,
+          );
+        }
+        if (grades > 0) {
+          throw new ConflictException(
+            `Đề đã có ${grades} điểm trong sổ điểm nên không thể xóa. Hãy xóa các điểm đó trong sổ điểm trước.`,
+          );
+        }
+        // Lịch sử điểm (kể cả điểm đã xóa) giữ ràng buộc Restrict với cột điểm → không xóa được đề
+        const histories = await tx.gradeHistory.count({ where: { gradeItem: { quizId } } });
+        if (histories > 0) {
+          throw new ConflictException('Đề còn lịch sử điểm trong sổ điểm nên không thể xóa. Hãy đóng đề thay vì xóa.');
+        }
+        await tx.quiz.delete({ where: { id: quizId } });
+        await this.audit?.recordIn(tx, {
+          actorId,
+          action: AuditAction.QUIZ_DELETED,
+          entityType: 'Quiz',
+          entityId: quizId,
+          before: {
+            title: existing.title,
+            status: existing.status,
+            moduleId: existing.moduleId.toString(),
+            publishedAt: existing.publishedAt?.toISOString() ?? null,
+          },
+          after: null,
+        });
+      });
+    } catch (error) {
+      // Lượt làm / điểm vừa được tạo song song → cơ sở dữ liệu chặn (P2003)
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new ConflictException('Đề vừa có lượt làm bài hoặc điểm nên không thể xóa. Vui lòng tải lại trang.');
+      }
+      throw error;
     }
 
-    await this.prisma.quiz.delete({ where: { id: quizId } });
+    if (existing.status !== ActivityStatus.DRAFT) await this.retractQuizNotifications(courseId, quizId);
     return { id: quizId.toString() };
+  }
+
+  /** Thu hồi mọi thông báo về đề ("đề mới", "đổi lịch") khi đề bị gỡ công bố / xóa (CS-13) */
+  private async retractQuizNotifications(courseId: bigint, quizId: bigint) {
+    // Thông báo "đề mới" và "đổi lịch" đều trỏ tới đề (targetType QUIZ, targetId) — chưa có lượt làm nên
+    // không có thông báo điểm nào bị thu hồi nhầm
+    await this.notifications?.retract({ courseId, targetType: NotificationTarget.QUIZ, targetId: quizId });
   }
 
   // =========================================================================
@@ -680,7 +844,27 @@ export class QuizService {
       };
     });
 
+    try {
+      return await this.replaceQuestionRows(quizId, rows);
+    } catch (error) {
+      // CS-19: hai lần lưu đồng thời → Serializable báo xung đột (P2034) / hết thời gian (P2028): trả 409, không 500
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2034', 'P2028', 'P2002'].includes(error.code)) {
+        throw new ConflictException('Danh sách câu hỏi vừa được lưu từ một nơi khác. Vui lòng tải lại đề và thử lại.');
+      }
+      throw error;
+    }
+  }
+
+  private replaceQuestionRows(
+    quizId: bigint,
+    rows: Array<{ quizId: bigint; questionId: bigint; orderIndex: number; maxScore: Prisma.Decimal; questionSnapshot: Prisma.InputJsonObject }>,
+  ) {
     return this.prisma.$transaction(async (tx) => {
+      // Đọc lại trạng thái trong giao dịch: đề vừa được xuất bản song song thì không thay câu hỏi nữa
+      const quiz = await tx.quiz.findUnique({ where: { id: quizId }, select: { status: true } });
+      if (quiz?.status !== ActivityStatus.DRAFT) {
+        throw new ConflictException('Chỉ thay đổi được câu hỏi khi đề kiểm tra ở bản nháp');
+      }
       const existing = await tx.quizQuestion.findMany({ where: { quizId } });
       const skills = new Map(existing.flatMap(({ questionId, questionSnapshot }) => {
         if (!questionSnapshot || typeof questionSnapshot !== 'object' || Array.isArray(questionSnapshot)) return [];
@@ -745,7 +929,7 @@ export class QuizService {
       dueAt <= openAt
     ) {
       throw new BadRequestException(
-        'Hạn đóng (dueAt) phải lớn hơn thời gian mở đề kiểm tra (openAt)',
+        'Hạn đóng phải sau thời gian mở đề kiểm tra',
       );
     }
   }
@@ -757,7 +941,7 @@ export class QuizService {
     });
     if (!module || module.courseId !== courseId) {
       throw new BadRequestException(
-        'Topic (moduleId) không tồn tại hoặc không thuộc khóa học này',
+        'Chủ đề không tồn tại hoặc không thuộc khóa học này',
       );
     }
   }
@@ -773,7 +957,7 @@ export class QuizService {
     }
     if (quiz.status !== ActivityStatus.DRAFT) {
       throw new ConflictException(
-        'Chỉ có thể thay đổi câu hỏi khi đề kiểm tra ở trạng thái nháp (DRAFT)',
+        'Chỉ thay đổi được câu hỏi khi đề kiểm tra ở bản nháp',
       );
     }
     return quiz;
@@ -866,7 +1050,10 @@ export class QuizService {
       durationMinutes: number | null;
       maxAttempts: number;
       scoringEnabled: boolean;
-      showAnswersAfterSubmit: boolean;
+      answerReview: AnswerReviewMode;
+      hiddenFromCourse?: boolean;
+      allowResponseReview: boolean;
+      orderIndex?: number;
       attemptGrading?: AttemptGradingMethod;
       shuffleQuestions?: boolean;
       shuffleChoices?: boolean;
@@ -899,12 +1086,15 @@ export class QuizService {
       durationMinutes: quiz.durationMinutes,
       maxAttempts: quiz.maxAttempts,
       scoringEnabled: quiz.scoringEnabled,
-      showAnswersAfterSubmit: quiz.showAnswersAfterSubmit,
+      answerReview: quiz.answerReview,
+      allowResponseReview: quiz.allowResponseReview,
+      orderIndex: quiz.orderIndex ?? 0,
       attemptGrading: quiz.attemptGrading ?? AttemptGradingMethod.HIGHEST,
       shuffleQuestions: quiz.shuffleQuestions ?? false,
       shuffleChoices: quiz.shuffleChoices ?? false,
       status: quiz.status,
       publishedAt: quiz.publishedAt,
+      hiddenFromCourse: quiz.hiddenFromCourse ?? false,
       gradeItemId: extra?.gradeItem?.id.toString() ?? null,
       totalMaxScore: totalMaxScore.toFixed(2),
       questionCount: questions.length,
@@ -944,6 +1134,7 @@ export class QuizService {
     orderIndex: number;
     maxScore: ScoreValue;
     questionSnapshot: unknown;
+    creditAll?: boolean;
     createdAt: Date;
   }) {
     return {
@@ -952,6 +1143,8 @@ export class QuizService {
       questionId: question.questionId.toString(),
       orderIndex: question.orderIndex,
       maxScore: formatScore(question.maxScore),
+      // CS-11: câu đã được chấm lại kiểu "cho điểm tất cả"
+      creditAll: question.creditAll ?? false,
       questionSnapshot: question.questionSnapshot,
       createdAt: question.createdAt,
     };
@@ -964,6 +1157,16 @@ export interface MyAttemptsSummary {
   latestScore: string | null;
   bestScore: string | null;
   gradeScore: string | null;
+}
+
+/**
+ * CS-25: vị trí kế tiếp trong dãy thứ tự dùng chung của chủ đề = lớn nhất trong bài học, bài tập VÀ đề kiểm tra + 1.
+ */
+export async function nextActivityOrderIndex(db: Prisma.TransactionClient, moduleId: bigint): Promise<number> {
+  const lessons = await db.lesson.aggregate({ where: { moduleId }, _max: { orderIndex: true } });
+  const assignments = await db.assignment.aggregate({ where: { moduleId }, _max: { orderIndex: true } });
+  const quizzes = await db.quiz.aggregate({ where: { moduleId }, _max: { orderIndex: true } });
+  return Math.max(lessons._max.orderIndex ?? 0, assignments._max.orderIndex ?? 0, quizzes._max.orderIndex ?? 0) + 1;
 }
 
 /**

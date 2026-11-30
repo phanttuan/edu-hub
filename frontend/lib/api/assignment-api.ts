@@ -1,6 +1,9 @@
 import { apiFetch, API_CACHE_TTL } from './http-client';
+import { translate } from '../i18n';
 import type {
   AssignmentDto,
+  AssignmentOverrideDto,
+  UpsertAssignmentOverridePayload,
   BackendAssignmentStatus,
   CreateAssignmentPayload,
   UpdateAssignmentPayload,
@@ -30,7 +33,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
  */
 export function formatAssignmentApiError(
   err: unknown,
-  fallback = 'Không thể thực hiện thao tác với bài tập. Vui lòng thử lại.',
+  fallback = translate('apiErrors.assignmentActionFailed'),
 ): string {
   // Máy chủ luôn trả kèm lời giải thích tiếng Việt cụ thể (vd. "Chỉ có thể xuất bản bài tập đang ở trạng thái nháp")
   // và http-client đã Việt hóa lỗi mạng / lỗi không có nội dung → dùng thẳng, không dò chuỗi mã lỗi trong thông báo
@@ -126,3 +129,63 @@ export async function closeAssignment(
   return unwrap(res);
 }
 
+/** CS-03: mở lại bài tập đã đóng (CLOSED → PUBLISHED) */
+export async function reopenAssignment(courseId: string, assignmentId: string): Promise<AssignmentDto> {
+  const res = await apiFetch<ApiEnvelope<AssignmentDto> | AssignmentDto>(
+    `/courses/${courseId}/assignments/${assignmentId}/reopen`,
+    { method: 'POST', skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** CS-03: xóa bài tập chưa có bài nộp / điểm (đã có dữ liệu → máy chủ trả 409 kèm hướng dẫn) */
+export async function deleteAssignment(courseId: string, assignmentId: string): Promise<{ id: string; deleted: boolean }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string; deleted: boolean }>>(
+    `/courses/${courseId}/assignments/${assignmentId}`,
+    { method: 'DELETE', skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** CS-05: công bố điểm (bài tập bật công bố thủ công) */
+export async function releaseAssignmentGrades(
+  courseId: string,
+  assignmentId: string,
+): Promise<AssignmentDto & { releasedCount: number; notifiedCount: number }> {
+  const res = await apiFetch<ApiEnvelope<AssignmentDto & { releasedCount: number; notifiedCount: number }>>(
+    `/courses/${courseId}/assignments/${assignmentId}/release-grades`,
+    { method: 'POST', skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** CS-15: danh sách hạn riêng theo học viên */
+export async function fetchAssignmentOverrides(courseId: string, assignmentId: string): Promise<AssignmentOverrideDto[]> {
+  const res = await apiFetch<ApiEnvelope<AssignmentOverrideDto[]>>(
+    `/courses/${courseId}/assignments/${assignmentId}/overrides`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** CS-15: đặt / sửa hạn riêng cho một học viên */
+export async function saveAssignmentOverride(
+  courseId: string,
+  assignmentId: string,
+  studentId: string,
+  payload: UpsertAssignmentOverridePayload,
+): Promise<AssignmentOverrideDto> {
+  const res = await apiFetch<ApiEnvelope<AssignmentOverrideDto>>(
+    `/courses/${courseId}/assignments/${assignmentId}/overrides/${studentId}`,
+    { method: 'PUT', body: JSON.stringify(payload), skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** CS-15: bỏ hạn riêng — học viên quay về hạn chung */
+export async function deleteAssignmentOverride(courseId: string, assignmentId: string, studentId: string): Promise<void> {
+  await apiFetch(`/courses/${courseId}/assignments/${assignmentId}/overrides/${studentId}`, {
+    method: 'DELETE',
+    skipAuthRedirect: true,
+  });
+}

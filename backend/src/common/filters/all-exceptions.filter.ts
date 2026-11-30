@@ -16,10 +16,19 @@ const PRISMA_ERROR_RESPONSES: Record<string, { status: number; message: string }
     status: HttpStatus.CONFLICT,
     message: 'Dữ liệu vừa được thay đổi bởi một thao tác khác hoặc đã tồn tại. Vui lòng tải lại và thử lại.',
   },
-  // Vi phạm khóa ngoại: đối tượng liên quan không còn / đang được dùng
+  // Vi phạm khóa ngoại: đối tượng liên quan không còn, hoặc quan hệ Restrict chặn xóa vì còn bài nộp /
+  // lượt làm / điểm (CS-63). Lưới an toàn — các đường xóa nên tự kiểm tra trước và báo lỗi cụ thể hơn.
   P2003: {
     status: HttpStatus.CONFLICT,
-    message: 'Không thể thực hiện vì dữ liệu liên quan không còn tồn tại hoặc đang được sử dụng.',
+    message:
+      'Không thể thực hiện vì còn dữ liệu liên quan (bài nộp, lượt làm, điểm…) hoặc dữ liệu liên quan không còn tồn tại.',
+  },
+  // Xung đột ghi / lỗi tuần tự hóa giao dịch: hai thao tác sửa cùng dữ liệu một lúc (CS-66)
+  P2034: { status: HttpStatus.CONFLICT, message: 'Dữ liệu vừa thay đổi, vui lòng thử lại.' },
+  // Giao dịch hết thời gian / không mở được — cơ sở dữ liệu đang bận, lỗi tạm thời (CS-66)
+  P2028: {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    message: 'Hệ thống đang bận nên chưa xử lý kịp yêu cầu. Vui lòng thử lại sau ít phút.',
   },
   // Bản ghi cần sửa / xóa không còn
   P2025: { status: HttpStatus.NOT_FOUND, message: 'Dữ liệu không tồn tại hoặc đã bị xóa.' },
@@ -93,6 +102,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // Lỗi ràng buộc dữ liệu do hai thao tác chạy đồng thời hoặc dữ liệu vừa bị xóa: đây là lỗi phía
       // yêu cầu (409 / 404 / 400), không phải lỗi máy chủ — trả mã đúng thay vì 500 chung chung.
       ({ status, message } = PRISMA_ERROR_RESPONSES[exception.code]);
+      // 503 tạm thời: gợi ý máy khách thử lại sau vài giây
+      if (status === HttpStatus.SERVICE_UNAVAILABLE) response.setHeader('Retry-After', '5');
       this.logger.warn(
         `${request.method} ${(request.originalUrl || request.url || '').split('?')[0]} -> ${status} (Prisma ${exception.code})`,
       );

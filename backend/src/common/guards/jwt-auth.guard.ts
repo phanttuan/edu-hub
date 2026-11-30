@@ -14,6 +14,7 @@ import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import type { RequestWithUser, AuthenticatedUser } from '../interfaces/request-with-user.interface.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { ADMIN_WRITABLE_KEY } from '../decorators/admin-writable.decorator.js';
+import { ALLOW_PENDING_PASSWORD_CHANGE_KEY } from '../decorators/password-change.decorator.js';
 
 /** Phương thức chỉ đọc — quản trị viên được phép ở mọi route */
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -36,11 +37,19 @@ function isValidUserId(id: unknown): boolean {
 /** Thời gian cache trạng thái tài khoản (ms) — tránh query DB ở mỗi request nhưng vẫn khóa kịp thời */
 export const USER_STATUS_CACHE_TTL_MS = 30_000;
 
-interface CachedUserState {
+interface UserState {
   role: UserRole;
   status: UserStatus;
+  /** Đang bị buộc đổi mật khẩu (CS-41/CS-48) — thiếu ở bản đệm cũ thì coi như false */
+  mustChangePassword?: boolean;
+}
+
+interface CachedUserState extends UserState {
   expiresAt: number;
 }
+
+/** Mã lỗi (errors.code) khi tài khoản phải đổi mật khẩu trước — giao diện dựa vào đây để chuyển sang trang đổi mật khẩu */
+export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
 
 /**
  * Cache trạng thái tài khoản trong bộ nhớ tiến trình (dùng khi không có CacheService, vd. unit test).
@@ -56,6 +65,11 @@ export function invalidateUserStateCache(userId: string | number | bigint): void
   void CacheService.current?.del(userStateKey(userId.toString()));
 }
 
+/**
+ * Xác thực JWT. Đăng ký TOÀN CỤC (APP_GUARD trong AppModule — CS-49): mọi route mặc định yêu cầu đăng nhập,
+ * route công khai phải gắn @Public(). Các @UseGuards(JwtAuthGuard) cũ trên từng controller vẫn hoạt động
+ * (chạy lại, trạng thái tài khoản đã được đệm) nhưng không còn bắt buộc.
+ */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
@@ -68,6 +82,9 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Guard toàn cục cũng được Nest gọi cho gateway WebSocket — gateway tự xác thực khi bắt tay
+    if (typeof context.getType === 'function' && context.getType() !== 'http') return true;
+
     if (this.reflector) {
       const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
         context.getHandler(),
@@ -139,8 +156,9 @@ export class JwtAuthGuard implements CanActivate {
       };
 
       req.user = user;
+      this.assertPasswordChangeDone(context, state);
     } catch (err) {
-      if (err instanceof UnauthorizedException) {
+      if (err instanceof UnauthorizedException || err instanceof ForbiddenException) {
         throw err;
       }
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
@@ -170,29 +188,48 @@ export class JwtAuthGuard implements CanActivate {
   }
 
   /**
+   * Tài khoản phải đổi mật khẩu (do quản trị viên tạo / đặt lại) chỉ được gọi các route @AllowPendingPasswordChange()
+   * (xem hồ sơ, đổi mật khẩu); còn lại 403 PASSWORD_CHANGE_REQUIRED — kể cả khi giao diện bị bỏ qua.
+   */
+  private assertPasswordChangeDone(context: ExecutionContext, state: UserState) {
+    if (!state.mustChangePassword || !this.reflector) return;
+    const allowed = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD_CHANGE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (allowed) return;
+    throw new ForbiddenException({
+      message: 'Bạn cần đổi mật khẩu trước khi tiếp tục sử dụng hệ thống.',
+      errors: { code: PASSWORD_CHANGE_REQUIRED_CODE },
+    });
+  }
+
+  /**
    * Lấy trạng thái + vai trò hiện tại của user từ cache hoặc DB.
    * Ném UnauthorizedException nếu tài khoản không tồn tại hoặc đang bị khóa.
    */
-  private async resolveUserState(userId: string, tokenRole: UserRole): Promise<{ role: UserRole; status: UserStatus }> {
+  private async resolveUserState(userId: string, tokenRole: UserRole): Promise<UserState> {
     // Không có PrismaService (vd. unit test) -> tin vào token
     if (!this.prisma) {
       return { role: tokenRole, status: UserStatus.ACTIVE };
     }
 
     const now = Date.now();
-    let state: { role: UserRole; status: UserStatus } | undefined;
+    let state: UserState | undefined;
 
     if (this.cache) {
-      state = await this.cache.get<{ role: UserRole; status: UserStatus }>(userStateKey(userId));
+      state = await this.cache.get<UserState>(userStateKey(userId));
     } else {
       const cached = userStateCache.get(userId);
-      if (cached && cached.expiresAt > now) state = { role: cached.role, status: cached.status };
+      if (cached && cached.expiresAt > now) {
+        state = { role: cached.role, status: cached.status, mustChangePassword: cached.mustChangePassword };
+      }
     }
 
     if (!state) {
       const dbUser = await this.prisma.user.findUnique({
         where: { id: BigInt(userId) },
-        select: { role: true, status: true },
+        select: { role: true, status: true, mustChangePassword: true },
       });
 
       if (!dbUser) {
@@ -201,7 +238,7 @@ export class JwtAuthGuard implements CanActivate {
         throw new UnauthorizedException('Tài khoản không tồn tại hoặc phiên đăng nhập không còn hiệu lực');
       }
 
-      state = { role: dbUser.role, status: dbUser.status };
+      state = { role: dbUser.role, status: dbUser.status, mustChangePassword: dbUser.mustChangePassword };
       if (this.cache) await this.cache.set(userStateKey(userId), state, USER_STATUS_CACHE_TTL_MS);
       else userStateCache.set(userId, { ...state, expiresAt: now + USER_STATUS_CACHE_TTL_MS });
     }

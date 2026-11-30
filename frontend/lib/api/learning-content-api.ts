@@ -1,4 +1,5 @@
-import { apiFetch, API_CACHE_TTL } from './http-client';
+import { apiFetch, API_CACHE_TTL, ApiError, invalidateApiCache, refreshSession } from './http-client';
+import { translate } from '../i18n';
 import type {
   CourseContentDto,
   CourseProgressSummaryDto,
@@ -6,7 +7,6 @@ import type {
   LessonPayload,
   LessonTypeKey,
   ModuleDto,
-  ResourceDto,
   LearningObjectiveDto,
   LearningObjectiveInput,
   ObjectiveSuggestionsDto,
@@ -42,6 +42,12 @@ export async function fetchCourseContent(courseId: string): Promise<CourseConten
     cacheTtl: API_CACHE_TTL,
   });
   return unwrap(res);
+}
+
+export async function setContentVisibility(courseId: string, kind: 'module' | 'assignment' | 'quiz', id: string, hidden: boolean) {
+  await apiFetch(`/courses/${courseId}/content/${id}/visibility`, {
+    method: 'PATCH', body: JSON.stringify({ kind, hidden }),
+  });
 }
 
 // =========================================================================
@@ -136,21 +142,16 @@ export async function deleteLesson(lessonId: string): Promise<{ message: string 
   return unwrap(res);
 }
 
-export type ModuleItemRef = { type: 'LESSON' | 'ASSIGNMENT'; id: string };
+export type ModuleItemRef = { type: 'LESSON' | 'ASSIGNMENT' | 'QUIZ'; id: string };
 
-/** Sắp xếp xen kẽ bài học + bài tập trong topic — gửi đúng toàn bộ mục của topic theo thứ tự mới */
+/**
+ * Sắp xếp xen kẽ bài học + bài tập + đề kiểm tra trong chủ đề (CS-25) — gửi đúng toàn bộ mục của chủ đề theo thứ tự mới.
+ * Đây là API sắp xếp duy nhất trong chủ đề (API cũ chỉ sắp bài học đã bị bỏ).
+ */
 export async function reorderModuleItems(moduleId: string, items: ModuleItemRef[]): Promise<{ message: string }> {
   const res = await apiFetch<ApiEnvelope<{ message: string }> | { message: string }>(`/modules/${moduleId}/items/reorder`, {
     method: 'PATCH',
     body: JSON.stringify({ items }),
-  });
-  return unwrap(res);
-}
-
-export async function reorderLessons(moduleId: string, itemIds: string[]): Promise<{ message: string }> {
-  const res = await apiFetch<ApiEnvelope<{ message: string }> | { message: string }>(`/modules/${moduleId}/lessons/reorder`, {
-    method: 'PATCH',
-    body: JSON.stringify({ itemIds }),
   });
   return unwrap(res);
 }
@@ -177,16 +178,59 @@ export async function toggleLessonProgress(
 // UPLOAD TÀI LIỆU (FILE / FOLDER) & ẢNH TRONG NỘI DUNG
 // =========================================================================
 
-/** Tải tệp lên bài học FILE (thay thế tệp cũ) hoặc FOLDER (thêm vào thư mục) */
-export async function uploadLessonFiles(lessonId: string, files: File[]): Promise<ResourceDto[]> {
-  const form = new FormData();
-  files.forEach((file) => form.append('files', file));
-  const res = await apiFetch<ApiEnvelope<ResourceDto[]>>(`/lessons/${lessonId}/resources`, {
-    method: 'POST',
-    body: form,
-  });
-  return unwrap(res);
+/** Lưu nội dung và tệp cùng nhau. XMLHttpRequest báo tiến độ tải lên. */
+export async function saveLessonFileContent(
+  lessonId: string,
+  lesson: LessonPayload,
+  files: File[],
+  remove: string[],
+  onProgress?: (fraction: number) => void,
+): Promise<LessonDto> {
+  const send = () =>
+    new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+      const form = new FormData();
+      form.append('payload', JSON.stringify({ lesson, remove }));
+      files.forEach((file) => form.append('files', file));
+      const xhr = new XMLHttpRequest();
+      xhr.open('PATCH', `${UPLOAD_BASE_URL}/lessons/${lessonId}/file-content`);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress?.(e.loaded / e.total);
+      };
+      xhr.onload = () => {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          body = null;
+        }
+        resolve({ status: xhr.status, body });
+      };
+      xhr.onerror = () => reject(new ApiError(translate('apiErrors.uploadDisconnected'), 0));
+      xhr.send(form);
+    });
+
+  let result = await send();
+  // Phiên hết hạn giữa chừng → làm mới rồi gửi lại một lần (giống apiFetch)
+  if (result.status === 401 && (await refreshSession())) result = await send();
+  invalidateApiCache();
+  if (result.status < 200 || result.status >= 300) {
+    const message = (result.body as { message?: unknown } | null)?.message;
+    throw new ApiError(
+      typeof message === 'string' && message.trim()
+        ? message
+        : result.status === 413
+          ? translate('apiErrors.uploadTooLarge')
+          : translate('apiErrors.uploadFailed'),
+      result.status,
+    );
+  }
+  onProgress?.(1);
+  return unwrap(result.body as ApiEnvelope<LessonDto>);
 }
+
+/** Gốc API cho XMLHttpRequest tải tệp (cùng biến môi trường với http-client) */
+const UPLOAD_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 
 export async function deleteResource(resourceId: string): Promise<{ message: string }> {
   const res = await apiFetch<ApiEnvelope<{ message: string }> | { message: string }>(`/resources/${resourceId}`, {

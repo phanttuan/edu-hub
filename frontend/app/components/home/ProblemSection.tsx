@@ -5,71 +5,66 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, Check } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
-
-const BENEFITS = [
-  "Tất cả trong một",
-  "Kết nối liền mạch",
-  "Dễ dàng quản lý",
-  "Tập trung vào điều quan trọng",
-];
+import { useI18n } from "@/lib/i18n";
 
 export default function ProblemSection() {
+  const { t } = useI18n();
+  const benefits = [
+    t("home.problem.benefit1"),
+    t("home.problem.benefit2"),
+    t("home.problem.benefit3"),
+    t("home.problem.benefit4"),
+  ];
+
   return (
     <section
       id="problem"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 pt-16 sm:pt-20 lg:pt-24 pb-10 sm:pb-12 lg:pb-14 bg-[#EFF6FF] relative overflow-hidden"
     >
-      {/* Container chuẩn max-w-[1400px]. Từ 1440px: ba phần (chữ · mạng lưới công cụ · thẻ EduHub) dàn đều theo chiều ngang,
-          hai khoảng trống bằng nhau, mạng lưới và thẻ phóng to nhẹ. Các lớp min-[1440px] có "!" vì Tailwind xếp biến thể
-          min-[..] tùy ý trước sm / lg nên nếu không sẽ bị chúng ghi đè. */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center min-[1440px]:flex! min-[1440px]:gap-0!">
-          {/* Cột trái: Tiêu đề, mô tả căn đều 2 bên (text-justify), nút Khám phá giải pháp */}
+          {/* Cột trái */}
           <div className="lg:col-span-5 flex flex-col space-y-6 max-w-[460px] min-[1440px]:w-[430px]! min-[1440px]:shrink-0!">
             {/* Title */}
             <ScrollReveal variant="fade-up" delay={120} duration={1000}>
               <h2 className="text-3xl sm:text-4xl lg:text-[44px] font-extrabold text-[#0B132B] tracking-tight leading-[1.16]">
-                Dạy học không nên <br />
-                <span className="text-blue-600">bị phân tán</span>
+                {t("home.problem.titleLine1")} <br />
+                <span className="text-blue-600">{t("home.problem.titleHighlight")}</span>
               </h2>
             </ScrollReveal>
 
-            {/* Description: Căn đều 2 bên (text-justify), giới hạn độ rộng ngang chữ 'nên' của tiêu đề */}
+            {/* Description */}
             <ScrollReveal variant="fade-up" delay={240} duration={1000}>
               <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed text-justify max-w-[395px] min-[1440px]:max-w-[410px]!">
-                Giáo viên và học viên thường phải sử dụng nhiều công cụ khác
-                nhau để quản lý khóa học, tài liệu, bài tập, điểm số và lịch
-                học. Điều này gây tốn thời gian và dễ bỏ sót thông tin quan
-                trọng.
+                {t("home.problem.description")}
               </p>
             </ScrollReveal>
 
-            {/* Outlined Action Button theo chuẩn mẫu */}
+            {/* Outlined Action Button */}
             <ScrollReveal variant="fade-up" delay={360} duration={1000}>
               <div>
                 <Link
                   href="#features"
                   className="inline-flex items-center gap-2.5 px-6 py-2.5 rounded-xl border border-blue-500 bg-white hover:bg-blue-50/70 text-blue-600 font-semibold text-[15px] shadow-xs transition-all hover:shadow-md group"
                 >
-                  <span>Khám phá giải pháp</span>
+                  <span>{t("home.problem.cta")}</span>
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                 </Link>
               </div>
             </ScrollReveal>
           </div>
 
-          {/* Cột phải: Mạng lưới ứng dụng bố cục nhịp sóng đều tăm tắp + Card EduHub */}
+          {/* Cột phải */}
           <div className="lg:col-span-7 flex justify-center lg:justify-end w-full min-[1440px]:min-w-0! min-[1440px]:flex-1! min-[1440px]:pl-[79px]!">
             <ScrollReveal variant="zoom-in" delay={150} duration={1100} className="w-full flex justify-center lg:justify-end">
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-end gap-5 sm:gap-6 pb-12 sm:pb-14 min-[1440px]:w-full! min-[1440px]:justify-between! min-[1440px]:gap-0!">
-                {/* 1. Mạng lưới các ứng dụng: Chiều cao đồng bộ với card, mũi tên nằm ngay giữa trọng tâm */}
+                {/* 1. Mạng lưới các ứng dụng */}
                 <div className="relative w-[410px] h-[245px] shrink-0 min-[1440px]:[zoom:1.1]!">
-                  {/* Chữ ghi chú viết tay bên trái: Xích lên cao thoáng đãng, không đè vào icon */}
                   <div className="absolute -top-4 sm:-top-5 left-22 sm:left-24 select-none pointer-events-none z-10">
                     <p className="font-handwriting font-bold text-blue-600 text-[19px] sm:text-[21px] leading-[1.18] -rotate-[4deg] tracking-wide whitespace-nowrap">
-                      Quá nhiều công cụ
+                      {t("home.problem.doodleLeftLine1")}
                       <br />
-                      Quá nhiều rắc rối?
+                      {t("home.problem.doodleLeftLine2")}
                     </p>
                   </div>
 
@@ -171,9 +166,9 @@ export default function ProblemSection() {
                       />
                     </div>
 
-                    {/* Danh sách lợi ích: Toàn bộ dấu tick màu xanh lá */}
+                    {/* Danh sách lợi ích */}
                     <ul className="space-y-3 text-[13.5px] sm:text-[14px] font-semibold text-slate-800">
-                      {BENEFITS.map((text) => (
+                      {benefits.map((text) => (
                         <li key={text} className="flex items-center gap-2.5">
                           <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs">
                             <Check className="w-2.5 h-2.5 stroke-[3]" />
@@ -184,12 +179,12 @@ export default function ProblemSection() {
                     </ul>
                   </div>
 
-                  {/* Chữ ghi chú viết tay phần bên phải: Nằm ngay dưới card phía trên */}
+                  {/* Chữ ghi chú viết tay phần bên phải */}
                   <div className="absolute top-full mt-3 left-1/2 -translate-x-1/2 w-full text-center select-none pointer-events-none">
                     <p className="font-handwriting font-bold text-blue-600 text-[19px] sm:text-[21px] leading-[1.18] -rotate-[2deg] tracking-wide text-center whitespace-nowrap">
-                      Đơn giản hơn,
+                      {t("home.problem.doodleRightLine1")}
                       <br />
-                      hiệu quả hơn!
+                      {t("home.problem.doodleRightLine2")}
                     </p>
                   </div>
                 </div>

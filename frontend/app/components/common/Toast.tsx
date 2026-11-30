@@ -19,6 +19,7 @@ import {
   Sparkles,
   LogOut,
 } from "lucide-react";
+import { translate, useI18n } from "@/lib/i18n";
 
 export type ToastType = "success" | "error" | "warning" | "info";
 
@@ -80,41 +81,38 @@ export const toast = {
     toast.show({ type: "info", title, message, duration });
   },
 
-  /** Custom Preset: Thông báo Đăng nhập thành công */
   loginSuccess: (userName?: string, roleLabel?: string) => {
     toast.show({
       type: "success",
       icon: "login",
-      badge: roleLabel || "Đã xác thực",
-      title: "Đăng nhập thành công!",
+      badge: roleLabel || translate("toast.verifiedBadge"),
+      title: translate("toast.loginSuccessTitle"),
       message: userName
-        ? `Chào mừng ${userName} quay trở lại với EduHub.`
-        : "Chào mừng bạn quay trở lại với hệ thống EduHub.",
+        ? translate("toast.loginSuccessMsg", { name: userName })
+        : translate("toast.loginSuccessGeneric"),
       duration: 4500,
     });
   },
 
-  /** Custom Preset: Thông báo Đăng xuất an toàn */
   logoutSuccess: () => {
     toast.show({
       type: "info",
       icon: "logout",
-      title: "Đăng xuất thành công",
-      message: "Phiên làm việc và thông tin đăng nhập đã được đóng an toàn.",
+      title: translate("toast.logoutSuccessTitle"),
+      message: translate("toast.logoutSuccessMsg"),
       duration: 4000,
     });
   },
 
-  /** Custom Preset: Thông báo Đăng ký thành công */
   registerSuccess: (userName?: string) => {
     toast.show({
       type: "success",
       icon: "register",
-      badge: "Tài khoản mới",
-      title: "Kích hoạt tài khoản thành công!",
+      badge: translate("toast.newAccountBadge"),
+      title: translate("toast.registerSuccessTitle"),
       message: userName
-        ? `Chào mừng ${userName} gia nhập cộng đồng giáo dục EduHub.`
-        : "Chào mừng bạn đã gia nhập hệ sinh thái giáo dục EduHub.",
+        ? translate("toast.registerSuccessMsg", { name: userName })
+        : translate("toast.registerSuccessGeneric"),
       duration: 5000,
     });
   },
@@ -256,6 +254,7 @@ function SingleToast({
   item: ToastItem;
   onDismiss: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const [progress, setProgress] = useState(100);
   const duration = item.duration || 4500;
   // Giữ callback mới nhất trong ref; cập nhật trong effect (không ghi/đọc ref lúc render)
@@ -338,8 +337,8 @@ function SingleToast({
       default:
         return {
           wrapperBorder: "border-blue-200/90 shadow-[0_16px_36px_rgba(37,99,235,0.16)]",
-          iconBg: "bg-blue-600 text-white shadow-md shadow-blue-600/30",
-          progressColor: "bg-blue-600",
+          iconBg: "bg-brand text-white shadow-md shadow-brand/30",
+          progressColor: "bg-brand",
           badgeBg: "bg-blue-50 text-blue-700 border-blue-200",
           defaultIcon: <Info className="w-5 h-5" />,
         };
@@ -412,7 +411,7 @@ function SingleToast({
       <button
         type="button"
         onClick={() => onDismiss(item.id)}
-        aria-label="Đóng thông báo"
+        aria-label={t("common.closeNotification")}
         className="absolute top-3.5 right-3.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1 rounded-lg transition-colors cursor-pointer"
       >
         <X className="w-4 h-4" />

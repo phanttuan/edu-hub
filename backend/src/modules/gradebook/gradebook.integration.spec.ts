@@ -76,6 +76,9 @@ describe.skipIf(!canConnectLocalSocket)(
       enrollment: { findMany: vi.fn() },
       gradeItem: { findMany: vi.fn() },
       grade: { findMany: vi.fn() },
+      assignmentOverride: { findMany: vi.fn().mockResolvedValue([]) },
+      quizOverride: { findMany: vi.fn().mockResolvedValue([]) },
+      submission: { findMany: vi.fn().mockResolvedValue([]) },
     };
 
     function makeToken(payload: {

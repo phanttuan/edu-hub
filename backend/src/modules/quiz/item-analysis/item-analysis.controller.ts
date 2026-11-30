@@ -19,7 +19,7 @@ export class ItemAnalysisController {
   async get(@Req() req: RequestWithCourseContext, @Param('quizId') quizId: string) {
     return {
       message: 'Phân tích đề kiểm tra',
-      data: await this.service.get(req.course!.id, parseBigIntParam(quizId, 'Mã đề kiểm tra (quizId)')),
+      data: await this.service.get(req.course!.id, parseBigIntParam(quizId, 'Mã đề kiểm tra')),
     };
   }
 
@@ -30,7 +30,7 @@ export class ItemAnalysisController {
   async advise(@Req() req: RequestWithCourseContext, @Param('quizId') quizId: string) {
     return {
       message: 'Lời khuyên cho các câu hỏi bất thường',
-      data: await this.service.advise(req.course!.id, parseBigIntParam(quizId, 'Mã đề kiểm tra (quizId)'), BigInt(req.user!.id)),
+      data: await this.service.advise(req.course!.id, parseBigIntParam(quizId, 'Mã đề kiểm tra'), BigInt(req.user!.id)),
     };
   }
 }

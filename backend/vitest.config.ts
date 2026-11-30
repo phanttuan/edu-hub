@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import tsconfigPaths from 'vite-tsconfig-paths';
+import { resolveTestDatabaseUrl } from './vitest.test-db.js';
 
 export default defineConfig({
   // Resolves the path aliases declared in tsconfig.json, including the ones
@@ -10,8 +11,10 @@ export default defineConfig({
     root: './',
     fileParallelism: false,
     include: ['**/*.spec.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.e2e-spec.ts'],
     env: {
-      DATABASE_URL: process.env.DATABASE_URL || 'postgresql://postgres:123456@localhost:5432/classroom_hub?schema=public',
+      // Luôn là cơ sở dữ liệu kết thúc bằng _test (CS-64); cho phép giá trị mặc định an toàn khi chạy unit test không có .env
+      DATABASE_URL: resolveTestDatabaseUrl({ allowFallback: true }),
     },
   },
 });

@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import { AlertCircle, ChevronDown, ChevronRight } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-/** Nhóm trường có thể thu gọn — giống fieldset trong form của Moodle */
 export function Fieldset({
   title,
   children,
@@ -19,12 +19,12 @@ export function Fieldset({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-6 py-4 text-left text-[16px] font-bold text-slate-900 hover:text-[#0f6cbf]"
+        className="flex w-full items-center gap-2 px-6 py-4 text-left text-[16px] font-bold text-slate-900 hover:text-brand"
       >
         {open ? (
-          <ChevronDown className="h-5 w-5 text-[#0f6cbf]" />
+          <ChevronDown className="h-5 w-5 text-brand" />
         ) : (
-          <ChevronRight className="h-5 w-5 text-[#0f6cbf]" />
+          <ChevronRight className="h-5 w-5 text-brand" />
         )}
         {title}
       </button>
@@ -46,12 +46,13 @@ export function Field({
   error?: string;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div className="grid gap-2 lg:grid-cols-[200px_1fr] lg:gap-6">
       <label className="pt-2 text-[14px] font-medium text-slate-700">
         {label}
         {required && (
-          <span className="ml-1 text-red-600" title="Bắt buộc">
+          <span className="ml-1 text-red-600" title={t("courseShell.forms.requiredTitle")}>
             *
           </span>
         )}
@@ -79,7 +80,6 @@ export function Checkbox({
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
-  /** Giải thích ngắn dưới nhãn */
   hint?: string;
   disabled?: boolean;
 }) {
@@ -90,7 +90,7 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0f6cbf] focus:ring-[#0f6cbf]"
+        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
       />
       <span>
         {label}

@@ -18,12 +18,9 @@ import { fetchCalendarEvent } from "@/lib/api/calendar-api";
 import { fetchCourseContent, fetchLessonDetail } from "@/lib/api/learning-content-api";
 import { fetchCourseQuizzes, fetchMyQuizAttempts, fetchQuizDetail } from "@/lib/api/quiz-api";
 import { fetchMySubmission } from "@/lib/api/submission-api";
+import { translate, useI18n } from "@/lib/i18n";
 import type { NotificationAudience, NotificationItem } from "@/lib/types/notification";
 
-/**
- * Mở một thông báo: đánh dấu đã đọc rồi chuyển tới nội dung gốc.
- * Nội dung đã bị xóa / ẩn → báo cho người dùng thay vì dẫn tới trang lỗi (BR-EDU-142).
- */
 export function useOpenNotification(audience: NotificationAudience) {
   const router = useRouter();
   return useCallback(
@@ -31,10 +28,9 @@ export function useOpenNotification(audience: NotificationAudience) {
       if (!item.isRead) void markNotificationRead(item, true).catch(() => undefined);
       const href = notificationHref(item, audience);
       if (!href) {
-        toast.info("Nội dung không còn khả dụng", "Nội dung này đã bị gỡ hoặc bạn không còn trong khóa học.");
+        toast.info(translate("notificationsCenter.unavailableTitle"), translate("notificationsCenter.unavailableMsg"));
         return;
       }
-      // Sang trang khác → hiện ngay thanh tiến trình (cùng trang, vd. chỉ đổi ?tab, thì trang đổi tức thì)
       if (new URL(href, window.location.origin).pathname !== window.location.pathname) startNavigationProgress();
       router.push(href);
     },
@@ -42,22 +38,15 @@ export function useOpenNotification(audience: NotificationAudience) {
   );
 }
 
-/** Đường dẫn đã tải trước mã trang trong phiên — không tải lại nhiều lần */
 const prefetchedRoutes = new Set<string>();
-/** Thời điểm đã làm nóng dữ liệu API của từng đường dẫn — chỉ làm lại khi đệm sắp hết hạn */
 const warmedAt = new Map<string, number>();
 const WARM_AGAIN_AFTER = API_CACHE_TTL - 5_000;
 
-/**
- * Làm nóng dữ liệu API mà trang đích sẽ gọi (đi qua bộ đệm của apiFetch) — rê chuột xong bấm vào thì trang đích
- * đọc thẳng từ bộ đệm, không chờ mạng. Chỉ các request GET nhẹ; lỗi bỏ qua (trang đích sẽ tự gọi lại).
- */
 function warmNotificationData(item: NotificationItem, audience: NotificationAudience) {
   const courseId = item.course?.id ?? (item.targetType === "COURSE" ? item.targetId : null);
   const id = item.targetId;
   const jobs: Promise<unknown>[] = [];
   if (courseId) {
-    // Mọi trang trong khóa học đều cần nội dung khóa học + bài tập / đề kiểm tra cho mục lục
     jobs.push(fetchCourseContent(courseId), fetchCourseAssignments(courseId), fetchCourseQuizzes(courseId));
   }
   switch (item.targetType) {
@@ -83,12 +72,6 @@ function warmNotificationData(item: NotificationItem, audience: NotificationAudi
   for (const job of jobs) job.catch(() => undefined);
 }
 
-/**
- * Tải trước trang đích của thông báo để lúc bấm chuyển trang gần như tức thì:
- * - mã trang qua router.prefetch (Next.js chỉ tải trước ở bản production; khi chạy dev thì bỏ qua);
- * - dữ liệu API của trang đích (`data: true`, mặc định) — dùng khi rê chuột / focus vào một thông báo.
- *   Lúc mở dropdown chỉ nên tải mã trang cho vài mục đầu (`data: false`) để không bắn hàng chục request một lúc.
- */
 export function usePrefetchNotification(audience: NotificationAudience) {
   const router = useRouter();
   return useCallback(
@@ -113,20 +96,19 @@ export async function toggleRead(item: NotificationItem) {
   try {
     await markNotificationRead(item, !item.isRead);
   } catch {
-    toast.error("Không cập nhật được thông báo", "Vui lòng thử lại.");
+    toast.error(translate("notificationsCenter.updateFailedTitle"), translate("notificationsCenter.tryAgainMsg"));
   }
 }
 
 export async function removeWithToast(item: NotificationItem) {
   try {
     await removeNotification(item);
-    toast.success("Đã gỡ thông báo");
+    toast.success(translate("notificationsCenter.removedToast"));
   } catch {
-    toast.error("Không gỡ được thông báo", "Vui lòng thử lại.");
+    toast.error(translate("notificationsCenter.removeFailedTitle"), translate("notificationsCenter.tryAgainMsg"));
   }
 }
 
-/** Ảnh đại diện tròn theo loại thông báo */
 export function NotificationIcon({ item, size = "md" }: { item: NotificationItem; size?: "sm" | "md" }) {
   const meta = NOTIFICATION_TYPE_META[item.type] ?? NOTIFICATION_TYPE_META.SYSTEM_ALERT;
   const box = size === "sm" ? "h-10 w-10" : "h-12 w-12";
@@ -150,15 +132,13 @@ export default function NotificationRow({
   audience: NotificationAudience;
   now: number;
   onOpen: (item: NotificationItem) => void;
-  /** Hiện mục "Gỡ thông báo này" trong menu */
   allowRemove?: boolean;
-  /** Hiện nhãn loại (Bài tập, Điểm số…) — dùng trên trang đầy đủ */
   showTypeChip?: boolean;
 }) {
+  const { t } = useI18n();
   const meta = NOTIFICATION_TYPE_META[item.type] ?? NOTIFICATION_TYPE_META.SYSTEM_ALERT;
   const prefetch = usePrefetchNotification(audience);
   const [menuOpen, setMenuOpen] = useState(false);
-  /** Mở menu lên trên khi dòng nằm sát đáy màn hình / đáy khung cuộn (tránh menu bị che khuất) */
   const [openUp, setOpenUp] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -204,7 +184,6 @@ export default function NotificationRow({
       >
         <NotificationIcon item={item} />
         <span className="min-w-0 flex-1">
-          {/* Quá 2 dòng thì cắt bằng "…"; rê chuột để xem đầy đủ */}
           <span
             title={item.title}
             className={`line-clamp-2 break-words text-[14px] leading-[1.45] ${
@@ -221,7 +200,6 @@ export default function NotificationRow({
               {item.message}
             </span>
           )}
-          {/* Bên trái: loại · mã khóa học · trạng thái; bên phải: thời gian (căn mép phải cho dễ nhìn) */}
           <span className="mt-2 flex items-center justify-between gap-3 text-[12px]">
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
               {showTypeChip && (
@@ -229,10 +207,10 @@ export default function NotificationRow({
               )}
               {item.course && (
                 <span className="max-w-[180px] truncate font-semibold text-slate-500" title={item.course.name}>
-                  {item.course.courseCode}
+                  {item.course.courseCode ?? item.course.name}
                 </span>
               )}
-              {unavailable && <span className="italic text-slate-400">Nội dung không còn khả dụng</span>}
+              {unavailable && <span className="italic text-slate-400">{t("notificationsCenter.unavailableInline")}</span>}
             </span>
             <time
               dateTime={item.createdAt}
@@ -244,14 +222,14 @@ export default function NotificationRow({
           </span>
         </span>
         {!item.isRead && (
-          <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-blue-600" aria-label="Chưa đọc" />
+          <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-label={t("notificationsCenter.unreadDotAria")} />
         )}
       </button>
 
       <div ref={menuRef} className="absolute right-2 top-3">
         <button
           type="button"
-          aria-label="Tùy chọn thông báo"
+          aria-label={t("notificationsCenter.optionsAria")}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(e) => toggleMenu(e.currentTarget)}
@@ -276,7 +254,7 @@ export default function NotificationRow({
               className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"
             >
               {item.isRead ? <Mail className="h-4 w-4 text-slate-500" /> : <MailOpen className="h-4 w-4 text-slate-500" />}
-              {item.isRead ? "Đánh dấu là chưa đọc" : "Đánh dấu là đã đọc"}
+              {item.isRead ? t("notificationsCenter.markUnread") : t("notificationsCenter.markRead")}
             </button>
             {allowRemove && (
               <button
@@ -289,7 +267,7 @@ export default function NotificationRow({
                 className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] text-red-600 hover:bg-red-50"
               >
                 <Trash2 className="h-4 w-4" />
-                Gỡ thông báo này
+                {t("notificationsCenter.removeItem")}
               </button>
             )}
           </div>
@@ -299,7 +277,6 @@ export default function NotificationRow({
   );
 }
 
-/** Khung giữ chỗ khi đang tải */
 export function NotificationRowSkeleton() {
   return (
     <li className="flex items-start gap-3 px-3 py-2.5">

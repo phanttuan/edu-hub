@@ -88,10 +88,10 @@ export function validatePlanInput(raw: unknown): TeachingPlanInput {
       'mainTopics',
       'moduleCount',
     ],
-    'thông tin môn học',
+    'thông tin khóa học',
   );
   return {
-    subjectName: text(v.subjectName, 255, 'tên môn', true),
+    subjectName: text(v.subjectName, 255, 'tên khóa học', true),
     description: text(v.description, 2000, 'mô tả'),
     audience: text(v.audience, 500, 'đối tượng'),
     syllabus: text(v.syllabus, 12000, 'đề cương bắt buộc', true),
@@ -102,7 +102,7 @@ export function validatePlanInput(raw: unknown): TeachingPlanInput {
       true,
     ),
     mainTopics: text(v.mainTopics, 2000, 'chủ đề chính bắt buộc', true),
-    moduleCount: integer(v.moduleCount, 1, 30, 'số module'),
+    moduleCount: integer(v.moduleCount, 1, 30, 'số chủ đề'),
   };
 }
 
@@ -116,7 +116,7 @@ export function validateSuggestionInput(raw: unknown): TeachingPlanInput {
     /^(.)\1+$/su.test(compact)
   ) {
     invalid(
-      'đề cương gửi AI cần ít nhất 40 ký tự không tính khoảng trắng và mô tả rõ nội dung môn học',
+      'đề cương gửi AI cần ít nhất 40 ký tự không tính khoảng trắng và mô tả rõ nội dung khóa học',
     );
   }
   return input;
@@ -148,17 +148,17 @@ export function validatePlanModules(
   applying: boolean,
 ): TeachingPlanModule[] {
   if (!Array.isArray(raw) || raw.length !== input.moduleCount)
-    invalid('số module không khớp');
+    invalid('số chủ đề không khớp');
   const keys = new Set<string>();
   let total = 0;
   return raw.map((rawModule) => {
-    const m = planRecord(rawModule, ['title', 'items'], 'module');
+    const m = planRecord(rawModule, ['title', 'items'], 'chủ đề');
     if (!Array.isArray(m.items) || !m.items.length || m.items.length > 20)
-      invalid('mỗi module cần 1–20 mục');
+      invalid('mỗi chủ đề cần 1–20 mục');
     total += m.items.length;
     if (total > 200) invalid('tối đa 200 mục');
     return {
-      title: text(m.title, 255, 'tên module', true),
+      title: text(m.title, 255, 'tên chủ đề', true),
       items: m.items.map((rawItem) => {
         const v = planRecord(
           rawItem,
@@ -227,19 +227,24 @@ export function validatePlanModules(
           if (!fileType && item.fileTokens?.length)
             invalid('loại học liệu không nhận tệp');
           if (applying) {
-            const fields = buildLessonFields(item.lessonType, {
-              title: item.title,
-              content: item.content,
-              externalUrl: item.externalUrl,
-            });
+            // CS-73: mục để NHÁP được áp dụng khi chưa đủ nội dung / URL / tệp (tạo bản nháp, giáo viên điền sau);
+            // mục công bố ngay vẫn phải đầy đủ
+            const draft = item.status === 'DRAFT';
+            const fields = buildLessonFields(
+              item.lessonType,
+              {
+                title: item.title,
+                content: item.content,
+                externalUrl: item.externalUrl,
+              },
+              { draft },
+            );
             item.content = fields.content;
             item.externalUrl = fields.externalUrl ?? '';
-            if (
-              fileType &&
-              (!item.fileTokens?.length ||
-                (item.lessonType === 'FILE' && item.fileTokens.length !== 1))
-            )
-              invalid('chọn tệp bắt buộc');
+            if (item.lessonType === 'FILE' && (item.fileTokens?.length ?? 0) > 1)
+              invalid('học liệu Tệp chỉ nhận 1 tệp');
+            if (fileType && !draft && !item.fileTokens?.length)
+              invalid('chọn tệp bắt buộc khi công bố');
           }
         } else {
           if (

@@ -228,10 +228,12 @@ export class ResourceService {
   ): Promise<ResourceUrlResponse> {
     const resource = await this.resolveAccessibleResource(user, resourceId);
 
-    // Ký URL Cloudinary authenticated
+    // Ký URL Cloudinary authenticated. Video / âm thanh phát bằng nhiều yêu cầu Range trên cùng một URL suốt
+    // lúc xem (tua sau vài chục phút vẫn tải lại) → hạn 10 phút làm hỏng việc tua (CS-29); cho hạn bằng 4 giờ.
+    const isMedia = /^(video|audio)\//.test(resource.mimeType ?? '');
     const signed = this.cloudinaryService.generateSignedUrl(
       resource.storageKey,
-      { isDownload: false, expiresInSeconds: 600, format: extname(resource.fileName).slice(1) },
+      { isDownload: false, expiresInSeconds: isMedia ? 4 * 60 * 60 : 600, format: extname(resource.fileName).slice(1) },
     );
 
     return {

@@ -114,9 +114,28 @@ describe('NotificationService', () => {
       expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
 
-    it('lỗi DB không ném ra ngoài — thao tác nghiệp vụ gọi tới không bị hỏng', async () => {
+    it('lỗi DB không ném ra ngoài — thao tác nghiệp vụ gọi tới không bị hỏng (sau khi đã thử lại hết lượt)', async () => {
+      service.retryDelaysMs = [0, 0];
       prisma.notification.createManyAndReturn.mockRejectedValue(new Error('db down'));
       await expect(service.createMany(input)).resolves.toBe(0);
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledTimes(3);
+    });
+
+    it('CS-34: lỗi thoáng qua → thử lại và tạo được ở lần sau', async () => {
+      service.retryDelaysMs = [0, 0];
+      prisma.notification.createManyAndReturn
+        .mockRejectedValueOnce(new Error('connection reset'))
+        .mockResolvedValueOnce([row()]);
+      await expect(service.createMany(input)).resolves.toBe(1);
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledTimes(2);
+      expect(gateway.emitToUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('CS-34: lỗi dữ liệu (khóa ngoại) không thử lại vô ích', async () => {
+      service.retryDelaysMs = [0, 0];
+      prisma.notification.createManyAndReturn.mockRejectedValue(Object.assign(new Error('fk'), { code: 'P2003' }));
+      await expect(service.createMany(input)).resolves.toBe(0);
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -314,6 +333,22 @@ describe('NotificationService', () => {
       const res = await service.list(student, {});
       expect(res.items[0].targetAvailable).toBe(false);
     });
+
+    it('CS-37: thông báo lớp trỏ tới đúng bài đăng; bài đã hủy → không còn mở được', async () => {
+      prisma.announcement = { findMany: vi.fn().mockResolvedValue([{ id: 8n }]) };
+      prisma.notification.findMany.mockResolvedValue([
+        row({ id: 6n, type: NotificationType.ANNOUNCEMENT_NEW, targetType: 'ANNOUNCEMENT', targetId: 8n }),
+        row({ id: 5n, type: NotificationType.ANNOUNCEMENT_NEW, targetType: 'ANNOUNCEMENT', targetId: 9n }),
+      ]);
+      prisma.enrollment.findMany.mockResolvedValue([{ courseId: 1n }]);
+
+      const res = await service.list(student, {});
+      expect(res.items.map((i) => i.targetAvailable)).toEqual([true, false]);
+      expect(prisma.announcement.findMany).toHaveBeenCalledWith({
+        where: { id: { in: [8n, 9n] }, status: 'ACTIVE' },
+        select: { id: true },
+      });
+    });
   });
 
   describe('setRead / markAllRead / remove', () => {
@@ -392,10 +427,26 @@ describe('NotificationService', () => {
     expect(res.total).toBe(5);
     expect(res.unreadCount).toBe(2);
     expect(res.byType).toEqual([{ type: 'ASSIGNMENT_NEW', count: 3, unreadCount: 2 }]);
-    expect(res.byCourse.map((c) => [c.course.courseCode, c.count, c.unreadCount])).toEqual([
-      ['DB201', 2, 0],
-      ['WEB301', 3, 2],
+    // CS-22: học viên không nhận mã khóa học, chỉ nhận tên
+    expect(res.byCourse.map((c) => [c.course.name, c.course.courseCode, c.count, c.unreadCount])).toEqual([
+      ['CSDL', null, 2, 0],
+      ['Lập trình Web', null, 3, 2],
     ]);
+  });
+
+  it('summary: giáo viên phụ trách vẫn thấy mã khóa học (CS-22)', async () => {
+    const teacher = { id: 99n, role: UserRole.TEACHER };
+    prisma.notification.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    prisma.notification.groupBy
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ courseId: 1n, _count: { _all: 1 }, _max: { createdAt: new Date() } }])
+      .mockResolvedValueOnce([]);
+    prisma.course.findMany.mockResolvedValue([{ ...course, ownerId: 99n }]);
+
+    const res = await service.summary(teacher);
+
+    expect(res.byCourse[0].course.courseCode).toBe('WEB301');
   });
 });
 

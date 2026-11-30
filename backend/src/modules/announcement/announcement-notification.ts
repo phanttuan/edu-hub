@@ -10,8 +10,10 @@ export interface AnnouncementNotificationService {
     type: NotificationType;
     title: string;
     message: string;
-    targetType: 'COURSE';
+    /** ANNOUNCEMENT: trỏ tới đúng bài đăng (CS-37); COURSE: dữ liệu cũ */
+    targetType: 'COURSE' | 'ANNOUNCEMENT';
     targetId: bigint;
+    courseId?: bigint | null;
   }): Promise<unknown>;
   /** Giáo viên sửa thông báo lớp → cập nhật nội dung thông báo đã gửi (giữ trạng thái đã đọc) */
   updateContent?(eventKey: string, content: { title: string; message: string }): Promise<unknown>;

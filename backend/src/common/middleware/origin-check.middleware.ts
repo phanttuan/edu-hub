@@ -35,7 +35,7 @@ export function createOriginCheckMiddleware(allowedOrigins: string[]) {
     res.status(403).json({
       success: false,
       statusCode: 403,
-      message: 'Yêu cầu bị từ chối: nguồn gửi (Origin) không được phép.',
+      message: 'Yêu cầu bị từ chối do nguồn gửi không hợp lệ.',
       errors: null,
       timestamp: new Date().toISOString(),
       path: req.originalUrl.split('?')[0],

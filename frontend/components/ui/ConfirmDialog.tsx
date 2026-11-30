@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, HelpCircle, Trash2, X, type LucideIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export type ConfirmTone = "danger" | "warning" | "primary";
 
@@ -32,8 +33,8 @@ const TONES: Record<ConfirmTone, { icon: LucideIcon; iconBox: string; button: st
   },
   primary: {
     icon: HelpCircle,
-    iconBox: "bg-blue-50 text-blue-600 ring-8 ring-blue-50/60",
-    button: "bg-[#0f6cbf] hover:bg-[#0c599e] focus-visible:ring-blue-200 shadow-blue-600/20",
+    iconBox: "bg-brand-soft text-brand ring-8 ring-brand-soft/60",
+    button: "bg-brand hover:bg-brand-hover focus-visible:ring-brand/30 shadow-brand/20",
   },
 };
 
@@ -44,10 +45,12 @@ const TONES: Record<ConfirmTone, { icon: LucideIcon; iconBox: string; button: st
  * Đóng (= Hủy) khi bấm ra ngoài, nút X hoặc phím Esc; Enter để đồng ý.
  */
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
   const resolverRef = useRef<((value: boolean) => void) | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const confirm = useCallback<ConfirmFn>((opts) => {
     // Hộp cũ chưa trả lời → coi như Hủy
@@ -74,6 +77,23 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       if (e.key === "Escape") {
         e.preventDefault();
         close(false);
+        return;
+      }
+      // CS-57: giữ tiêu điểm trong hộp xác nhận — Tab / Shift+Tab xoay vòng, không lọt ra trang phía sau
+      if (e.key !== "Tab" || !dialogRef.current) return;
+      const items = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      );
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const current = document.activeElement;
+      if (e.shiftKey && (current === first || !dialogRef.current.contains(current))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (current === last || !dialogRef.current.contains(current))) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -96,12 +116,13 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
           <button
             type="button"
-            aria-label="Đóng"
+            aria-label={t("common.close")}
             tabIndex={-1}
             onClick={() => close(false)}
             className="animate-[confirmFade_150ms_ease-out] absolute inset-0 cursor-default bg-slate-900/50 backdrop-blur-[3px]"
           />
           <div
+            ref={dialogRef}
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-title"
@@ -111,8 +132,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => close(false)}
-              aria-label="Đóng"
-              className="absolute right-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+              aria-label={t("common.close")}
+              className="absolute right-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-600"
             >
               <X className="h-4 w-4" />
             </button>
@@ -129,7 +150,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                    không rớt 1 chữ lẻ xuống dòng cuối */
                 <div
                   id="confirm-message"
-                  className="mx-auto mt-2 max-w-[340px] text-balance text-center text-[14px] leading-relaxed text-slate-500"
+                  className="mx-auto mt-2 max-w-[340px] text-balance text-center text-[14px] leading-relaxed text-slate-600"
                 >
                   {options.message}
                 </div>
@@ -143,7 +164,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 onClick={() => close(false)}
                 className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[14px] font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-100"
               >
-                {options.cancelText ?? "Hủy"}
+                {options.cancelText ?? t("common.cancel")}
               </button>
               <button
                 ref={confirmRef}
@@ -151,7 +172,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 onClick={() => close(true)}
                 className={`flex-1 rounded-xl px-4 py-2.5 text-[14px] font-semibold text-white shadow-md transition focus-visible:outline-none focus-visible:ring-4 ${tone.button}`}
               >
-                {options.confirmText ?? "Đồng ý"}
+                {options.confirmText ?? t("common.agree")}
               </button>
             </div>
           </div>

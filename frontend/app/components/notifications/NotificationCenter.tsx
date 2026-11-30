@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BellOff, CheckCheck, GraduationCap, Inbox, Loader2, Mail, MailOpen, RefreshCw, X } from "lucide-react";
 import { toast } from "@/app/components/common/Toast";
 import { fetchNotifications, fetchNotificationSummary } from "@/lib/api/notification-api";
+import { useI18n } from "@/lib/i18n";
 import {
   groupByDay,
   formatRelativeTime,
@@ -27,9 +28,7 @@ import type {
 import NotificationRow, { NotificationRowSkeleton, useOpenNotification } from "./NotificationRow";
 
 const PAGE_SIZE = 20;
-/** Khoảng cách từ mép trên màn hình tới cột phải khi ghim (dưới thanh trên cùng 68px) */
 const ASIDE_TOP = 88;
-/** Số khóa học hiện sẵn trong ô "Theo khóa học" */
 const COURSE_PREVIEW = 5;
 type StatusFilter = "all" | "unread";
 
@@ -44,27 +43,23 @@ const matchesFilters = (item: NotificationItem, f: Filters) =>
   (!f.type || item.type === f.type) &&
   (!f.courseId || item.course?.id === f.courseId);
 
-/**
- * Trang Thông báo đầy đủ (FR-EDU-103): lọc theo trạng thái / loại / khóa học, nhóm theo ngày,
- * phân trang "Xem thêm", đánh dấu đọc / chưa đọc, gỡ thông báo. Đồng bộ realtime với chuông trên header.
- */
 export default function NotificationCenter({
   audience,
   searchQuery = "",
 }: {
   audience: NotificationAudience;
-  /** Từ khóa ở ô tìm kiếm trên header — lọc trong các thông báo đã tải */
   searchQuery?: string;
 }) {
+  const { t, locale } = useI18n();
   const { unreadCount } = useNotificationState();
   const [filters, setFilters] = useState<Filters>({ status: "all", type: null, courseId: null });
-  // Mở từ menu trên thẻ khóa học (?courseId=...) → lọc sẵn theo khóa học đó. Đọc sau khi trang đã hiển thị:
-  // lúc chuyển trang phía client, địa chỉ trên thanh URL chỉ đổi sau lần render đầu.
+
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("courseId");
     if (!fromUrl || !/^[1-9]\d*$/.test(fromUrl)) return;
     queueMicrotask(() => setFilters((f) => ({ ...f, courseId: fromUrl })));
   }, []);
+
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,7 +82,6 @@ export default function NotificationCenter({
       .catch(() => undefined);
   }, []);
 
-  /** Gom nhiều thay đổi liên tiếp thành một lần tải lại số liệu tổng quan */
   const scheduleSummary = useCallback(() => {
     if (summaryTimer.current) window.clearTimeout(summaryTimer.current);
     summaryTimer.current = window.setTimeout(loadSummary, 400);
@@ -100,7 +94,6 @@ export default function NotificationCenter({
     };
   }, [loadSummary]);
 
-  // Tải trang đầu mỗi khi đổi bộ lọc (bỏ kết quả của yêu cầu cũ nếu người dùng đổi lọc nhanh)
   useEffect(() => {
     const id = ++requestId.current;
     Promise.resolve()
@@ -127,7 +120,6 @@ export default function NotificationCenter({
       });
   }, [filters, reloadKey]);
 
-  // Đồng bộ với thay đổi realtime và thao tác ở chuông / tab khác
   useEffect(
     () =>
       onNotificationEvent((event) => {
@@ -173,7 +165,7 @@ export default function NotificationCenter({
       setItems((list) => [...list, ...page.items.filter((n) => !list.some((x) => x.id === n.id))]);
       setNextCursor(page.nextCursor);
     } catch {
-      toast.error("Không tải thêm được thông báo", "Vui lòng thử lại.");
+      toast.error(t("notificationsCenter.loadMoreFailedTitle"), t("notificationsCenter.tryAgainMsg"));
     } finally {
       setLoadingMore(false);
     }
@@ -182,9 +174,9 @@ export default function NotificationCenter({
   const handleMarkAll = async () => {
     try {
       await markAllNotificationsAsRead();
-      toast.success("Đã đánh dấu tất cả là đã đọc");
+      toast.success(t("notificationsCenter.markAllDone"));
     } catch {
-      toast.error("Không đánh dấu được", "Vui lòng thử lại.");
+      toast.error(t("notificationsCenter.markAllFailedTitle"), t("notificationsCenter.tryAgainMsg"));
     }
   };
 
@@ -197,18 +189,20 @@ export default function NotificationCenter({
     [items, q],
   );
 
-  const groups = useMemo(() => groupByDay(visible, now), [visible, now]);
+  // Recompute day groups when locale changes
+  const groups = useMemo(() => {
+    void locale;
+    return groupByDay(visible, now);
+  }, [visible, now, locale]);
 
-  const typeCounts = useMemo(() => new Map(summary?.byType.map((t) => [t.type, t]) ?? []), [summary]);
-  const typeFilters = NOTIFICATION_TYPE_ORDER.filter((t) => (typeCounts.get(t)?.count ?? 0) > 0 || filters.type === t);
+  const typeCounts = useMemo(() => new Map(summary?.byType.map((tp) => [tp.type, tp]) ?? []), [summary]);
+  const typeFilters = NOTIFICATION_TYPE_ORDER.filter((tp) => (typeCounts.get(tp)?.count ?? 0) > 0 || filters.type === tp);
   const selectedCourse = summary?.byCourse.find((c) => c.course.id === filters.courseId)?.course ?? null;
   const total = summary?.total ?? 0;
   const hasFilter = filters.status !== "all" || filters.type !== null || filters.courseId !== null;
 
   const setFilter = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
 
-  // Cột phải bám theo khi cuộn. Nếu cột cao hơn màn hình thì ghim theo mép dưới (top âm) để vẫn thấy hết
-  // nội dung mà không cần thanh cuộn riêng bên trong.
   const asideRef = useRef<HTMLElement>(null);
   const [asideTop, setAsideTop] = useState(ASIDE_TOP);
   useEffect(() => {
@@ -225,7 +219,6 @@ export default function NotificationCenter({
     };
   }, []);
 
-  // "Theo khóa học" chỉ hiện vài khóa mới nhất để cột phải gọn; khóa đang lọc luôn được giữ lại
   const [showAllCourses, setShowAllCourses] = useState(false);
   const allCourses = summary?.byCourse ?? [];
   const visibleCourses = showAllCourses
@@ -234,11 +227,10 @@ export default function NotificationCenter({
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
-      {/* ===== Danh sách ===== */}
       <section className="min-w-0 rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
         <div className="flex flex-col items-center gap-3 px-4 pt-5 text-center sm:px-6 sm:pt-6">
           <div>
-            <h1 className="text-[24px] font-extrabold tracking-tight text-slate-900">Thông báo</h1>
+            <h1 className="text-[24px] font-extrabold tracking-tight text-slate-900">{t("notificationsCenter.pageTitle")}</h1>
             <p className="mt-1.5 text-[13.5px] text-slate-500">
               {NOTIFICATION_COPY[audience].subtitle}
             </p>
@@ -249,17 +241,16 @@ export default function NotificationCenter({
             disabled={unreadCount === 0}
             className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-blue-600 ring-1 ring-blue-200 transition hover:bg-blue-50 disabled:cursor-default disabled:text-slate-300 disabled:ring-slate-200 disabled:hover:bg-transparent xl:hidden"
           >
-            <CheckCheck className="h-4 w-4" /> Đọc tất cả
+            <CheckCheck className="h-4 w-4" /> {t("notificationsCenter.markAllShort")}
           </button>
         </div>
 
-        {/* Bộ lọc */}
         <div className="space-y-3 border-b border-slate-100 px-4 pb-5 pt-4 sm:px-6 sm:pb-6">
-          <div className="flex flex-wrap items-center justify-center gap-1.5" role="tablist" aria-label="Trạng thái">
+          <div className="flex flex-wrap items-center justify-center gap-1.5" role="tablist" aria-label={t("notificationsCenter.statusAria")}>
             {(
               [
-                ["all", "Tất cả"],
-                ["unread", unreadCount > 0 ? `Chưa đọc (${unreadCount})` : "Chưa đọc"],
+                ["all", t("notificationsCenter.tabAll")],
+                ["unread", unreadCount > 0 ? t("notificationsCenter.tabUnreadCount", { count: unreadCount }) : t("notificationsCenter.tabUnread")],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -279,11 +270,12 @@ export default function NotificationCenter({
               <span className="ml-1 flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-3 pr-1 text-[12.5px] font-semibold text-slate-700">
                 <GraduationCap className="h-3.5 w-3.5 text-slate-500" />
                 <span className="max-w-[200px] truncate" title={selectedCourse.name}>
-                  {selectedCourse.courseCode} · {selectedCourse.name}
+                  {selectedCourse.courseCode ? `${selectedCourse.courseCode} · ` : ""}
+                  {selectedCourse.name}
                 </span>
                 <button
                   type="button"
-                  aria-label="Bỏ lọc khóa học"
+                  aria-label={t("notificationsCenter.clearCourseFilterAria")}
                   onClick={() => setFilter({ courseId: null })}
                   className="grid h-6 w-6 place-items-center rounded-full text-slate-500 hover:bg-slate-200"
                 >
@@ -294,15 +286,17 @@ export default function NotificationCenter({
           </div>
 
           {typeFilters.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5" aria-label="Loại thông báo">
+            <div className="flex flex-wrap justify-center gap-1.5" aria-label={t("notificationsCenter.typeFilterAria")}>
               <button
                 type="button"
                 onClick={() => setFilter({ type: null })}
                 className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium ring-1 transition ${
-                  filters.type === null ? "bg-blue-600 text-white ring-blue-600 shadow-sm shadow-blue-600/20" : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
+                  filters.type === null
+                    ? "bg-brand text-white ring-blue-600 shadow-sm shadow-blue-600/20"
+                    : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
                 }`}
               >
-                Mọi loại
+                {t("notificationsCenter.allTypes")}
               </button>
               {typeFilters.map((type) => {
                 const meta = NOTIFICATION_TYPE_META[type];
@@ -314,7 +308,9 @@ export default function NotificationCenter({
                     type="button"
                     onClick={() => setFilter({ type: active ? null : type })}
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium ring-1 transition ${
-                      active ? "bg-blue-600 text-white ring-blue-600 shadow-sm shadow-blue-600/20" : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
+                      active
+                        ? "bg-brand text-white ring-blue-600 shadow-sm shadow-blue-600/20"
+                        : "bg-white text-slate-600 ring-slate-200 hover:bg-blue-50/60 hover:text-blue-700 hover:ring-blue-200"
                     }`}
                   >
                     <meta.Icon className={`h-3.5 w-3.5 ${active ? "text-white" : "text-slate-400"}`} />
@@ -338,13 +334,13 @@ export default function NotificationCenter({
         <div className="px-2 py-3 sm:px-3 sm:pb-4">
           {error ? (
             <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
-              <p className="text-[14px] text-slate-600">Không tải được thông báo.</p>
+              <p className="text-[14px] text-slate-600">{t("notificationsCenter.loadFailed")}</p>
               <button
                 type="button"
                 onClick={() => setReloadKey((k) => k + 1)}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Thử lại
+                <RefreshCw className="h-3.5 w-3.5" /> {t("common.retry")}
               </button>
             </div>
           ) : loading ? (
@@ -360,12 +356,12 @@ export default function NotificationCenter({
               </span>
               <p className="text-[15px] font-semibold text-slate-700">
                 {q
-                  ? "Không có thông báo nào khớp từ khóa"
+                  ? t("notificationsCenter.emptySearch")
                   : filters.status === "unread" && !filters.type && !filters.courseId
-                    ? "Bạn đã đọc hết thông báo"
+                    ? t("notificationsCenter.emptyUnreadTitle")
                     : hasFilter
-                      ? "Không có thông báo nào theo bộ lọc này"
-                      : "Chưa có thông báo nào"}
+                      ? t("notificationsCenter.emptyFiltered")
+                      : t("notificationsCenter.emptyAllTitle")}
               </p>
               {!hasFilter && !q && (
                 <p className="max-w-sm text-[13px] text-slate-500">
@@ -378,7 +374,7 @@ export default function NotificationCenter({
                   onClick={() => setFilters({ status: "all", type: null, courseId: null })}
                   className="mt-1 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
                 >
-                  Xóa bộ lọc
+                  {t("notificationsCenter.clearFiltersBtn")}
                 </button>
               )}
             </div>
@@ -411,7 +407,7 @@ export default function NotificationCenter({
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-100 py-2.5 text-[13.5px] font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-70"
                   >
                     {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {loadingMore ? "Đang tải…" : "Xem thông báo cũ hơn"}
+                    {loadingMore ? t("common.loading") : t("notificationsCenter.loadOlderBtn")}
                   </button>
                 </div>
               )}
@@ -420,15 +416,14 @@ export default function NotificationCenter({
         </div>
       </section>
 
-      {/* ===== Thanh bên ===== */}
       <aside ref={asideRef} style={{ top: asideTop }} className="min-w-0 space-y-5 xl:sticky xl:self-start">
         <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-          <h2 className="text-[15px] font-extrabold text-slate-900">Tổng quan</h2>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{t("notificationsCenter.summaryTitle")}</h2>
           <div className="mt-4 grid grid-cols-3 gap-2.5">
             {[
-              { label: "Tổng số", value: total, Icon: Inbox, tone: "text-slate-600" },
-              { label: "Chưa đọc", value: unreadCount, Icon: Mail, tone: "text-blue-600" },
-              { label: "Đã đọc", value: Math.max(0, total - unreadCount), Icon: MailOpen, tone: "text-emerald-600" },
+              { label: t("notificationsCenter.statTotal"), value: total, Icon: Inbox, tone: "text-slate-600" },
+              { label: t("notificationsCenter.statUnread"), value: unreadCount, Icon: Mail, tone: "text-blue-600" },
+              { label: t("notificationsCenter.statRead"), value: Math.max(0, total - unreadCount), Icon: MailOpen, tone: "text-emerald-600" },
             ].map(({ label, value, Icon, tone }) => (
               <div key={label} className="rounded-xl bg-slate-50 px-2 py-3 text-center">
                 <Icon className={`mx-auto h-[18px] w-[18px] ${tone}`} />
@@ -443,12 +438,12 @@ export default function NotificationCenter({
             disabled={unreadCount === 0}
             className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 text-[13px] font-semibold text-blue-600 ring-1 ring-blue-200 transition hover:bg-blue-50 disabled:cursor-default disabled:text-slate-300 disabled:ring-slate-200 disabled:hover:bg-transparent"
           >
-            <CheckCheck className="h-4 w-4" /> Đánh dấu tất cả là đã đọc
+            <CheckCheck className="h-4 w-4" /> {t("notificationsCenter.markAllBtn")}
           </button>
         </section>
 
         <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-          <h2 className="text-[15px] font-extrabold text-slate-900">Theo khóa học</h2>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{t("notificationsCenter.byCourseTitle")}</h2>
           {!summary ? (
             <ul className="mt-4 space-y-2" aria-busy="true">
               {Array.from({ length: 3 }, (_, i) => (
@@ -456,7 +451,7 @@ export default function NotificationCenter({
               ))}
             </ul>
           ) : summary.byCourse.length === 0 ? (
-            <p className="mt-2 text-[13px] text-slate-500">Chưa có thông báo từ khóa học nào.</p>
+            <p className="mt-2 text-[13px] text-slate-500">{t("notificationsCenter.noCourseNotifs")}</p>
           ) : (
             <ul className="-mx-2 mt-3 space-y-1">
               {visibleCourses.map((c) => {
@@ -473,18 +468,18 @@ export default function NotificationCenter({
                     >
                       <span
                         className="block h-9 w-[88px] shrink-0 truncate rounded-lg bg-blue-50 px-1.5 text-center text-[11px] font-bold leading-9 tracking-tight text-blue-700"
-                        title={c.course.courseCode}
+                        title={c.course.courseCode ?? c.course.name}
                       >
-                        {c.course.courseCode}
+                        {c.course.courseCode ?? c.course.name}
                       </span>
                       <span className="min-w-0 flex-1">
                         <b className="block truncate text-[13px] text-slate-800">{c.course.name}</b>
                         <span className="block text-[11.5px] text-slate-500">
-                          {c.unreadCount > 0 ? `${c.unreadCount} chưa đọc · ` : ""}
-                          {c.latestAt ? formatRelativeTime(c.latestAt, now) : `${c.count} thông báo`}
+                          {c.unreadCount > 0 ? t("notificationsCenter.unreadDotPrefix", { count: c.unreadCount }) : ""}
+                          {c.latestAt ? formatRelativeTime(c.latestAt, now) : t("notificationsCenter.countFallback", { count: c.count })}
                         </span>
                       </span>
-                      {c.unreadCount > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-blue-600" aria-hidden />}
+                      {c.unreadCount > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-hidden />}
                     </button>
                   </li>
                 );
@@ -498,7 +493,9 @@ export default function NotificationCenter({
               aria-expanded={showAllCourses}
               className="mt-3 w-full border-t border-slate-100 pt-3 text-[12.5px] font-semibold text-blue-600 transition hover:text-blue-700"
             >
-              {showAllCourses ? "Thu gọn" : `Xem thêm ${summary.byCourse.length - COURSE_PREVIEW} khóa học`}
+              {showAllCourses
+                ? t("notificationsCenter.collapseCourses")
+                : t("notificationsCenter.showMoreCourses", { count: summary.byCourse.length - COURSE_PREVIEW })}
             </button>
           )}
         </section>

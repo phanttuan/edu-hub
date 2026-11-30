@@ -11,11 +11,26 @@ import {
   CalendarDays,
 } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
+import { useI18n } from "@/lib/i18n";
 
 interface WorkflowStep {
   step: string;
-  title: string;
-  desc: string;
+  titleKey:
+    | "home.workflow.step1Title"
+    | "home.workflow.step2Title"
+    | "home.workflow.step3Title"
+    | "home.workflow.step4Title"
+    | "home.workflow.step5Title"
+    | "home.workflow.step6Title"
+    | "home.workflow.step7Title";
+  descKey:
+    | "home.workflow.step1Desc"
+    | "home.workflow.step2Desc"
+    | "home.workflow.step3Desc"
+    | "home.workflow.step4Desc"
+    | "home.workflow.step5Desc"
+    | "home.workflow.step6Desc"
+    | "home.workflow.step7Desc";
   icon: React.ReactNode;
   color: string;
   numColor: string;
@@ -27,103 +42,103 @@ interface WorkflowStep {
 const steps: WorkflowStep[] = [
   {
     step: "01",
-    title: "Tạo khóa học",
-    desc: "Khởi tạo và quản lý khóa học",
+    titleKey: "home.workflow.step1Title",
+    descKey: "home.workflow.step1Desc",
     icon: <Presentation className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
-    color: "bg-blue-600",
+    color: "bg-brand",
     numColor: "text-blue-600",
     shadowColor: "shadow-blue-500/25",
-    xPercent: 5.83, // 70 / 1200
+    xPercent: 5.83,
     yPx: 110,
   },
   {
     step: "02",
-    title: "Xây dựng nội dung",
-    desc: "Tạo bài giảng, tài liệu",
+    titleKey: "home.workflow.step2Title",
+    descKey: "home.workflow.step2Desc",
     icon: <FileText className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
     color: "bg-emerald-500",
     numColor: "text-emerald-500",
     shadowColor: "shadow-emerald-500/25",
-    xPercent: 20.58, // 247 / 1200
+    xPercent: 20.58,
     yPx: 55,
   },
   {
     step: "03",
-    title: "Giao bài / Quiz",
-    desc: "Tạo bài tập và kiểm tra",
+    titleKey: "home.workflow.step3Title",
+    descKey: "home.workflow.step3Desc",
     icon: <ClipboardList className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
     color: "bg-amber-500",
     numColor: "text-amber-500",
     shadowColor: "shadow-amber-500/25",
-    xPercent: 35.25, // 423 / 1200
+    xPercent: 35.25,
     yPx: 115,
   },
   {
     step: "04",
-    title: "Nộp bài / Làm bài",
-    desc: "Học viên tham gia và nộp bài",
+    titleKey: "home.workflow.step4Title",
+    descKey: "home.workflow.step4Desc",
     icon: <UploadCloud className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
     color: "bg-purple-600",
     numColor: "text-purple-600",
     shadowColor: "shadow-purple-500/25",
-    xPercent: 50.0, // 600 / 1200 (Đỉnh cao chính giữa)
+    xPercent: 50.0,
     yPx: 50,
   },
   {
     step: "05",
-    title: "Chấm điểm",
-    desc: "Thủ công hoặc tự động",
+    titleKey: "home.workflow.step5Title",
+    descKey: "home.workflow.step5Desc",
     icon: <CheckSquare className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
     color: "bg-rose-500",
     numColor: "text-rose-500",
     shadowColor: "shadow-rose-500/25",
-    xPercent: 64.75, // 777 / 1200
+    xPercent: 64.75,
     yPx: 115,
   },
   {
     step: "06",
-    title: "Bảng điểm",
-    desc: "Tổng hợp và theo dõi kết quả",
+    titleKey: "home.workflow.step6Title",
+    descKey: "home.workflow.step6Desc",
     icon: <BarChart3 className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
     color: "bg-sky-500",
     numColor: "text-sky-500",
     shadowColor: "shadow-sky-500/25",
-    xPercent: 79.42, // 953 / 1200
+    xPercent: 79.42,
     yPx: 55,
   },
   {
     step: "07",
-    title: "Thông báo & Lịch",
-    desc: "Cập nhật deadline và sự kiện",
+    titleKey: "home.workflow.step7Title",
+    descKey: "home.workflow.step7Desc",
     icon: <CalendarDays className="w-5 h-5 sm:w-6 sm:h-6 text-white" />,
     color: "bg-teal-500",
     numColor: "text-teal-500",
     shadowColor: "shadow-teal-500/25",
-    xPercent: 94.17, // 1130 / 1200
+    xPercent: 94.17,
     yPx: 110,
   },
 ];
 
 export default function WorkflowSection() {
+  const { t } = useI18n();
+
   return (
     <section
       id="how-it-works"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 py-10 sm:py-12 lg:py-14 bg-[#EFF6FF] relative overflow-hidden"
     >
-      {/* Container chuẩn max-w-[1400px] đồng bộ 100% với ProblemSection */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        {/* Header cân đối, khoảng cách vừa phải không bị trống */}
         <div className="text-center max-w-3xl min-[1440px]:max-w-4xl! mx-auto mb-6 sm:mb-8 min-[1440px]:mb-12!">
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
             <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-tight">
-              Từ khóa học đến kết quả,{" "}
-              <span className="text-blue-600">tất cả liền mạch</span>
+              {t("home.workflow.titlePrefix")}{" "}
+              <span className="text-blue-600">{t("home.workflow.titleHighlight")}</span>
             </h2>
           </ScrollReveal>
 
           <ScrollReveal variant="fade-up" delay={160} duration={800}>
             <p className="mt-2.5 text-base sm:text-lg min-[1440px]:text-[19px]! text-slate-600">
-              Một quy trình hoàn chỉnh, kết nối tất cả các hoạt động dạy và học.
+              {t("home.workflow.subtitle")}
             </p>
           </ScrollReveal>
         </div>
@@ -211,12 +226,12 @@ export default function WorkflowSection() {
 
                     {/* Step Title */}
                     <h4 className="text-xs sm:text-[13px] font-bold text-slate-900 mt-0.5 whitespace-nowrap group-hover:text-blue-600 transition-colors">
-                      {item.title}
+                      {t(item.titleKey)}
                     </h4>
 
                     {/* Step Description */}
                     <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 leading-snug max-w-[135px] mx-auto">
-                      {item.desc}
+                      {t(item.descKey)}
                     </p>
                   </div>
                 </ScrollReveal>

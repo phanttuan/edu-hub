@@ -103,6 +103,51 @@ export const NotificationMessages = {
   },
 
   /**
+   * Sự kiện khóa học đổi giờ / địa điểm (CS-31): thông báo MỚI loại ACTIVITY_UPDATED (gửi qua notifyScheduleChanged).
+   * `changeKey` ghép giờ + địa điểm mới → cùng một lần đổi gửi lại không trùng, đổi lần nữa lại có thông báo mới.
+   */
+  courseEventChanged(
+    before: { startAt: Date; endAt: Date; location?: string | null },
+    after: { id: bigint; title: string; startAt: Date; endAt: Date; location?: string | null },
+  ) {
+    const timeChanged =
+      before.startAt.getTime() !== after.startAt.getTime() || before.endAt.getTime() !== after.endAt.getTime();
+    const locationChanged = (before.location ?? '') !== (after.location ?? '');
+    return {
+      targetType: NotificationTarget.CALENDAR_EVENT,
+      targetId: after.id,
+      changeKey: `${after.startAt.toISOString()}|${after.endAt.toISOString()}|${after.location ?? ''}`,
+      title: `Sự kiện đã thay đổi: ${after.title}`,
+      message: joinParts(
+        timeChanged ? `Thời gian mới: ${formatVnRange(after.startAt, after.endAt)}` : formatVnRange(after.startAt, after.endAt),
+        locationChanged
+          ? after.location
+            ? `Địa điểm mới: ${after.location}`
+            : 'Đã bỏ địa điểm'
+          : after.location
+            ? `Địa điểm: ${after.location}`
+            : null,
+        timeChanged ? `Trước đây: ${formatVnRange(before.startAt, before.endAt)}` : null,
+      ),
+    };
+  },
+
+  /**
+   * Sự kiện khóa học chưa diễn ra bị hủy (CS-31). Sự kiện đã bị xóa nên thông báo không trỏ tới sự kiện;
+   * giao diện dẫn về trang Lịch.
+   */
+  courseEventCancelled(e: { id: bigint; title: string; startAt: Date; endAt: Date; location?: string | null }): CourseNotification {
+    return {
+      eventKey: buildNotificationEventKey(NotificationEventSeed.courseEventCancelled(e.id)),
+      type: NotificationType.EVENT_CANCELLED,
+      title: `Sự kiện đã bị hủy: ${e.title}`,
+      message: joinParts(`Đã hủy: ${formatVnRange(e.startAt, e.endAt)}`, e.location ? `Địa điểm: ${e.location}` : null),
+      targetType: null,
+      targetId: null,
+    };
+  },
+
+  /**
    * Điểm vừa được chấm / sửa — gửi riêng cho học viên đó.
    * Điểm hiện ra cho học viên ngay khi giáo viên lưu nên thông báo cũng gửi ngay.
    */

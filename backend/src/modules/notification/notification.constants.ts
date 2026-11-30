@@ -7,6 +7,8 @@ export const NotificationTarget = {
   QUIZ: 'QUIZ',
   LESSON: 'LESSON',
   CALENDAR_EVENT: 'CALENDAR_EVENT',
+  /** Một bài đăng thông báo lớp (CS-37: liên kết dẫn tới đúng bài đăng, không chỉ trang khóa học) */
+  ANNOUNCEMENT: 'ANNOUNCEMENT',
 } as const;
 export type NotificationTargetType = (typeof NotificationTarget)[keyof typeof NotificationTarget];
 
@@ -44,8 +46,17 @@ export const NotificationEventSeed = {
   quizPublished: (quizId: bigint) => `quiz:new:${quizId}`,
   lessonPublished: (lessonId: bigint) => `lesson:new:${lessonId}`,
   courseEventCreated: (eventId: bigint) => `calendar-event:new:${eventId}`,
+  /** Giáo viên hủy (xóa) sự kiện khóa học chưa diễn ra (CS-31) — mỗi sự kiện chỉ hủy một lần */
+  courseEventCancelled: (eventId: bigint) => `calendar-event:cancelled:${eventId}`,
   /** Mỗi lần chấm / sửa điểm sinh một bản ghi lịch sử → mỗi lần thay đổi điểm là một thông báo */
   gradePosted: (gradeHistoryId: bigint) => `grade:posted:${gradeHistoryId}`,
+  /** Lịch của hoạt động / sự kiện thay đổi (CS-31): mỗi lần thay đổi (changeKey) là một thông báo mới */
+  scheduleChanged: (targetType: string, targetId: bigint, changeKey: string) =>
+    `schedule:changed:${targetType}:${targetId}:${changeKey}`,
+  /** Bài nộp mới gửi giáo viên (CS-32) — gộp theo bài tập trong cửa sổ thời gian `bucket` */
+  submissionReceived: (assignmentId: bigint, bucket: string) => `submission:new:${assignmentId}:${bucket}`,
+  /** Học viên tham gia khóa học gửi giáo viên (CS-32) — gộp theo khóa học trong cửa sổ `bucket` */
+  enrollmentReceived: (courseId: bigint, bucket: string) => `enrollment:new:${courseId}:${bucket}`,
 };
 
 const VN_PARTS = new Intl.DateTimeFormat('vi-VN', {
@@ -68,6 +79,13 @@ function vnParts(date: Date) {
   return { weekday: capitalized, day: p.day, month: p.month, year: p.year, time: `${p.hour}:${p.minute}` };
 }
 
+/**
+ * Nhãn múi giờ ghi kèm mọi mốc giờ trong nội dung thông báo (CS-37): nội dung lưu sẵn dạng chữ theo giờ
+ * Việt Nam, còn lịch hiển thị theo giờ trình duyệt → ghi rõ để người ở múi giờ khác không hiểu nhầm.
+ */
+export const VN_TIME_ZONE_LABEL = 'GMT+7';
+const TZ_SUFFIX = ` (${VN_TIME_ZONE_LABEL})`;
+
 /** "Thứ Sáu 20/11/2026" */
 export function formatVnDate(date: Date): string {
   const p = vnParts(date);
@@ -79,23 +97,26 @@ export function formatVnTime(date: Date): string {
   return vnParts(date).time;
 }
 
-/** "23:59, Thứ Sáu 20/11/2026" — giờ trước, ngày sau, ngăn bằng dấu phẩy cho dễ đọc */
+/** "23:59, Thứ Sáu 20/11/2026" — chưa kèm múi giờ */
+const vnDateTime = (date: Date) => `${formatVnTime(date)}, ${formatVnDate(date)}`;
+
+/** "23:59, Thứ Sáu 20/11/2026 (GMT+7)" — giờ trước, ngày sau, ghi rõ múi giờ */
 export function formatVnDateTime(date: Date): string {
-  return `${formatVnTime(date)}, ${formatVnDate(date)}`;
+  return `${vnDateTime(date)}${TZ_SUFFIX}`;
 }
 
 /**
- * Khoảng thời gian dễ đọc:
- * - cùng ngày: "Thứ Tư 18/11/2026 · 08:00 – 11:00" (không lặp lại ngày)
- * - không có thời lượng: "Thứ Tư 18/11/2026 · 08:00"
- * - khác ngày: "Từ 08:00, Thứ Tư 18/11/2026 đến 11:00, Thứ Năm 19/11/2026"
+ * Khoảng thời gian dễ đọc, luôn ghi rõ múi giờ ở cuối:
+ * - cùng ngày: "Thứ Tư 18/11/2026 · 08:00 – 11:00 (GMT+7)" (không lặp lại ngày)
+ * - không có thời lượng: "Thứ Tư 18/11/2026 · 08:00 (GMT+7)"
+ * - khác ngày: "Từ 08:00, Thứ Tư 18/11/2026 đến 11:00, Thứ Năm 19/11/2026 (GMT+7)"
  */
 export function formatVnRange(start: Date, end: Date): string {
-  if (end.getTime() <= start.getTime()) return `${formatVnDate(start)} · ${formatVnTime(start)}`;
+  if (end.getTime() <= start.getTime()) return `${formatVnDate(start)} · ${formatVnTime(start)}${TZ_SUFFIX}`;
   if (formatVnDate(start) === formatVnDate(end)) {
-    return `${formatVnDate(start)} · ${formatVnTime(start)} – ${formatVnTime(end)}`;
+    return `${formatVnDate(start)} · ${formatVnTime(start)} – ${formatVnTime(end)}${TZ_SUFFIX}`;
   }
-  return `Từ ${formatVnDateTime(start)} đến ${formatVnDateTime(end)}`;
+  return `Từ ${vnDateTime(start)} đến ${vnDateTime(end)}${TZ_SUFFIX}`;
 }
 
 /** Điểm hiển thị gọn: bỏ số 0 thừa (8.50 → 8.5, 10.00 → 10) */

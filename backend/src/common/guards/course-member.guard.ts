@@ -26,7 +26,7 @@ export class CourseMemberGuard implements CanActivate {
 
     const courseId = extractCourseId(req);
     if (courseId === null) {
-      throw new BadRequestException('Mã khóa học (courseId) không hợp lệ hoặc bị thiếu');
+      throw new BadRequestException('Mã khóa học không hợp lệ');
     }
 
     const course = await this.prisma.course.findUnique({

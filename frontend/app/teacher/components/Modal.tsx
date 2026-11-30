@@ -4,6 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Modal nền dùng chung: click backdrop / nút X / phím ESC để đóng; giữ tiêu điểm bàn phím bên trong khi mở
@@ -24,6 +25,7 @@ export default function Modal({
   children: React.ReactNode;
   widthClass?: string;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusTrap(dialogRef, open);
@@ -48,7 +50,7 @@ export default function Modal({
       <button
         type="button"
         tabIndex={-1}
-        aria-label="Đóng popup"
+        aria-label={t("common.closeDialog")}
         onClick={onClose}
         className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]"
       />
@@ -64,8 +66,8 @@ export default function Modal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng"
-            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            aria-label={t("common.close")}
+            className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-600"
           >
             <X className="h-4 w-4" />
           </button>

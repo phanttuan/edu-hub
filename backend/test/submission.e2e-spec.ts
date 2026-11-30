@@ -18,7 +18,7 @@ import {
 import { Prisma } from '../src/generated/prisma/client.js';
 
 /**
- * Luồng nộp bài của sinh viên (bài làm văn bản — không gọi Cloudinary):
+ * Luồng nộp bài của học viên (bài làm văn bản — không gọi Cloudinary):
  * nộp → xem → sửa (cập nhật thời gian nộp) → loại bỏ; nộp trễ; chặn theo tùy chọn giáo viên; phân quyền.
  */
 describe('Student Submission (E2E)', () => {
@@ -125,7 +125,12 @@ describe('Student Submission (E2E)', () => {
 
   afterAll(async () => {
     if (courseId) {
-      // Xóa course → cascade assignment / gradeItem / submission / resource / module / enrollment
+      // CS-63: bài nộp, lượt làm, điểm, lịch sử điểm là Restrict → xóa con trước cha rồi mới xóa khóa học
+      await prisma.gradeHistory.deleteMany({ where: { gradeItem: { courseId } } });
+      await prisma.grade.deleteMany({ where: { gradeItem: { courseId } } });
+      await prisma.resource.deleteMany({ where: { submission: { assignment: { courseId } } } });
+      await prisma.submission.deleteMany({ where: { assignment: { courseId } } });
+      await prisma.quizAttempt.deleteMany({ where: { quiz: { courseId } } });
       await prisma.course.deleteMany({ where: { id: courseId } });
     }
     await prisma.user.deleteMany({
@@ -177,7 +182,7 @@ describe('Student Submission (E2E)', () => {
     const count = await prisma.submission.count({ where: { assignmentId: BigInt(assignmentId) } });
     expect(count).toBe(1);
 
-    // Danh sách bài tập của sinh viên gắn tóm tắt bài nộp
+    // Danh sách bài tập của học viên gắn tóm tắt bài nộp
     const list = await request(server)
       .get(`/courses/${courseId.toString()}/assignments`)
       .set('Authorization', `Bearer ${student.token}`);
@@ -253,6 +258,16 @@ describe('Student Submission (E2E)', () => {
       .field('content', '<p>Đóng</p>');
     expect(afterClose.status).toBe(409);
 
+    const activeAssignment = await createAssignment({});
+    await prisma.course.update({ where: { id: courseId }, data: { status: CourseStatus.CLOSED } });
+    try {
+      const ended = await request(server).put(submissionUrl(activeAssignment))
+        .set('Authorization', `Bearer ${student.token}`).field('content', '<p>Bài làm</p>').expect(409);
+      expect(ended.body.message).toMatch(/khóa học đã kết thúc/i);
+    } finally {
+      await prisma.course.update({ where: { id: courseId }, data: { status: CourseStatus.ACTIVE } });
+    }
+
     // Tệp thực thi đổi tên thành .pdf → chặn theo magic bytes (không phụ thuộc đuôi tệp)
     const exeHeader = Buffer.concat([Buffer.from('MZ\x90\x00'), Buffer.alloc(60)]);
     const fakePdf = await request(server)
@@ -269,7 +284,7 @@ describe('Student Submission (E2E)', () => {
     expect(empty.status).toBe(400);
   });
 
-  it('5. Phân quyền: sinh viên ngoài khóa 403, giáo viên không nộp được, giáo viên xem được danh sách', async () => {
+  it('5. Phân quyền: học viên ngoài khóa 403, giáo viên không nộp được, giáo viên xem được danh sách', async () => {
     const server = app.getHttpServer();
     const assignmentId = await createAssignment({});
 
@@ -297,7 +312,7 @@ describe('Student Submission (E2E)', () => {
     expect(teacherList.body.data.rows[0].submission).toBeNull();
   });
 
-  it('7. Giáo viên chấm điểm + nhận xét → sinh viên thấy điểm, không sửa được; bỏ chấm → sửa lại được', async () => {
+  it('7. Giáo viên chấm điểm + nhận xét → học viên thấy điểm, không sửa được; bỏ chấm → sửa lại được', async () => {
     const server = app.getHttpServer();
     const assignmentId = await createAssignment({});
     const submitted = await request(server)
@@ -307,7 +322,7 @@ describe('Student Submission (E2E)', () => {
     const submissionId = submitted.body.data.id as string;
     const gradeUrl = `/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/${submissionId}/grade`;
 
-    // Điểm vượt thang → 400; sinh viên không được chấm → 403
+    // Điểm vượt thang → 400; học viên không được chấm → 403
     expect((await request(server).put(gradeUrl).set('Authorization', `Bearer ${teacher.token}`).send({ score: 11 })).status).toBe(400);
     expect((await request(server).put(gradeUrl).set('Authorization', `Bearer ${student.token}`).send({ score: 5 })).status).toBe(403);
 
@@ -327,14 +342,14 @@ describe('Student Submission (E2E)', () => {
     expect(grades[0].histories).toHaveLength(2);
     expect(grades[0].gradedBy).toBe(teacher.id);
 
-    // Sinh viên thấy điểm + nhận xét và bị chặn sửa (409)
+    // Học viên thấy điểm + nhận xét và bị chặn sửa (409)
     const mine = await request(server).get(submissionUrl(assignmentId)).set('Authorization', `Bearer ${student.token}`);
     expect(mine.body.data.submission).toMatchObject({ score: '9.00', feedback: '<p>Khá tốt </p>' });
     expect(mine.body.data.window).toMatchObject({ canSubmit: false, reason: 'GRADED' });
     const edit = await request(server).put(submissionUrl(assignmentId)).set('Authorization', `Bearer ${student.token}`).field('content', '<p>Sửa</p>');
     expect(edit.status).toBe(409);
 
-    // Bỏ chấm → sinh viên sửa lại được
+    // Bỏ chấm → học viên sửa lại được
     const ungraded = await request(server).delete(gradeUrl).set('Authorization', `Bearer ${teacher.token}`);
     expect(ungraded.status).toBe(200);
     expect(ungraded.body.data).toMatchObject({ status: SubmissionStatus.SUBMITTED, score: null });
@@ -394,7 +409,7 @@ describe('Student Submission (E2E)', () => {
     expect(zip.toString('latin1')).toContain('README.txt');
   }, 30_000);
 
-  it('6. Bài tập nháp: sinh viên không xem / nộp được (403)', async () => {
+  it('6. Bài tập nháp: học viên không xem / nộp được (403)', async () => {
     const draft = await createAssignment({ status: ActivityStatus.DRAFT, publishedAt: null });
     const res = await request(app.getHttpServer())
       .get(submissionUrl(draft))

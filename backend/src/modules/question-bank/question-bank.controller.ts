@@ -69,7 +69,7 @@ export class QuestionBankController {
   ) {
     const data = await this.questionBankService.updateSet(
       BigInt(req.user!.id),
-      parseId(setId, 'Mã bộ câu hỏi (setId)'),
+      parseId(setId, 'Mã bộ câu hỏi'),
       dto,
     );
     return { message: 'Đổi tên bộ câu hỏi thành công', data };
@@ -82,7 +82,7 @@ export class QuestionBankController {
   ) {
     const data = await this.questionBankService.removeSet(
       BigInt(req.user!.id),
-      parseId(setId, 'Mã bộ câu hỏi (setId)'),
+      parseId(setId, 'Mã bộ câu hỏi'),
     );
     return { message: 'Xóa bộ câu hỏi thành công', data };
   }
@@ -106,13 +106,31 @@ export class QuestionBankController {
     @Query('questionType') questionType?: string,
     @Query('setId') setId?: string,
     @Query('unfiled') unfiled?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
+    // CS-17: phân trang phía máy chủ; CS-18: status=HIDDEN xem câu đã ẩn
+    const upper = status?.trim().toUpperCase();
+    if (upper && upper !== 'ACTIVE' && upper !== 'HIDDEN') {
+      throw new BadRequestException('Bộ lọc trạng thái câu hỏi không hợp lệ');
+    }
+    const toInt = (raw: string | undefined, label: string) => {
+      if (raw === undefined || raw === '') return undefined;
+      if (!/^[1-9]\d{0,5}$/.test(raw.trim())) throw new BadRequestException(`${label} phải là số nguyên dương`);
+      return Number(raw.trim());
+    };
     const data = await this.questionBankService.findAll(
       BigInt(req.user!.id),
       search,
       questionType,
       setId,
       unfiled === 'true',
+      {
+        status: upper as 'ACTIVE' | 'HIDDEN' | undefined,
+        page: toInt(page, 'Số trang'),
+        limit: toInt(limit, 'Số câu mỗi trang'),
+      },
     );
     return { message: 'Lấy ngân hàng câu hỏi thành công', data };
   }
@@ -156,14 +174,32 @@ export class QuestionBankController {
     return { message: 'Cập nhật câu hỏi thành công', data };
   }
 
+  /** Lịch sử phiên bản của câu hỏi (CS-18) */
+  @Get(':id/versions')
+  async listVersions(@Req() req: RequestWithUser, @Param('id') id: string) {
+    const data = await this.questionBankService.findVersions(BigInt(req.user!.id), parseId(id, 'Mã câu hỏi'));
+    return { message: 'Lấy lịch sử phiên bản thành công', data };
+  }
+
+  /** Khôi phục câu hỏi đã ẩn (CS-18) */
+  @Post(':id/restore')
+  @HttpCode(HttpStatus.OK)
+  async restoreQuestion(@Req() req: RequestWithUser, @Param('id') id: string) {
+    const data = await this.questionBankService.restore(BigInt(req.user!.id), parseId(id, 'Mã câu hỏi'));
+    return { message: 'Đã khôi phục câu hỏi', data };
+  }
+
+  /** Ẩn câu hỏi; `?force=true` khi giáo viên đã xác nhận câu đang nằm trong đề nháp (CS-18) */
   @Delete(':id')
   async removeQuestion(
     @Req() req: RequestWithUser,
     @Param('id') id: string,
+    @Query('force') force?: string,
   ) {
     const data = await this.questionBankService.remove(
       BigInt(req.user!.id),
       parseId(id, 'Mã câu hỏi'),
+      force === 'true',
     );
     return { message: 'Xóa câu hỏi thành công', data };
   }

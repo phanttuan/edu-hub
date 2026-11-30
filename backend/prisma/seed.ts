@@ -3,6 +3,7 @@ import { PrismaClient, Prisma } from '../src/generated/prisma/client.js';
 import {
   ActivityStatus,
   ActorType,
+  AnswerReviewMode,
   AttemptGradingMethod,
   AttemptStatus,
   CalendarEventScope,
@@ -202,7 +203,7 @@ interface SeedQuiz {
   maxAttempts?: number;
   attemptGrading?: AttemptGradingMethod;
   scoringEnabled?: boolean;
-  showAnswersAfterSubmit?: boolean;
+  answerReview?: AnswerReviewMode;
   shuffleQuestions?: boolean;
   shuffleChoices?: boolean;
   status?: ActivityStatus; // mặc định PUBLISHED
@@ -429,7 +430,7 @@ const COURSES: SeedCourse[] = [
         durationMinutes: 15,
         maxAttempts: 2,
         attemptGrading: 'HIGHEST',
-        showAnswersAfterSubmit: true,
+        answerReview: AnswerReviewMode.AFTER_LAST_ATTEMPT,
         shuffleQuestions: true,
         shuffleChoices: true,
         // student1: 2 lượt (4/6 rồi 5/6 → điểm sổ 5.00 theo HIGHEST); student2: 1 lượt đúng hết
@@ -477,7 +478,7 @@ const COURSES: SeedCourse[] = [
         durationMinutes: 45,
         maxAttempts: 2,
         attemptGrading: 'HIGHEST',
-        showAnswersAfterSubmit: true,
+        answerReview: AnswerReviewMode.AFTER_LAST_ATTEMPT,
         shuffleQuestions: true,
         shuffleChoices: true,
         attempts: [{ student: 'student2', correct: 31, daysAgo: 1 }],
@@ -533,7 +534,7 @@ const COURSES: SeedCourse[] = [
         maxAttempts: 3,
         attemptGrading: 'AVERAGE',
         scoringEnabled: false,
-        showAnswersAfterSubmit: true,
+        answerReview: AnswerReviewMode.AFTER_LAST_ATTEMPT,
         questions: [
           { content: 'Trong App Router, file nào định nghĩa giao diện cho một route?', choices: [['page.tsx', true], ['route.tsx', false], ['index.tsx', false], ['view.tsx', false]] },
           { content: '"use client" dùng để làm gì?', choices: [['Đánh dấu Client Component', true], ['Bật chế độ production', false], ['Tắt SSR toàn bộ ứng dụng', false], ['Khai báo API route', false]] },
@@ -876,7 +877,7 @@ async function seedQuizzes(c: SeedCourse, courseId: bigint, moduleIds: Map<strin
         durationMinutes: q.durationMinutes ?? null,
         maxAttempts: q.maxAttempts ?? 1,
         scoringEnabled,
-        showAnswersAfterSubmit: q.showAnswersAfterSubmit ?? false,
+        answerReview: q.answerReview ?? AnswerReviewMode.NEVER,
         attemptGrading: q.attemptGrading ?? AttemptGradingMethod.HIGHEST,
         shuffleQuestions: q.shuffleQuestions ?? false,
         shuffleChoices: q.shuffleChoices ?? false,
@@ -1250,6 +1251,13 @@ async function destroyUploadedFiles(courseCodes: string[]) {
 }
 
 async function main() {
+  // CS-41: dữ liệu mẫu có mật khẩu công khai trong repo và xóa / tạo lại các khóa học mẫu → không bao giờ chạy trên production.
+  // Tài khoản quản trị viên thật: `npm run admin:create` (đọc ADMIN_EMAIL / ADMIN_PASSWORD từ biến môi trường).
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ Từ chối chạy seed khi NODE_ENV=production. Dùng "npm run admin:create" để tạo tài khoản quản trị viên.');
+    process.exitCode = 1;
+    return;
+  }
   // --if-changed (dùng cho db:sync tự động khi khởi động): chỉ seed khi DB trống
   // hoặc nội dung file seed đã thay đổi kể từ lần seed trước trên DB này
   if (process.argv.includes('--if-changed')) {
@@ -1272,7 +1280,10 @@ async function main() {
   // Tệp người dùng đã tải lên các môn seed (ngoài tệp mẫu classroom-hub/seed/...) → dọn trên Cloudinary
   await destroyUploadedFiles(seedCodes);
 
-  // Lượt làm bài trắc nghiệm giữ FK Restrict tới quiz_questions → phải xóa trước khi xóa môn
+  // Dữ liệu học tập giữ FK Restrict (CS-63) → xóa theo thứ tự phụ thuộc trước khi xóa môn seed
+  await prisma.gradeHistory.deleteMany({ where: { gradeItem: { course: { courseCode: { in: seedCodes } } } } });
+  await prisma.grade.deleteMany({ where: { gradeItem: { course: { courseCode: { in: seedCodes } } } } });
+  await prisma.submission.deleteMany({ where: { assignment: { course: { courseCode: { in: seedCodes } } } } });
   await prisma.quizAttempt.deleteMany({ where: { quiz: { course: { courseCode: { in: seedCodes } } } } });
 
   // Xóa môn học seed cũ → cascade xóa enrollment, module, lesson, progress, resource
@@ -1307,7 +1318,7 @@ async function main() {
   teacher2@classroomhub.edu.vn      TEACHER   Sở hữu JAVAK26M (test phân quyền chéo)
   student1@classroomhub.edu.vn      STUDENT   Ghi danh 6 môn, tiến độ dở dang
   student2@classroomhub.edu.vn      STUDENT   Hoàn thành 100% WEBNC26A
-  student3@classroomhub.edu.vn      STUDENT   Bị xóa khỏi WEBNC26A (test tham gia lại bằng mã)
+  student3@classroomhub.edu.vn      STUDENT   Bị gỡ khỏi WEBNC26A (test chặn tự tham gia lại bằng mã, chờ giáo viên khôi phục)
   student4@classroomhub.edu.vn      STUDENT   Chưa ghi danh môn nào (test tham gia bằng mã)
   student5@classroomhub.edu.vn      STUDENT   Tài khoản bị KHÓA
 

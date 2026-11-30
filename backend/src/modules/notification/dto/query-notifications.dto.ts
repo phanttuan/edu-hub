@@ -5,7 +5,7 @@ import { NotificationType } from '../../../generated/prisma/enums.js';
 export class QueryNotificationsDto {
   /** all: tất cả, unread: chỉ chưa đọc */
   @IsOptional()
-  @IsIn(['all', 'unread'], { message: 'status chỉ nhận all hoặc unread' })
+  @IsIn(['all', 'unread'], { message: 'Bộ lọc trạng thái không hợp lệ' })
   status?: 'all' | 'unread';
 
   @IsOptional()
@@ -13,18 +13,18 @@ export class QueryNotificationsDto {
   type?: NotificationType;
 
   @IsOptional()
-  @Matches(/^[1-9]\d{0,18}$/, { message: 'courseId không hợp lệ' })
+  @Matches(/^[1-9]\d{0,18}$/, { message: 'Mã khóa học không hợp lệ' })
   courseId?: string;
 
   /** Phân trang theo con trỏ: lấy các thông báo có id nhỏ hơn giá trị này */
   @IsOptional()
-  @Matches(/^[1-9]\d{0,18}$/, { message: 'before không hợp lệ' })
+  @Matches(/^[1-9]\d{0,18}$/, { message: 'Vị trí phân trang không hợp lệ' })
   before?: string;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt({ message: 'limit phải là số nguyên' })
-  @Min(1, { message: 'limit tối thiểu là 1' })
-  @Max(50, { message: 'limit tối đa là 50' })
+  @IsInt({ message: 'Số lượng thông báo không hợp lệ' })
+  @Min(1, { message: 'Số lượng thông báo tối thiểu là 1' })
+  @Max(50, { message: 'Số lượng thông báo tối đa là 50' })
   limit?: number;
 }

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
@@ -146,6 +147,7 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
       notifications,
       cache,
       aiConfig,
+      new RedisLockService(),
     );
   });
   it('reuses the same normalized input, then refreshes or expires the cached suggestion', async () => {
@@ -254,6 +256,7 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
         status: 'DRAFT',
       }),
       db,
+      { allowIncomplete: true },
     );
     expect(db.course.update).not.toHaveBeenCalled();
     expect(db.teachingPlan.create).toHaveBeenCalledWith(
@@ -271,6 +274,8 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
   });
   it('publishes selected lessons/assignments in tx and dispatches only after commit', async () => {
+    db.lesson.findMany.mockResolvedValue([{ id: 21n, type: 'PAGE', title: 'Lesson', status: 'PUBLISHED', module: { title: 'Module' } }]);
+    db.assignment.findMany.mockResolvedValue([{ id: 22n, title: 'Assignment', status: 'PUBLISHED', dueAt: new Date('2028-02-01') }]);
     const assignment = {
       clientKey: 'a',
       kind: 'ASSIGNMENT',
@@ -295,7 +300,9 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
       data: { status: 'PUBLISHED', publishedAt: expect.any(Date) },
     });
     expect(assignments.publish).toHaveBeenCalledWith(2n, 22n, db);
-    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(2);
+    // CS-33: nhiều mục công bố cùng lúc → một thông báo gộp
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(2n, expect.objectContaining({ title: 'Giáo viên vừa đăng 2 nội dung mới', targetType: 'COURSE' }));
 
     // Bấm "Thử áp dụng lại" với cùng mã áp dụng: không tạo gì mới nên không báo học viên lần nữa
     const saved = await db.teachingPlan.create.mock.results[0].value;
@@ -305,7 +312,7 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
       modules: [{ title: 'Module', items: [{ ...lesson, status: 'PUBLISHED' }, assignment] }],
     });
     expect(again.replayed).toBe(true);
-    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(2);
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(1);
   });
   it('rejects invalid activity before starting a transaction', async () => {
     await expect(

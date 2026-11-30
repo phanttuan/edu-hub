@@ -8,6 +8,7 @@ import {
 import { AdminService, ADMIN_USER_SELECT } from './admin.service.js';
 import { CourseService } from '../course/course.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
+import { AuditLogService } from '../../common/audit/audit-log.service.js';
 
 const target = {
   id: 9007199254740993n,
@@ -45,7 +46,7 @@ describe('AdminService', () => {
       }),
     };
     notifications = { disconnectUser: vi.fn(() => events.push('disconnect')) };
-    service = new AdminService(db, notifications);
+    service = new AdminService(db, notifications, new AuditLogService(db));
     CacheService.current = {
       del: vi.fn(async () => {
         events.push('invalidate');
@@ -93,6 +94,8 @@ describe('AdminService', () => {
         'avatarUrl',
         'role',
         'status',
+        'lockReason',
+        'mustChangePassword',
         'createdAt',
         'updatedAt',
       ].sort(),
@@ -115,11 +118,11 @@ describe('AdminService', () => {
         status: target.status,
         updatedAt: target.updatedAt,
       },
-      data: { status: 'LOCKED' },
+      data: { status: 'LOCKED', lockReason: 'Support' },
     });
     expect(db.refreshToken.updateMany).toHaveBeenCalledWith({
       where: { userId: target.id, revoked: false },
-      data: { revoked: true },
+      data: { revoked: true, revokedAt: expect.any(Date) },
     });
     expect(db.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -277,7 +280,7 @@ describe('Admin audit log reads', () => {
       user: { updateMany: vi.fn() },
       $transaction: vi.fn(),
     };
-    service = new AdminService(db, {} as any);
+    service = new AdminService(db, {} as any, new AuditLogService(db));
   });
   it('returns stable pagination and safe actor selection without mutations', async () => {
     const result = await service.findAuditLogs({ page: 2, limit: 20 });
@@ -296,6 +299,8 @@ describe('Admin audit log reads', () => {
         beforeData: true,
         afterData: true,
         requestId: true,
+        ipAddress: true,
+        userAgent: true,
         actor: { select: { id: true, fullName: true, email: true } },
       },
     });
@@ -356,5 +361,96 @@ describe('Admin audit log reads', () => {
     ).rejects.toThrow(BadRequestException);
     expect(db.auditLog.count).not.toHaveBeenCalled();
     expect(db.auditLog.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminService — mời, đổi vai trò, buộc đặt lại / đăng xuất (CS-48)', () => {
+  const student = { id: 5n, email: 's@test.local', fullName: 'S', role: 'STUDENT', status: 'ACTIVE', updatedAt: new Date() };
+  const make = (overrides: Record<string, any> = {}) => {
+    const db: any = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(student),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(student),
+        create: vi.fn().mockResolvedValue({ ...student, id: 6n }),
+        update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      course: { count: vi.fn().mockResolvedValue(0) },
+      refreshToken: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      auditLog: { create: vi.fn() },
+      ...overrides,
+    };
+    db.$transaction = vi.fn(async (cb: any) => cb(db));
+    const notices = { sendTemporaryPassword: vi.fn().mockResolvedValue(undefined) };
+    const revocation = { revokeAllBefore: vi.fn() };
+    const notifications = { disconnectUser: vi.fn() };
+    const service = new AdminService(db, notifications as any, new AuditLogService(db), revocation as any, notices as any);
+    return { db, notices, revocation, notifications, service };
+  };
+  afterEach(() => {
+    CacheService.current = null;
+  });
+
+  it('mời người dùng: mật khẩu tạm, bắt đổi mật khẩu, gửi email, ghi nhật ký', async () => {
+    const { db, notices, service } = make();
+    db.user.findUnique.mockResolvedValue(null);
+    await service.createUser({ email: ' New@Test.Local ', fullName: 'Người mới', role: 'TEACHER' as any }, 1n);
+    expect(db.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ email: 'new@test.local', mustChangePassword: true }) }),
+    );
+    expect(notices.sendTemporaryPassword).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'new@test.local', roleLabel: 'Giáo viên' }),
+      expect.any(String),
+      'INVITE',
+    );
+    expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'USER_INVITED' }) });
+  });
+
+  it('mời người dùng: email gửi lỗi → báo lỗi rõ ràng (giao dịch hủy)', async () => {
+    const { db, notices, service } = make();
+    db.user.findUnique.mockResolvedValue(null);
+    notices.sendTemporaryPassword.mockRejectedValue(new BadRequestException('x'));
+    await expect(
+      service.createUser({ email: 'n@test.local', fullName: 'N N', role: 'STUDENT' as any }, 1n),
+    ).rejects.toThrow(/Không gửi được email mời/);
+  });
+
+  it('đổi vai trò: chặn giáo viên còn khóa học, chặn tự đổi, vô hiệu phiên sau khi đổi', async () => {
+    const { db, service, revocation } = make();
+    db.user.findUnique.mockResolvedValue({ ...student, role: 'TEACHER' });
+    db.course.count.mockResolvedValue(2);
+    await expect(service.changeUserRole(5n, { role: 'STUDENT' as any, reason: 'x' }, 1n)).rejects.toThrow(ConflictException);
+    await expect(service.changeUserRole(1n, { role: 'TEACHER' as any, reason: 'x' }, 1n)).rejects.toThrow(ForbiddenException);
+    db.user.findUnique.mockResolvedValue(student);
+    await service.changeUserRole(5n, { role: 'TEACHER' as any, reason: 'Được tuyển dụng' }, 1n);
+    expect(db.user.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { role: 'TEACHER' } }));
+    expect(revocation.revokeAllBefore).toHaveBeenCalledWith(5n);
+  });
+
+  it('buộc đăng xuất: thu hồi mọi phiên, ghi nhật ký; không áp dụng cho quản trị viên khác', async () => {
+    const { db, service, notifications } = make();
+    await expect(service.forceLogout(5n, 'Nghi lộ mật khẩu', 1n)).resolves.toEqual({ revokedSessions: 2 });
+    expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'USER_FORCE_LOGOUT' }) });
+    expect(notifications.disconnectUser).toHaveBeenCalledWith(5n);
+    db.user.findUnique.mockResolvedValue({ ...student, role: 'ADMIN' });
+    await expect(service.forceLogout(5n, 'x', 1n)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('buộc đặt lại mật khẩu: mật khẩu tạm + mustChangePassword, gửi email loại RESET', async () => {
+    const { db, notices, service } = make();
+    await service.forcePasswordReset(5n, 'Yêu cầu của học viên', 1n);
+    expect(db.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mustChangePassword: true }) }),
+    );
+    expect(notices.sendTemporaryPassword).toHaveBeenCalledWith(expect.anything(), expect.any(String), 'RESET');
+  });
+
+  it('nhật ký: lọc "đến ngày" dạng YYYY-MM-DD gồm trọn ngày, ô tìm kiếm theo người thực hiện / IP', async () => {
+    const db: any = { auditLog: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) } };
+    const service = new AdminService(db, {} as any, new AuditLogService(db));
+    await service.findAuditLogs({ to: '2026-11-09', search: 'an', page: 1, limit: 20 });
+    const where = db.auditLog.count.mock.calls[0][0].where;
+    expect(where.occurredAt).toEqual({ lt: new Date('2026-11-10') });
+    expect(where.OR).toHaveLength(3);
   });
 });

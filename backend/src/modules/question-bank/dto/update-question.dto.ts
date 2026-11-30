@@ -28,14 +28,14 @@ import { CreateQuestionChoiceDto } from './create-question.dto.js';
 export class UpdateQuestionDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString({ message: 'Nội dung câu hỏi phải là chuỗi' })
+  @IsString({ message: 'Nội dung câu hỏi không hợp lệ' })
   @IsNotEmpty({ message: 'Nội dung câu hỏi không được để trống' })
   @MaxLength(5000, { message: 'Nội dung câu hỏi quá dài' })
   content?: string;
 
   @IsOptional()
   @IsEnum(QuestionType, {
-    message: 'Loại câu hỏi phải là SINGLE hoặc MULTIPLE',
+    message: 'Loại câu hỏi không hợp lệ',
   })
   questionType?: QuestionType;
 
@@ -51,12 +51,12 @@ export class UpdateQuestionDto {
   /** null = chuyển câu hỏi về "Chưa phân bộ" */
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @Matches(/^[1-9]\d*$/, { message: 'Mã bộ câu hỏi (setId) không hợp lệ' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã bộ câu hỏi không hợp lệ' })
   setId?: string | null;
 
   /** Giải thích vì sao đáp án đúng (không bắt buộc) */
   @IsOptional()
-  @IsString({ message: 'Giải thích đáp án phải là chuỗi' })
+  @IsString({ message: 'Giải thích đáp án không hợp lệ' })
   @MaxLength(1500, { message: 'Giải thích đáp án tối đa 1.500 ký tự' })
   explanation?: string;
 
@@ -66,7 +66,7 @@ export class UpdateQuestionDto {
   objectiveId?: string | null;
 
   @IsOptional()
-  @IsArray({ message: 'Danh sách lựa chọn phải là mảng' })
+  @IsArray({ message: 'Danh sách lựa chọn không hợp lệ' })
   @ArrayMinSize(2, { message: 'Câu hỏi phải có ít nhất 2 lựa chọn' })
   @ValidateNested({ each: true })
   @Type(() => CreateQuestionChoiceDto)

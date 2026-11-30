@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -13,7 +14,19 @@ import archiver from 'archiver';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CloudinaryService } from '../resource/cloudinary.service.js';
 import { NotificationService } from '../notification/notification.service.js';
-import { NotificationMessages } from '../notification/notification-messages.js';
+import {
+  NotificationEventSeed,
+  NotificationTarget,
+  buildNotificationEventKey,
+} from '../notification/notification.constants.js';
+import { RedisLockService } from '../../common/redis/redis-lock.service.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
+import {
+  isAssignmentGradeHidden,
+  postGradeNotification,
+  retractGradeNotification,
+} from '../gradebook/grade-visibility.js';
+import { effectiveDeadline } from '../assignment/assignment-deadline.js';
 import {
   BLOCKED_EXTENSIONS,
   ResourceUploadService,
@@ -44,17 +57,26 @@ export type SubmissionBlockReason =
   | 'CLOSED'
   | 'NOT_OPEN'
   | 'PAST_DUE'
+  | 'PAST_CUTOFF'
   | 'COURSE_ARCHIVED'
-  | 'GRADED';
+  | 'COURSE_CLOSED'
+  | 'GRADED'
+  | 'GRADE_RECORDED';
 
 export interface SubmissionWindow {
-  /** Đã qua hạn nộp (dueAt) */
+  /** Đã qua hạn nộp (hạn hiệu lực của học viên) */
   isPastDue: boolean;
   /** Học viên có thể nộp / sửa / loại bỏ bài vào lúc này */
   canSubmit: boolean;
   /** Nộp lúc này sẽ bị đánh dấu "Nộp trễ" */
   wouldBeLate: boolean;
   reason: SubmissionBlockReason | null;
+  /** Hạn nộp hiệu lực (gồm hạn riêng của học viên — CS-15) */
+  dueAt: Date;
+  /** Hạn chót nhận bài trễ hiệu lực (CS-04); null = nhận tới khi giáo viên đóng bài */
+  cutoffAt: Date | null;
+  /** Học viên có hạn riêng do giáo viên đặt */
+  hasPersonalDeadline: boolean;
 }
 
 const BLOCK_MESSAGES: Record<SubmissionBlockReason, string> = {
@@ -62,9 +84,20 @@ const BLOCK_MESSAGES: Record<SubmissionBlockReason, string> = {
   CLOSED: 'Giáo viên đã đóng bài tập, không nhận bài nộp nữa',
   NOT_OPEN: 'Bài tập chưa đến thời gian mở nộp bài',
   PAST_DUE: 'Đã quá hạn nộp bài và bài tập này không cho phép nộp trễ',
-  COURSE_ARCHIVED: 'Khóa học đã lưu trữ (chỉ đọc), không thể nộp bài',
+  PAST_CUTOFF: 'Đã qua hạn chót nhận bài nộp trễ',
+  COURSE_ARCHIVED: 'Khóa học đã lưu trữ nên không thể nộp bài',
+  COURSE_CLOSED: 'Khóa học đã kết thúc, không thể nộp bài',
   GRADED: 'Bài nộp đã được chấm điểm, không thể thay đổi',
+  // CS-10: giáo viên nhập điểm trong sổ điểm khi học viên chưa nộp (nộp giấy, miễn nộp…)
+  GRADE_RECORDED: 'Giáo viên đã ghi điểm cho bài tập này nên không nhận bài nộp trực tuyến nữa',
 };
+
+/** Thời gian giữ khóa chống nộp đôi — đủ cho tải tệp lớn lên kho lưu trữ */
+const SUBMIT_LOCK_TTL_MS = 120_000;
+const SUBMISSION_CHANGED_MESSAGE =
+  'Bài nộp vừa được học viên thay đổi sau khi bạn mở. Hãy tải lại trang để xem bản mới trước khi chấm.';
+
+type DeadlineOverride ={ dueAt: Date | null; cutoffAt: Date | null } | null | undefined;
 
 type AssignmentForSubmission = Prisma.AssignmentGetPayload<{
   include: { course: { select: { status: true } } };
@@ -88,12 +121,16 @@ const studentSelect = { id: true, fullName: true, email: true, avatarUrl: true }
  */
 @Injectable()
 export class SubmissionService {
+  private readonly logger = new Logger(SubmissionService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
     private readonly uploads: ResourceUploadService,
     // Tùy chọn để unit test không phải truyền thêm
     @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly locks?: RedisLockService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   /** Quy tắc tệp nộp — trả về cho frontend hiển thị và kiểm tra sớm trước khi tải lên */
@@ -104,27 +141,46 @@ export class SubmissionService {
     };
   }
 
-  /** Cửa sổ nộp bài của một bài tập tại thời điểm `now` (chưa xét bài nộp đã chấm) */
+  /**
+   * Cửa sổ nộp bài của một bài tập tại thời điểm `now` (chưa xét bài nộp đã chấm).
+   * `override`: hạn riêng của học viên (CS-15); hạn chót nộp trễ `cutoffAt` (CS-04).
+   */
   static computeWindow(
     assignment: Pick<AssignmentForSubmission, 'status' | 'openAt' | 'dueAt' | 'allowLateSubmission'> & {
+      cutoffAt?: Date | null;
       course?: { status: CourseStatus } | null;
     },
     now = new Date(),
+    override?: DeadlineOverride,
   ): SubmissionWindow {
-    const isPastDue = now > assignment.dueAt;
+    const deadline = effectiveDeadline(assignment, override);
+    const isPastDue = now > deadline.dueAt;
     let reason: SubmissionBlockReason | null = null;
     if (assignment.status === ActivityStatus.DRAFT) reason = 'DRAFT';
     else if (assignment.course?.status === CourseStatus.ARCHIVED) reason = 'COURSE_ARCHIVED';
+    else if (assignment.course?.status === CourseStatus.CLOSED) reason = 'COURSE_CLOSED';
     else if (assignment.status === ActivityStatus.CLOSED) reason = 'CLOSED';
     else if (now < assignment.openAt) reason = 'NOT_OPEN';
     else if (isPastDue && !assignment.allowLateSubmission) reason = 'PAST_DUE';
+    else if (deadline.cutoffAt && now > deadline.cutoffAt) reason = 'PAST_CUTOFF';
 
     return {
       isPastDue,
       canSubmit: reason === null,
       wouldBeLate: reason === null && isPastDue,
       reason,
+      dueAt: deadline.dueAt,
+      cutoffAt: deadline.cutoffAt,
+      hasPersonalDeadline: deadline.hasOverride,
     };
+  }
+
+  /** Hạn riêng (nếu có) của một học viên cho bài tập */
+  private findOverride(db: Prisma.TransactionClient | PrismaService, assignmentId: bigint, studentId: bigint) {
+    return db.assignmentOverride.findUnique({
+      where: { uk_assignment_overrides_assignment_student: { assignmentId, studentId } },
+      select: { dueAt: true, cutoffAt: true },
+    });
   }
 
   /** Học viên đã có điểm cho bài tập này trong sổ điểm (chấm bài nộp hoặc nhập thẳng, vd. nộp giấy) */
@@ -190,6 +246,8 @@ export class SubmissionService {
       content: s.content,
       isLate: s.isLate,
       submittedAt: s.submittedAt,
+      // CS-10: thời điểm nộp lần đầu được giữ khi học viên sửa bài
+      firstSubmittedAt: s.firstSubmittedAt ?? s.submittedAt,
       updatedAt: s.updatedAt,
       score: grade?.score ?? null,
       feedback: grade?.feedback ?? null,
@@ -217,21 +275,28 @@ export class SubmissionService {
       throw new ForbiddenException('Học viên không có quyền xem bài tập đang ở trạng thái nháp');
     }
     const submission = await this.findMySubmission(assignmentId, studentId);
-    const window = SubmissionService.computeWindow(assignment);
+    const override = await this.findOverride(this.prisma, assignmentId, studentId);
+    const window = SubmissionService.computeWindow(assignment, new Date(), override);
     // Luôn nạp điểm: giáo viên có thể nhập điểm trong sổ điểm dù học viên chưa nộp bài (nộp giấy, làm bù...)
     const grades = await this.loadGrades(assignmentId, [studentId]);
-    const grade = grades.get(studentId) ?? null;
+    const storedGrade = grades.get(studentId) ?? null;
     // Đã có điểm (chấm bài nộp hoặc nhập thẳng trong sổ điểm) → không nộp / sửa bài nữa, tránh điểm lệch bài làm
-    if (submission?.status === SubmissionStatus.GRADED || grade) {
+    if (submission?.status === SubmissionStatus.GRADED || storedGrade) {
       window.canSubmit = false;
       window.wouldBeLate = false;
-      window.reason = 'GRADED';
+      // CS-10: chưa nộp mà giáo viên nhập điểm thẳng → không nói "bài nộp đã được chấm"
+      window.reason = submission ? 'GRADED' : 'GRADE_RECORDED';
     }
+    // CS-05: công bố điểm thủ công chưa công bố → học viên chưa thấy điểm / nhận xét
+    const gradeHidden = isAssignmentGradeHidden(assignment) && storedGrade !== null;
+    const grade = gradeHidden ? null : storedGrade;
 
     return {
       submission: submission ? this.formatSubmission(submission, grade) : null,
       /** Điểm ghi sổ của học viên cho bài tập — có thể tồn tại khi chưa có bài nộp */
       grade,
+      /** Đã chấm nhưng giáo viên chưa công bố điểm */
+      gradeHidden,
       window,
       rules: this.getFileRules(),
       serverTime: new Date(),
@@ -250,7 +315,13 @@ export class SubmissionService {
     file?: Express.Multer.File,
   ) {
     try {
-      return await this.storeSubmission(courseId, assignmentId, studentId, dto, file);
+      const store = () => this.storeSubmission(courseId, assignmentId, studentId, dto, file);
+      // CS-10: bấm nộp hai lần (kèm tệp) → hai yêu cầu chạy song song tạo trùng Resource (lỗi 500).
+      // Khóa theo (bài tập, học viên): yêu cầu thứ hai nhận 409 rõ ràng.
+      if (!this.locks) return await store();
+      return await this.locks.withLock(`submission:${assignmentId}:${studentId}`, SUBMIT_LOCK_TTL_MS, store, () => {
+        throw new ConflictException('Bài nộp đang được lưu, vui lòng đợi lần nộp trước hoàn tất');
+      });
     } finally {
       if (file?.path) await rm(file.path, { force: true }).catch(() => undefined);
     }
@@ -265,7 +336,8 @@ export class SubmissionService {
   ) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     const now = new Date();
-    const window = SubmissionService.computeWindow(assignment, now);
+    const override = await this.findOverride(this.prisma, assignmentId, studentId);
+    const window = SubmissionService.computeWindow(assignment, now, override);
     if (!window.canSubmit) {
       if (window.reason === 'DRAFT') throw new ForbiddenException(BLOCK_MESSAGES.DRAFT);
       throw new ConflictException(BLOCK_MESSAGES[window.reason!]);
@@ -273,8 +345,9 @@ export class SubmissionService {
 
     const existing = await this.findMySubmission(assignmentId, studentId);
     // Chặn sớm (trước khi tải tệp lên Cloudinary): đã chấm bài nộp hoặc đã có điểm nhập thẳng trong sổ điểm
-    if (existing?.status === SubmissionStatus.GRADED || (await this.hasGrade(this.prisma, assignmentId, studentId))) {
-      throw new ConflictException(BLOCK_MESSAGES.GRADED);
+    if (existing?.status === SubmissionStatus.GRADED) throw new ConflictException(BLOCK_MESSAGES.GRADED);
+    if (await this.hasGrade(this.prisma, assignmentId, studentId)) {
+      throw new ConflictException(existing ? BLOCK_MESSAGES.GRADED : BLOCK_MESSAGES.GRADE_RECORDED);
     }
 
     // --- Bài làm văn bản: chặn ở backend khi giáo viên không cho phép ---
@@ -336,8 +409,9 @@ export class SubmissionService {
           where: { uk_submissions_assignment_student: { assignmentId, studentId } },
           select: { status: true },
         });
-        if (current?.status === SubmissionStatus.GRADED || (await this.hasGrade(tx, assignmentId, studentId))) {
-          throw new ConflictException(BLOCK_MESSAGES.GRADED);
+        if (current?.status === SubmissionStatus.GRADED) throw new ConflictException(BLOCK_MESSAGES.GRADED);
+        if (await this.hasGrade(tx, assignmentId, studentId)) {
+          throw new ConflictException(current ? BLOCK_MESSAGES.GRADED : BLOCK_MESSAGES.GRADE_RECORDED);
         }
 
         const submission = await tx.submission.upsert({
@@ -348,6 +422,8 @@ export class SubmissionService {
             content,
             isLate: window.wouldBeLate,
             submittedAt: now,
+            // CS-10: thời điểm nộp lần đầu — không đổi khi sửa bài (update không đụng tới)
+            firstSubmittedAt: now,
             status: SubmissionStatus.SUBMITTED,
           },
           update: {
@@ -384,11 +460,42 @@ export class SubmissionService {
     } catch (error) {
       // Ghi DB lỗi → tệp vừa tải lên thành mồ côi, dọn ngay
       if (uploaded) await this.cloudinary.destroy(uploaded.storageKey);
+      // CS-10: hai lần nộp song song (không có Redis để khóa) → trùng khóa duy nhất: báo 409 thay vì 500
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Bài nộp vừa được cập nhật ở nơi khác, vui lòng tải lại trang');
+      }
       throw error;
     }
 
     if (dropPreviousFile) await this.cloudinary.destroy(previousResource!.storageKey);
+    await this.notifyTeacherOfSubmission(courseId, assignment, saved, existing !== null);
     return this.formatSubmission(saved);
+  }
+
+  /**
+   * CS-32: báo giáo viên phụ trách có bài nộp mới / bài nộp vừa sửa. Gộp theo bài tập trong từng giờ
+   * (một thông báo / bài tập / giờ) để chấm 40 bài không thành 40 thông báo. Không bao giờ làm hỏng việc nộp bài.
+   */
+  private async notifyTeacherOfSubmission(
+    courseId: bigint,
+    assignment: { id: bigint; title: string },
+    saved: SubmissionWithRelations,
+    resubmitted: boolean,
+  ) {
+    if (!this.notifications) return;
+    try {
+      const bucket = saved.submittedAt.toISOString().slice(0, 13); // "2026-11-27T09" — cửa sổ một giờ (UTC)
+      await this.notifications.notifyCourseOwner(courseId, {
+        eventKey: buildNotificationEventKey(NotificationEventSeed.submissionReceived(assignment.id, bucket)),
+        type: NotificationType.SUBMISSION_NEW,
+        title: `Bài nộp mới: ${assignment.title}`,
+        message: `${saved.student.fullName} vừa ${resubmitted ? 'cập nhật bài nộp' : 'nộp bài'}${saved.isLate ? ' (nộp trễ)' : ''}.`,
+        targetType: NotificationTarget.ASSIGNMENT,
+        targetId: assignment.id,
+      });
+    } catch (err) {
+      this.logger.error(`Không gửi được thông báo bài nộp mới cho giáo viên: ${(err as Error).message}`);
+    }
   }
 
   /** Loại bỏ bài nộp — trở về trạng thái chưa nộp (xóa cả tệp trên Cloudinary) */
@@ -400,7 +507,8 @@ export class SubmissionService {
     if (existing.status === SubmissionStatus.GRADED || (await this.hasGrade(this.prisma, assignmentId, studentId))) {
       throw new ConflictException(BLOCK_MESSAGES.GRADED);
     }
-    const window = SubmissionService.computeWindow(assignment);
+    const override = await this.findOverride(this.prisma, assignmentId, studentId);
+    const window = SubmissionService.computeWindow(assignment, new Date(), override);
     if (!window.canSubmit) {
       if (window.reason === 'DRAFT') throw new ForbiddenException(BLOCK_MESSAGES.DRAFT);
       throw new ConflictException(BLOCK_MESSAGES[window.reason!]);
@@ -424,7 +532,7 @@ export class SubmissionService {
   async listForTeacher(courseId: bigint, assignmentId: bigint) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
 
-    const [enrollments, submissions] = await Promise.all([
+    const [enrollments, submissions, overrides] = await Promise.all([
       this.prisma.enrollment.findMany({
         where: { courseId, status: EnrollmentStatus.ACTIVE },
         select: { student: { select: studentSelect } },
@@ -434,7 +542,12 @@ export class SubmissionService {
         where: { assignmentId },
         include: { resource: true, student: { select: studentSelect } },
       }),
+      this.prisma.assignmentOverride.findMany({
+        where: { assignmentId },
+        select: { studentId: true, dueAt: true, cutoffAt: true },
+      }),
     ]);
+    const overrideBy = new Map(overrides.map((o) => [o.studentId, o]));
     // Điểm của mọi học viên trong lớp (kể cả chưa nộp nhưng đã được nhập điểm trong sổ điểm)
     const grades = await this.loadGrades(
       assignmentId,
@@ -453,6 +566,15 @@ export class SubmissionService {
         },
         submission: s ? this.formatSubmission(s, grades.get(student.id) ?? null) : null,
         grade: grades.get(student.id) ?? null,
+        // CS-15: hạn riêng của học viên (null = theo hạn chung)
+        override: overrideBy.has(student.id)
+          ? {
+              dueAt: overrideBy.get(student.id)!.dueAt,
+              cutoffAt: overrideBy.get(student.id)!.cutoffAt,
+            }
+          : null,
+        /** Cửa sổ nộp của riêng học viên này (theo hạn hiệu lực) — dùng hiển thị "Chưa nộp (quá hạn)" */
+        isPastDue: SubmissionService.computeWindow(assignment, new Date(), overrideBy.get(student.id)).isPastDue,
       };
     });
 
@@ -502,11 +624,19 @@ export class SubmissionService {
     }
     const submission = await this.prisma.submission.findUnique({
       where: { id: submissionId },
-      select: { id: true, assignmentId: true, studentId: true },
+      select: { id: true, assignmentId: true, studentId: true, submittedAt: true },
     });
     if (!submission || submission.assignmentId !== assignmentId) {
       throw new NotFoundException('Bài nộp không tồn tại');
     }
+    // CS-09: giáo viên chấm đúng phiên bản bài nộp đã mở — học viên sửa bài giữa chừng thì báo tải lại
+    const expectedSubmittedAt = dto.expectedSubmittedAt ? new Date(dto.expectedSubmittedAt) : null;
+    const assertSameVersion = (submittedAt: Date) => {
+      if (expectedSubmittedAt && submittedAt.getTime() !== expectedSubmittedAt.getTime()) {
+        throw new ConflictException(SUBMISSION_CHANGED_MESSAGE);
+      }
+    };
+    assertSameVersion(submission.submittedAt);
     // Học viên đã bị gỡ khỏi khóa: không chấm (danh sách bài nộp cũng chỉ hiện học viên đang tham gia;
     // khôi phục học viên trước nếu cần chấm)
     const enrollment = await this.prisma.enrollment.findUnique({
@@ -528,7 +658,11 @@ export class SubmissionService {
     const feedbackIsEmpty = htmlToPlainText(sanitized).length === 0 && !/<img\b/i.test(sanitized);
     const nextFeedback = feedbackIsEmpty ? null : sanitized;
 
-    const posted = await this.prisma.$transaction(async (tx) => {
+    const runGrade = () => this.prisma.$transaction(async (tx) => {
+      // CS-09: kiểm tra lại phiên bản ngay trong giao dịch (học viên có thể vừa nộp lại trong lúc giáo viên chấm)
+      const current = await tx.submission.findUnique({ where: { id: submission.id }, select: { submittedAt: true } });
+      if (!current) throw new NotFoundException('Bài nộp không tồn tại');
+      assertSameVersion(current.submittedAt);
       // GradeItem được tạo cùng bài tập; tạo bù nếu dữ liệu cũ thiếu
       const gradeItem =
         (await tx.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } })) ??
@@ -598,19 +732,27 @@ export class SubmissionService {
       return { historyId: history?.id ?? null, isUpdate: existing !== null, feedback: cleanFeedback, unchanged };
     });
 
-    // Điểm hiện cho học viên ngay khi lưu → báo cho học viên đó (GRADE_POSTED), trừ khi không có gì thay đổi
-    if (!posted.unchanged && posted.historyId !== null) await this.notifications?.createMany({
-      recipientIds: [submission.studentId],
-      courseId,
-      ...NotificationMessages.gradePosted({
+    // CS-10: hai yêu cầu chấm lần đầu đồng thời → yêu cầu sau trùng khóa duy nhất (Grade / GradeItem).
+    // Thử lại một lần: lúc đó bản ghi đã tồn tại nên đi nhánh cập nhật, không còn lỗi 500.
+    const posted = await runGrade().catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return runGrade();
+      throw err;
+    });
+
+    // Điểm thay đổi thật sự → một thông báo cho học viên (thu hồi thông báo điểm cũ — CS-05).
+    // Bài tập công bố điểm thủ công mà chưa công bố → chưa báo; thông báo gửi khi giáo viên bấm "Công bố điểm".
+    if (!posted.unchanged && posted.historyId !== null && !isAssignmentGradeHidden(assignment)) {
+      await postGradeNotification(this.notifications, {
+        courseId,
+        studentId: submission.studentId,
         gradeHistoryId: posted.historyId,
         activity: { kind: 'ASSIGNMENT', id: assignmentId, title: assignment.title },
         score,
         maxScore: assignment.maxScore,
         isUpdate: posted.isUpdate,
         feedback: posted.feedback,
-      }),
-    });
+      });
+    }
 
     return this.getOneForTeacher(courseId, assignmentId, submissionId);
   }
@@ -640,6 +782,25 @@ export class SubmissionService {
     await this.prisma.$transaction(async (tx) => {
       const gradeItem = await tx.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } });
       if (gradeItem) {
+        const removed = await tx.grade.findUnique({
+          where: { uk_grades_grade_item_student: { gradeItemId: gradeItem.id, studentId: submission.studentId } },
+          select: { id: true, score: true },
+        });
+        // CS-47: xóa điểm phải để lại dấu vết trong nhật ký hệ thống
+        if (removed) {
+          await this.audit?.recordIn(tx, {
+            actorId,
+            action: AuditAction.GRADE_DELETED,
+            entityType: 'Grade',
+            entityId: removed.id,
+            before: {
+              assignmentId: assignmentId.toString(),
+              studentId: submission.studentId.toString(),
+              score: removed.score.toFixed(2),
+            },
+            after: { reason: 'Bỏ chấm bài nộp' },
+          });
+        }
         const existing = await tx.grade.findUnique({
           where: { uk_grades_grade_item_student: { gradeItemId: gradeItem.id, studentId: submission.studentId } },
           select: { id: true, score: true, feedback: true },
@@ -667,12 +828,7 @@ export class SubmissionService {
     });
 
     // Điểm đã bị gỡ → thu hồi các thông báo "Đã có điểm" cũ để học viên không đọc điểm không còn hiệu lực
-    await this.notifications?.retract({
-      recipientId: submission.studentId,
-      type: NotificationType.GRADE_POSTED,
-      targetType: 'ASSIGNMENT',
-      targetId: assignmentId,
-    });
+    await retractGradeNotification(this.notifications, submission.studentId, { kind: 'ASSIGNMENT', id: assignmentId });
 
     return this.getOneForTeacher(courseId, assignmentId, submissionId);
   }

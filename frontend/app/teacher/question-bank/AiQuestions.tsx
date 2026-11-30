@@ -11,19 +11,12 @@ import { BLOOM_META } from "@/lib/learning-objectives";
 import { readableLessonFile } from "@/lib/lesson-files";
 import type { CourseDto } from "@/lib/types/course";
 import type { AiGenerationMode, AiQuestionDraftDto, QuestionSetDto, QuestionTypeKey } from "@/lib/types/quiz";
+import { translate, useI18n, type TranslateFn } from "@/lib/i18n";
 
-/** Khớp với backend: bài ngắn hơn không đủ ý để hỏi */
 const LESSON_MIN_CHARS = 200;
-/** Số câu mỗi lần sinh — khớp giới hạn của máy chủ: đủ dùng cho một bài, không quá nhiều để duyệt hay gây tốn lượt AI */
 const COUNT_MIN = 1;
 const COUNT_MAX = 20;
-const MODE_OPTIONS: { value: AiGenerationMode; label: string }[] = [
-  { value: "SINGLE", label: "Một đáp án" },
-  { value: "MULTIPLE", label: "Nhiều đáp án" },
-  { value: "MIXED", label: "Kết hợp" },
-];
 
-/** Nhóm nút chọn một giá trị (số câu, loại câu) */
 function Segmented<T extends string | number>({
   label,
   value,
@@ -49,7 +42,7 @@ function Segmented<T extends string | number>({
             disabled={disabled}
             aria-pressed={value === option.value}
             className={`h-8 flex-1 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold transition ${
-              value === option.value ? "bg-white text-[#0f6cbf] shadow-xs" : "text-slate-500 hover:text-slate-800"
+              value === option.value ? "bg-white text-brand shadow-xs" : "text-slate-500 hover:text-slate-800"
             }`}
           >
             {option.label}
@@ -60,10 +53,8 @@ function Segmented<T extends string | number>({
   );
 }
 
-/** `file`: tên tệp AI sẽ đọc (bài dạng tệp / thư mục); bài dạng trang dùng `chars` để biết có đủ dài không */
 type LessonOption = { id: string; title: string; moduleTitle: string; chars: number; file?: string };
 
-/** Độ dài nội dung văn bản của bài (bỏ thẻ HTML) — để báo trước bài nào quá ngắn */
 function plainLength(html: string) {
   if (!html) return 0;
   const text = new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
@@ -74,10 +65,6 @@ function errorText(err: unknown, fallback: string) {
   const message = err instanceof Error ? err.message.trim() : "";
   return message || fallback;
 }
-
-/* =========================================================================
- * HỘP THOẠI SINH CÂU HỎI
- * ========================================================================= */
 
 export function AiGenerateModal({
   initialCourseId,
@@ -90,19 +77,25 @@ export function AiGenerateModal({
   onClose: () => void;
   onGenerated: (result: { created: number; requested: number; partial: boolean; rateLimited: boolean }) => void;
 }) {
+  const { t } = useI18n();
+  const modeOptions: { value: AiGenerationMode; label: string }[] = [
+    { value: "SINGLE", label: t("questionBank.typeSingle") },
+    { value: "MULTIPLE", label: t("questionBank.typeMultiple") },
+    { value: "MIXED", label: t("questionBank.typeMixed") },
+  ];
+
   const [courses, setCourses] = useState<CourseDto[] | null>(null);
   const [courseId, setCourseId] = useState(initialCourseId ?? "");
   const [lessons, setLessons] = useState<LessonOption[] | null>(null);
   const [lessonId, setLessonId] = useState(initialLessonId ?? "");
-  // Giữ nguyên văn người dùng gõ (kể cả ô trống) để báo lỗi đúng chỗ thay vì tự sửa giá trị
   const [countText, setCountText] = useState("5");
   const count = Number(countText);
   const countError = !/^\d{1,3}$/.test(countText.trim())
-    ? `Nhập số câu từ ${COUNT_MIN} đến ${COUNT_MAX}.`
+    ? t("questionBank.aiErrCountRange", { min: COUNT_MIN, max: COUNT_MAX })
     : count < COUNT_MIN
-      ? `Cần sinh ít nhất ${COUNT_MIN} câu.`
+      ? t("questionBank.aiErrCountMin", { min: COUNT_MIN })
       : count > COUNT_MAX
-        ? `Mỗi lần sinh tối đa ${COUNT_MAX} câu.`
+        ? t("questionBank.aiErrCountMax", { max: COUNT_MAX })
         : "";
   const stepCount = (delta: number) => {
     const base = Number.isFinite(count) && /^\d+$/.test(countText.trim()) ? count : 5;
@@ -123,7 +116,7 @@ export function AiGenerateModal({
         setCourses(active);
         setCourseId((current) => current || active[0]?.id || "");
       })
-      .catch((err) => alive && setLoadError(errorText(err, "Không tải được danh sách khóa học.")));
+      .catch((err) => alive && setLoadError(errorText(err, translate("questionBank.aiErrLoadCourses"))));
     return () => {
       alive = false;
     };
@@ -144,7 +137,6 @@ export function AiGenerateModal({
           m.lessons.flatMap((l): LessonOption[] => {
             if (l.type === "PAGE") return [{ id: l.id, title: l.title, moduleTitle: m.title, chars: plainLength(l.content) }];
             const file = l.type === "FILE" || l.type === "FOLDER" ? readableLessonFile(l.resources) : undefined;
-            // Độ dài văn bản trong tệp chỉ biết được sau khi máy chủ đọc tệp
             return file ? [{ id: l.id, title: l.title, moduleTitle: m.title, chars: Number.POSITIVE_INFINITY, file }] : [];
           }),
         );
@@ -156,9 +148,8 @@ export function AiGenerateModal({
       })
       .catch((err) => {
         if (!alive) return;
-        // Không để ô chọn bài kẹt ở "Đang tải…" khi tải lỗi
         setLessons([]);
-        setLoadError(errorText(err, "Không tải được bài học của khóa."));
+        setLoadError(errorText(err, translate("questionBank.aiErrLoadLessons")));
       });
     return () => {
       alive = false;
@@ -190,29 +181,27 @@ export function AiGenerateModal({
       const result = await generateAiQuestions(lesson.id, { count, mode });
       onGenerated({ created: result.drafts.length, requested: count, partial: !!result.partial, rateLimited: result.partialReason === "RATE_LIMITED" });
     } catch (err) {
-      setError(errorText(err, "AI chưa sinh được câu hỏi. Vui lòng thử lại."));
+      setError(errorText(err, translate("questionBank.aiErrGenerateFailed")));
     } finally {
       setGenerating(false);
     }
   };
 
-  const field = "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] text-slate-800 outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50";
+  const field = "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13.5px] text-slate-800 outline-none focus:border-brand focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50";
 
   return (
-    <Modal open onClose={() => !generating && onClose()} title="Sinh câu hỏi bằng AI" widthClass="max-w-[600px]">
+    <Modal open onClose={() => !generating && onClose()} title={t("questionBank.aiModalTitle")} widthClass="max-w-[600px]">
       <div className="space-y-4">
-        <p className="text-[13px] leading-relaxed text-slate-500">
-          AI soạn câu hỏi từ nội dung bài học hoặc tệp PDF, Word của bài. Câu hỏi chỉ vào ngân hàng sau khi bạn duyệt.
-        </p>
+        <p className="text-[13px] leading-relaxed text-slate-500">{t("questionBank.aiModalDesc")}</p>
 
         {loadError && <p role="alert" className="text-[13px] text-rose-600">{loadError}</p>}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-[12.5px] font-semibold text-slate-700">Khóa học</span>
+            <span className="mb-1 block text-[12.5px] font-semibold text-slate-700">{t("questionBank.aiCourseField")}</span>
             <select value={courseId} onChange={(e) => setCourseId(e.target.value)} disabled={!courses || generating} className={field}>
-              {!courses && <option>Đang tải…</option>}
-              {courses?.length === 0 && <option value="">Bạn chưa có khóa học nào</option>}
+              {!courses && <option>{t("questionBank.loadingOption")}</option>}
+              {courses?.length === 0 && <option value="">{t("questionBank.aiNoCourses")}</option>}
               {courses?.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.courseCode} · {c.name}
@@ -221,22 +210,22 @@ export function AiGenerateModal({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[12.5px] font-semibold text-slate-700">Bài học</span>
+            <span className="mb-1 block text-[12.5px] font-semibold text-slate-700">{t("questionBank.aiLessonField")}</span>
             <select
               value={lessonId}
               onChange={(e) => setLessonId(e.target.value)}
               disabled={!lessons || !lessons.length || generating}
               className={field}
             >
-              {!lessons && <option>Đang tải…</option>}
-              {lessons?.length === 0 && <option value="">Khóa này chưa có bài học phù hợp</option>}
-              {lessons && lessons.length > 0 && !lessonId && <option value="">Chọn bài học…</option>}
+              {!lessons && <option>{t("questionBank.loadingOption")}</option>}
+              {lessons?.length === 0 && <option value="">{t("questionBank.aiNoEligibleLessons")}</option>}
+              {lessons && lessons.length > 0 && !lessonId && <option value="">{t("questionBank.aiSelectLesson")}</option>}
               {modules.map(([moduleTitle, items]) => (
                 <optgroup key={moduleTitle} label={moduleTitle}>
                   {items.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.title}
-                      {l.file ? ` · ${l.file.split(".").pop()?.toUpperCase()}` : l.chars < LESSON_MIN_CHARS ? " (quá ngắn)" : ""}
+                      {l.file ? ` · ${l.file.split(".").pop()?.toUpperCase()}` : l.chars < LESSON_MIN_CHARS ? t("questionBank.aiTooShortSuffix") : ""}
                     </option>
                   ))}
                 </optgroup>
@@ -244,27 +233,23 @@ export function AiGenerateModal({
             </select>
           </label>
         </div>
-        {tooShort && (
-          <p className="-mt-1 text-[12.5px] text-amber-700">
-            Bài này quá ngắn để soạn câu hỏi. Hãy chọn bài khác.
-          </p>
-        )}
+        {tooShort && <p className="-mt-1 text-[12.5px] text-amber-700">{t("questionBank.aiTooShortWarning")}</p>}
 
         <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div>
             <label htmlFor="ai-question-count" className="mb-1.5 block text-[12.5px] font-semibold text-slate-700">
-              Số câu <span className="font-normal text-slate-400">({COUNT_MIN}–{COUNT_MAX})</span>
+              {t("questionBank.aiCountField")} <span className="font-normal text-slate-400">({COUNT_MIN}–{COUNT_MAX})</span>
             </label>
             <div
               className={`flex h-10 items-center rounded-lg border bg-white transition focus-within:ring-4 ${
-                countError ? "border-rose-300 focus-within:border-rose-400 focus-within:ring-rose-100" : "border-slate-300 focus-within:border-[#0f6cbf] focus-within:ring-blue-100"
+                countError ? "border-rose-300 focus-within:border-rose-400 focus-within:ring-rose-100" : "border-slate-300 focus-within:border-brand focus-within:ring-blue-100"
               }`}
             >
               <button
                 type="button"
                 onClick={() => stepCount(-1)}
                 disabled={generating || (!countError && count <= COUNT_MIN)}
-                aria-label="Giảm số câu"
+                aria-label={t("questionBank.decreaseCountAria")}
                 className="grid h-full w-10 shrink-0 place-items-center rounded-l-lg text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 disabled:opacity-30 disabled:hover:bg-transparent"
               >
                 <Minus className="h-4 w-4" />
@@ -289,7 +274,7 @@ export function AiGenerateModal({
                 type="button"
                 onClick={() => stepCount(1)}
                 disabled={generating || (!countError && count >= COUNT_MAX)}
-                aria-label="Tăng số câu"
+                aria-label={t("questionBank.increaseCountAria")}
                 className="grid h-full w-10 shrink-0 place-items-center rounded-r-lg text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 disabled:opacity-30 disabled:hover:bg-transparent"
               >
                 <Plus className="h-4 w-4" />
@@ -300,10 +285,10 @@ export function AiGenerateModal({
                 {countError}
               </p>
             ) : (
-              count > 10 && <p className="mt-1 text-[12px] text-slate-500">Trên 10 câu dùng 2 lượt AI.</p>
+              count > 10 && <p className="mt-1 text-[12px] text-slate-500">{t("questionBank.twoQuotasHint")}</p>
             )}
           </div>
-          <Segmented label="Loại câu hỏi" value={mode} options={MODE_OPTIONS} disabled={generating} onChange={setMode} />
+          <Segmented label={t("questionBank.questionTypeLabel")} value={mode} options={modeOptions} disabled={generating} onChange={setMode} />
         </div>
 
         {generating && (
@@ -311,10 +296,10 @@ export function AiGenerateModal({
             <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
             <span>
               {slow
-                ? "Hơi lâu hơn thường lệ, vui lòng chờ thêm chút…"
+                ? t("questionBank.aiSlowHint")
                 : count > 10
-                  ? `Đang soạn ${count} câu hỏi, có thể mất khoảng 20 giây…`
-                  : `Đang soạn ${count} câu hỏi…`}
+                  ? t("questionBank.aiGeneratingLong", { count })
+                  : t("questionBank.aiGeneratingShort", { count })}
             </span>
           </div>
         )}
@@ -327,16 +312,16 @@ export function AiGenerateModal({
             disabled={generating}
             className="h-10 rounded-lg px-4 text-[13.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
           >
-            Hủy
+            {t("common.cancel")}
           </button>
           <button
             type="button"
             onClick={generate}
             disabled={!lesson || tooShort || !!countError || generating}
-            className="flex h-10 items-center gap-2 rounded-lg bg-[#0f6cbf] text-white hover:bg-[#0c599e] px-4 text-[13.5px] font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-10 items-center gap-2 rounded-lg bg-brand text-white hover:bg-brand-hover px-4 text-[13.5px] font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {generating ? "Đang sinh…" : "Sinh câu hỏi"}
+            {generating ? t("questionBank.aiGeneratingBtn") : t("questionBank.aiGenerateSubmitBtn")}
           </button>
         </div>
       </div>
@@ -344,37 +329,32 @@ export function AiGenerateModal({
   );
 }
 
-/* =========================================================================
- * DANH SÁCH CHỜ DUYỆT
- * ========================================================================= */
-
 type ChoiceDraft = { content: string; isCorrect: boolean };
 type Edit = { content: string; questionType: QuestionTypeKey; choices: ChoiceDraft[]; explanation: string };
 
-/** Cùng quy tắc với ngân hàng câu hỏi — báo lỗi ngay trên thẻ thay vì đợi máy chủ */
-function validate(edit: Edit): string {
-  if (!edit.content.trim()) return "Nội dung câu hỏi không được để trống.";
-  if (edit.choices.length < 2) return "Câu hỏi cần ít nhất 2 lựa chọn.";
-  if (edit.choices.some((c) => !c.content.trim())) return "Nội dung lựa chọn không được để trống.";
-  const keys = edit.choices.map((c) => c.content.trim().toLocaleLowerCase("vi"));
-  if (new Set(keys).size !== keys.length) return "Các lựa chọn không được trùng nhau.";
+function validate(edit: Edit, t: TranslateFn, locale: string): string {
+  if (!edit.content.trim()) return t("questionBank.errEmptyQuestion");
+  if (edit.choices.length < 2) return t("questionBank.errMinChoices");
+  if (edit.choices.some((c) => !c.content.trim())) return t("questionBank.errEmptyChoice");
+  const keys = edit.choices.map((c) => c.content.trim().toLocaleLowerCase(locale));
+  if (new Set(keys).size !== keys.length) return t("questionBank.errDuplicateChoicesSimple");
   const correct = edit.choices.filter((c) => c.isCorrect).length;
-  if (edit.questionType === "SINGLE" && correct !== 1) return "Câu một đáp án phải có đúng một lựa chọn đúng.";
-  if (edit.questionType === "MULTIPLE" && correct < 2) return "Câu nhiều đáp án phải có ít nhất hai lựa chọn đúng.";
+  if (edit.questionType === "SINGLE" && correct !== 1) return t("questionBank.errSingleExactOne");
+  if (edit.questionType === "MULTIPLE" && correct < 2) return t("questionBank.errMultiMinTwo");
   return "";
 }
 
-/** Bộ câu hỏi nhận các câu được chấp nhận — đặt ở đầu khung danh sách chờ duyệt */
 export function TargetSetPicker({ sets, value, onChange }: { sets: QuestionSetDto[]; value: string; onChange: (id: string) => void }) {
+  const { t } = useI18n();
   return (
     <label className="flex items-center gap-2 text-[12.5px] font-medium text-slate-500">
-      Lưu vào
+      {t("questionBank.saveToSetLabel")}
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-9 max-w-[220px] rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-[#0f6cbf]"
+        className="h-9 max-w-[220px] rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none focus:border-brand"
       >
-        <option value="">Chưa phân bộ</option>
+        <option value="">{t("questionBank.filterUnfiled")}</option>
         {sets.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
@@ -395,13 +375,12 @@ export function AiReviewList({
 }: {
   drafts: AiQuestionDraftDto[];
   loading: boolean;
-  /** Bộ nhận câu hỏi khi chấp nhận ("" = chưa phân bộ) */
   targetSet: string;
-  /** Gọi sau khi một câu được chấp nhận / bỏ để tải lại danh sách và số lượng */
   onReviewed: (draftId: string, accepted: boolean) => void;
   onGenerate: () => void;
   notify: (message: string) => void;
 }) {
+  const { t } = useI18n();
   const groups = useMemo(() => {
     const map = new Map<string, { title: string; course: string; items: AiQuestionDraftDto[] }>();
     for (const d of drafts) {
@@ -415,7 +394,7 @@ export function AiReviewList({
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-14 text-[13.5px] text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" /> Đang tải câu hỏi chờ duyệt...
+        <Loader2 className="h-4 w-4 animate-spin text-brand" /> {t("questionBank.loadingDrafts")}
       </div>
     );
   }
@@ -424,14 +403,14 @@ export function AiReviewList({
     return (
       <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-5 py-14 text-center">
         <Sparkles className="mx-auto h-9 w-9 text-slate-400" />
-        <p className="mt-3 text-[14px] font-semibold text-slate-700">Không còn câu hỏi nào chờ duyệt</p>
-        <p className="mt-1 text-[13px] text-slate-500">Chọn một bài học để AI soạn câu hỏi trắc nghiệm.</p>
+        <p className="mt-3 text-[14px] font-semibold text-slate-700">{t("questionBank.noDraftsTitle")}</p>
+        <p className="mt-1 text-[13px] text-slate-500">{t("questionBank.noDraftsSub")}</p>
         <button
           type="button"
           onClick={onGenerate}
-          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0f6cbf] text-white hover:bg-[#0c599e] px-4 py-2 text-[13.5px] font-semibold"
+          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand text-white hover:bg-brand-hover px-4 py-2 text-[13.5px] font-semibold"
         >
-          <Sparkles className="h-4 w-4" /> Sinh câu hỏi bằng AI
+          <Sparkles className="h-4 w-4" /> {t("questionBank.aiModalTitle")}
         </button>
       </div>
     );
@@ -442,10 +421,12 @@ export function AiReviewList({
       {groups.map(([lessonId, group]) => (
         <section key={lessonId}>
           <h3 className="mb-2 flex items-center gap-2 text-[13px] font-bold text-slate-700">
-            <BookOpen className="h-4 w-4 text-[#0f6cbf]" />
+            <BookOpen className="h-4 w-4 text-brand" />
             <span className="truncate">{group.title}</span>
             <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">{group.course}</span>
-            <span className="shrink-0 text-[12px] font-medium text-slate-400">· {group.items.length} câu</span>
+            <span className="shrink-0 text-[12px] font-medium text-slate-400">
+              {t("questionBank.questionsCountShort", { count: group.items.length })}
+            </span>
           </h3>
           <ul className="space-y-3">
             {group.items.map((draft) => (
@@ -469,6 +450,7 @@ function DraftCard({
   onReviewed: (draftId: string, accepted: boolean) => void;
   notify: (message: string) => void;
 }) {
+  const { t, locale } = useI18n();
   const original: Edit = {
     content: draft.content,
     questionType: draft.questionType,
@@ -481,19 +463,18 @@ function DraftCard({
   const [error, setError] = useState("");
 
   const view = edit ?? original;
-  const problem = edit ? validate(edit) : "";
+  const problem = edit ? validate(edit, t, locale) : "";
 
-  /** Câu này đã được duyệt ở thẻ / thiết bị khác (409) hoặc không còn (404) → gỡ khỏi danh sách thay vì kẹt lại kèm lỗi */
   const reviewedElsewhere = (err: unknown) => {
     if (!(err instanceof ApiError) || (err.status !== 409 && err.status !== 404)) return false;
-    notify("Câu hỏi này đã được duyệt trước đó.");
+    notify(t("questionBank.alreadyReviewedToast"));
     onReviewed(draft.id, false);
     return true;
   };
 
   const accept = async () => {
     const data = edit ?? original;
-    const invalid = validate(data);
+    const invalid = validate(data, t, locale);
     if (invalid) {
       setError(invalid);
       return;
@@ -509,11 +490,11 @@ function DraftCard({
         ...(setId ? { setId } : {}),
         ...(objectiveId ? { objectiveId } : {}),
       });
-      notify("Đã thêm câu hỏi vào ngân hàng.");
+      notify(t("questionBank.addedQuestionToast"));
       onReviewed(draft.id, true);
     } catch (err) {
       if (reviewedElsewhere(err)) return;
-      setError(errorText(err, "Không chấp nhận được câu hỏi. Vui lòng thử lại."));
+      setError(errorText(err, t("questionBank.errAcceptDraft")));
       setBusy(null);
     }
   };
@@ -523,11 +504,11 @@ function DraftCard({
     setError("");
     try {
       await rejectAiQuestion(draft.id);
-      notify("Đã bỏ câu hỏi.");
+      notify(t("questionBank.rejectedDraftToast"));
       onReviewed(draft.id, false);
     } catch (err) {
       if (reviewedElsewhere(err)) return;
-      setError(errorText(err, "Không bỏ được câu hỏi. Vui lòng thử lại."));
+      setError(errorText(err, t("questionBank.errRejectDraft")));
       setBusy(null);
     }
   };
@@ -557,7 +538,6 @@ function DraftCard({
                 onClick={() =>
                   setEdit((e) => {
                     if (!e || e.questionType === type) return e;
-                    // Sang một đáp án: chỉ giữ lựa chọn đúng đầu tiên
                     const first = e.choices.findIndex((c) => c.isCorrect);
                     return {
                       ...e,
@@ -567,16 +547,16 @@ function DraftCard({
                   })
                 }
                 className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
-                  view.questionType === type ? "bg-white text-[#0f6cbf] shadow-xs" : "text-slate-500"
+                  view.questionType === type ? "bg-white text-brand shadow-xs" : "text-slate-500"
                 }`}
               >
-                {type === "SINGLE" ? "Một đáp án" : "Nhiều đáp án"}
+                {type === "SINGLE" ? t("questionBank.typeSingle") : t("questionBank.typeMultiple")}
               </button>
             ))}
           </div>
         ) : (
-          <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11.5px] font-semibold text-[#0f6cbf]">
-            {view.questionType === "MULTIPLE" ? "Nhiều đáp án" : "Một đáp án"}
+          <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11.5px] font-semibold text-brand">
+            {view.questionType === "MULTIPLE" ? t("questionBank.typeMultiple") : t("questionBank.typeSingle")}
           </span>
         )}
       </div>
@@ -587,8 +567,8 @@ function DraftCard({
           onChange={(e) => setEdit({ ...edit, content: e.target.value })}
           rows={2}
           maxLength={5000}
-          aria-label="Nội dung câu hỏi"
-          className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-[14px] font-semibold leading-relaxed text-slate-900 outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+          aria-label={t("questionBank.questionContentLabel")}
+          className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-[14px] font-semibold leading-relaxed text-slate-900 outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
         />
       ) : (
         <p className="text-[14px] font-semibold leading-relaxed text-slate-900">{view.content}</p>
@@ -602,7 +582,7 @@ function DraftCard({
                 <button
                   type="button"
                   onClick={() => markCorrect(index)}
-                  aria-label={choice.isCorrect ? "Đáp án đúng" : "Đánh dấu là đáp án đúng"}
+                  aria-label={choice.isCorrect ? t("questionBank.correctBadge") : t("questionBank.markCorrectTitle")}
                   aria-pressed={choice.isCorrect}
                   className={`grid h-6 w-6 shrink-0 place-items-center border-2 transition ${
                     edit.questionType === "SINGLE" ? "rounded-full" : "rounded-md"
@@ -614,14 +594,14 @@ function DraftCard({
                   value={choice.content}
                   onChange={(e) => setChoice(index, { content: e.target.value })}
                   maxLength={2000}
-                  aria-label={`Lựa chọn ${index + 1}`}
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-[13.5px] outline-none focus:border-[#0f6cbf] focus:ring-4 focus:ring-blue-100"
+                  aria-label={t("questionBank.choiceAria", { index: index + 1 })}
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-[13.5px] outline-none focus:border-brand focus:ring-4 focus:ring-blue-100"
                 />
                 <button
                   type="button"
                   onClick={() => setEdit({ ...edit, choices: edit.choices.filter((_, i) => i !== index) })}
                   disabled={edit.choices.length <= 2}
-                  aria-label={`Xóa lựa chọn ${index + 1}`}
+                  aria-label={t("questionBank.deleteChoiceAria", { index: index + 1 })}
                   className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 disabled:hover:bg-transparent"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -650,15 +630,15 @@ function DraftCard({
         <button
           type="button"
           onClick={() => setEdit({ ...edit, choices: [...edit.choices, { content: "", isCorrect: false }] })}
-          className="mt-1.5 flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-[#0f6cbf] hover:bg-blue-50"
+          className="mt-1.5 flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-brand hover:bg-blue-50"
         >
-          <Plus className="h-3.5 w-3.5" /> Thêm lựa chọn
+          <Plus className="h-3.5 w-3.5" /> {t("questionBank.addChoiceBtn")}
         </button>
       )}
 
       <div className="mt-3 rounded-lg border border-amber-100 bg-amber-50/60 px-3 py-2.5">
         <p className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-amber-800">
-          <Lightbulb className="h-3.5 w-3.5" /> Giải thích đáp án
+          <Lightbulb className="h-3.5 w-3.5" /> {t("questionBank.explanationHeading")}
         </p>
         {edit ? (
           <textarea
@@ -666,7 +646,7 @@ function DraftCard({
             onChange={(e) => setEdit({ ...edit, explanation: e.target.value })}
             rows={2}
             maxLength={1500}
-            aria-label="Giải thích đáp án"
+            aria-label={t("questionBank.explanationHeading")}
             className="w-full resize-y rounded-md border border-amber-200 bg-white px-2.5 py-1.5 text-[13px] leading-relaxed text-slate-700 outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
           />
         ) : (
@@ -676,15 +656,15 @@ function DraftCard({
 
       {(draft.objectives?.length ?? 0) > 0 && (
         <label className="mt-3 flex items-center gap-2 text-[12.5px] font-medium text-slate-500">
-          <Target className="h-4 w-4 shrink-0 text-[#0f6cbf]" aria-hidden />
-          <span className="shrink-0">Mục tiêu</span>
+          <Target className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+          <span className="shrink-0">{t("questionBank.objectiveShort")}</span>
           <select
             value={objectiveId}
             onChange={(e) => setObjectiveId(e.target.value)}
             disabled={!!busy}
-            className="h-9 min-w-0 flex-1 truncate rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] text-slate-700 outline-none focus:border-[#0f6cbf]"
+            className="h-9 min-w-0 flex-1 truncate rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] text-slate-700 outline-none focus:border-brand"
           >
-            <option value="">Chưa gắn mục tiêu</option>
+            <option value="">{t("questionBank.noObjectiveOption")}</option>
             {(draft.objectives ?? []).map((o) => (
               <option key={o.id} value={o.id}>
                 {BLOOM_META[o.bloomLevel].label} · {o.content}
@@ -707,7 +687,7 @@ function DraftCard({
             disabled={!!busy}
             className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
           >
-            <X className="h-4 w-4" /> Hủy sửa
+            <X className="h-4 w-4" /> {t("questionBank.cancelEditBtn")}
           </button>
         ) : (
           <>
@@ -717,7 +697,7 @@ function DraftCard({
               disabled={!!busy}
               className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
             >
-              {busy === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Bỏ
+              {busy === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} {t("questionBank.rejectBtn")}
             </button>
             <button
               type="button"
@@ -725,7 +705,7 @@ function DraftCard({
               disabled={!!busy}
               className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
             >
-              <Pencil className="h-4 w-4" /> Sửa
+              <Pencil className="h-4 w-4" /> {t("questionBank.editBtn")}
             </button>
           </>
         )}
@@ -736,7 +716,7 @@ function DraftCard({
           className="flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[13px] font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy === "accept" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CircleCheck className="h-4 w-4" />}
-          {edit ? "Lưu & chấp nhận" : "Chấp nhận"}
+          {edit ? t("questionBank.saveAndAcceptBtn") : t("questionBank.acceptBtn")}
         </button>
       </div>
     </li>

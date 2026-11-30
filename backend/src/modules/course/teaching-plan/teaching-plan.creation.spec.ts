@@ -40,6 +40,7 @@ describe('Teaching plan creation helpers use only the supplied transaction', () 
         create: create(22n),
       },
       quiz: {
+        aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
         create: create(23n),
         findUnique: vi.fn().mockResolvedValue({ courseId: 2n }),
       },

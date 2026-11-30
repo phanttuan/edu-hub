@@ -4,7 +4,10 @@ import "./globals.css";
 import SmoothScrollHandler from "./components/common/SmoothScrollHandler";
 import ToastProvider from "./components/common/Toast";
 import NavigationProgress from "./components/common/NavigationProgress";
+import SessionSync from "./components/common/SessionSync";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
+import { I18nProvider } from "@/lib/i18n";
+import vi from "@/lib/i18n/vi.json";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-sans",
@@ -21,8 +24,8 @@ const dancingScript = Dancing_Script({
 });
 
 export const metadata: Metadata = {
-  title: "EduHub | Nền tảng giáo dục kết hợp",
-  description: "Hệ thống hỗ trợ giáo viên xây dựng, cung cấp và tổ chức đào tạo trực tuyến",
+  title: vi.meta.title,
+  description: vi.meta.description,
 };
 
 export default function RootLayout({
@@ -36,12 +39,16 @@ export default function RootLayout({
       data-scroll-behavior="smooth"
       className={`${plusJakartaSans.variable} ${dancingScript.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans bg-white text-slate-900 selection:bg-blue-600 selection:text-white">
-        <SmoothScrollHandler />
-        <NavigationProgress />
-        <ToastProvider>
-          <ConfirmProvider>{children}</ConfirmProvider>
-        </ToastProvider>
+      <body className="min-h-full flex flex-col font-sans bg-white text-slate-900 selection:bg-brand selection:text-white">
+        <I18nProvider>
+          <SmoothScrollHandler />
+          <NavigationProgress />
+          {/* CS-57: đăng xuất ở một tab → các tab khác cũng rời khu vực cần đăng nhập */}
+          <SessionSync />
+          <ToastProvider>
+            <ConfirmProvider>{children}</ConfirmProvider>
+          </ToastProvider>
+        </I18nProvider>
       </body>
     </html>
   );

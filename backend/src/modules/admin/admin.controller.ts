@@ -2,8 +2,11 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -24,6 +27,9 @@ import {
   AdminCoursesQueryDto,
   AdminUserStatusDto,
   AdminCourseStatusDto,
+  AdminCreateUserDto,
+  AdminUserRoleDto,
+  AdminReasonDto,
 } from './dto/admin.dto.js';
 
 function requestId(req: RequestWithUser) {
@@ -31,6 +37,7 @@ function requestId(req: RequestWithUser) {
   return typeof id === 'string' && isUUID(id) ? id : undefined;
 }
 
+// JwtAuthGuard / RolesGuard đã chạy toàn cục (CS-49); giữ khai báo tường minh ở khu quản trị cho rõ ràng
 @AdminWritable()
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -51,6 +58,12 @@ export class AdminController {
     return this.admin.findUsers(query);
   }
 
+  /** Mời / tạo người dùng — mật khẩu tạm gửi qua email, bắt đổi ở lần đăng nhập đầu (CS-48) */
+  @Post('users')
+  createUser(@Body() dto: AdminCreateUserDto, @Req() req: RequestWithUser) {
+    return this.admin.createUser(dto, BigInt(req.user!.id));
+  }
+
   @Get('users/:userId')
   findUser(@Param('userId') id: string) {
     return this.admin.findUser(parseBigIntParam(id, 'userId'));
@@ -66,8 +79,36 @@ export class AdminController {
       parseBigIntParam(id, 'userId'),
       dto,
       BigInt(req.user!.id),
-      requestId(req),
     );
+  }
+
+  @Patch('users/:userId/role')
+  changeUserRole(
+    @Param('userId') id: string,
+    @Body() dto: AdminUserRoleDto,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.admin.changeUserRole(parseBigIntParam(id, 'userId'), dto, BigInt(req.user!.id));
+  }
+
+  @Post('users/:userId/reset-password')
+  @HttpCode(HttpStatus.OK)
+  forcePasswordReset(
+    @Param('userId') id: string,
+    @Body() dto: AdminReasonDto,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.admin.forcePasswordReset(parseBigIntParam(id, 'userId'), dto.reason, BigInt(req.user!.id));
+  }
+
+  @Post('users/:userId/logout')
+  @HttpCode(HttpStatus.OK)
+  forceLogout(
+    @Param('userId') id: string,
+    @Body() dto: AdminReasonDto,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.admin.forceLogout(parseBigIntParam(id, 'userId'), dto.reason, BigInt(req.user!.id));
   }
 
   @Get('courses')

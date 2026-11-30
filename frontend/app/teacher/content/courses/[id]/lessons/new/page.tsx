@@ -33,7 +33,7 @@ export default function NewLessonPage() {
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-slate-50">
-          <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
+          <Loader2 className="h-6 w-6 animate-spin text-brand" />
         </div>
       }
     >

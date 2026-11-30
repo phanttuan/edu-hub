@@ -8,9 +8,14 @@ import { fetchUserProfile } from "@/lib/api/user-api";
 import { invalidateApiCache } from "@/lib/api/http-client";
 import type { UserProfile } from "@/lib/types/user";
 import { useSidebar } from "@/lib/context/sidebar-context";
+import { useI18n } from "@/lib/i18n";
 
-/** Hồ sơ quản trị đã xác thực, giữ giữa các lần chuyển trang (chỉ tồn tại phía client) → đổi tab không nháy màn hình chờ */
 let cachedAdminProfile: UserProfile | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("auth:session-cleared", () => {
+    cachedAdminProfile = null;
+  });
+}
 
 export default function AdminShell({
   activeId,
@@ -25,16 +30,16 @@ export default function AdminShell({
   onSearchChange?: (v: string) => void;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(() => cachedAdminProfile);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const { collapsed, toggleCollapse } = useSidebar();
   const router = useRouter();
+
   useEffect(() => {
     let active = true;
-    // Lần đầu (chưa có hồ sơ) luôn hỏi máy chủ; các lần đổi tab sau vẫn kiểm tra lại ở nền nhưng không chặn giao diện.
-    // Quyền thật do máy chủ kiểm ở từng API — bước này chỉ để điều hướng người không phải admin ra ngoài.
     if (!cachedAdminProfile) invalidateApiCache("/users/me");
     fetchUserProfile()
       .then((user) => {
@@ -48,29 +53,31 @@ export default function AdminShell({
         setProfile(user);
       })
       .catch(() => {
-        if (active && !cachedAdminProfile) setError("Không thể xác thực phiên quản trị.");
+        if (active && !cachedAdminProfile) setError(t("admin.shellAuthError"));
       });
     return () => {
       active = false;
     };
-  }, [attempt, router]);
+  }, [attempt, router, t]);
+
   if (!profile)
     return (
       <div className="p-8" role="status">
-        {error || "Đang xác thực…"}
+        {error || t("admin.shellAuthenticating")}
         {error && (
           <button
-            className="ml-3 text-blue-700"
+            className="ml-3 font-semibold text-brand hover:underline"
             onClick={() => {
               setError("");
               setAttempt(attempt + 1);
             }}
           >
-            Thử lại
+            {t("common.retry")}
           </button>
         )}
       </div>
     );
+
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_right,_#eef2ff_0%,_#f8fafc_45%,_#f8fafc_100%)] text-slate-900">
       <AdminSidebar
@@ -97,13 +104,5 @@ export default function AdminShell({
     </div>
   );
 }
-export function Toast({ message }: { message: string }) {
-  return message ? (
-    <div
-      role="status"
-      className="fixed bottom-6 left-1/2 z-[180] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-sm text-white"
-    >
-      {message}
-    </div>
-  ) : null;
-}
+
+export { Toast } from "@/app/components/common/LegacyToast";

@@ -30,6 +30,21 @@ describe('CourseService', () => {
     calendarEvent: {
       updateMany: ReturnType<typeof vi.fn>;
     };
+    auditLog: { findFirst: ReturnType<typeof vi.fn> };
+    submission: { count: ReturnType<typeof vi.fn> };
+    quizAttempt: { count: ReturnType<typeof vi.fn> };
+    grade: { count: ReturnType<typeof vi.fn> };
+    gradeHistory: { count: ReturnType<typeof vi.fn> };
+    lessonProgress: { count: ReturnType<typeof vi.fn> };
+    resource: { findMany: ReturnType<typeof vi.fn> };
+    teachingPlanFile: { findMany: ReturnType<typeof vi.fn> };
+    $transaction: ReturnType<typeof vi.fn>;
+  };
+  let audit: { recordIn: ReturnType<typeof vi.fn> };
+  let notifications: {
+    notifyCourseOwner: ReturnType<typeof vi.fn>;
+    createMany: ReturnType<typeof vi.fn>;
+    updateContent: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -50,9 +65,36 @@ describe('CourseService', () => {
       calendarEvent: {
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
+      auditLog: { findFirst: vi.fn().mockResolvedValue(null) },
+      submission: { count: vi.fn().mockResolvedValue(0) },
+      quizAttempt: { count: vi.fn().mockResolvedValue(0) },
+      grade: { count: vi.fn().mockResolvedValue(0) },
+      gradeHistory: { count: vi.fn().mockResolvedValue(0) },
+      lessonProgress: { count: vi.fn().mockResolvedValue(0) },
+      resource: { findMany: vi.fn().mockResolvedValue([]) },
+      teachingPlanFile: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(),
     };
+    prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
     service = new CourseService(prisma as unknown as PrismaService);
   });
+
+  /** Service đủ phụ thuộc: nhật ký + thông báo (CS-22, CS-47) */
+  const fullService = () => {
+    audit = { recordIn: vi.fn() };
+    notifications = {
+      notifyCourseOwner: vi.fn().mockResolvedValue(1),
+      createMany: vi.fn().mockResolvedValue(1),
+      updateContent: vi.fn().mockResolvedValue(0),
+    };
+    return new CourseService(
+      prisma as unknown as PrismaService,
+      undefined,
+      undefined,
+      audit as never,
+      notifications as never,
+    );
+  };
 
   it('serializes teaching dates as date-only and preserves nullable legacy dates', async () => {
     prisma.course.findUnique.mockResolvedValue({ id: 1n, startDate: new Date('2028-02-26'), endDate: new Date('2028-03-03'), weekCount: 1 });
@@ -413,7 +455,9 @@ describe('CourseService', () => {
       prisma.course.findMany.mockResolvedValue(mockCourses);
 
       const result = await service.findStudentCourses(studentId, {});
-      expect(result.items).toEqual(mockCourses);
+      // CS-22: học viên không nhận mã khóa học
+      const { courseCode: _code, ...withoutCode } = mockCourses[0];
+      expect(result.items).toEqual([withoutCode]);
       expect(result.meta.total).toBe(1);
       expect(prisma.course.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -500,6 +544,7 @@ describe('CourseService', () => {
         id: 1n,
         courseCode: 'CODE1234',
         status: CourseStatus.ACTIVE,
+        joinEnabled: true,
       });
       prisma.enrollment.findUnique.mockResolvedValue({
         id: 100n,
@@ -518,6 +563,7 @@ describe('CourseService', () => {
         id: 1n,
         courseCode: 'CODE1234',
         status: CourseStatus.ACTIVE,
+        joinEnabled: true,
       });
       prisma.enrollment.findUnique.mockResolvedValue({
         id: 100n,
@@ -537,6 +583,7 @@ describe('CourseService', () => {
         id: 1n,
         courseCode: 'CODE1234',
         status: CourseStatus.ACTIVE,
+        joinEnabled: true,
       };
       const newEnrollment = {
         id: 200n,
@@ -562,7 +609,8 @@ describe('CourseService', () => {
         },
       });
       expect(result.isReactivated).toBe(false);
-      expect(result.course).toEqual(mockCourse);
+      const { courseCode: _code, ...courseWithoutCode } = mockCourse;
+      expect(result.course).toEqual(courseWithoutCode);
       expect(result.enrollment).toEqual(newEnrollment);
     });
 
@@ -571,6 +619,7 @@ describe('CourseService', () => {
         id: 1n,
         courseCode: 'CODE1234',
         status: CourseStatus.ACTIVE,
+        joinEnabled: true,
       };
 
       prisma.course.findUnique.mockResolvedValue(mockCourse);
@@ -589,6 +638,115 @@ describe('CourseService', () => {
       );
       await expect(service.joinCourse(studentId, courseCode)).rejects.toThrow(
         'Bạn đã là thành viên của khóa học này',
+      );
+    });
+  });
+
+  describe('ghi danh mở rộng (CS-21, CS-22)', () => {
+    const studentId = 20n;
+    const course = { id: 1n, name: 'Web', courseCode: 'CODE1234', status: CourseStatus.ACTIVE, joinEnabled: true };
+
+    it('khóa đang tắt nhận học viên (joinEnabled = false) → từ chối dù đang ACTIVE', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ...course, joinEnabled: false });
+      await expect(service.joinCourse(studentId, 'CODE1234')).rejects.toThrow(/tạm ngừng nhận học viên/);
+      expect(prisma.enrollment.create).not.toHaveBeenCalled();
+    });
+
+    it('học viên từng TỰ rời khóa được tham gia lại bằng mã', async () => {
+      prisma.course.findUnique.mockResolvedValue(course);
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 100n, status: EnrollmentStatus.REMOVED });
+      prisma.auditLog.findFirst.mockResolvedValue({ action: 'ENROLLMENT_LEFT' });
+      prisma.enrollment.update.mockResolvedValue({ id: 100n, status: EnrollmentStatus.ACTIVE });
+
+      const result = await service.joinCourse(studentId, 'CODE1234');
+
+      expect(result.isReactivated).toBe(true);
+      expect(prisma.enrollment.update).toHaveBeenCalledWith({
+        where: { id: 100n },
+        data: { status: EnrollmentStatus.ACTIVE, removedAt: null },
+      });
+    });
+
+    it('báo giáo viên khi có học viên tham gia, gộp theo khóa học trong một giờ (ENROLLMENT_NEW)', async () => {
+      const svc = fullService();
+      (prisma as unknown as { user: unknown }).user = { findUnique: vi.fn().mockResolvedValue({ fullName: 'An' }) };
+      (prisma.enrollment as unknown as { count: unknown }).count = vi.fn().mockResolvedValue(1);
+      prisma.course.findUnique.mockResolvedValue(course);
+      prisma.enrollment.findUnique.mockResolvedValue(null);
+      prisma.enrollment.create.mockResolvedValue({ id: 1n });
+
+      await svc.joinCourse(studentId, 'CODE1234');
+
+      expect(notifications.notifyCourseOwner).toHaveBeenCalledWith(
+        1n,
+        expect.objectContaining({ type: 'ENROLLMENT_NEW', targetType: 'COURSE', targetId: 1n }),
+      );
+    });
+
+    it('học viên tự rời khóa: chuyển REMOVED và ghi nhật ký ENROLLMENT_LEFT trong cùng giao dịch', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 100n, status: EnrollmentStatus.ACTIVE });
+
+      await svc.leaveCourse(studentId, 1n);
+
+      expect(prisma.enrollment.update).toHaveBeenCalledWith({
+        where: { id: 100n },
+        data: { status: EnrollmentStatus.REMOVED, removedAt: expect.any(Date) },
+      });
+      expect(audit.recordIn).toHaveBeenCalledWith(prisma, expect.objectContaining({ action: 'ENROLLMENT_LEFT', entityId: 100n }));
+    });
+
+    it('vẫn ghi nhật ký ghi danh trực tiếp vào tx.auditLog khi AuditLogService không được inject', async () => {
+      const createAudit = vi.fn().mockResolvedValue({ id: 1n });
+      (prisma.auditLog as unknown as { create: unknown }).create = createAudit;
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 100n, status: EnrollmentStatus.ACTIVE });
+
+      await service.leaveCourse(studentId, 1n);
+
+      expect(createAudit).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorId: studentId,
+          action: 'ENROLLMENT_LEFT',
+          entityType: 'Enrollment',
+          entityId: 100n,
+        }),
+      });
+    });
+
+    it('xóa khóa học đã có dữ liệu học tập → 409, không xóa', async () => {
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE, name: 'Web', courseCode: 'X' });
+      prisma.submission.count.mockResolvedValue(1);
+      (prisma.course as unknown as { delete: unknown }).delete = vi.fn();
+
+      await expect(service.deleteCourse(1n, 10n)).rejects.toThrow(ConflictException);
+      expect((prisma.course as unknown as { delete: ReturnType<typeof vi.fn> }).delete).not.toHaveBeenCalled();
+    });
+
+    it('xóa khóa học chưa có dữ liệu học tập: xóa và ghi nhật ký COURSE_DELETED', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE, name: 'Web', courseCode: 'X' });
+      const del = vi.fn();
+      (prisma.course as unknown as { delete: unknown }).delete = del;
+
+      await svc.deleteCourse(1n, 10n);
+
+      expect(del).toHaveBeenCalledWith({ where: { id: 1n } });
+      expect(audit.recordIn).toHaveBeenCalledWith(prisma, expect.objectContaining({ action: 'COURSE_DELETED' }));
+    });
+
+    it('đổi mã khóa học: mã mới khác mã cũ, ghi nhật ký COURSE_CODE_REGENERATED', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue({ id: 1n, status: CourseStatus.ACTIVE, courseCode: 'OLDCODE1' });
+      prisma.course.update.mockImplementation(async ({ data }: { data: { courseCode: string } }) => ({ id: 1n, ...data }));
+
+      const updated = await svc.regenerateCourseCode(1n, 10n);
+
+      expect(updated.courseCode).toMatch(/^[A-Z0-9]{8}$/);
+      expect(audit.recordIn).toHaveBeenCalledWith(
+        prisma,
+        expect.objectContaining({ action: 'COURSE_CODE_REGENERATED', before: { courseCode: 'OLDCODE1' } }),
       );
     });
   });
@@ -694,6 +852,20 @@ describe('CourseService', () => {
         message: 'Đã gỡ học viên khỏi khóa học',
         data: updatedEnrollment,
       });
+    });
+
+    it('báo cho học viên bị gỡ (ENROLLMENT_UPDATED) và ghi nhật ký ENROLLMENT_REMOVED', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue({ id: courseId, ownerId, name: 'Web' });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 100n, status: EnrollmentStatus.ACTIVE });
+      prisma.enrollment.update.mockResolvedValue({ id: 100n });
+
+      await svc.removeMember(ownerId, courseId, studentId);
+
+      expect(audit.recordIn).toHaveBeenCalledWith(prisma, expect.objectContaining({ action: 'ENROLLMENT_REMOVED' }));
+      expect(notifications.createMany).toHaveBeenCalledWith(
+        expect.objectContaining({ recipientIds: [studentId], type: 'ENROLLMENT_UPDATED', courseId }),
+      );
     });
   });
 });

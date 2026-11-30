@@ -12,14 +12,21 @@ function setup(env: Record<string, unknown> = {}) {
 describe('AiLogMaintenanceService', () => {
   const now = new Date('2026-11-19T10:00:00.000Z');
 
-  it('closes requests stuck in STARTED past the deadline and removes logs older than the retention period', async () => {
+  it('marks requests stuck in STARTED past the AI ceiling as INTERRUPTED (CS-71) and removes old logs', async () => {
     const s = setup({ AI_TIMEOUT_MS: 30_000, AI_LOG_RETENTION_DAYS: 30 });
-    await expect(s.service.run(now)).resolves.toEqual({ abandoned: 2, removed: 7 });
+    await expect(s.service.run(now)).resolves.toEqual({ interrupted: 2, removed: 7 });
     expect(s.log.updateMany).toHaveBeenCalledWith({
-      where: { status: 'STARTED', createdAt: { lt: new Date(now.getTime() - 90_000 - 5 * 60_000) } },
-      data: { status: 'FAILED', errorCode: 'AI_ABANDONED', finishedAt: now },
+      where: { status: 'STARTED', createdAt: { lt: new Date(now.getTime() - 90_000 - 60_000) } },
+      data: { status: 'INTERRUPTED', errorCode: 'AI_INTERRUPTED', finishedAt: now },
     });
     expect(s.log.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: new Date('2026-10-20T10:00:00.000Z') } } });
+  });
+
+  it('sweeps interrupted requests on startup without blocking bootstrap', async () => {
+    const s = setup();
+    expect(s.service.onApplicationBootstrap()).toBeUndefined();
+    await vi.waitFor(() => expect(s.log.updateMany).toHaveBeenCalledTimes(1));
+    expect(s.log.updateMany.mock.calls[0][0].data.status).toBe('INTERRUPTED');
   });
 
   it('keeps every log when retention is 0 and never throws from the scheduler', async () => {
@@ -28,6 +35,7 @@ describe('AiLogMaintenanceService', () => {
     expect(s.log.deleteMany).not.toHaveBeenCalled();
 
     s.log.updateMany.mockRejectedValueOnce(new Error('db down'));
-    await expect(s.service.run(now)).resolves.toEqual({ abandoned: 0, removed: 0 });
+    await expect(s.service.run(now)).resolves.toEqual({ interrupted: 0, removed: 0 });
+    await expect(s.service.markInterrupted(now)).resolves.toBe(2);
   });
 });

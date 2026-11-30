@@ -6,6 +6,7 @@ import { RedisThrottlerStorage } from '../../common/redis/redis-throttler.storag
 import type { PrismaService } from '../../database/prisma.service.js';
 import type { AiOperation } from './ai.types.js';
 import { MockAiProvider } from './providers/mock-ai.provider.js';
+import { CacheService } from '../../common/redis/cache.service.js';
 import { AiProviderError, type AiProvider } from './providers/ai-provider.interface.js';
 
 const operation: AiOperation<string, { title: string }> = {
@@ -319,6 +320,23 @@ describe('model fallback chain', () => {
       const request = { ...s.request, operation: { ...s.request.operation, attemptTimeoutMs: 300 } };
       await expect(s.service.generateStructured(request)).resolves.toMatchObject({ data: { title: 'Bài học' } });
       expect(s.generate.mock.calls.map(([req]) => req.model)).toEqual(['first-model', 'second-model']);
+    });
+
+    it('shares the model cooldown between instances through the cache (CS-72)', async () => {
+      const cache = new CacheService(null);
+      const config = readAiConfig({ AI_PROVIDER: 'mock', ...chain });
+      const prisma = { aiRequestLog: { create: vi.fn().mockResolvedValue({ id: 1n }), update: vi.fn().mockResolvedValue({}) } } as unknown as PrismaService;
+      const first = new MockAiProvider([new AiProviderError('unavailable', true, undefined, undefined, undefined, 429), success]);
+      const second = new MockAiProvider([success]);
+      const a = new AiService(config, first, prisma, new RedisThrottlerStorage(null, 'a:'), cache);
+      const b = new AiService(config, second, prisma, new RedisThrottlerStorage(null, 'b:'), cache);
+      const generateB = vi.spyOn(second, 'generate');
+      const request = { userId: 1n, operation, input: 'x' };
+      await a.generateStructured(request);
+      // Instance khác thấy ngay model chính đang nghỉ → đi thẳng tới model dự phòng
+      await b.generateStructured(request);
+      expect(generateB.mock.calls.map(([req]) => req.model)).toEqual(['middle-model']);
+      await expect(cache.get<number>('ai:model-cooldown:strong-model')).resolves.toBeGreaterThan(Date.now());
     });
 
     it('skips a model that just ran out of quota on the next request', async () => {

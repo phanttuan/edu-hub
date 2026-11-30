@@ -26,12 +26,8 @@ import {
   fetchLinkableActivities,
   updateCalendarEvent,
 } from "@/lib/api/calendar-api";
-
-const LINK_TYPE_LABEL: Record<LinkedActivityType, string> = {
-  LESSON: "Bài học",
-  ASSIGNMENT: "Bài tập",
-  QUIZ: "Đề kiểm tra",
-};
+import { useI18n } from "@/lib/i18n";
+import { calendarCourseLabel } from "./calendar-helpers";
 
 export interface CalendarDraftPayload {
   title?: string;
@@ -70,18 +66,19 @@ export default function CalendarEventModal({
   presetDate,
   onSuccess,
 }: CalendarEventModalProps) {
+  const { t } = useI18n();
   const isEditing = Boolean(initialEvent);
 
-  // Trạng thái ban đầu tính một lần khi form được mở (component chỉ được gắn khi mở, có `key` theo sự kiện)
-  // → không cần effect đổ dữ liệu vào state (tránh render dây chuyền).
+  const linkTypeLabels: Record<LinkedActivityType, string> = {
+    LESSON: t("calendar.modal.linkLesson"),
+    ASSIGNMENT: t("calendar.modal.linkAssignment"),
+    QUIZ: t("calendar.modal.linkQuiz"),
+  };
+
   const [init] = useState(() => buildInitialForm({ initialEvent, initialDraft, presetDate, role, courses }));
-  // Bàn phím: focus vào form khi mở, Tab chạy vòng trong popup, đóng thì trả focus về nút đã mở
   const dialogRef = useDialogFocus();
 
-  // Tabs (Google Calendar style: Event vs Task)
   const [itemType, setItemType] = useState<CalendarItemType>(init.itemType);
-
-  // Scope (Moodle style: Course vs Personal). Học viên / việc cần làm luôn là PERSONAL → suy ra trực tiếp.
   const [scopeChoice, setScope] = useState<CalendarEventScope>(init.scope);
   const scope: CalendarEventScope = role === "STUDENT" || itemType === "TASK" ? "PERSONAL" : scopeChoice;
 
@@ -89,7 +86,6 @@ export default function CalendarEventModal({
   const [courseId, setCourseId] = useState(init.courseId);
   const [tagCourseId, setTagCourseId] = useState(init.tagCourseId);
 
-  // Dates & Times
   const [startDate, setStartDate] = useState(init.startDate);
   const [startTime, setStartTime] = useState(init.startTime);
   const [durationMode, setDurationMode] = useState<DurationMode>(init.durationMode);
@@ -102,12 +98,10 @@ export default function CalendarEventModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Hoạt động liên quan của sự kiện khóa học: "TYPE:id" hoặc "" (không gắn)
   const [linkKey, setLinkKey] = useState(init.linkKey);
   const [linkable, setLinkable] = useState<{ courseId: string; groups: LinkableActivityGroup[] } | null>(null);
   const canLinkActivity = role === "TEACHER" && scope === "COURSE" && Boolean(courseId);
 
-  // Nạp danh sách hoạt động của khóa học đang chọn (chỉ giáo viên, sự kiện khóa học)
   useEffect(() => {
     if (!isOpen || !canLinkActivity) return;
     let active = true;
@@ -124,7 +118,6 @@ export default function CalendarEventModal({
   }, [isOpen, canLinkActivity, courseId]);
   const linkGroups = linkable?.courseId === courseId ? linkable.groups : null;
 
-  // Esc để đóng (đồng bộ với các popup khác); không đóng khi đang lưu
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -134,11 +127,8 @@ export default function CalendarEventModal({
     return () => document.removeEventListener("keydown", onKey);
   }, [isOpen, isSubmitting, onClose]);
 
-
-  // Không mở form sửa cho sự kiện không có quyền (vd. học viên với sự kiện giáo viên tạo) — máy chủ cũng chặn
   if (!isOpen || (initialEvent && !initialEvent.canEdit)) return null;
 
-  // Hoạt động liên quan gửi lên máy chủ (chỉ sự kiện khóa học)
   const linkPayload = (() => {
     if (scope !== "COURSE") return {};
     if (!linkKey) return { linkedType: null, linkedId: null };
@@ -151,12 +141,12 @@ export default function CalendarEventModal({
     setError(null);
 
     if (!title.trim()) {
-      setError("Vui lòng nhập tiêu đề");
+      setError(t("calendar.modal.titleRequiredErr"));
       return;
     }
 
     if (scope === "COURSE" && !courseId) {
-      setError("Vui lòng chọn khóa học cho sự kiện khóa học");
+      setError(t("calendar.modal.courseRequiredErr"));
       return;
     }
 
@@ -170,7 +160,7 @@ export default function CalendarEventModal({
     } else if (durationMode === "UNTIL") {
       endIso = new Date(`${endDate || startDate}T${endTime}:00`).toISOString();
       if (new Date(endIso).getTime() < new Date(startIso).getTime()) {
-        setError("Thời gian kết thúc không được sớm hơn thời gian bắt đầu");
+        setError(t("calendar.modal.endBeforeStartErr"));
         return;
       }
     } else if (durationMode === "DURATION_MINUTES") {
@@ -214,7 +204,7 @@ export default function CalendarEventModal({
       }
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Có lỗi xảy ra khi lưu lịch. Vui lòng thử lại.");
+      setError(err instanceof Error ? err.message : t("calendar.modal.saveFailedErr"));
     } finally {
       setIsSubmitting(false);
     }
@@ -234,17 +224,18 @@ export default function CalendarEventModal({
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header with Segmented Tabs */}
         <div className="border-b border-slate-100 p-5 pb-3">
           <div className="flex items-center justify-between pb-3">
             <h2 className="text-lg font-bold text-slate-800">
               {isEditing
                 ? itemType === "TASK"
-                  ? "Sửa việc cần làm"
-                  : "Sửa sự kiện"
-                : "Thêm vào lịch"}
+                  ? t("calendar.modal.editTaskTitle")
+                  : t("calendar.modal.editEventTitle")
+                : t("calendar.modal.addTitle")}
             </h2>
             <button
+              type="button"
+              aria-label={t("common.close")}
               onClick={onClose}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
             >
@@ -252,7 +243,6 @@ export default function CalendarEventModal({
             </button>
           </div>
 
-          {/* Google Calendar style Segmented Tabs */}
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
@@ -264,7 +254,7 @@ export default function CalendarEventModal({
               }`}
             >
               <Calendar className="h-4 w-4" />
-              Sự kiện
+              {t("calendar.modal.tabEvent")}
             </button>
             <button
               type="button"
@@ -279,12 +269,11 @@ export default function CalendarEventModal({
               }`}
             >
               <CheckSquare className="h-4 w-4" />
-              Việc cần làm
+              {t("calendar.modal.tabTask")}
             </button>
           </div>
         </div>
 
-        {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
           {error && (
             <div className="rounded-xl bg-rose-50 p-3 text-xs font-medium text-rose-700">
@@ -292,32 +281,29 @@ export default function CalendarEventModal({
             </div>
           )}
 
-          {/* Title Input */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {itemType === "TASK" ? "Việc cần hoàn thành *" : "Tiêu đề sự kiện *"}
+              {itemType === "TASK" ? t("calendar.modal.taskNameLabel") : t("calendar.modal.eventTitleLabel")}
             </label>
             <input
               type="text"
               required
-              // Mở form là gõ tiêu đề được ngay (useDialogFocus ưu tiên phần tử có data-autofocus)
               data-autofocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 itemType === "TASK"
-                  ? "VD: Tự giải đề thi thử trắc nghiệm"
-                  : "VD: Buổi ôn tập trực tuyến chương 2"
+                  ? t("calendar.modal.taskPlaceholder")
+                  : t("calendar.modal.eventPlaceholder")
               }
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
-          {/* Scope Selector: Only for Teacher creating/editing an Event */}
           {role === "TEACHER" && itemType === "EVENT" ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
               <label className="mb-2 block text-xs font-semibold text-slate-700">
-                Ai nhìn thấy
+                {t("calendar.modal.visibilityLabel")}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <label
@@ -337,8 +323,8 @@ export default function CalendarEventModal({
                   />
                   <Globe className="h-4 w-4 text-blue-600 shrink-0" />
                   <div>
-                    <p className="font-semibold">Khóa học</p>
-                    <p className="text-[11px] text-slate-500">Cả lớp đều thấy</p>
+                    <p className="font-semibold">{t("calendar.modal.scopeCourse")}</p>
+                    <p className="text-[11px] text-slate-500">{t("calendar.modal.scopeCourseHint")}</p>
                   </div>
                 </label>
 
@@ -359,8 +345,8 @@ export default function CalendarEventModal({
                   />
                   <Lock className="h-4 w-4 text-emerald-600 shrink-0" />
                   <div>
-                    <p className="font-semibold">Cá nhân</p>
-                    <p className="text-[11px] text-slate-500">Chỉ mình tôi thấy</p>
+                    <p className="font-semibold">{t("calendar.modal.scopePersonal")}</p>
+                    <p className="text-[11px] text-slate-500">{t("calendar.modal.scopePersonalHint")}</p>
                   </div>
                 </label>
               </div>
@@ -370,47 +356,44 @@ export default function CalendarEventModal({
               <Lock className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
               <span>
                 {itemType === "TASK"
-                  ? "Việc cần làm cá nhân — chỉ hiển thị trong lịch của bạn."
-                  : "Lịch tự học cá nhân — chỉ hiển thị trong lịch của bạn."}
+                  ? t("calendar.modal.personalTaskNote")
+                  : t("calendar.modal.personalEventNote")}
               </span>
             </div>
           )}
 
-          {/* Course Selection when scope === COURSE */}
           {scope === "COURSE" && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Chọn khóa học *
+                {t("calendar.modal.selectCourseLabel")}
               </label>
               <select
                 required
                 value={courseId}
                 onChange={(e) => {
                   setCourseId(e.target.value);
-                  // Hoạt động cũ thuộc khóa khác → bỏ chọn
                   setLinkKey("");
                 }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
               >
-                <option value="">-- Chọn khóa học áp dụng --</option>
+                <option value="">{t("calendar.modal.selectCoursePlaceholder")}</option>
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.courseCode} - {c.name}
+                    {calendarCourseLabel(c)}
                   </option>
                 ))}
               </select>
             </div>
           )}
 
-          {/* Hoạt động liên quan: học viên bấm "Đi tới hoạt động" trong popup để vào thẳng bài */}
           {canLinkActivity && (
             <div>
               <label className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">
                 <span className="flex items-center gap-1.5">
                   <Link2 className="h-3.5 w-3.5 text-slate-400" />
-                  Hoạt động liên quan (tùy chọn)
+                  {t("calendar.modal.linkedActivityLabel")}
                 </span>
-                <span className="text-[11px] font-normal text-slate-400">Học viên đi thẳng tới hoạt động này</span>
+                <span className="text-[11px] font-normal text-slate-400">{t("calendar.modal.linkedActivityHint")}</span>
               </label>
               <select
                 value={linkKey}
@@ -418,13 +401,15 @@ export default function CalendarEventModal({
                 disabled={linkGroups === null}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:bg-slate-50"
               >
-                <option value="">{linkGroups === null ? "Đang tải hoạt động..." : "-- Không gắn hoạt động --"}</option>
+                <option value="">
+                  {linkGroups === null ? t("calendar.modal.loadingActivities") : t("calendar.modal.noLinkedActivity")}
+                </option>
                 {(linkGroups ?? []).map((g) => (
                   <optgroup key={g.moduleTitle} label={g.moduleTitle}>
                     {g.items.map((it) => (
                       <option key={`${it.type}:${it.id}`} value={`${it.type}:${it.id}`}>
-                        {LINK_TYPE_LABEL[it.type]} · {it.title}
-                        {it.status === "DRAFT" ? " (nháp — học viên chưa thấy)" : ""}
+                        {linkTypeLabels[it.type]} · {it.title}
+                        {it.status === "DRAFT" ? t("calendar.modal.draftActivitySuffix") : ""}
                       </option>
                     ))}
                   </optgroup>
@@ -433,13 +418,12 @@ export default function CalendarEventModal({
             </div>
           )}
 
-          {/* Optional Tag Course when scope === PERSONAL */}
           {scope === "PERSONAL" && (
             <div>
               <label className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">
                 <span className="flex items-center gap-1.5">
                   <Tag className="h-3.5 w-3.5 text-slate-400" />
-                  Khóa học liên quan (tùy chọn)
+                  {t("calendar.modal.relatedCourseLabel")}
                 </span>
               </label>
               <select
@@ -447,21 +431,20 @@ export default function CalendarEventModal({
                 onChange={(e) => setTagCourseId(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
               >
-                <option value="">Không gắn khóa học</option>
+                <option value="">{t("calendar.modal.noRelatedCourse")}</option>
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.courseCode} - {c.name}
+                    {calendarCourseLabel(c)}
                   </option>
                 ))}
               </select>
             </div>
           )}
 
-          {/* Date & Start Time */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Ngày bắt đầu *
+                {t("calendar.modal.startDateLabel")}
               </label>
               <input
                 type="date"
@@ -478,7 +461,7 @@ export default function CalendarEventModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Giờ bắt đầu *
+                {t("calendar.modal.startTimeLabel")}
               </label>
               <input
                 type="time"
@@ -490,10 +473,9 @@ export default function CalendarEventModal({
             </div>
           </div>
 
-          {/* Duration Modes (Moodle style) */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
             <label className="mb-2 block text-xs font-semibold text-slate-700">
-              Thời lượng
+              {t("calendar.modal.durationLabel")}
             </label>
             <div className="space-y-2">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
@@ -505,7 +487,7 @@ export default function CalendarEventModal({
                   onChange={() => setDurationMode("WITHOUT_DURATION")}
                   className="text-blue-600"
                 />
-                <span className="font-medium">Chỉ một mốc giờ</span>
+                <span className="font-medium">{t("calendar.modal.durationInstant")}</span>
               </label>
 
               <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
@@ -517,7 +499,7 @@ export default function CalendarEventModal({
                   onChange={() => setDurationMode("DURATION_MINUTES")}
                   className="text-blue-600"
                 />
-                <span className="font-medium">Kéo dài (phút)</span>
+                <span className="font-medium">{t("calendar.modal.durationMinutesOpt")}</span>
               </label>
 
               {durationMode === "DURATION_MINUTES" && (
@@ -530,7 +512,7 @@ export default function CalendarEventModal({
                     onChange={(e) => setDurationMinutes(Number(e.target.value))}
                     className="w-24 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-hidden"
                   />
-                  <span className="text-xs text-slate-500">phút</span>
+                  <span className="text-xs text-slate-500">{t("calendar.modal.minutesUnit")}</span>
                   <div className="flex gap-1">
                     {[30, 45, 60, 90, 120].map((mins) => (
                       <button
@@ -539,11 +521,11 @@ export default function CalendarEventModal({
                         onClick={() => setDurationMinutes(mins)}
                         className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                           durationMinutes === mins
-                            ? "bg-blue-600 text-white"
+                            ? "bg-brand text-white"
                             : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                         }`}
                       >
-                        {mins}p
+                        {t("calendar.modal.minutesChip", { mins })}
                       </button>
                     ))}
                   </div>
@@ -559,7 +541,7 @@ export default function CalendarEventModal({
                   onChange={() => setDurationMode("UNTIL")}
                   className="text-blue-600"
                 />
-                <span className="font-medium">Đến thời điểm</span>
+                <span className="font-medium">{t("calendar.modal.durationUntil")}</span>
               </label>
 
               {durationMode === "UNTIL" && (
@@ -581,58 +563,54 @@ export default function CalendarEventModal({
             </div>
           </div>
 
-          {/* Location field (only shown for EVENT) */}
           {itemType === "EVENT" && (
             <div>
               <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                Địa điểm / Link phòng học (tùy chọn)
+                {t("calendar.modal.locationLabel")}
               </label>
               <input
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="VD: Phòng B203 hoặc https://meet.google.com/..."
+                placeholder={t("calendar.modal.locationPlaceholder")}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
               />
             </div>
           )}
 
-          {/* Description */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Mô tả chi tiết / Ghi chú (tùy chọn)
+              {t("calendar.modal.descLabel")}
             </label>
             <textarea
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="VD: Nhắc nhở tài liệu cần chuẩn bị trước buổi học..."
+              placeholder={t("calendar.modal.descPlaceholder")}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
-          {/* Footer Actions — dính đáy để form dài vẫn luôn thấy nút Lưu */}
           <div className="sticky -bottom-5 -mx-5 -mb-5 flex items-center justify-end gap-2 border-t border-slate-100 bg-white px-5 py-3">
-
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
               className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
             >
-              Hủy
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition disabled:opacity-50"
+              className="rounded-xl bg-brand px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition disabled:opacity-50"
             >
               {isSubmitting
-                ? "Đang lưu..."
+                ? t("common.saving")
                 : isEditing
-                  ? "Cập nhật"
-                  : "Lưu vào lịch"}
+                  ? t("calendar.modal.updateBtn")
+                  : t("calendar.modal.saveToCalendarBtn")}
             </button>
           </div>
         </form>
@@ -640,10 +618,6 @@ export default function CalendarEventModal({
     </div>
   );
 }
-
-// =============================================================================
-// Trạng thái ban đầu của form (sửa sự kiện có sẵn / bản nháp từ lịch / tạo mới)
-// =============================================================================
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 const dateKey = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -670,7 +644,6 @@ function buildInitialForm({
     const e = new Date(initialEvent.endAt);
     const instant = initialEvent.withoutDuration || s.getTime() === e.getTime();
     const diffMins = Math.round((e.getTime() - s.getTime()) / 60000);
-    // Kết thúc cùng ngày → mở lại ở chế độ "Kéo dài (phút)" như lúc tạo; khác ngày → "Đến thời điểm"
     const sameDay = dateKey(s) === dateKey(e);
     const durationMode: DurationMode = instant ? "WITHOUT_DURATION" : sameDay ? "DURATION_MINUTES" : "UNTIL";
     return {

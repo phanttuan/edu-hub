@@ -14,11 +14,13 @@ import {
   Calendar,
 } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
+import { useI18n, type TranslationKey } from "@/lib/i18n";
 
 interface RadarFeature {
   id: string;
-  name: string;
-  desc: React.ReactNode;
+  nameKey: TranslationKey;
+  desc1Key: TranslationKey;
+  desc2Key: TranslationKey;
   icon: React.ReactNode;
   sliceColor: string;
   badgeColor: string;
@@ -30,16 +32,11 @@ interface RadarFeature {
 const radarFeatures: RadarFeature[] = [
   {
     id: "class",
-    name: "Quản lý khóa học",
-    desc: (
-      <>
-        Tạo và vận hành khóa học
-        <br />
-        dễ dàng
-      </>
-    ),
+    nameKey: "home.features.classTitle",
+    desc1Key: "home.features.classDesc1",
+    desc2Key: "home.features.classDesc2",
     icon: <Users className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#E0F7F6", // Pastel teal
+    sliceColor: "#E0F7F6",
     badgeColor: "#00B4B4",
     badgeShadow: "shadow-teal-500/25",
     labelPosClass: "bottom-[99%] left-1/2 -translate-x-1/2 w-48 mb-2.5",
@@ -47,34 +44,23 @@ const radarFeatures: RadarFeature[] = [
   },
   {
     id: "content",
-    name: "Nội dung học tập",
-    desc: (
-      <>
-        Tổ chức bài giảng,
-        <br />
-        tài liệu theo cấu trúc rõ ràng
-      </>
-    ),
+    nameKey: "home.features.contentTitle",
+    desc1Key: "home.features.contentDesc1",
+    desc2Key: "home.features.contentDesc2",
     icon: <BookOpen className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#E6F9EE", // Pastel mint
+    sliceColor: "#E6F9EE",
     badgeColor: "#10B981",
     badgeShadow: "shadow-emerald-500/25",
-    // Each label follows the wheel's outer edge with a consistent clear space.
     labelPosClass: "top-[20%] -translate-y-1/2 left-[87%] w-48 sm:w-52",
     alignClass: "text-center",
   },
   {
     id: "assignment",
-    name: "Bài tập",
-    desc: (
-      <>
-        Giao bài, nhận bài
-        <br />
-        và chấm điểm
-      </>
-    ),
+    nameKey: "home.features.assignmentTitle",
+    desc1Key: "home.features.assignmentDesc1",
+    desc2Key: "home.features.assignmentDesc2",
     icon: <FileCheck2 className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#FFF4DE", // Pastel amber
+    sliceColor: "#FFF4DE",
     badgeColor: "#F59E0B",
     badgeShadow: "shadow-amber-500/25",
     labelPosClass: "top-[61%] -translate-y-1/2 left-[86%] w-44 sm:w-48",
@@ -82,16 +68,11 @@ const radarFeatures: RadarFeature[] = [
   },
   {
     id: "quiz",
-    name: "Quiz",
-    desc: (
-      <>
-        Ngân hàng câu hỏi,
-        <br />
-        tổ chức và tự động chấm điểm
-      </>
-    ),
+    nameKey: "home.features.quizTitle",
+    desc1Key: "home.features.quizDesc1",
+    desc2Key: "home.features.quizDesc2",
     icon: <HelpCircle className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#EFE9FC", // Pastel lavender
+    sliceColor: "#EFE9FC",
     badgeColor: "#8B5CF6",
     badgeShadow: "shadow-purple-500/25",
     labelPosClass: "top-[98%] left-[79%] -translate-x-1/2 w-48 sm:w-52",
@@ -99,16 +80,11 @@ const radarFeatures: RadarFeature[] = [
   },
   {
     id: "gradebook",
-    name: "Bảng điểm",
-    desc: (
-      <>
-        Theo dõi kết quả
-        <br />
-        học tập
-      </>
-    ),
+    nameKey: "home.features.gradebookTitle",
+    desc1Key: "home.features.gradebookDesc1",
+    desc2Key: "home.features.gradebookDesc2",
     icon: <BarChart3 className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#FFE9EE", // Pastel rose
+    sliceColor: "#FFE9EE",
     badgeColor: "#F43F5E",
     badgeShadow: "shadow-rose-500/25",
     labelPosClass: "top-[98%] left-[18%] -translate-x-1/2 w-44 sm:w-48",
@@ -116,16 +92,11 @@ const radarFeatures: RadarFeature[] = [
   },
   {
     id: "notification",
-    name: "Thông báo",
-    desc: (
-      <>
-        Nhận thông báo
-        <br />
-        thời gian thực
-      </>
-    ),
+    nameKey: "home.features.notificationTitle",
+    desc1Key: "home.features.notificationDesc1",
+    desc2Key: "home.features.notificationDesc2",
     icon: <BellRing className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#E5F2FF", // Pastel soft blue
+    sliceColor: "#E5F2FF",
     badgeColor: "#3B82F6",
     badgeShadow: "shadow-blue-500/25",
     labelPosClass: "top-[61%] -translate-y-1/2 right-[88%] w-44 sm:w-48",
@@ -133,16 +104,11 @@ const radarFeatures: RadarFeature[] = [
   },
   {
     id: "calendar",
-    name: "Lịch",
-    desc: (
-      <>
-        Quản lý deadline
-        <br />
-        và sự kiện
-      </>
-    ),
+    nameKey: "home.features.calendarTitle",
+    desc1Key: "home.features.calendarDesc1",
+    desc2Key: "home.features.calendarDesc2",
     icon: <Calendar className="w-4.5 h-4.5 text-white" />,
-    sliceColor: "#E0F2FE", // Pastel sky
+    sliceColor: "#E0F2FE",
     badgeColor: "#0EA5E9",
     badgeShadow: "shadow-sky-500/25",
     labelPosClass: "top-[18%] -translate-y-1/2 right-[80%] w-44 sm:w-48",
@@ -179,6 +145,7 @@ function getDonutSlicePath(
 }
 
 export default function FeaturesRadarSection() {
+  const { t } = useI18n();
   const [hoveredFeature, setHoveredFeature] = useState<string | null>(null);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
 
@@ -190,12 +157,10 @@ export default function FeaturesRadarSection() {
       id="features"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 py-10 sm:py-12 lg:py-14 bg-[#EFF6FF] relative overflow-hidden"
     >
-      {/* Container chuẩn max-w-[1400px] đồng bộ 100% với ProblemSection */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-          {/* Left Column: Heading, Subtitle, CTA and Handwriting Doodle */}
+          {/* Left Column */}
           <div className="lg:col-span-5 flex flex-col space-y-5 max-w-[480px] min-[1440px]:max-w-[540px]!">
-            {/* Title đồng bộ với ProblemSection & WorkflowSection, kèm hiệu ứng nhá xanh khi lia vào logo */}
             <ScrollReveal variant="fade-up" delay={80} duration={800}>
               <h2
                 className={`text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold tracking-tight leading-[1.18] transition-all duration-300 ${
@@ -207,7 +172,7 @@ export default function FeaturesRadarSection() {
                     isLogoHovered ? "text-blue-600" : "text-[#0B132B]"
                   }`}
                 >
-                  Được thiết kế cho
+                  {t("home.features.titleLine1")}
                 </span>{" "}
                 <br />
                 <span
@@ -217,7 +182,7 @@ export default function FeaturesRadarSection() {
                       : "text-blue-600"
                   }`}
                 >
-                  trải nghiệm dạy và học hiện đại
+                  {t("home.features.titleHighlight")}
                 </span>
               </h2>
             </ScrollReveal>
@@ -225,8 +190,7 @@ export default function FeaturesRadarSection() {
             {/* Description */}
             <ScrollReveal variant="fade-up" delay={180} duration={800}>
               <p className="text-slate-600 text-[15px] sm:text-base min-[1440px]:text-[17px]! leading-relaxed">
-                Những tính năng cốt lõi giúp giáo viên dễ dàng tổ chức dạy học và
-                học viên học tập hiệu quả hơn.
+                {t("home.features.description")}
               </p>
             </ScrollReveal>
 
@@ -235,22 +199,22 @@ export default function FeaturesRadarSection() {
               <div>
                 <Link
                   href="#roles"
-                  className="inline-flex items-center gap-2.5 px-6 py-2.5 sm:py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[15px] shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
+                  className="inline-flex items-center gap-2.5 px-6 py-2.5 sm:py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-[15px] shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
                 >
-                  <span>Khám phá tất cả tính năng</span>
+                  <span>{t("home.features.cta")}</span>
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                 </Link>
               </div>
             </ScrollReveal>
 
-            {/* Handwriting Annotation with Curved Doodle Arrow pointing to wheel */}
+            {/* Handwriting Annotation */}
             <ScrollReveal variant="fade-up" delay={380} duration={800}>
               <div className="pt-1 select-none pointer-events-none">
                 <div className="inline-flex items-center gap-2 -rotate-[5deg]">
                   <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-[20px] leading-tight tracking-wide whitespace-nowrap drop-shadow-xs">
-                    Mọi thứ bạn cần,
+                    {t("home.features.doodleLine1")}
                     <br />
-                    trong tầm tay!
+                    {t("home.features.doodleLine2")}
                   </p>
                   {/* Curved hand-drawn arrow */}
                   <svg
@@ -382,14 +346,14 @@ export default function FeaturesRadarSection() {
                     className={`absolute z-20 w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-[12px] flex items-center justify-center text-white shadow-md ${item.badgeShadow} transition-all duration-200 cursor-pointer ${
                       isHovered ? "scale-110 shadow-lg ring-2 ring-white" : ""
                     }`}
-                    title={item.name}
+                    title={t(item.nameKey)}
                   >
                     {item.icon}
                   </button>
                 );
               })}
 
-              {/* Surrounding Labels (7 Feature Title & Descriptions exactly placed) */}
+              {/* Surrounding Labels */}
               {radarFeatures.map((item) => {
                 const isHovered = hoveredFeature === item.id;
 
@@ -406,14 +370,16 @@ export default function FeaturesRadarSection() {
                         color: isHovered ? item.badgeColor : "#0F172A",
                       }}
                     >
-                      {item.name}
+                      {t(item.nameKey)}
                     </h4>
                     <p
                       className={`text-[11px] sm:text-xs mt-0.5 leading-snug transition-colors duration-200 ${
                         isHovered ? "text-slate-800 font-medium" : "text-slate-500"
                       }`}
                     >
-                      {item.desc}
+                      {t(item.desc1Key)}
+                      <br />
+                      {t(item.desc2Key)}
                     </p>
                   </div>
                 );

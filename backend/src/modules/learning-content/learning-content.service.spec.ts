@@ -31,25 +31,30 @@ describe('LearningContentService', () => {
       count: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
+      aggregate: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
     };
     assignment: {
       findFirst: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
+      aggregate: ReturnType<typeof vi.fn>;
     };
     announcement: { findMany: ReturnType<typeof vi.fn> };
-    quiz: { findMany: ReturnType<typeof vi.fn> };
+    quiz: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn>; aggregate: ReturnType<typeof vi.fn> };
     grade: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
+    gradeHistory: { count: ReturnType<typeof vi.fn> };
     questionBank: { findMany: ReturnType<typeof vi.fn> };
     questionChoice: { findMany: ReturnType<typeof vi.fn> };
     lessonProgress: {
+      count: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
       upsert: ReturnType<typeof vi.fn>;
     };
-    resource: { findMany: ReturnType<typeof vi.fn> };
-    submission: { count: ReturnType<typeof vi.fn> };
-    quizAttempt: { count: ReturnType<typeof vi.fn> };
+    resource: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
+    submission: { count: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
+    quizAttempt: { count: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
 
@@ -78,24 +83,37 @@ describe('LearningContentService', () => {
         count: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
+        aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
+        create: vi.fn(),
       },
-      assignment: { findFirst: vi.fn(), count: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      assignment: {
+        findFirst: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn().mockResolvedValue([]),
+        aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
+      },
       announcement: { findMany: vi.fn().mockResolvedValue([]) },
       // Các nơi khác có thể còn dùng ảnh nội dung (kiểm tra trước khi xóa ảnh trên Cloudinary)
-      quiz: { findMany: vi.fn().mockResolvedValue([]) },
+      quiz: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }) },
       grade: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
+      gradeHistory: { count: vi.fn().mockResolvedValue(0) },
       questionBank: { findMany: vi.fn().mockResolvedValue([]) },
       questionChoice: { findMany: vi.fn().mockResolvedValue([]) },
       lessonProgress: {
+        count: vi.fn().mockResolvedValue(0),
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
         upsert: vi.fn(),
       },
-      resource: { findMany: vi.fn().mockResolvedValue([]) },
-      submission: { count: vi.fn().mockResolvedValue(0) },
-      quizAttempt: { count: vi.fn().mockResolvedValue(0) },
+      resource: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(1) },
+      submission: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) },
+      quizAttempt: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(),
     };
+    // Giao dịch dạng callback chạy trên chính mock prisma
+    prisma.$transaction.mockImplementation(async (fn: unknown) =>
+      typeof fn === 'function' ? (fn as (tx: unknown) => unknown)(prisma) : Promise.all(fn as unknown[]),
+    );
     cloudinary = { destroyMany: vi.fn(), destroyContentImages: vi.fn() };
     service = new LearningContentService(
       prisma as unknown as PrismaService,
@@ -112,7 +130,7 @@ describe('LearningContentService', () => {
     });
     const ofCourse = (id: bigint) => ({ module: { courseId: id } });
 
-    it('tính tiến độ từng khóa học chỉ với 3 truy vấn (không N+1)', async () => {
+    it('tính tiến độ từng khóa học với số truy vấn cố định (không N+1)', async () => {
       prisma.enrollment.findMany.mockResolvedValue([{ course: course(1n, 3) }, { course: course(2n, 1) }]);
       // Lớp 1: 4 bài tính tiến độ, hoàn thành 3 — Lớp 2: 2 bài, chưa hoàn thành
       prisma.lesson.findMany.mockResolvedValue([
@@ -136,6 +154,8 @@ describe('LearningContentService', () => {
         expect.objectContaining({ id: 2n, moduleCount: 1, totalLessons: 2, completedLessons: 0, progressPercent: 0 }),
       ]);
       expect(result[0]).not.toHaveProperty('_count');
+      // Học viên không nhận mã khóa học (CS-22)
+      expect(prisma.enrollment.findMany.mock.calls[0][0].select.course.select).not.toHaveProperty('courseCode');
       // Chỉ lớp đang học (ACTIVE) và chỉ bài đã công bố, không phải LABEL
       expect(prisma.enrollment.findMany.mock.calls[0][0].where).toEqual({ studentId, status: EnrollmentStatus.ACTIVE });
       expect(prisma.lesson.findMany.mock.calls[0][0].where).toMatchObject({
@@ -154,6 +174,27 @@ describe('LearningContentService', () => {
     });
   });
 
+  describe('tiến độ tính cả bài tập đã nộp và đề đã làm (CS-26)', () => {
+    it('2 bài học (1 xong) + 2 bài tập (1 đã nộp) + 1 đề (đã làm) → 3/5 = 60%', async () => {
+      prisma.enrollment.findMany.mockResolvedValue([{ course: { id: 1n, name: 'K', _count: { modules: 1 } } }]);
+      prisma.lesson.findMany.mockResolvedValue([{ module: { courseId: 1n } }, { module: { courseId: 1n } }]);
+      prisma.lessonProgress.findMany.mockResolvedValue([{ lesson: { module: { courseId: 1n } } }]);
+      prisma.assignment.findMany.mockResolvedValue([{ courseId: 1n }, { courseId: 1n }]);
+      prisma.submission.findMany.mockResolvedValue([{ assignment: { courseId: 1n } }]);
+      prisma.quiz.findMany.mockResolvedValue([{ courseId: 1n }]);
+      prisma.quizAttempt.findMany.mockResolvedValue([{ quiz: { courseId: 1n } }]);
+
+      const [row] = await service.getMyCourseProgress(studentId);
+
+      expect(row).toMatchObject({ totalItems: 5, completedItems: 3, progressPercent: 60, totalLessons: 2, completedLessons: 1 });
+      // Chỉ lượt đã nộp mới tính "đã làm", mỗi đề tính một lần
+      expect(prisma.quizAttempt.findMany.mock.calls[0][0]).toMatchObject({
+        where: { studentId, status: { in: ['SUBMITTED', 'GRADED'] } },
+        distinct: ['quizId'],
+      });
+    });
+  });
+
   describe('getCourseContent', () => {
     const courseWithModules = {
       id: courseId,
@@ -167,8 +208,8 @@ describe('LearningContentService', () => {
           title: 'Chương 1',
           orderIndex: 1,
           lessons: [
-            { id: 1000n, title: 'Bài 1', progresses: [{ isCompleted: true, completedAt: new Date() }] },
-            { id: 1001n, title: 'Bài 2', progresses: [] },
+            { id: 1000n, title: 'Bài 1', type: LessonType.PAGE, content: '<p>dài</p>' },
+            { id: 1001n, title: 'Bài 2', type: LessonType.PAGE, content: '<p>dài</p>' },
           ],
         },
       ],
@@ -179,6 +220,11 @@ describe('LearningContentService', () => {
         .mockResolvedValueOnce({ ownerId: teacherId })
         .mockResolvedValueOnce(courseWithModules);
       prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.ACTIVE });
+      // Lần gọi 1: bài đã hoàn thành của học viên; lần 2: đếm tiến độ theo khóa
+      prisma.lessonProgress.findMany
+        .mockResolvedValueOnce([{ lessonId: 1000n, completedAt: new Date() }])
+        .mockResolvedValueOnce([{ lesson: { module: { courseId } } }]);
+      prisma.lesson.findMany.mockResolvedValue([{ module: { courseId } }, { module: { courseId } }]);
 
       const result = await service.getCourseContent(studentId, UserRole.STUDENT, courseId);
 
@@ -188,31 +234,28 @@ describe('LearningContentService', () => {
       expect(result.totalLessons).toBe(2);
       expect(result.completedLessons).toBe(1);
       expect(result.progressPercent).toBe(50);
-      expect(result.modules[0].lessons[0]).not.toHaveProperty('progresses');
       expect(result.modules[0].lessons[0].isCompleted).toBe(true);
+      expect(result.modules[0].lessons[1].isCompleted).toBe(false);
+      // CS-29: cây không chứa HTML của trang; CS-22: học viên không thấy mã khóa học
+      expect(result.modules[0].lessons[0].content).toBe('');
+      expect(result).not.toHaveProperty('courseCode');
+    });
+
+    it('cây nội dung đệm dùng chung cho mọi học viên, không theo từng người (CS-29)', () => {
+      expect(LearningContentService.courseContentCacheKey(courseId, UserRole.STUDENT)).toBe('course:1:content:STUDENT');
+      expect(LearningContentService.courseContentCacheKey(courseId, UserRole.TEACHER)).toBe('course:1:content:STAFF');
     });
 
     it('không tính Văn bản và phương tiện (LABEL) vào tiến độ', async () => {
-      prisma.course.findUnique.mockResolvedValueOnce({ ownerId: teacherId }).mockResolvedValueOnce({
-        ...courseWithModules,
-        modules: [
-          {
-            ...courseWithModules.modules[0],
-            lessons: [
-              { id: 1000n, type: LessonType.PAGE, progresses: [{ isCompleted: true, completedAt: new Date() }] },
-              { id: 1001n, type: LessonType.LABEL, progresses: [] },
-            ],
-          },
-        ],
-      });
+      prisma.course.findUnique.mockResolvedValueOnce({ ownerId: teacherId }).mockResolvedValueOnce(courseWithModules);
       prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.ACTIVE });
 
-      const result = await service.getCourseContent(studentId, UserRole.STUDENT, courseId);
+      await service.getCourseContent(studentId, UserRole.STUDENT, courseId);
 
-      // Chỉ còn 1 bài tính tiến độ và đã hoàn thành → 100%
-      expect(result.totalLessons).toBe(1);
-      expect(result.completedLessons).toBe(1);
-      expect(result.progressPercent).toBe(100);
+      expect(prisma.lesson.findMany.mock.calls[0][0].where).toMatchObject({
+        status: LessonStatus.PUBLISHED,
+        type: { not: LessonType.LABEL },
+      });
     });
 
     it('chỉ lấy bài học PUBLISHED khi là học viên', async () => {
@@ -224,6 +267,7 @@ describe('LearningContentService', () => {
       await service.getCourseContent(studentId, UserRole.STUDENT, courseId);
 
       const query = prisma.course.findUnique.mock.calls[1][0];
+      expect(query.select.modules.where).toEqual({ hiddenFromCourse: false });
       expect(query.select.modules.include.lessons.where).toEqual({ status: LessonStatus.PUBLISHED });
     });
 
@@ -265,6 +309,69 @@ describe('LearningContentService', () => {
         data: { courseId, title: 'Chương 4', orderIndex: 4 },
         include: { lessons: true },
       });
+    });
+  });
+
+  describe('quy tắc ghi theo trạng thái khóa học (CS-21)', () => {
+    it('khóa đã kết thúc (CLOSED): không tạo chủ đề / bài học mới', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId, status: CourseStatus.CLOSED });
+      prisma.module.findUnique.mockResolvedValue({ courseId });
+
+      await expect(service.createModule(teacherId, UserRole.TEACHER, courseId, { title: 'Mới' })).rejects.toThrow(/đã kết thúc/);
+      await expect(
+        service.createLesson(teacherId, UserRole.TEACHER, 100n, { type: LessonType.PAGE, title: 'A', content: '<p>x</p>' }),
+      ).rejects.toThrow(/đã kết thúc/);
+      expect(prisma.module.create).not.toHaveBeenCalled();
+      expect(prisma.lesson.create).not.toHaveBeenCalled();
+    });
+
+    it('khóa đã kết thúc (CLOSED): vẫn sửa được bài học sẵn có', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId, status: CourseStatus.CLOSED });
+      const lesson = {
+        id: 1000n, moduleId: 100n, type: LessonType.PAGE, title: 'A', status: LessonStatus.DRAFT,
+        content: '<p>x</p>', description: null, externalUrl: null, settings: null, module: { courseId },
+      };
+      prisma.lesson.findUnique.mockResolvedValue(lesson);
+      prisma.lesson.update.mockResolvedValue(lesson);
+
+      await expect(service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { title: 'B' })).resolves.toBeDefined();
+    });
+  });
+
+  describe('bài Tệp / Thư mục phải có tệp mới công bố (CS-23)', () => {
+    beforeEach(() => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId, status: CourseStatus.ACTIVE });
+      prisma.module.findUnique.mockResolvedValue({ courseId });
+    });
+
+    it('không tạo bài FILE ở trạng thái công bố (lúc tạo chưa có tệp)', async () => {
+      await expect(
+        service.createLesson(teacherId, UserRole.TEACHER, 100n, { type: LessonType.FILE, title: 'Tệp', status: LessonStatus.PUBLISHED }),
+      ).rejects.toThrow(/ít nhất một tệp/);
+    });
+
+    it('không công bố bài FOLDER chưa có tệp nào', async () => {
+      prisma.lesson.findUnique.mockResolvedValue({
+        id: 1000n, moduleId: 100n, type: LessonType.FOLDER, title: 'TM', status: LessonStatus.DRAFT,
+        content: '', description: null, externalUrl: null, settings: null, module: { courseId },
+      });
+      prisma.resource.count.mockResolvedValue(0);
+
+      await expect(
+        service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { status: LessonStatus.PUBLISHED }),
+      ).rejects.toThrow(/chưa có tệp/);
+      expect(prisma.lesson.update).not.toHaveBeenCalled();
+    });
+
+    it('bài mới xếp sau mục cuối của cả bài học, bài tập và đề kiểm tra (CS-25)', async () => {
+      prisma.lesson.aggregate.mockResolvedValue({ _max: { orderIndex: 2 } });
+      prisma.assignment.aggregate.mockResolvedValue({ _max: { orderIndex: 4 } });
+      prisma.quiz.aggregate.mockResolvedValue({ _max: { orderIndex: 7 } });
+      prisma.lesson.create.mockResolvedValue({ id: 1n, status: LessonStatus.DRAFT });
+
+      await service.createLesson(teacherId, UserRole.TEACHER, 100n, { type: LessonType.PAGE, title: 'A', content: '<p>x</p>' });
+
+      expect(prisma.lesson.create.mock.calls[0][0].data.orderIndex).toBe(8);
     });
   });
 
@@ -311,6 +418,12 @@ describe('LearningContentService', () => {
 
       prisma.submission.count.mockResolvedValue(0);
       prisma.quizAttempt.count.mockResolvedValue(1);
+      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
+      expect(prisma.module.delete).not.toHaveBeenCalled();
+
+      // CS-63: chỉ còn lịch sử điểm (điểm đã xóa) cũng chặn
+      prisma.quizAttempt.count.mockResolvedValue(0);
+      prisma.gradeHistory.count.mockResolvedValue(2);
       await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
       expect(prisma.module.delete).not.toHaveBeenCalled();
     });
@@ -461,8 +574,8 @@ describe('LearningContentService', () => {
 
     it('xếp bài vào cuối topic đích (sau cả bài học lẫn bài tập)', async () => {
       prisma.module.findUnique.mockResolvedValue({ courseId });
-      prisma.lesson.findFirst.mockResolvedValue({ orderIndex: 2 });
-      prisma.assignment.findFirst.mockResolvedValue({ orderIndex: 5 });
+      prisma.lesson.aggregate.mockResolvedValue({ _max: { orderIndex: 2 } });
+      prisma.assignment.aggregate.mockResolvedValue({ _max: { orderIndex: 5 } });
 
       await service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { moduleId: '200' });
 
@@ -562,15 +675,41 @@ describe('LearningContentService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
-    it('từ chối reorder bài học khi có ID không thuộc topic', async () => {
+    it('sắp xếp chung bài học + bài tập + đề kiểm tra trong một dãy (CS-25)', async () => {
       prisma.module.findUnique.mockResolvedValue({ courseId });
       prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
-      prisma.lesson.count.mockResolvedValue(0);
+      prisma.lesson.count.mockResolvedValue(1);
+      prisma.assignment.count.mockResolvedValue(1);
+      prisma.quiz.count.mockResolvedValue(1);
+      const statements: Prisma.Sql[] = [];
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<void>) =>
+        fn({
+          $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+            statements.push(Prisma.sql(strings, ...values));
+            return 0;
+          }),
+        }),
+      );
+
+      await service.reorderModuleItems(teacherId, UserRole.TEACHER, 100n, [
+        { type: 'QUIZ', id: '7' },
+        { type: 'LESSON', id: '1000' },
+        { type: 'ASSIGNMENT', id: '5' },
+      ]);
+
+      const quizUpdate = statements.find((s) => s.sql.includes('UPDATE quizzes SET order_index = CASE'));
+      expect(quizUpdate?.values.slice(0, 2)).toEqual([7n, 1]);
+    });
+
+    it('từ chối khi thiếu đề kiểm tra của chủ đề trong danh sách', async () => {
+      prisma.module.findUnique.mockResolvedValue({ courseId });
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.lesson.count.mockResolvedValue(1);
+      prisma.quiz.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
       await expect(
-        service.reorderLessons(teacherId, UserRole.TEACHER, 100n, ['1000']),
+        service.reorderModuleItems(teacherId, UserRole.TEACHER, 100n, [{ type: 'LESSON', id: '1000' }]),
       ).rejects.toThrow(BadRequestException);
-      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('từ chối danh sách thiếu mục (tránh đụng unique order_index → 500) hoặc bị trùng', async () => {
@@ -584,7 +723,10 @@ describe('LearningContentService', () => {
       prisma.module.findUnique.mockResolvedValue({ courseId });
       prisma.lesson.count.mockResolvedValue(2);
       await expect(
-        service.reorderLessons(teacherId, UserRole.TEACHER, 100n, ['1000', '1000']),
+        service.reorderModuleItems(teacherId, UserRole.TEACHER, 100n, [
+          { type: 'LESSON', id: '1000' },
+          { type: 'LESSON', id: '1000' },
+        ]),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });

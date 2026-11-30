@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Bell, BellOff, CheckCheck, RefreshCw, X } from "lucide-react";
 import { toast } from "@/app/components/common/Toast";
 import { fetchNotifications } from "@/lib/api/notification-api";
+import { useI18n } from "@/lib/i18n";
 import { groupByDay, NOTIFICATION_COPY, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
 import {
   markAllNotificationsAsRead,
@@ -27,20 +28,14 @@ type Tab = "all" | "unread";
 const LIVE_POPUP_MS = 6000;
 const MAX_LIVE_POPUPS = 3;
 
-/**
- * Chuông thông báo trên header (mọi trang của giáo viên / học viên):
- * - Huy hiệu số chưa đọc cập nhật realtime.
- * - Dropdown kiểu Facebook: tab Tất cả / Chưa đọc, đánh dấu tất cả đã đọc, bấm để tới nội dung gốc.
- * - Thông báo mới tới khi đang mở trang → hiện popup nhỏ ở góc dưới bên trái.
- */
 export default function NotificationBell({ audience }: { audience: NotificationAudience }) {
+  const { t } = useI18n();
   const { unreadCount, recent, loaded, error } = useNotificationState();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("all");
   const [unreadItems, setUnreadItems] = useState<NotificationItem[] | null>(null);
   const [unreadLoading, setUnreadLoading] = useState(false);
   const [live, setLive] = useState<NotificationItem[]>([]);
-  /** Câu đọc cho trình đọc màn hình khi có thông báo mới (vùng aria-live luôn tồn tại để được đọc ngay lần đầu) */
   const [announcement, setAnnouncement] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -55,7 +50,6 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     startNotifications();
   }, []);
 
-  /** Tab "Chưa đọc" lấy thẳng từ máy chủ để không sót mục cũ nằm ngoài danh sách gần đây */
   const loadUnread = useCallback(async () => {
     setUnreadLoading(true);
     try {
@@ -67,7 +61,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
       setUnreadLoading(false);
     }
   }, []);
-  // Lần đầu dùng tab "Chưa đọc" mới tải; về sau tải lại khi có resync
+
   const unreadUsedRef = useRef(false);
 
   const selectTab = (next: Tab) => {
@@ -82,14 +76,10 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     const next = !open;
     setOpen(next);
     if (next && tab === "unread") void loadUnread();
-    // Mở dropdown → đưa focus vào tab đang chọn để dùng bàn phím ngay
     if (next) window.requestAnimationFrame(() => tabRefs.current[tab]?.focus());
-    // Tải trước mã trang đích của vài thông báo đầu (người dùng thường bấm ngay các mục này);
-    // dữ liệu API chỉ làm nóng khi rê chuột vào từng mục (NotificationRow) để không bắn hàng chục request một lúc
     if (next) recent.slice(0, 6).forEach((item) => prefetchNotification(item, { data: false }));
   };
 
-  /** Mũi tên trái / phải (Home / End) chuyển giữa 2 tab theo chuẩn WAI-ARIA tabs */
   const onTabKeyDown = (e: React.KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
@@ -98,7 +88,6 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     tabRefs.current[next]?.focus();
   };
 
-  // Đồng bộ danh sách "Chưa đọc" và popup với các thay đổi realtime / thao tác ở nơi khác
   useEffect(
     () =>
       onNotificationEvent((event) => {
@@ -106,13 +95,11 @@ export default function NotificationBell({ audience }: { audience: NotificationA
           case "new":
             setUnreadItems((list) => (list ? [event.item, ...list.filter((n) => n.id !== event.item.id)] : list));
             setLive((list) => [event.item, ...list.filter((n) => n.id !== event.item.id)].slice(0, MAX_LIVE_POPUPS));
-            setAnnouncement(`Thông báo mới: ${event.item.title}`);
-            // Đọc xong thì xóa, không giữ lại chữ của thông báo cũ (có thể đã bị thu hồi)
+            setAnnouncement(t("notificationsCenter.newAnnouncementSr", { title: event.item.title }));
             window.setTimeout(() => setAnnouncement((text) => (text.endsWith(event.item.title) ? "" : text)), LIVE_POPUP_MS);
             window.setTimeout(() => setLive((list) => list.filter((n) => n.id !== event.item.id)), LIVE_POPUP_MS);
             break;
           case "update":
-            // Giữ mục đã đọc trong tab "Chưa đọc" tới lần tải sau để danh sách không nhảy dưới tay người dùng
             setUnreadItems((list) => list && list.map((n) => (n.id === event.item.id ? event.item : n)));
             setLive((list) => (event.item.isRead ? list.filter((n) => n.id !== event.item.id) : list));
             break;
@@ -128,10 +115,9 @@ export default function NotificationBell({ audience }: { audience: NotificationA
             break;
         }
       }),
-    [loadUnread],
+    [loadUnread, t],
   );
 
-  // Đóng khi bấm ra ngoài / nhấn Esc (trả focus về nút chuông)
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -161,13 +147,11 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     try {
       await markAllNotificationsAsRead();
     } catch {
-      toast.error("Không đánh dấu được", "Vui lòng thử lại.");
+      toast.error(t("notificationsCenter.markAllFailedTitle"), t("notificationsCenter.tryAgainMsg"));
     }
   };
 
   const items = tab === "all" ? recent : (unreadItems ?? []);
-  // Popup chỉ hiện khi thông báo còn trong danh sách: bị thu hồi (giáo viên hủy thông báo lớp, bỏ chấm,
-  // chuyển sự kiện ra khỏi khóa học…) thì popup biến mất ngay thay vì còn hiện nội dung đã bị gỡ
   const shownLive = live.filter((n) => recent.some((r) => r.id === n.id));
   const listLoading = tab === "all" ? !loaded : unreadItems === null || (unreadLoading && unreadItems.length === 0);
   const badge = unreadCount > 99 ? "99+" : String(unreadCount);
@@ -178,7 +162,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
         ref={buttonRef}
         type="button"
         onClick={toggleOpen}
-        aria-label={unreadCount > 0 ? `Thông báo, ${unreadCount} chưa đọc` : "Thông báo"}
+        aria-label={unreadCount > 0 ? t("notificationsCenter.bellUnreadAria", { count: unreadCount }) : t("nav.notifications")}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={`relative grid h-10 w-10 place-items-center rounded-full transition ${
@@ -197,28 +181,28 @@ export default function NotificationBell({ audience }: { audience: NotificationA
         <div
           ref={dialogRef}
           role="dialog"
-          aria-label="Thông báo"
+          aria-label={t("nav.notifications")}
           className="fixed inset-x-2 top-[72px] z-50 flex max-h-[calc(100dvh-88px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+10px)] sm:w-[400px] sm:max-h-[min(640px,calc(100dvh-96px))]"
         >
           <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3.5">
-            <h2 className="text-[20px] font-extrabold tracking-tight text-slate-900">Thông báo</h2>
+            <h2 className="text-[20px] font-extrabold tracking-tight text-slate-900">{t("nav.notifications")}</h2>
             <button
               type="button"
               onClick={handleMarkAll}
               disabled={unreadCount === 0}
-              title="Đánh dấu tất cả là đã đọc"
+              title={t("notificationsCenter.markAllTitle")}
               className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold text-blue-600 transition hover:bg-blue-50 disabled:cursor-default disabled:text-slate-300 disabled:hover:bg-transparent"
             >
               <CheckCheck className="h-4 w-4" />
-              <span className="hidden sm:inline">Đánh dấu đã đọc tất cả</span>
+              <span className="hidden sm:inline">{t("notificationsCenter.markAllBtn")}</span>
             </button>
           </div>
 
-          <div className="flex gap-1.5 px-4 pb-2" role="tablist" aria-label="Lọc thông báo" onKeyDown={onTabKeyDown}>
+          <div className="flex gap-1.5 px-4 pb-2" role="tablist" aria-label={t("notificationsCenter.filterAria")} onKeyDown={onTabKeyDown}>
             {(
               [
-                ["all", "Tất cả"],
-                ["unread", unreadCount > 0 ? `Chưa đọc (${badge})` : "Chưa đọc"],
+                ["all", t("notificationsCenter.tabAll")],
+                ["unread", unreadCount > 0 ? t("notificationsCenter.tabUnreadCount", { count: badge }) : t("notificationsCenter.tabUnread")],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -249,13 +233,13 @@ export default function NotificationBell({ audience }: { audience: NotificationA
           >
             {tab === "all" && error ? (
               <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-                <p className="text-[13px] text-slate-500">Không tải được thông báo.</p>
+                <p className="text-[13px] text-slate-500">{t("notificationsCenter.loadFailed")}</p>
                 <button
                   type="button"
                   onClick={() => void reloadRecentNotifications()}
                   className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" /> Thử lại
+                  <RefreshCw className="h-3.5 w-3.5" /> {t("common.retry")}
                 </button>
               </div>
             ) : listLoading ? (
@@ -270,16 +254,13 @@ export default function NotificationBell({ audience }: { audience: NotificationA
                   <BellOff className="h-6 w-6" />
                 </span>
                 <p className="text-[14px] font-semibold text-slate-700">
-                  {tab === "unread" ? "Bạn đã đọc hết thông báo" : "Chưa có thông báo nào"}
+                  {tab === "unread" ? t("notificationsCenter.emptyUnreadTitle") : t("notificationsCenter.emptyAllTitle")}
                 </p>
                 <p className="text-[12.5px] text-slate-500">
-                  {tab === "unread"
-                    ? "Thông báo mới sẽ xuất hiện ở đây."
-                    : NOTIFICATION_COPY[audience].empty}
+                  {tab === "unread" ? t("notificationsCenter.emptyUnreadHint") : NOTIFICATION_COPY[audience].empty}
                 </p>
               </div>
             ) : (
-              // Chia theo ngày như trang Thông báo; tiêu đề nhóm dính ở đầu khi cuộn
               groupByDay(items, now).map(([label, list]) => (
                 <section key={label} aria-label={label}>
                   <h3 className="sticky top-0 z-[1] bg-white px-3 pb-1.5 pt-3 text-[12.5px] font-bold text-slate-500">
@@ -301,20 +282,16 @@ export default function NotificationBell({ audience }: { audience: NotificationA
               onClick={() => setOpen(false)}
               className="block rounded-lg py-2 text-center text-[13.5px] font-semibold text-blue-600 transition hover:bg-slate-50"
             >
-              Xem tất cả thông báo
+              {t("notificationsCenter.viewAllLink")}
             </Link>
           </div>
         </div>
       )}
 
-      {/* Vùng đọc cho trình đọc màn hình: luôn tồn tại để thông báo đầu tiên cũng được đọc */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
 
-      {/* Popup thông báo mới (realtime) — portal ra body để không bị phần tử cha (header sticky, vùng có
-          transform / filter) đổi gốc tọa độ. Góc dưới trái, nhưng né sidebar cố định của dashboard: sidebar
-          đặt --sidebar-w (248px / 72px khi thu gọn) lúc hiển thị, màn hình < lg không có sidebar thì về left-4 */}
       {shownLive.length > 0 &&
         typeof document !== "undefined" &&
         createPortal(
@@ -333,7 +310,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
                   <NotificationIcon item={item} size="sm" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[11px] font-semibold uppercase tracking-wide text-blue-600">
-                      Thông báo mới
+                      {t("notificationsCenter.newPopupBadge")}
                     </span>
                     <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-slate-900">
                       {item.title}
@@ -345,7 +322,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
                 </button>
                 <button
                   type="button"
-                  aria-label="Đóng"
+                  aria-label={t("common.close")}
                   onClick={() => setLive((list) => list.filter((n) => n.id !== item.id))}
                   className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
                 >

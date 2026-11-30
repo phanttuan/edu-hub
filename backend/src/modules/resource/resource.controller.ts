@@ -24,7 +24,7 @@ export class ResourceController {
     @Req() req: RequestWithUser,
     @Param('resourceId') resourceIdParam: string,
   ) {
-    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu (resourceId)');
+    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu');
     const user = {
       id: BigInt(req.user!.id),
       role: req.user!.role as UserRole,
@@ -40,7 +40,7 @@ export class ResourceController {
     @Req() req: RequestWithUser,
     @Param('resourceId') resourceIdParam: string,
   ) {
-    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu (resourceId)');
+    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu');
     const user = {
       id: BigInt(req.user!.id),
       role: req.user!.role as UserRole,
@@ -62,7 +62,7 @@ export class LessonResourceController {
     @Req() req: RequestWithUser,
     @Param('lessonId') lessonIdParam: string,
   ) {
-    const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học (lessonId)');
+    const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học');
     const user = {
       id: BigInt(req.user!.id),
       role: req.user!.role as UserRole,

@@ -4,7 +4,8 @@ import { Reflector } from '@nestjs/core';
 import { AdminWritable } from '../decorators/admin-writable.decorator.js';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { JwtAuthGuard, invalidateUserStateCache } from './jwt-auth.guard.js';
+import { JwtAuthGuard, invalidateUserStateCache, PASSWORD_CHANGE_REQUIRED_CODE } from './jwt-auth.guard.js';
+import { AllowPendingPasswordChange } from '../decorators/password-change.decorator.js';
 import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import type { PrismaService } from '../../database/prisma.service.js';
 
@@ -245,7 +246,7 @@ describe('JwtAuthGuard', () => {
       await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: BigInt(700) },
-        select: { role: true, status: true },
+        select: { role: true, status: true, mustChangePassword: true },
       });
     });
 
@@ -324,5 +325,47 @@ describe('JwtAuthGuard — quản trị viên chỉ được xem', () => {
 
   it('giáo viên không bị ảnh hưởng', async () => {
     await expect(run('POST', CourseLikeController, UserRole.TEACHER)).resolves.toBe(true);
+  });
+});
+
+describe('JwtAuthGuard — buộc đổi mật khẩu (CS-41/CS-48)', () => {
+  class AppController {
+    other() {}
+    @AllowPendingPasswordChange()
+    changePassword() {}
+  }
+
+  const run = async (handler: () => void, mustChangePassword: boolean) => {
+    const prisma = {
+      user: { findUnique: vi.fn().mockResolvedValue({ role: UserRole.TEACHER, status: UserStatus.ACTIVE, mustChangePassword }) },
+    };
+    const guard = new JwtAuthGuard(
+      { verifyAsync: vi.fn().mockResolvedValue({ sub: '901', email: 't@test.local', role: UserRole.TEACHER }) } as unknown as JwtService,
+      { get: vi.fn().mockReturnValue('test-jwt-secret') } as unknown as ConfigService,
+      new Reflector(),
+      prisma as never,
+    );
+    invalidateUserStateCache('901');
+    const req = { method: 'GET', headers: { authorization: 'Bearer token' } };
+    const context = {
+      getType: () => 'http',
+      switchToHttp: () => ({ getRequest: () => req }),
+      getHandler: () => handler,
+      getClass: () => AppController,
+    } as unknown as ExecutionContext;
+    return guard.canActivate(context);
+  };
+
+  it('chặn route thường bằng 403 PASSWORD_CHANGE_REQUIRED, cho phép route đổi mật khẩu', async () => {
+    const err = await run(AppController.prototype.other, true).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenException);
+    expect(err.getResponse().errors.code).toBe(PASSWORD_CHANGE_REQUIRED_CODE);
+    await expect(run(AppController.prototype.changePassword, true)).resolves.toBe(true);
+    await expect(run(AppController.prototype.other, false)).resolves.toBe(true);
+  });
+
+  it('bỏ qua ngữ cảnh không phải HTTP (gateway WebSocket)', async () => {
+    const guard = new JwtAuthGuard({} as JwtService, {} as ConfigService, new Reflector());
+    await expect(guard.canActivate({ getType: () => 'ws' } as unknown as ExecutionContext)).resolves.toBe(true);
   });
 });

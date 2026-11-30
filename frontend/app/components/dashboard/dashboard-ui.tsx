@@ -13,12 +13,7 @@ import {
 } from "lucide-react";
 import type { DashboardActivityKind, DashboardEvent } from "@/lib/api/dashboard-api";
 import { eventTimeLabel } from "@/lib/dashboard/use-dashboard";
-
-/**
- * Bộ thành phần dùng chung cho trang tổng quan của cả 3 vai trò (học viên / giáo viên / quản trị):
- * cùng một kiểu thẻ số liệu, khung khối, dòng danh sách và trạng thái tải / lỗi / trống,
- * để ba trang nhìn như một sản phẩm.
- */
+import { translate, useI18n } from "@/lib/i18n";
 
 export type Tone = "blue" | "emerald" | "amber" | "violet" | "rose" | "slate";
 
@@ -30,8 +25,6 @@ const TONE_BOX: Record<Tone, string> = {
   rose: "bg-rose-50 text-rose-600",
   slate: "bg-slate-100 text-slate-500",
 };
-
-/* ───────────────────────── Thẻ số liệu ───────────────────────── */
 
 export function StatGrid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{children}</div>;
@@ -48,12 +41,9 @@ export function StatTile({
 }: {
   icon: LucideIcon;
   tone: Tone;
-  /** Số liệu chính; chuỗi để hiển thị được "8.5", "—" */
   value: string | number;
   label: string;
-  /** Dòng phụ nhỏ dưới nhãn (vd. "+3 trong 7 ngày") */
   hint?: string;
-  /** Có thì cả thẻ là liên kết tới trang chi tiết */
   href?: string;
   loading?: boolean;
 }) {
@@ -67,7 +57,7 @@ export function StatTile({
           {loading ? <span className="inline-block h-6 w-10 animate-pulse rounded bg-slate-200 align-middle" /> : value}
         </span>
         <span className="mt-1.5 block text-[13px] leading-snug text-slate-500">{label}</span>
-        {hint && !loading && <span className="mt-0.5 block text-[11.5px] font-medium text-slate-400">{hint}</span>}
+        {hint && !loading && <span className="mt-0.5 block text-[11.5px] font-medium text-slate-600">{hint}</span>}
       </span>
     </>
   );
@@ -84,22 +74,20 @@ export function StatTile({
   );
 }
 
-/* ───────────────────────── Khung khối ───────────────────────── */
-
 export function DashboardCard({
   title,
   count,
   actionHref,
-  actionLabel = "Xem tất cả",
+  actionLabel,
   children,
 }: {
   title: string;
-  /** Số nhỏ cạnh tiêu đề (tổng số mục, kể cả các mục không hiển thị hết) */
   count?: number;
   actionHref?: string;
   actionLabel?: string;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <section className="rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -113,7 +101,7 @@ export function DashboardCard({
         </h2>
         {actionHref && (
           <Link href={actionHref} className="shrink-0 text-[13px] font-semibold text-blue-600 hover:text-blue-700">
-            {actionLabel} <span aria-hidden>→</span>
+            {actionLabel ?? t("dashboard.viewAll")} <span aria-hidden>→</span>
           </Link>
         )}
       </div>
@@ -122,7 +110,6 @@ export function DashboardCard({
   );
 }
 
-/** Trạng thái chung của một khối dữ liệu: đang tải / lỗi (kèm thử lại) / trống. Trả null khi có dữ liệu để hiển thị. */
 export function PanelState({
   loading,
   error,
@@ -138,10 +125,11 @@ export function PanelState({
   emptyHint?: string;
   onRetry?: () => void;
 }) {
+  const { t } = useI18n();
   if (loading) {
     return (
       <p className="flex items-center justify-center gap-2 py-8 text-[13px] text-slate-500" aria-busy="true">
-        <Loader2 className="h-4 w-4 animate-spin text-blue-600" aria-hidden /> Đang tải…
+        <Loader2 className="h-4 w-4 animate-spin text-blue-600" aria-hidden /> {t("common.loading")}
       </p>
     );
   }
@@ -155,7 +143,7 @@ export function PanelState({
             onClick={onRetry}
             className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Thử lại
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {t("common.retry")}
           </button>
         )}
       </div>
@@ -175,11 +163,21 @@ export function PanelState({
   return null;
 }
 
-/* ───────────────────────── Dòng danh sách ───────────────────────── */
-
-const KIND_META: Record<DashboardActivityKind, { label: string; tone: Tone; Icon: LucideIcon }> = {
-  ASSIGNMENT: { label: "Bài tập", tone: "blue", Icon: FileText },
-  QUIZ: { label: "Bài kiểm tra", tone: "violet", Icon: ClipboardCheck },
+const KIND_META: Record<DashboardActivityKind, { readonly label: string; tone: Tone; Icon: LucideIcon }> = {
+  ASSIGNMENT: {
+    get label() {
+      return translate("lessonTypes.assignLabel");
+    },
+    tone: "blue",
+    Icon: FileText,
+  },
+  QUIZ: {
+    get label() {
+      return translate("lessonTypes.quizLabel");
+    },
+    tone: "violet",
+    Icon: ClipboardCheck,
+  },
 };
 
 export const activityKindLabel = (kind: DashboardActivityKind) => KIND_META[kind].label;
@@ -193,7 +191,6 @@ export function ActivityIcon({ kind }: { kind: DashboardActivityKind }) {
   );
 }
 
-/** Đường dẫn tới trang bài tập / đề kiểm tra trong khóa học */
 export function activityHref(
   audience: "student" | "teacher",
   item: { kind: DashboardActivityKind; id: string; course: { id: string } },
@@ -201,7 +198,6 @@ export function activityHref(
   return `/${audience}/content/courses/${item.course.id}/${item.kind === "ASSIGNMENT" ? "assignments" : "quizzes"}/${item.id}`;
 }
 
-/** Một dòng bấm được trong danh sách của trang tổng quan: biểu tượng · tiêu đề + dòng phụ · phần bên phải */
 export function RowLink({
   href,
   leading,
@@ -234,7 +230,6 @@ export function RowLink({
   );
 }
 
-/** Huy hiệu nhỏ; `urgent` → đỏ (sắp / quá hạn), còn lại xám */
 export function Badge({ children, tone = "slate" }: { children: React.ReactNode; tone?: Tone }) {
   const cls: Record<Tone, string> = {
     blue: "bg-blue-50 text-blue-700",
@@ -251,9 +246,6 @@ export function Badge({ children, tone = "slate" }: { children: React.ReactNode;
   );
 }
 
-/* ───────────────────────── Lịch sắp tới ───────────────────────── */
-
-/** Sự kiện / việc cần làm trong vài ngày tới (hạn bài tập, đề kiểm tra đã có danh sách riêng) */
 export function EventsCard({
   audience,
   events,
@@ -267,14 +259,15 @@ export function EventsCard({
   error?: string;
   onRetry?: () => void;
 }) {
+  const { t } = useI18n();
   const now = new Date();
   return (
-    <DashboardCard title="Lịch sắp tới" actionHref={`/${audience}/schedule`} actionLabel="Mở lịch">
+    <DashboardCard title={t("dashboard.upcomingSchedule")} actionHref={`/${audience}/schedule`} actionLabel={t("dashboard.openSchedule")}>
       <PanelState
         loading={loading}
         error={error}
         empty={events.length === 0}
-        emptyTitle="Không có sự kiện nào trong 7 ngày tới"
+        emptyTitle={t("dashboard.noUpcomingEvents7d")}
         onRetry={onRetry}
       />
       {!loading && !error && events.length > 0 && (
@@ -298,7 +291,7 @@ export function EventsCard({
               subtitle={
                 <>
                   {eventTimeLabel(ev.startAt, now)}
-                  {ev.course ? ` · ${ev.course.courseCode}` : ev.scope === "PERSONAL" ? " · Cá nhân" : ""}
+                  {ev.course ? ` · ${ev.course.courseCode}` : ev.scope === "PERSONAL" ? ` · ${t("dashboard.personalTag")}` : ""}
                 </>
               }
             />

@@ -14,9 +14,9 @@ export class AddQuizQuestionDto {
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim() : String(value ?? ''),
   )
-  @IsString({ message: 'Mã câu hỏi (questionId) phải là chuỗi' })
-  @IsNotEmpty({ message: 'Mã câu hỏi (questionId) không được để trống' })
-  @Matches(/^[1-9]\d*$/, { message: 'Mã câu hỏi (questionId) không hợp lệ' })
+  @IsString({ message: 'Mã câu hỏi không hợp lệ' })
+  @IsNotEmpty({ message: 'Mã câu hỏi không được để trống' })
+  @Matches(/^[1-9]\d*$/, { message: 'Mã câu hỏi không hợp lệ' })
   questionId!: string;
 
   /** Không truyền → dùng QuestionBank.defaultScore */

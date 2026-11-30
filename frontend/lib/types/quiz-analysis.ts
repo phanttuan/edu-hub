@@ -45,6 +45,16 @@ export interface QuizAnalysisDto {
   minAttempts: number;
   minAttemptsForDiscrimination: number;
   questionCount: number;
+  /** Thống kê tổng điểm đề theo lượt đầu tiên của mỗi học viên (CS-19) */
+  scoreSummary?: {
+    count: number;
+    mean: number | null;
+    median: number | null;
+    stdev: number | null;
+    min: number | null;
+    max: number | null;
+    maxScore: number;
+  };
   sufficient: boolean;
   flagged: number;
   /** Số câu tối đa AI diễn giải trong một lần */

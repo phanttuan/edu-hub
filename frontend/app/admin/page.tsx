@@ -5,6 +5,7 @@ import Link from "next/link";
 import { GraduationCap, ScrollText, UserCheck, UserPlus, Users } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
 import AdminShell from "./components/AdminShell";
+import { auditActionLabels, auditEntityLabels } from "./components/admin-shared";
 import {
   Badge,
   DashboardCard,
@@ -16,17 +17,27 @@ import {
 import { fetchAuditLogs } from "@/lib/api/admin-api";
 import type { AdminDashboard } from "@/lib/api/dashboard-api";
 import { dateTimeLabel, useDashboard, useTodayLabel } from "@/lib/dashboard/use-dashboard";
+import { useI18n } from "@/lib/i18n";
 import type { AdminAuditLog } from "@/lib/types/admin";
 import { useDisplayName } from "@/lib/use-display-name";
+import { usePageTitle } from "@/lib/use-page-title";
 
-const ACTION_LABELS: Record<string, string> = {
-  USER_STATUS_CHANGED: "Đổi trạng thái tài khoản",
-  COURSE_STATUS_CHANGED: "Đổi trạng thái khóa học",
-};
-const ENTITY_LABELS: Record<string, string> = { User: "Tài khoản", Course: "Khóa học" };
+const ACTION_LABELS = auditActionLabels;
+const ENTITY_LABELS = auditEntityLabels;
 
-/** Một dòng tỉ lệ: nhãn · số · thanh tỉ lệ trên tổng */
-function ShareRow({ label, value, total, tone }: { label: string; value: number; total: number; tone: Tone }) {
+function ShareRow({
+  label,
+  value,
+  total,
+  tone,
+  intlLocale,
+}: {
+  label: string;
+  value: number;
+  total: number;
+  tone: Tone;
+  intlLocale: string;
+}) {
   const percent = total > 0 ? Math.round((value / total) * 100) : 0;
   const bar: Record<Tone, string> = {
     blue: "bg-blue-500",
@@ -41,7 +52,7 @@ function ShareRow({ label, value, total, tone }: { label: string; value: number;
       <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
         <span className="text-slate-600">{label}</span>
         <span className="font-bold tabular-nums text-slate-900">
-          {value.toLocaleString("vi-VN")}
+          {value.toLocaleString(intlLocale)}
           <span className="ml-1.5 text-[12px] font-medium text-slate-400">{percent}%</span>
         </span>
       </div>
@@ -52,11 +63,9 @@ function ShareRow({ label, value, total, tone }: { label: string; value: number;
   );
 }
 
-/**
- * Trang tổng quan của quản trị viên (FR-117–126): số liệu toàn hệ thống (người dùng, khóa học)
- * và các thao tác quản trị gần đây. Quản lý chi tiết ở các trang Người dùng / Khóa học / Nhật ký.
- */
 export default function AdminDashboardPage() {
+  const { t, intlLocale } = useI18n();
+  usePageTitle(t("admin.overview.pageTitle"));
   const name = useDisplayName();
   const today = useTodayLabel();
   const { data, loading, error, reload } = useDashboard<AdminDashboard>();
@@ -75,7 +84,7 @@ export default function AdminDashboardPage() {
         setLogsError("");
       })
       .catch((err) => {
-        if (active) setLogsError((err as Error)?.message || "Không tải được nhật ký quản trị.");
+        if (active) setLogsError((err as Error)?.message || t("admin.overview.logsLoadError"));
       })
       .finally(() => {
         if (active) setLogsLoading(false);
@@ -83,72 +92,71 @@ export default function AdminDashboardPage() {
     return () => {
       active = false;
     };
-  }, [logsAttempt]);
+  }, [logsAttempt, t]);
 
   const s = data?.stats;
-  const format = (n: number | undefined) => (n ?? 0).toLocaleString("vi-VN");
+  const format = (n: number | undefined) => (n ?? 0).toLocaleString(intlLocale);
 
   return (
     <AdminShell activeId="home">
-      <GreetingHeader name={name} subtitle="Tổng quan người dùng và khóa học trên toàn hệ thống EduHub." dateLabel={today} />
+      <GreetingHeader name={name} subtitle={t("admin.overview.subtitle")} dateLabel={today} />
 
       <StatGrid>
         <StatTile
           icon={Users}
           tone="blue"
           value={format(s?.users)}
-          label="Tổng người dùng"
-          hint={s ? `+${format(s.newUsersLast7Days)} trong 7 ngày qua` : undefined}
+          label={t("admin.overview.totalUsers")}
+          hint={s ? t("admin.overview.newUsers7d", { count: format(s.newUsersLast7Days) }) : undefined}
           href="/admin/users"
           loading={loading}
         />
-        <StatTile icon={UserPlus} tone="emerald" value={format(s?.students)} label="Học viên" loading={loading} />
-        <StatTile icon={UserCheck} tone="violet" value={format(s?.teachers)} label="Giáo viên" loading={loading} />
+        <StatTile icon={UserPlus} tone="emerald" value={format(s?.students)} label={t("roles.STUDENT")} loading={loading} />
+        <StatTile icon={UserCheck} tone="violet" value={format(s?.teachers)} label={t("roles.TEACHER")} loading={loading} />
         <StatTile
           icon={GraduationCap}
           tone="amber"
           value={format(s?.courses)}
-          label="Khóa học"
-          hint={s ? `${format(s.activeEnrollments)} lượt tham gia` : undefined}
+          label={t("nav.courses")}
+          hint={s ? t("admin.overview.enrollmentsCount", { count: format(s.activeEnrollments) }) : undefined}
           href="/admin/classes"
           loading={loading}
         />
       </StatGrid>
 
-      {/* Không items-start: hai khối cùng hàng cao bằng nhau dù số dòng khác nhau */}
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <DashboardCard title="Người dùng" actionHref="/admin/users" actionLabel="Quản lý người dùng">
+        <DashboardCard title={t("nav.users")} actionHref="/admin/users" actionLabel={t("admin.overview.manageUsers")}>
           <PanelState loading={loading} error={error} empty={false} emptyTitle="" onRetry={reload} />
           {!loading && !error && s && (
             <ul className="divide-y divide-slate-100">
-              <ShareRow label="Học viên" value={s.students} total={s.users} tone="emerald" />
-              <ShareRow label="Giáo viên" value={s.teachers} total={s.users} tone="violet" />
-              <ShareRow label="Quản trị viên" value={s.admins} total={s.users} tone="blue" />
-              <ShareRow label="Tài khoản đang bị khóa" value={s.lockedUsers} total={s.users} tone="rose" />
+              <ShareRow label={t("roles.STUDENT")} value={s.students} total={s.users} tone="emerald" intlLocale={intlLocale} />
+              <ShareRow label={t("roles.TEACHER")} value={s.teachers} total={s.users} tone="violet" intlLocale={intlLocale} />
+              <ShareRow label={t("roles.ADMIN")} value={s.admins} total={s.users} tone="blue" intlLocale={intlLocale} />
+              <ShareRow label={t("admin.overview.lockedAccounts")} value={s.lockedUsers} total={s.users} tone="rose" intlLocale={intlLocale} />
             </ul>
           )}
         </DashboardCard>
 
-        <DashboardCard title="Khóa học" actionHref="/admin/classes" actionLabel="Quản lý khóa học">
+        <DashboardCard title={t("nav.courses")} actionHref="/admin/classes" actionLabel={t("admin.overview.manageCourses")}>
           <PanelState loading={loading} error={error} empty={false} emptyTitle="" onRetry={reload} />
           {!loading && !error && s && (
             <ul className="divide-y divide-slate-100">
-              <ShareRow label="Đang hoạt động" value={s.activeCourses} total={s.courses} tone="emerald" />
-              <ShareRow label="Ngừng nhận học viên" value={s.closedCourses} total={s.courses} tone="amber" />
-              <ShareRow label="Đã lưu trữ" value={s.archivedCourses} total={s.courses} tone="slate" />
+              <ShareRow label={t("admin.courseStatus.ACTIVE")} value={s.activeCourses} total={s.courses} tone="emerald" intlLocale={intlLocale} />
+              <ShareRow label={t("admin.overview.closedCoursesRow")} value={s.closedCourses} total={s.courses} tone="amber" intlLocale={intlLocale} />
+              <ShareRow label={t("admin.courseStatus.ARCHIVED")} value={s.archivedCourses} total={s.courses} tone="slate" intlLocale={intlLocale} />
             </ul>
           )}
         </DashboardCard>
       </div>
 
       <div className="mt-5">
-        <DashboardCard title="Thao tác quản trị gần đây" actionHref="/admin/audit-logs" actionLabel="Xem nhật ký">
+        <DashboardCard title={t("admin.overview.recentActions")} actionHref="/admin/audit-logs" actionLabel={t("admin.overview.viewLogs")}>
           <PanelState
             loading={logsLoading}
             error={logsError}
             empty={logs.length === 0}
-            emptyTitle="Chưa có thao tác quản trị nào"
-            emptyHint="Việc khóa / mở khóa tài khoản và đổi trạng thái khóa học sẽ được ghi lại ở đây."
+            emptyTitle={t("admin.overview.emptyLogsTitle")}
+            emptyHint={t("admin.overview.emptyLogsHint")}
             onRetry={() => {
               setLogsLoading(true);
               setLogsAttempt((n) => n + 1);
@@ -170,7 +178,7 @@ export default function AdminDashboardPage() {
                         {ACTION_LABELS[entry.action] ?? entry.action}
                       </span>
                       <span className="mt-0.5 block truncate text-[12.5px] text-slate-500">
-                        {entry.actor?.fullName ?? "Hệ thống"} · {dateTimeLabel(entry.occurredAt)}
+                        {entry.actor?.fullName ?? t("admin.overview.systemActor")} · {dateTimeLabel(entry.occurredAt)}
                       </span>
                     </span>
                     <Badge>

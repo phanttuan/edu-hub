@@ -3,6 +3,7 @@ import type {
   TeachingPlanModule,
   TeachingPlanInput,
 } from "./types/teaching-plan";
+import { translate } from "./i18n";
 export function orderPlanModules(modules: TeachingPlanModule[]) {
   return modules.map((m) => ({
     ...m,
@@ -38,9 +39,11 @@ export function newPlanItem(
  * trả lời cho TỪNG mục để giao diện chỉ đích danh mục cần bổ sung thay vì một câu lỗi chung.
  */
 export function planItemIssue(i: TeachingPlanItem): string {
-  if (!i.title.trim()) return "Chưa có tiêu đề";
+  if (!i.title.trim()) return translate("teachingPlan.missingTitle");
   if (i.kind === "LESSON") {
+    const draft = i.status === "DRAFT";
     if (
+      !draft &&
       (i.lessonType === "PAGE" || i.lessonType === "LABEL") &&
       !i.content
         ?.replace(/<[^>]*>/g, "")
@@ -48,9 +51,9 @@ export function planItemIssue(i: TeachingPlanItem): string {
         .trim() &&
       !/<(img|iframe|table|hr)\b/i.test(i.content ?? "")
     )
-      return "Chưa có nội dung";
+      return translate("teachingPlan.missingContent");
     if (i.lessonType === "URL") {
-      if (!i.externalUrl?.trim()) return "Chưa có liên kết";
+      if (!i.externalUrl?.trim()) return draft ? "" : translate("teachingPlan.missingUrl");
       try {
         const url = new URL(
           /^[a-z][a-z\d+.-]*:/i.test(i.externalUrl)
@@ -58,16 +61,17 @@ export function planItemIssue(i: TeachingPlanItem): string {
             : `https://${i.externalUrl}`,
         );
         if (!["http:", "https:"].includes(url.protocol))
-          return "Liên kết phải bắt đầu bằng http hoặc https";
+          return translate("teachingPlan.invalidProtocol");
       } catch {
-        return "Liên kết không hợp lệ";
+        return translate("teachingPlan.invalidUrl");
       }
     }
     if (
+      !draft &&
       (i.lessonType === "FILE" || i.lessonType === "FOLDER") &&
       !i.fileTokens?.length
     )
-      return "Chưa tải tệp";
+      return translate("teachingPlan.missingFile");
     return "";
   }
   if (
@@ -76,16 +80,16 @@ export function planItemIssue(i: TeachingPlanItem): string {
     !Number.isFinite(Date.parse(i.openAt)) ||
     !Number.isFinite(Date.parse(i.dueAt))
   )
-    return "Chưa đặt giờ mở và hạn";
+    return translate("teachingPlan.missingSchedule");
   if (Date.parse(i.openAt) >= Date.parse(i.dueAt))
-    return "Hạn phải sau giờ mở";
+    return translate("teachingPlan.dueBeforeOpen");
   if (i.kind === "QUIZ" && i.status !== "DRAFT")
-    return "Đề chưa có câu hỏi nên chỉ tạo được bản nháp";
+    return translate("teachingPlan.quizMustBeDraft");
   if (
     i.kind === "ASSIGNMENT" &&
     (!i.maxScore || i.maxScore < 0.01 || i.maxScore > 1000)
   )
-    return "Điểm tối đa phải từ 0,01 đến 1000";
+    return translate("teachingPlan.invalidMaxScore");
   return "";
 }
 
@@ -99,71 +103,61 @@ export function planPreviewError(
     !input.learningObjectives.trim() ||
     !input.mainTopics.trim()
   )
-    return "Tên môn, mục tiêu học tập, nội dung chính và đề cương là bắt buộc.";
+    return translate("teachingPlan.requiredInputs");
   if (
     !Number.isInteger(input.moduleCount) ||
     input.moduleCount < 1 ||
     input.moduleCount > 30 ||
     modules.length !== input.moduleCount
   )
-    return "Số chủ đề (1–30) phải khớp với bản xem trước.";
+    return translate("teachingPlan.moduleCountMismatch");
   if (
     modules.some(
       (m) => !m.title.trim() || !m.items.length || m.items.length > 20,
     ) ||
     modules.reduce((n, m) => n + m.items.length, 0) > 200
   )
-    return "Mỗi chủ đề cần tên và 1–20 mục; tối đa 200 mục.";
+    return translate("teachingPlan.moduleItemsInvalid");
   for (const m of modules)
     for (const i of m.items) {
-      if (!i.title.trim()) return "Nhập tiêu đề cho tất cả các mục.";
-      if (i.kind === "LESSON") {
-        if (
-          (i.lessonType === "PAGE" || i.lessonType === "LABEL") &&
-          !i.content
-            ?.replace(/<[^>]*>/g, "")
-            .replace(/&nbsp;/g, " ")
-            .trim() &&
-          !/<(img|iframe|table|hr)\b/i.test(i.content ?? "")
-        )
-          return "Hoàn thiện nội dung Trang / Văn bản và phương tiện.";
-        if (i.lessonType === "URL" && !i.externalUrl?.trim())
-          return "Nhập địa chỉ cho liên kết.";
-        if (i.lessonType === "URL" && i.externalUrl) {
-          try {
-            const url = new URL(
-              /^[a-z][a-z\d+.-]*:/i.test(i.externalUrl)
-                ? i.externalUrl
-                : `https://${i.externalUrl}`,
-            );
-            if (!["http:", "https:"].includes(url.protocol))
-              return "Liên kết phải bắt đầu bằng http hoặc https.";
-          } catch {
-            return "Liên kết không hợp lệ.";
-          }
-        }
-        if (
-          (i.lessonType === "FILE" || i.lessonType === "FOLDER") &&
-          !i.fileTokens?.length
-        )
-          return "Tải tệp cho học liệu Tệp / Thư mục.";
-      } else {
-        if (
-          !i.openAt ||
-          !i.dueAt ||
-          !Number.isFinite(Date.parse(i.openAt)) ||
-          !Number.isFinite(Date.parse(i.dueAt)) ||
-          Date.parse(i.openAt) >= Date.parse(i.dueAt)
-        )
-          return "Nhập thời gian mở và hạn hợp lệ cho tất cả bài tập / kiểm tra.";
-        if (i.kind === "QUIZ" && i.status !== "DRAFT")
-          return "Đề kiểm tra chưa có câu hỏi chỉ được tạo nháp.";
-        if (
-          i.kind === "ASSIGNMENT" &&
-          (!i.maxScore || i.maxScore < 0.01 || i.maxScore > 1000)
-        )
-          return "Điểm tối đa phải từ 0,01 đến 1000.";
+      const issue = planItemIssue(i);
+      if (issue) {
+        return translate("teachingPlan.itemError", {
+          title: i.title.trim() || translate("teachingPlan.unnamedItem"),
+          issue,
+        });
       }
     }
   return "";
+}
+
+/** "2028-02-26" + n ngày → "2028-03-04" (tính theo lịch, không lệch múi giờ) */
+function addDays(day: string, n: number) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/**
+ * CS-73: đặt lịch hàng loạt cho mọi bài tập / đề kiểm tra của kế hoạch — chủ đề thứ k mở vào
+ * `startDate + k × daysPerModule` lúc 00:00, hạn sau `dueAfterDays` ngày lúc 23:59 (giờ Việt Nam).
+ * `overwrite = false`: chỉ điền những mục chưa có lịch hợp lệ.
+ */
+export function schedulePlanActivities(
+  modules: TeachingPlanModule[],
+  options: { startDate: string; daysPerModule: number; dueAfterDays: number; overwrite: boolean },
+): TeachingPlanModule[] {
+  return modules.map((m, k) => {
+    const open = addDays(options.startDate, k * options.daysPerModule);
+    const due = addDays(open, Math.max(0, options.dueAfterDays));
+    return {
+      ...m,
+      items: m.items.map((i) => {
+        if (i.kind === "LESSON") return i;
+        const valid =
+          !!i.openAt && !!i.dueAt && Number.isFinite(Date.parse(i.openAt)) && Date.parse(i.openAt) < Date.parse(i.dueAt);
+        if (valid && !options.overwrite) return i;
+        return { ...i, openAt: `${open}T00:00:00+07:00`, dueAt: `${due}T23:59:00+07:00` };
+      }),
+    };
+  });
 }

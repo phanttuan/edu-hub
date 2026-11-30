@@ -77,11 +77,14 @@ export interface GradedAnswer {
  * Chấm một câu từ snapshot đã đóng băng:
  *  - SINGLE: đúng khi chọn đúng một đáp án và đáp án đó đúng
  *  - MULTIPLE: all-or-nothing — tập đáp án chọn phải trùng khớp tập đáp án đúng
+ *  - `creditAll` (chấm lại kiểu "cho điểm tất cả", CS-11): mọi lượt được trọn điểm câu này; `isCorrect` vẫn
+ *    phản ánh đúng / sai thật để thống kê câu hỏi không bị sai lệch.
  */
 export function gradeQuestion(
   snapshot: QuestionSnapshot,
   selectedChoiceIds: string[],
   maxScore: Prisma.Decimal,
+  options: { creditAll?: boolean } = {},
 ): GradedAnswer {
   const correct = new Set(snapshot.choices.filter((c) => c.isCorrect).map((c) => c.id));
   const selected = new Set(selectedChoiceIds);
@@ -92,7 +95,7 @@ export function gradeQuestion(
     isCorrect =
       correct.size > 0 && selected.size === correct.size && [...selected].every((id) => correct.has(id));
   }
-  return { isCorrect, awardedScore: isCorrect ? maxScore : new Prisma.Decimal(0) };
+  return { isCorrect, awardedScore: isCorrect || options.creditAll ? maxScore : new Prisma.Decimal(0) };
 }
 
 /** Điểm ghi sổ từ các lượt đã chấm theo chính sách của đề (lượt sắp theo attemptNumber tăng dần) */

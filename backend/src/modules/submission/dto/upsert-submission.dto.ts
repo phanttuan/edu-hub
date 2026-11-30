@@ -11,7 +11,7 @@ export const SUBMISSION_CONTENT_MAX_LENGTH = 200_000;
 export class UpsertSubmissionDto {
   /** Bài làm văn bản (HTML từ trình soạn thảo) — bị từ chối nếu bài tập không cho phép */
   @IsOptional()
-  @IsString({ message: 'Bài làm văn bản phải là chuỗi' })
+  @IsString({ message: 'Bài làm văn bản không hợp lệ' })
   @MaxLength(SUBMISSION_CONTENT_MAX_LENGTH, {
     message: 'Bài làm văn bản quá dài',
   })

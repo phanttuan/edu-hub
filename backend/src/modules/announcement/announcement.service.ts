@@ -27,6 +27,8 @@ import {
   type AnnouncementNotificationService,
 } from './announcement-notification.js';
 import { buildNotificationEventKey } from '../notification/notification.constants.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 
 export interface AnnouncementViewer {
   id: bigint;
@@ -46,6 +48,14 @@ export function buildAnnouncementEventKey(id: bigint): string {
   return buildNotificationEventKey(`announcement:new:${id}`);
 }
 
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 50;
+
+function parseCursor(value: string): bigint {
+  if (!/^[1-9]\d{0,18}$/.test(value)) throw new BadRequestException('Vị trí phân trang không hợp lệ');
+  return BigInt(value);
+}
+
 @Injectable()
 export class AnnouncementService {
   private readonly logger = new Logger(AnnouncementService.name);
@@ -55,6 +65,7 @@ export class AnnouncementService {
     @Optional()
     @Inject(ANNOUNCEMENT_NOTIFICATION_SERVICE)
     private readonly notifications?: AnnouncementNotificationService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   private async requireCourse(
@@ -93,7 +104,7 @@ export class AnnouncementService {
     }
     if (write && course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
-        'Khóa học đã lưu trữ (chỉ đọc), không thể thay đổi thông báo',
+        'Khóa học đã lưu trữ nên không thể thay đổi thông báo',
       );
     }
     return course;
@@ -157,8 +168,10 @@ export class AnnouncementService {
           eventKey: buildAnnouncementEventKey(announcement.id),
           type: NotificationType.ANNOUNCEMENT_NEW,
           ...announcementNotificationContent(announcement),
-          targetType: 'COURSE',
-          targetId: courseId,
+          // CS-37: trỏ tới đúng bài đăng (giao diện mở trang khóa học và cuộn tới bài này)
+          targetType: 'ANNOUNCEMENT',
+          targetId: announcement.id,
+          courseId,
         });
       } catch (err) {
         this.logger.error(`Không gửi được thông báo cho thông báo lớp #${announcement.id}: ${(err as Error).message}`);
@@ -167,17 +180,63 @@ export class AnnouncementService {
     return announcement;
   }
 
-  async findAll(viewer: AnnouncementViewer, courseId: bigint) {
+  /**
+   * Bảng tin thông báo lớp, phân trang phía máy chủ theo con trỏ (CS-37): mới nhất trước, mỗi trang `limit` bài
+   * (mặc định 10, tối đa 50); `before` = id bài cuối của trang trước. `q` tìm theo tiêu đề / nội dung.
+   */
+  async findAll(
+    viewer: AnnouncementViewer,
+    courseId: bigint,
+    query: { before?: string; limit?: number; q?: string } = {},
+  ) {
     await this.requireCourse(viewer, courseId);
-    return this.prisma.announcement.findMany({
-      where: { courseId, status: AnnouncementStatus.ACTIVE },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: includeAuthor,
-      // Bảng tin hiển thị các thông báo mới nhất; trần này chặn khóa học lâu năm kéo cả nghìn bản ghi
-      take: 300,
-    });
+    const limit = Math.min(Math.max(Math.trunc(query.limit ?? DEFAULT_PAGE_SIZE), 1), MAX_PAGE_SIZE);
+    const q = query.q?.trim().slice(0, 200);
+    const where: Prisma.AnnouncementWhereInput = {
+      courseId,
+      status: AnnouncementStatus.ACTIVE,
+      ...(q && {
+        OR: [
+          { title: { contains: q, mode: 'insensitive' } },
+          { content: { contains: q, mode: 'insensitive' } },
+        ],
+      }),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.announcement.findMany({
+        where: { ...where, ...(query.before && { id: { lt: parseCursor(query.before) } }) },
+        // id tăng theo thời gian tạo → con trỏ theo id ổn định cả khi nhiều bài cùng thời điểm
+        orderBy: [{ id: 'desc' }],
+        include: includeAuthor,
+        take: limit + 1,
+      }),
+      this.prisma.announcement.count({ where }),
+    ]);
+    const items = rows.slice(0, limit);
+    return {
+      items,
+      nextCursor: rows.length > limit ? items[items.length - 1].id.toString() : null,
+      total,
+    };
   }
 
+  /** Một bài đăng — đích của liên kết trong thông báo (CS-37: dẫn tới đúng bài đăng) */
+  async findOne(viewer: AnnouncementViewer, courseId: bigint, id: bigint) {
+    await this.requireCourse(viewer, courseId);
+    const announcement = await this.prisma.announcement.findFirst({
+      where: { id, courseId, status: AnnouncementStatus.ACTIVE },
+      include: includeAuthor,
+    });
+    if (!announcement) {
+      throw new NotFoundException('Thông báo không tồn tại hoặc đã bị giáo viên hủy');
+    }
+    return announcement;
+  }
+
+  /**
+   * CS-36: một quy tắc cho mọi nội dung của khóa học — giáo viên phụ trách khóa (đã kiểm tra trong requireCourse)
+   * sửa và hủy được mọi thông báo lớp, kể cả bài do người khác đăng (vd. trước khi khóa học đổi giáo viên).
+   */
   private async requireEditable(
     viewer: AnnouncementViewer,
     courseId: bigint,
@@ -189,8 +248,6 @@ export class AnnouncementService {
     });
     if (!announcement)
       throw new NotFoundException('Thông báo không tồn tại trong khóa học');
-    if (announcement.authorId !== viewer.id)
-      throw new ForbiddenException('Bạn không phải người đăng thông báo');
     if (announcement.status !== AnnouncementStatus.ACTIVE)
       throw new ConflictException('Thông báo đã bị hủy');
     return announcement;
@@ -219,11 +276,19 @@ export class AnnouncementService {
   }
 
   async cancel(viewer: AnnouncementViewer, courseId: bigint, id: bigint) {
-    await this.requireEditable(viewer, courseId, id);
+    const before = await this.requireEditable(viewer, courseId, id);
     const cancelled = await this.prisma.announcement.update({
       where: { id },
       data: { status: AnnouncementStatus.CANCELLED },
       include: includeAuthor,
+    });
+    // CS-47: hủy thông báo lớp là thao tác xóa nội dung → ghi nhật ký hệ thống
+    await this.audit?.record({
+      actorId: viewer.id,
+      action: AuditAction.ANNOUNCEMENT_CANCELLED,
+      entityType: 'Announcement',
+      entityId: id,
+      before: { courseId: courseId.toString(), authorId: before.authorId.toString(), title: before.title },
     });
     // Thông báo lớp đã hủy → thu hồi thông báo đã gửi để học viên không còn đọc nội dung cũ
     await this.notifications?.retractEvent?.(buildAnnouncementEventKey(id));

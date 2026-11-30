@@ -10,6 +10,16 @@ import { aggregateAttemptScores } from './quiz-grading.js';
 
 type Tx = Prisma.TransactionClient;
 
+/** Ngữ cảnh ghi lịch sử điểm khi đồng bộ do giáo viên thao tác (chấm lại, hủy lượt) */
+export interface GradeSyncOptions {
+  /** Lý do ghi vào GradeHistory (mặc định: chấm tự động) */
+  reason?: string;
+  /** Giáo viên thực hiện; không truyền = hệ thống */
+  actorId?: bigint | null;
+  /** Học viên không còn lượt nào đã chấm → xóa điểm tự động trong sổ (dùng khi hủy lượt) */
+  removeWhenEmpty?: boolean;
+}
+
 /**
  * Đồng bộ điểm đề kiểm tra vào sổ điểm (Grade) theo chính sách nhiều lượt của đề.
  * Dùng chung cho: nộp bài (chấm xong) và khi giáo viên đổi cách tính điểm sau khi đã có lượt làm.
@@ -20,7 +30,14 @@ export class QuizGradeSyncService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Tính lại và ghi điểm của một học viên cho một đề. Không làm gì nếu đề không chấm điểm (không có GradeItem). */
-  async syncStudentGrade(quizId: bigint, studentId: bigint, tx: Tx | PrismaService = this.prisma) {
+  async syncStudentGrade(
+    quizId: bigint,
+    studentId: bigint,
+    tx: Tx | PrismaService = this.prisma,
+    options: GradeSyncOptions = {},
+  ) {
+    const actorType = options.actorId ? ActorType.USER : ActorType.SYSTEM;
+    const actorId = options.actorId ?? null;
     const quiz = await tx.quiz.findUnique({
       where: { id: quizId },
       select: { attemptGrading: true, gradeItem: { select: { id: true, maxScore: true } } },
@@ -32,7 +49,10 @@ export class QuizGradeSyncService {
       select: { attemptNumber: true, totalScore: true },
     });
     const score = aggregateAttemptScores(quiz.attemptGrading, attempts);
-    if (score === null) return null;
+    if (score === null) {
+      if (options.removeWhenEmpty) await this.removeAutoGrade(quiz.gradeItem.id, studentId, tx, options);
+      return null;
+    }
     // Không vượt thang điểm đã chốt của GradeItem
     const capped = score.greaterThan(quiz.gradeItem.maxScore) ? quiz.gradeItem.maxScore : score;
 
@@ -83,11 +103,37 @@ export class QuizGradeSyncService {
         newScore: capped,
         oldFeedback: existing?.feedback ?? null,
         newFeedback: existing?.feedback ?? null,
-        actorType: ActorType.SYSTEM,
-        reason: existing ? 'Chấm tự động — cập nhật theo lượt làm bài' : 'Chấm tự động đề kiểm tra',
+        actorType,
+        actorId,
+        reason: options.reason ?? (existing ? 'Chấm tự động — cập nhật theo lượt làm bài' : 'Chấm tự động đề kiểm tra'),
       },
     });
     return gradeId;
+  }
+
+  /** Xóa điểm tự động (không đụng điểm giáo viên sửa tay) và ghi lịch sử điểm bị xóa */
+  private async removeAutoGrade(gradeItemId: bigint, studentId: bigint, tx: Tx | PrismaService, options: GradeSyncOptions) {
+    const existing = await tx.grade.findUnique({
+      where: { uk_grades_grade_item_student: { gradeItemId, studentId } },
+      select: { id: true, score: true, feedback: true, gradingMethod: true },
+    });
+    if (!existing || existing.gradingMethod === GradingMethod.MANUAL) return;
+    // Ghi lịch sử trước (gradeId tự thành NULL khi điểm bị xóa — lịch sử vẫn còn)
+    await tx.gradeHistory.create({
+      data: {
+        gradeId: existing.id,
+        gradeItemId,
+        studentId,
+        oldScore: existing.score,
+        newScore: null,
+        oldFeedback: existing.feedback,
+        newFeedback: existing.feedback,
+        actorType: options.actorId ? ActorType.USER : ActorType.SYSTEM,
+        actorId: options.actorId ?? null,
+        reason: options.reason ?? 'Không còn lượt làm bài đã chấm',
+      },
+    });
+    await tx.grade.deleteMany({ where: { id: existing.id, gradingMethod: GradingMethod.AUTO } });
   }
 
   /** Tính lại điểm của mọi học viên đã có lượt làm (khi đổi cách tính điểm nhiều lượt) */

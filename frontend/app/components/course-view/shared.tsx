@@ -1,8 +1,8 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-/** Thẻ trắng dùng chung cho các khối nội dung trong trang hoạt động */
 export function Card({
   title,
   icon: Icon,
@@ -26,7 +26,7 @@ export function Card({
             centerTitle ? "justify-center" : ""
           }`}
         >
-          {Icon && <Icon className="h-4 w-4 text-[#0f6cbf]" />}
+          {Icon && <Icon className="h-4 w-4 text-brand" />}
           {title}
           {aside && <span className="ml-auto">{aside}</span>}
         </h2>
@@ -65,7 +65,6 @@ export function StatTile({ label, value, tone }: { label: string; value: React.R
   );
 }
 
-/** Số dòng mỗi trang cho bảng theo học viên */
 export const PAGE_SIZE = 10;
 
 function pageNumbers(current: number, count: number): (number | "…")[] {
@@ -86,7 +85,7 @@ export function Pagination({
   from,
   to,
   total,
-  unit = "học viên",
+  unit,
   onChange,
 }: {
   page: number;
@@ -97,15 +96,17 @@ export function Pagination({
   unit?: string;
   onChange: (page: number) => void;
 }) {
+  const { t } = useI18n();
+  const unitLabel = unit ?? t("courseShell.forms.defaultUnit");
   const btn =
     "grid h-8 min-w-8 place-items-center rounded-lg px-2 text-[12.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3">
-      <p className="text-[12.5px] text-slate-500">
-        Hiển thị <b className="text-slate-700">{from}–{to}</b> trong <b className="text-slate-700">{total}</b> {unit}
+      <p className="text-[12.5px] font-medium text-slate-600">
+        {t("courseShell.forms.paginationRange", { from, to, total, unit: unitLabel })}
       </p>
       <div className="flex items-center gap-1">
-        <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Trang trước" className={`${btn} text-slate-600 hover:bg-slate-100`}>
+        <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("courseShell.forms.prevPageAria")} className={`${btn} text-slate-600 hover:bg-slate-100`}>
           <ChevronLeft className="h-4 w-4" />
         </button>
         {pageNumbers(page, pageCount).map((p, i) =>
@@ -117,13 +118,13 @@ export function Pagination({
               type="button"
               onClick={() => onChange(p)}
               aria-current={p === page ? "page" : undefined}
-              className={`${btn} ${p === page ? "bg-[#0f6cbf] text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`${btn} ${p === page ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}
             >
               {p}
             </button>
           ),
         )}
-        <button type="button" disabled={page >= pageCount} onClick={() => onChange(page + 1)} aria-label="Trang sau" className={`${btn} text-slate-600 hover:bg-slate-100`}>
+        <button type="button" disabled={page >= pageCount} onClick={() => onChange(page + 1)} aria-label={t("courseShell.forms.nextPageAria")} className={`${btn} text-slate-600 hover:bg-slate-100`}>
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>

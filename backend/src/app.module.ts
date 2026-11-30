@@ -6,9 +6,12 @@ import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppThrottlerGuard } from './common/guards/app-throttler.guard.js';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
+import { RolesGuard } from './common/guards/roles.guard.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import type { Redis } from 'ioredis';
 import { RedisModule } from './common/redis/redis.module.js';
+import { AuditModule } from './common/audit/audit.module.js';
 import { DEFAULT_REDIS_KEY_PREFIX, REDIS_CLIENT } from './common/redis/redis.constants.js';
 import { RedisThrottlerStorage } from './common/redis/redis-throttler.storage.js';
 import { appConfig } from './config/app.config.js';
@@ -44,6 +47,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
       validate: validateEnvironment,
     }),
     RedisModule,
+    AuditModule,
     // AppThrottlerGuard kiểm chữ ký access token để đếm rate-limit theo người dùng
     JwtModule.register({}),
     // Bộ đếm rate-limit đặt trên Redis khi có REDIS_URL (dùng chung mọi instance, không mất khi restart);
@@ -85,6 +89,16 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
     {
       provide: APP_GUARD,
       useClass: AppThrottlerGuard,
+    },
+    // CS-49: xác thực là mặc định toàn cục — route công khai phải gắn @Public(). Quên gắn guard ở controller
+    // mới không còn làm lộ API. RolesGuard chạy sau (chỉ có tác dụng ở route gắn @Roles).
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
     {
       provide: APP_INTERCEPTOR,

@@ -54,6 +54,13 @@ function extractRoleFromToken(token?: string): ValidRole | null {
   return VALID_ROLES.includes(role as ValidRole) ? (role as ValidRole) : null;
 }
 
+/** Access token còn hạn có cờ mcp (must change password) do backend đặt khi tài khoản phải đổi mật khẩu */
+function mustChangePassword(token?: string): boolean {
+  const payload = decodeJwtPayload(token);
+  if (!payload || payload.mcp !== true) return false;
+  return !(typeof payload.exp === 'number' && payload.exp * 1000 < Date.now());
+}
+
 function getAccessToken(request: NextRequest): string | undefined {
   return (
     request.cookies.get(AUTH_COOKIE_NAME)?.value ||
@@ -81,6 +88,8 @@ function parseSetCookie(header: string): { name: string; value: string } | null 
 interface RefreshResult {
   /** Access token mới (đã giải mã role) */
   role: ValidRole | null;
+  /** Chuỗi access token mới do backend cấp để kiểm tra tiếp claim mcp ngay trong lượt này */
+  accessToken?: string;
   /** Các header Set-Cookie backend trả về để chuyển tiếp cho trình duyệt */
   setCookies: string[];
   /** Backend từ chối refresh (token đã thu hồi / hết hạn) */
@@ -122,7 +131,12 @@ async function refreshSessionAtProxy(request: NextRequest): Promise<RefreshResul
       }
     }
 
-    return { role: extractRoleFromToken(newAccessToken), setCookies, rejected: false };
+    return {
+      role: extractRoleFromToken(newAccessToken),
+      accessToken: newAccessToken,
+      setCookies,
+      rejected: false,
+    };
   } catch {
     // Backend không phản hồi -> coi như chưa làm mới được, để client tự xử lý
     return null;
@@ -136,6 +150,41 @@ function applySetCookies(response: NextResponse, setCookies: string[]): NextResp
   }
   return response;
 }
+
+/**
+ * CS-57 ❓ (đã xác nhận là lỗi thật): cookie phiên do BACKEND đặt. Khi giao diện và API ở khác tên miền
+ * (vd. app.example.com và api.example.com) mà backend không đặt COOKIE_DOMAIN=.example.com, cookie chỉ thuộc
+ * tên miền API → proxy này không bao giờ thấy cookie → luôn đẩy về /login, đăng nhập xong lại bị đẩy về /login
+ * (vòng lặp). Cookie không phân biệt cổng nên localhost:3000 ↔ localhost:5000 vẫn dùng chung được.
+ *
+ * Proxy chỉ chặn theo cookie khi cookie thật sự đọc được ở tên miền giao diện: cùng host với API, hoặc cả hai
+ * nằm dưới COOKIE_DOMAIN (khai báo cùng giá trị với backend). Ngược lại bỏ qua bước chặn ở proxy — http-client
+ * phía trình duyệt vẫn đưa về /login khi API trả 401, và backend vẫn là nơi kiểm quyền thật.
+ */
+function sessionCookiesVisible(requestHost: string): boolean {
+  let apiHost: string;
+  try {
+    apiHost = new URL(API_BASE_URL).hostname;
+  } catch {
+    return true; // API_BASE_URL tương đối → cùng origin với giao diện
+  }
+  // Gọi nội bộ (API_INTERNAL_URL trong Docker) không nói gì về tên miền trình duyệt dùng → xét URL public
+  const publicApi = process.env.NEXT_PUBLIC_API_URL;
+  if (publicApi) {
+    try {
+      apiHost = new URL(publicApi).hostname;
+    } catch {
+      return true;
+    }
+  }
+  if (apiHost === requestHost) return true;
+  const cookieDomain = (process.env.COOKIE_DOMAIN || process.env.NEXT_PUBLIC_COOKIE_DOMAIN || '').replace(/^\./, '').toLowerCase();
+  if (!cookieDomain) return false;
+  const under = (host: string) => host === cookieDomain || host.endsWith(`.${cookieDomain}`);
+  return under(requestHost.toLowerCase()) && under(apiHost.toLowerCase());
+}
+
+let warnedCrossSite = false;
 
 function roleHomePath(role: ValidRole): string {
   if (role === 'ADMIN') return '/admin';
@@ -158,11 +207,22 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const accessToken = getAccessToken(request);
+  // Cookie phiên nằm ở tên miền khác → proxy không thể biết đã đăng nhập hay chưa; chặn ở đây sẽ gây vòng lặp /login
+  if (!sessionCookiesVisible(request.nextUrl.hostname)) {
+    if (!warnedCrossSite) {
+      warnedCrossSite = true;
+      console.warn(
+        '[proxy] Cookie phiên không đọc được ở tên miền giao diện (API khác tên miền, chưa đặt COOKIE_DOMAIN chung) — bỏ qua bước chặn theo vai trò ở proxy.',
+      );
+    }
+    return NextResponse.next();
+  }
+
+  let activeAccessToken = getAccessToken(request);
   const hasRefreshToken = !!request.cookies.get(REFRESH_COOKIE_NAME)?.value;
 
   // Role CHỈ đọc từ JWT payload (cookie HttpOnly do backend đặt), không dùng cookie `user_role` do client tự đặt
-  let role = extractRoleFromToken(accessToken);
+  let role = extractRoleFromToken(activeAccessToken);
   let setCookies: string[] = [];
 
   // 1. Nếu đã đăng nhập mà truy cập /login hoặc /register -> chuyển hướng vào trang quản lý tương ứng
@@ -190,6 +250,7 @@ export async function proxy(request: NextRequest) {
       if (refreshed) {
         setCookies = refreshed.setCookies;
         role = refreshed.role;
+        activeAccessToken = refreshed.accessToken;
 
         if (refreshed.rejected) {
           // Refresh token đã bị thu hồi / hết hạn -> về /login (kèm chỉ thị xóa cookie từ backend)
@@ -212,6 +273,13 @@ export async function proxy(request: NextRequest) {
       const search = request.nextUrl.search;
       loginUrl.searchParams.set('callbackUrl', `${pathname}${search}`);
       return NextResponse.redirect(loginUrl);
+    }
+
+    // 2b. CS-41 / CS-48: tài khoản bị buộc đổi mật khẩu (claim mcp trong access token) → trang đổi mật khẩu trước
+    if (mustChangePassword(activeAccessToken)) {
+      const changeUrl = new URL('/change-password', request.url);
+      changeUrl.searchParams.set('callbackUrl', `${pathname}${request.nextUrl.search}`);
+      return applySetCookies(NextResponse.redirect(changeUrl), setCookies);
     }
 
     // 3. Phân quyền theo role (403)

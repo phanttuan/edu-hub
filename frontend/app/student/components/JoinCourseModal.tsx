@@ -5,6 +5,7 @@ import { Loader2, KeyRound, AlertCircle, Sparkles } from "lucide-react";
 import Modal from "../../teacher/components/Modal";
 import { joinCourse } from "@/lib/api/course-api";
 import type { CourseDto } from "@/lib/types/course";
+import { useI18n } from "@/lib/i18n";
 
 export interface JoinCourseModalProps {
   open: boolean;
@@ -17,6 +18,7 @@ export default function JoinCourseModal({
   onClose,
   onSuccess,
 }: JoinCourseModalProps) {
+  const { t } = useI18n();
   const [courseCode, setCourseCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,12 +28,12 @@ export default function JoinCourseModal({
     const cleanCode = courseCode.trim().toUpperCase();
 
     if (!cleanCode) {
-      setError("Vui lòng nhập mã khóa học");
+      setError(t("courseList.joinModal.errEmpty"));
       return;
     }
 
     if (cleanCode.length < 6 || cleanCode.length > 12) {
-      setError("Mã khóa học phải có độ dài từ 6 đến 12 ký tự");
+      setError(t("courseList.joinModal.errLength"));
       return;
     }
 
@@ -45,7 +47,7 @@ export default function JoinCourseModal({
       onSuccess(result.course, result.message);
       onClose();
     } catch (err: unknown) {
-      setError((err as Error)?.message || "Không thể tham gia khóa học. Vui lòng thử lại.");
+      setError((err as Error)?.message || t("courseList.joinModal.errFallback"));
     } finally {
       setLoading(false);
     }
@@ -60,18 +62,22 @@ export default function JoinCourseModal({
   };
 
   return (
-    <Modal open={open} onClose={handleClose} title="Tham gia khóa học">
+    <Modal open={open} onClose={handleClose} title={t("courseList.joinModal.title")}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-[13px] text-blue-900">
           <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
           <p className="leading-relaxed">
-            Nhập <strong>mã khóa học</strong> do giáo viên cung cấp (gồm 8 ký tự, ví dụ: <code className="rounded bg-blue-100/80 px-1 py-0.5 font-mono font-bold text-blue-700">K7M3PQ2X</code>) để tham gia khóa học.
+            {t("courseList.joinModal.hintPrefix")}{" "}
+            <strong>{t("courseList.joinModal.hintCodeWord")}</strong>{" "}
+            {t("courseList.joinModal.hintMiddle")}{" "}
+            <code className="rounded bg-blue-100/80 px-1 py-0.5 font-mono font-bold text-blue-700">K7M3PQ2X</code>
+            {t("courseList.joinModal.hintSuffix")}
           </p>
         </div>
 
         <div>
           <label htmlFor="course-code-input" className="mb-1.5 block text-[13px] font-semibold text-slate-700">
-            Mã khóa học <span className="text-red-500">*</span>
+            {t("courseList.joinModal.codeLabel")} <span className="text-red-500">*</span>
           </label>
           <div className="relative">
             <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -83,7 +89,7 @@ export default function JoinCourseModal({
                 setCourseCode(e.target.value.toUpperCase());
                 if (error) setError(null);
               }}
-              placeholder="VD: K7M3PQ2X"
+              placeholder={t("courseList.joinModal.codePlaceholder")}
               disabled={loading}
               maxLength={12}
               autoFocus
@@ -91,7 +97,7 @@ export default function JoinCourseModal({
             />
           </div>
           <p className="mt-1.5 text-xs text-slate-500">
-            Mã không phân biệt chữ hoa, chữ thường và không chứa khoảng trắng.
+            {t("courseList.joinModal.codeFormatHint")}
           </p>
         </div>
 
@@ -109,20 +115,20 @@ export default function JoinCourseModal({
             disabled={loading}
             className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
           >
-            Hủy
+            {t("courseList.joinModal.cancel")}
           </button>
           <button
             type="submit"
             disabled={loading || !courseCode.trim()}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 disabled:opacity-50"
           >
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Đang xử lý...</span>
+                <span>{t("courseList.joinModal.submitting")}</span>
               </>
             ) : (
-              <span>Tham gia ngay</span>
+              <span>{t("courseList.joinModal.submit")}</span>
             )}
           </button>
         </div>
@@ -130,4 +136,3 @@ export default function JoinCourseModal({
     </Modal>
   );
 }
-

@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import { CacheService } from './cache.service.js';
 import { REDIS_CLIENT } from './redis.constants.js';
 import { TokenRevocationService } from './token-revocation.service.js';
+import { RedisLockService } from './redis-lock.service.js';
 
 /**
  * Tạo client ioredis từ REDIS_URL (Upstash: rediss://default:<token>@<host>:6379 — TLS tự bật theo scheme).
@@ -92,8 +93,9 @@ function safeHost(url: string): string {
     },
     CacheService,
     TokenRevocationService,
+    RedisLockService,
   ],
-  exports: [REDIS_CLIENT, CacheService, TokenRevocationService],
+  exports: [REDIS_CLIENT, CacheService, TokenRevocationService, RedisLockService],
 })
 export class RedisModule implements OnModuleDestroy {
   constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis | null) {}

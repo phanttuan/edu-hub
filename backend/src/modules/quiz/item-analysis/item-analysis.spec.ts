@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import type { PrismaService } from '../../../database/prisma.service.js';
 import type { AiService } from '../../ai/ai.service.js';
 import { itemAdviceOperation } from './item-advice.operation.js';
-import { analyzeItems, type FirstAttempt, type ItemQuestion } from './item-analysis.js';
+import { analyzeItems, scoreGroups, summarizeScores, type FirstAttempt, type ItemQuestion } from './item-analysis.js';
 import { ItemAnalysisService } from './item-analysis.service.js';
 
 const question = (id: string, orderIndex = 1): ItemQuestion => ({
@@ -81,15 +81,31 @@ describe('analyzeItems', () => {
   });
 
   it('treats a slightly negative index as weak discrimination, not as a suspected wrong key', () => {
-    // q1, q3, q4, q5 quyết định thứ hạng (10 lượt đầu là học viên khá). q2: 4 học viên khá và mọi học viên yếu làm đúng
-    // → nhóm cao (5 lượt) đúng 4/5, nhóm thấp đúng 5/5 → D = −0,2: chỉ chênh một người, chưa đủ để nghi sai đáp án.
+    // 5 học viên giỏi nhất (thêm q6) tách hẳn khỏi phần còn lại; q2: 4/5 người giỏi và mọi học viên yếu làm đúng
+    // → nhóm cao đúng 4/5, nhóm thấp (cả nhóm đồng điểm) đúng 10/10 → D = −0,2: chưa đủ để nghi sai đáp án.
     const rank = (i: number) => (i < 10 ? 'a' : 'b');
     const attempts = Array.from({ length: 20 }, (_, i) =>
-      attempt(i + 1, { q1: rank(i), q3: rank(i), q4: rank(i), q5: rank(i), q2: i < 4 || i >= 10 ? 'a' : 'b' }),
+      attempt(i + 1, { q1: rank(i), q3: rank(i), q4: rank(i), q5: rank(i), q6: i < 5 ? 'a' : 'b', q2: i < 4 || i >= 10 ? 'a' : 'b' }),
     );
-    const stats = analyzeItems(['q1', 'q2', 'q3', 'q4', 'q5'].map((id, n) => question(id, n + 1)), attempts);
+    const stats = analyzeItems(['q1', 'q2', 'q3', 'q4', 'q5', 'q6'].map((id, n) => question(id, n + 1)), attempts);
     expect(stats[1].discrimination).toBe(-0.2);
     expect(stats[1].flags).toEqual(['LOW_DISCRIMINATION']);
+  });
+
+  it('CS-19: puts every tied student at the 27% boundary into the group, independent of attempt id order', () => {
+    // 20 lượt: 3 người 3 điểm, 6 người 2 điểm (đồng điểm ở ranh giới nhóm cao 5 người), 11 người 0 điểm
+    const make = (ids: number[]) =>
+      ids.map((n) => attempt(n, n <= 3 ? { q1: 'a', q2: 'a', q3: 'a' } : n <= 9 ? { q1: 'a', q2: 'a', q3: 'b' } : { q1: 'b', q2: 'b', q3: 'b' }));
+    const forward = scoreGroups(make(Array.from({ length: 20 }, (_, i) => i + 1)))!;
+    const reversed = scoreGroups(make(Array.from({ length: 20 }, (_, i) => 20 - i)))!;
+    expect(forward.upper.size).toBe(9);
+    expect(forward.lower.size).toBe(11);
+    expect([...forward.upper].sort()).toEqual([...reversed.upper].sort());
+  });
+
+  it('CS-19: summarizes mean, median and standard deviation of quiz scores', () => {
+    expect(summarizeScores([2, 4, 4, 4, 5, 5, 7, 9])).toEqual({ count: 8, mean: 5, median: 4.5, stdev: 2, min: 2, max: 9 });
+    expect(summarizeScores([])).toMatchObject({ count: 0, mean: null });
   });
 
   it('flags too hard, too easy and a distractor chosen more than the key', () => {

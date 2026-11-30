@@ -65,32 +65,11 @@ export class EnvironmentVariables {
 
   // --- Cấu hình Database PostgreSQL ---
 
+  // Chuỗi kết nối PostgreSQL — PrismaService chỉ đọc biến này (các biến DB_HOST / DB_PORT / DB_USERNAME /
+  // DB_PASSWORD / DB_DATABASE / DB_SYNCHRONIZE thời TypeORM không còn tác dụng nên đã bỏ — CS-49)
   @IsString()
   @IsOptional()
   DATABASE_URL?: string;
-
-  @IsString()
-  @IsOptional()
-  DB_HOST: string = 'localhost';
-
-  @IsInt()
-  @Min(1)
-  @Max(65535)
-  @Transform(({ value }) => parseInt(value, 10))
-  @IsOptional()
-  DB_PORT: number = 5432;
-
-  @IsString()
-  @IsOptional()
-  DB_USERNAME: string = 'postgres';
-
-  @IsString()
-  @IsOptional()
-  DB_PASSWORD: string = '';
-
-  @IsString()
-  @IsOptional()
-  DB_DATABASE: string = 'classroom_hub';
 
   @IsBoolean()
   @Transform(({ value }) => {
@@ -102,17 +81,6 @@ export class EnvironmentVariables {
   })
   @IsOptional()
   DB_SSL: boolean = false;
-
-  @IsBoolean()
-  @Transform(({ value }) => {
-    if (value === 'true' || value === true || value === '1' || value === 1)
-      return true;
-    if (value === 'false' || value === false || value === '0' || value === 0)
-      return false;
-    return value;
-  })
-  @IsOptional()
-  DB_SYNCHRONIZE: boolean = true;
 
   @IsBoolean()
   @Transform(({ value }) => {
@@ -138,6 +106,22 @@ export class EnvironmentVariables {
   @Transform(({ value }) => parseInt(value, 10))
   @IsOptional()
   DB_POOL_MIN: number = 2;
+
+  // Thời gian tối đa một câu lệnh SQL (ms, 0 = tắt) — dùng ở PrismaService (CS-61)
+  @IsInt({ message: 'DB_STATEMENT_TIMEOUT_MS phải là số nguyên (mili-giây)' })
+  @Min(0)
+  @Max(600000)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  DB_STATEMENT_TIMEOUT_MS: number = 30000;
+
+  // Thời gian chờ lấy / mở kết nối cơ sở dữ liệu (ms) — dùng ở PrismaService (CS-61)
+  @IsInt({ message: 'DB_CONNECTION_TIMEOUT_MS phải là số nguyên (mili-giây)' })
+  @Min(1)
+  @Max(120000)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  DB_CONNECTION_TIMEOUT_MS: number = 10000;
 
   // --- Cấu hình JWT Auth (Đồng bộ chuẩn 4 biến duy nhất) ---
   @IsString()

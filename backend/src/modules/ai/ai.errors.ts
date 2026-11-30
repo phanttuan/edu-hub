@@ -9,6 +9,8 @@ const ERRORS = {
   AI_INVALID_OUTPUT: [502, 'AI trả về kết quả không hợp lệ. Vui lòng thử lại.'],
   AI_CONTENT_BLOCKED: [422, 'Bộ lọc an toàn của AI đã chặn nội dung này. Hãy thử với bài học hoặc nội dung khác.'],
   AI_LOG_UNAVAILABLE: [503, 'Không thể ghi nhận lần gọi AI. Vui lòng thử lại sau.'],
+  // CS-71: yêu cầu bị cắt ngang khi máy chủ khởi động lại (nhật ký ở trạng thái INTERRUPTED)
+  AI_INTERRUPTED: [503, 'Yêu cầu AI bị gián đoạn do máy chủ vừa khởi động lại, hãy thử lại.'],
 } as const;
 export type AiErrorCode = keyof typeof ERRORS;
 

@@ -3,21 +3,22 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight, BellOff } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { formatRelativeTime, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
 import { startNotifications, useNotificationState } from "@/lib/notifications/notification-store";
 import type { NotificationAudience } from "@/lib/types/notification";
 import { NotificationIcon, useOpenNotification, usePrefetchNotification } from "./NotificationRow";
 
-/** Ô "Thông báo mới" trên dashboard (FR-EDU-125) — vài thông báo gần nhất, cập nhật realtime */
 export default function RecentNotificationsCard({
   audience,
   limit = 4,
-  title = "Thông báo mới",
+  title,
 }: {
   audience: NotificationAudience;
   limit?: number;
   title?: string;
 }) {
+  const { t } = useI18n();
   const { recent, loaded, unreadCount } = useNotificationState();
   const now = useNow();
   const openNotification = useOpenNotification(audience);
@@ -32,7 +33,7 @@ export default function RecentNotificationsCard({
     <section className="rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight text-slate-900">
-          {title}
+          {title ?? t("notificationsCenter.recentCardTitle")}
           {unreadCount > 0 && (
             <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
               {unreadCount > 99 ? "99+" : unreadCount}
@@ -43,7 +44,7 @@ export default function RecentNotificationsCard({
           href={notificationsPageHref(audience)}
           className="flex items-center gap-1 text-[13px] font-medium text-blue-600 hover:text-blue-700"
         >
-          Xem tất cả <ArrowRight className="h-3.5 w-3.5" />
+          {t("dashboard.viewAll")} <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>
 
@@ -62,7 +63,7 @@ export default function RecentNotificationsCard({
       ) : items.length === 0 ? (
         <div className="flex items-center gap-3 rounded-lg bg-slate-50 px-3 py-4 text-[13px] text-slate-500">
           <BellOff className="h-5 w-5 shrink-0 text-slate-400" />
-          Chưa có thông báo nào.
+          {t("notificationsCenter.recentEmpty")}
         </div>
       ) : (
         <ul className="-mx-2 space-y-0.5">
@@ -90,7 +91,7 @@ export default function RecentNotificationsCard({
                     </span>
                   </span>
                   <span className="mt-0.5 line-clamp-1 text-[12.5px] text-slate-500">
-                    {item.course ? `${item.course.courseCode} · ` : ""}
+                    {item.course ? `${item.course.courseCode ?? item.course.name} · ` : ""}
                     {item.message}
                   </span>
                 </span>

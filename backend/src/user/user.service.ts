@@ -1,5 +1,9 @@
 import { Injectable, NotFoundException, BadRequestException, Optional, PayloadTooLargeException } from '@nestjs/common';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
+import { AuditAction, AuditLogService } from '../common/audit/audit-log.service.js';
+import { invalidateUserStateCache } from '../common/guards/jwt-auth.guard.js';
+import { AccountNoticeService } from '../modules/mail/account-notice.service.js';
+import { PASSWORD_HASH_ROUNDS } from '../modules/auth/password-policy.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { CacheService } from '../common/redis/cache.service.js';
 import { TokenRevocationService } from '../common/redis/token-revocation.service.js';
@@ -11,11 +15,41 @@ import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import type { AuthProvider, UserProfileResponseDto } from './dto/user-profile-response.dto.js';
 
-/** Tiền tố passwordHash đánh dấu tài khoản đăng ký qua Google OAuth (không có mật khẩu thật) */
-export const GOOGLE_OAUTH_HASH_PREFIX = 'GOOGLE_OAUTH:';
-
+/**
+ * Tài khoản chưa có mật khẩu (passwordHash = NULL — đăng ký bằng Google) là GOOGLE; còn lại LOCAL (CS-46).
+ * Mã Google được lưu riêng ở cột googleSub, không còn nhét vào cột mật khẩu.
+ */
 export function resolveAuthProvider(passwordHash: string | null | undefined): AuthProvider {
-  return passwordHash && passwordHash.startsWith(GOOGLE_OAUTH_HASH_PREFIX) ? 'GOOGLE' : 'LOCAL';
+  return passwordHash ? 'LOCAL' : 'GOOGLE';
+}
+
+type ProfileSource = {
+  id: bigint;
+  email: string;
+  fullName: string;
+  avatarUrl: string | null;
+  role: UserProfileResponseDto['role'];
+  status: UserProfileResponseDto['status'];
+  passwordHash: string | null;
+  googleSub: string | null;
+  mustChangePassword: boolean;
+  createdAt: Date;
+};
+
+function toProfile(user: ProfileSource): UserProfileResponseDto {
+  return {
+    id: user.id.toString(),
+    email: user.email,
+    fullName: user.fullName,
+    avatarUrl: user.avatarUrl ?? null,
+    role: user.role,
+    status: user.status,
+    authProvider: resolveAuthProvider(user.passwordHash),
+    hasPassword: !!user.passwordHash,
+    googleLinked: !!user.googleSub,
+    mustChangePassword: user.mustChangePassword === true,
+    createdAt: user.createdAt,
+  };
 }
 
 /** Ảnh đại diện: PNG / JPEG / WEBP, tối đa 2MB (khớp giới hạn ở trang hồ sơ) */
@@ -54,6 +88,8 @@ export class UserService {
     @Optional() private readonly revocation?: TokenRevocationService,
     @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly notices?: AccountNoticeService,
   ) {}
 
   async getProfile(userId: bigint): Promise<UserProfileResponseDto> {
@@ -65,16 +101,7 @@ export class UserService {
       throw new NotFoundException('Người dùng không tồn tại');
     }
 
-    return {
-      id: user.id.toString(),
-      email: user.email,
-      fullName: user.fullName,
-      avatarUrl: user.avatarUrl ?? null,
-      role: user.role,
-      status: user.status,
-      authProvider: resolveAuthProvider(user.passwordHash),
-      createdAt: user.createdAt,
-    };
+    return toProfile(user);
   }
 
   async updateProfile(userId: bigint, dto: UpdateProfileDto): Promise<UserProfileResponseDto> {
@@ -100,16 +127,7 @@ export class UserService {
     });
     await this.invalidateOwnedCourseCaches(userId);
 
-    return {
-      id: updated.id.toString(),
-      email: updated.email,
-      fullName: updated.fullName,
-      avatarUrl: updated.avatarUrl ?? null,
-      role: updated.role,
-      status: updated.status,
-      authProvider: resolveAuthProvider(updated.passwordHash),
-      createdAt: updated.createdAt,
-    };
+    return toProfile(updated);
   }
 
   /**
@@ -165,16 +183,7 @@ export class UserService {
       await this.cloudinary.destroyContentImages([previous]);
     }
 
-    return {
-      id: updated.id.toString(),
-      email: updated.email,
-      fullName: updated.fullName,
-      avatarUrl: updated.avatarUrl ?? null,
-      role: updated.role,
-      status: updated.status,
-      authProvider: resolveAuthProvider(updated.passwordHash),
-      createdAt: updated.createdAt,
-    };
+    return toProfile(updated);
   }
 
   /** URL là ảnh đại diện do chính người dùng này tải lên (thư mục avatars/<userId>/ trên Cloudinary)? */
@@ -200,10 +209,10 @@ export class UserService {
       throw new NotFoundException('Người dùng không tồn tại');
     }
 
-    // Tài khoản Google không có mật khẩu để đổi -> báo rõ thay vì "mật khẩu hiện tại không chính xác"
-    if (resolveAuthProvider(user.passwordHash) === 'GOOGLE') {
+    // Tài khoản Google chưa có mật khẩu -> báo rõ thay vì "mật khẩu hiện tại không chính xác" (CS-46)
+    if (!user.passwordHash) {
       throw new BadRequestException(
-        'Tài khoản này đăng nhập bằng Google nên không có mật khẩu. Vui lòng quản lý mật khẩu trong tài khoản Google của bạn.',
+        'Tài khoản Google này chưa đặt mật khẩu. Hãy đăng xuất và chọn "Quên mật khẩu" để tạo mật khẩu.',
       );
     }
 
@@ -217,32 +226,44 @@ export class UserService {
       throw new BadRequestException('Mật khẩu mới không được trùng với mật khẩu hiện tại');
     }
 
-    const newHash = await bcrypt.hash(dto.newPassword, 10);
+    const newHash = await bcrypt.hash(dto.newPassword, PASSWORD_HASH_ROUNDS);
     const keepSessionId = await this.resolveCurrentSessionId(userId, currentRefreshToken);
 
     // Đổi mật khẩu + thu hồi mọi phiên khác trong cùng transaction (chuẩn OWASP):
     // ai đang giữ refresh token cũ (vd. thiết bị bị lộ) không làm mới phiên được nữa.
     // Thiết bị đang thao tác giữ nguyên phiên để người dùng không bị đăng xuất.
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    // Đổi xong thì bỏ cờ "buộc đổi mật khẩu" (tài khoản do quản trị viên tạo / đặt lại — CS-41/CS-48).
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
         where: { id: userId },
-        data: { passwordHash: newHash },
-      }),
-      this.prisma.refreshToken.updateMany({
+        data: { passwordHash: newHash, mustChangePassword: false },
+      });
+      await tx.refreshToken.updateMany({
         where: {
           userId,
           revoked: false,
           ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
         },
-        data: { revoked: true },
-      }),
-    ]);
+        data: { revoked: true, revokedAt: now },
+      });
+      await this.audit?.recordIn(tx, {
+        actorId: userId,
+        action: AuditAction.PASSWORD_CHANGED,
+        entityType: 'User',
+        entityId: userId,
+        ...(user.mustChangePassword && { after: { requiredByAdmin: true } }),
+      });
+    });
 
     // Thu hồi refresh token là chưa đủ: access token đã phát (tới 15 phút) và socket đang nối của thiết bị
     // khác vẫn dùng được. Vô hiệu mọi access token phát trước thời điểm này + ngắt socket — giống luồng
     // đặt lại mật khẩu. Thiết bị đang thao tác còn refresh token nên tự làm mới phiên, không bị đăng xuất.
     await this.revocation?.revokeAllBefore(userId);
+    invalidateUserStateCache(userId);
     this.notifications?.disconnectUser(userId);
+    // Báo qua email (CS-49): nếu không phải chủ tài khoản đổi, họ biết để đặt lại ngay
+    this.notices?.notifyPasswordChanged(user, now);
 
     return { message: 'Đổi mật khẩu thành công' };
   }

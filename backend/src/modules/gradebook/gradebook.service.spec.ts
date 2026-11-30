@@ -41,6 +41,10 @@ describe('GradebookService', () => {
       grade: {
         findMany: vi.fn(),
       },
+      assignmentOverride: { findMany: vi.fn().mockResolvedValue([]) },
+      quizOverride: { findMany: vi.fn().mockResolvedValue([]) },
+      submission: { findMany: vi.fn().mockResolvedValue([]) },
+      gradeHistory: { findMany: vi.fn().mockResolvedValue([]) },
     };
     service = new GradebookService(prisma);
   });
@@ -118,6 +122,8 @@ describe('GradebookService', () => {
         courseId: '1',
         assignmentWeight: '50.00',
         quizWeight: '50.00',
+        missingAsZero: false,
+        aggregation: 'MEAN_OF_PERCENT',
         isDefault: true,
         updatedAt: null,
       });
@@ -271,6 +277,54 @@ describe('GradebookService', () => {
       expect(matrix.rows[0].quizAvg).toBeNull();
       expect(matrix.rows[0].finalScore).toBe('8.50');
       expect(matrix.rows[0].weightNormalized).toBe(true);
+    });
+
+    it('CS-05: học viên không thấy điểm bài tập chưa công bố, kể cả trong điểm tổng kết; lịch sử chỉ có điểm (CS-06)', async () => {
+      prisma.enrollment.findUnique = vi.fn().mockResolvedValue({
+        status: 'ACTIVE',
+        course: { id: 1n, name: 'Web', courseCode: 'WEB301', status: CourseStatus.ACTIVE, owner: { fullName: 'GV' } },
+      });
+      prisma.gradeConfig.findUnique.mockResolvedValue(null);
+      prisma.enrollment.findMany.mockResolvedValue([
+        { joinedAt: new Date('2026-10-01T00:00:00Z'), student: { id: 50n, fullName: 'HV', email: 'hv@x.vn', avatarUrl: null } },
+      ]);
+      const item = (id: bigint, sourceId: bigint, hidden: boolean) => ({
+        id,
+        courseId: 1n,
+        category: GradeCategory.ASSIGNMENT,
+        maxScore: new Prisma.Decimal('10.00'),
+        assignment: {
+          id: sourceId,
+          title: `BT ${sourceId}`,
+          status: ActivityStatus.PUBLISHED,
+          dueAt: new Date('2026-10-20T00:00:00Z'),
+          orderIndex: Number(sourceId),
+          manualGradeRelease: hidden,
+          gradesReleasedAt: null,
+          module: { orderIndex: 1 },
+        },
+        quiz: null,
+      });
+      prisma.gradeItem.findMany.mockResolvedValue([item(10n, 5n, false), item(11n, 6n, true)]);
+      prisma.grade.findMany.mockImplementation(async (args: { where: { studentId?: unknown } }) => {
+        const rows = [
+          { id: 1n, gradeItemId: 10n, studentId: 50n, score: new Prisma.Decimal('6.00'), feedback: null, gradingMethod: GradingMethod.MANUAL, gradedAt: new Date(), gradedBy: 10n, grader: { fullName: 'GV' } },
+          { id: 2n, gradeItemId: 11n, studentId: 50n, score: new Prisma.Decimal('10.00'), feedback: '<p>bí mật</p>', gradingMethod: GradingMethod.MANUAL, gradedAt: new Date(), gradedBy: 10n, grader: { fullName: 'GV' } },
+        ];
+        const ids = (args.where as { gradeItemId?: { in: bigint[] } }).gradeItemId?.in;
+        return ids ? rows.filter((r) => ids.includes(r.gradeItemId)) : rows;
+      });
+      prisma.gradeHistory.findMany.mockResolvedValue([
+        { id: 7n, gradeItemId: 10n, oldScore: new Prisma.Decimal('5.00'), newScore: new Prisma.Decimal('6.00'), changedAt: new Date() },
+      ]);
+
+      const res = await service.getMyCourseGrades(1n, studentViewer);
+      const hidden = res.items.find((i) => i.id === '11')!;
+      expect(hidden.gradeHidden).toBe(true);
+      expect(hidden.grade).toBeNull();
+      expect(res.summary.finalScore).toBe('6.00');
+      const visible = res.items.find((i) => i.id === '10')!;
+      expect(visible.history[0]).toEqual({ id: '7', oldScore: '5.00', newScore: '6.00', changedAt: expect.any(Date) });
     });
   });
 });

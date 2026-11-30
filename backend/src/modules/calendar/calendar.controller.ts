@@ -24,9 +24,7 @@ import { QueryCalendarEventsDto } from './dto/query-calendar-events.dto.js';
 function parseEventId(raw: string): bigint {
   const trimmed = (raw ?? '').trim();
   if (!/^[1-9]\d*$/.test(trimmed)) {
-    throw new BadRequestException(
-      'Mã sự kiện (eventId) không hợp lệ hoặc bị thiếu',
-    );
+    throw new BadRequestException('Mã sự kiện không hợp lệ');
   }
   return BigInt(trimmed);
 }
@@ -63,7 +61,7 @@ export class CalendarController {
   ) {
     const trimmed = (courseIdParam ?? '').trim();
     if (!/^[1-9]\d*$/.test(trimmed)) {
-      throw new BadRequestException('Mã khóa học (courseId) không hợp lệ hoặc bị thiếu');
+      throw new BadRequestException('Mã khóa học không hợp lệ');
     }
     const data = await this.calendarService.listLinkableActivities(
       { id: BigInt(req.user!.id), role: req.user!.role },

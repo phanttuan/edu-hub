@@ -1,7 +1,21 @@
 import type { TeacherClass } from './teacher';
 import type { StudentClass, StudentClassStatus } from './student';
+import { getIntlLocale, translate } from '../i18n';
 
 export type BackendCourseStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
+
+/** Nhãn trạng thái khóa học dùng chung cho mọi màn hình */
+export const COURSE_STATUS_LABEL: Record<BackendCourseStatus, string> = {
+  get ACTIVE() {
+    return translate('courseStatus.ACTIVE');
+  },
+  get CLOSED() {
+    return translate('courseStatus.CLOSED');
+  },
+  get ARCHIVED() {
+    return translate('courseStatus.ARCHIVED');
+  },
+};
 
 export interface CourseDto {
   startDate?: string | null;
@@ -9,10 +23,13 @@ export interface CourseDto {
   weekCount?: number | null;
   id: string;
   ownerId: string;
+  /** Chỉ máy chủ trả cho giáo viên / admin — với học viên trường này không có (CS-22); giữ kiểu string cho mã cũ */
   courseCode: string;
   name: string;
   description?: string | null;
   status: BackendCourseStatus;
+  /** Nhận học viên mới bằng mã khóa học (CS-21) */
+  joinEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
   _count?: {
@@ -37,6 +54,7 @@ export interface CreateCoursePayload {
 export interface UpdateCoursePayload {
   name?: string;
   description?: string;
+  joinEnabled?: boolean;
 }
 
 export interface UpdateCourseStatusPayload {
@@ -92,13 +110,14 @@ export function mapCourseDtoToTeacherClass(dto: CourseDto): TeacherClass {
 
   const dateObj = new Date(dto.updatedAt);
   const formattedDate = !isNaN(dateObj.getTime())
-    ? dateObj.toLocaleDateString('vi-VN')
+    ? dateObj.toLocaleDateString(getIntlLocale())
     : dto.updatedAt;
 
   return {
     id: dto.id,
-    code: dto.courseCode,
+    code: dto.courseCode ?? '',
     name: dto.name,
+    joinEnabled: dto.joinEnabled ?? true,
     studentCount: dto._count?.enrollments ?? 0,
     courseCount: dto._count?.modules ?? 0,
     assignmentCount: dto._count?.assignments ?? 0,
@@ -125,14 +144,13 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
   const coverGradient = gradients[hash % gradients.length];
   const coverEmoji = emojis[hash % emojis.length];
 
-  // CLOSED chỉ ngừng nhận học viên mới, vẫn học bình thường — chỉ ARCHIVED mới là "đã kết thúc"
-  const status: StudentClassStatus = dto.status === 'ARCHIVED' ? 'finished' : 'studying';
+  const status: StudentClassStatus = dto.status === 'ACTIVE' ? 'studying' : 'finished';
 
   return {
     id: dto.id,
-    code: dto.courseCode,
+    code: '',
     name: dto.name,
-    teacher: dto.owner?.fullName || 'Giáo viên',
+    teacher: dto.owner?.fullName || translate('roles.TEACHER'),
     status,
     memberCount: dto._count?.enrollments ?? 0,
     coverGradient,
@@ -142,8 +160,12 @@ export function mapCourseDtoToStudentClass(dto: CourseDto): StudentClass {
     lessonsDone: 0,
     lessonsTotal: dto._count?.modules ?? 0,
     currentScore: null,
-    assignmentNote: dto._count?.assignments ? `${dto._count.assignments} bài tập` : undefined,
-    quizNote: dto._count?.quizzes ? `${dto._count.quizzes} bài kiểm tra` : undefined,
+    assignmentNote: dto._count?.assignments
+      ? translate('courseStatus.assignmentCount', { count: dto._count.assignments })
+      : undefined,
+    quizNote: dto._count?.quizzes
+      ? translate('courseStatus.quizCount', { count: dto._count.quizzes })
+      : undefined,
   };
 }
 

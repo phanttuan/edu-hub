@@ -1,6 +1,9 @@
 import type { UserProfile } from "./user";
 export interface AdminUser extends UserProfile {
   updatedAt: string;
+  /** Lý do khóa (hiển thị cho người dùng ở màn đăng nhập) */
+  lockReason?: string | null;
+  mustChangePassword?: boolean;
 }
 export interface AdminPage<T> {
   items: T[];
@@ -18,4 +21,6 @@ export interface AdminAuditLog {
   beforeData: unknown;
   afterData: unknown;
   requestId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
 }

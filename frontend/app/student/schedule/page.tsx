@@ -5,10 +5,11 @@ import StudentShell from "../components/StudentShell";
 import GoogleCalendarView from "../../components/calendar/GoogleCalendarView";
 import { useCalendarCourses } from "../../components/calendar/useCalendarCourses";
 import { useFocusEventParam } from "../../components/calendar/useFocusEventParam";
+import { useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 
 function ScheduleCalendar({ searchValue }: { searchValue: string }) {
   const { courses, isLoading } = useCalendarCourses();
-  // ?event=<id>: mở thẳng sự kiện khi bấm từ thông báo
   const [focusEventId, clearFocus] = useFocusEventParam();
 
   return (
@@ -24,6 +25,8 @@ function ScheduleCalendar({ searchValue }: { searchValue: string }) {
 }
 
 export default function StudentSchedulePage() {
+  const { t } = useI18n();
+  usePageTitle(t("calendar.pageTitle"));
   const [searchValue, setSearchValue] = useState("");
 
   return (
@@ -31,7 +34,7 @@ export default function StudentSchedulePage() {
       activeId="schedule"
       searchValue={searchValue}
       onSearchChange={setSearchValue}
-      searchPlaceholder="Tìm kiếm sự kiện, môn học..."
+      searchPlaceholder={t("calendar.studentSearchPlaceholder")}
     >
       <Suspense fallback={null}>
         <ScheduleCalendar searchValue={searchValue} />

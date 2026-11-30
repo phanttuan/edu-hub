@@ -26,11 +26,15 @@ import {
   Paperclip,
   Pencil,
   PencilLine,
+  RotateCcw,
   Send,
   ShieldCheck,
   Trash2,
   Users,
   XCircle,
+  CalendarPlus,
+  Megaphone,
+  EyeOff,
 } from "lucide-react";
 import type { AssignmentDto } from "@/lib/types/assignment";
 import type {
@@ -39,7 +43,17 @@ import type {
   SubmissionFileDto,
   TeacherSubmissionListResponse,
 } from "@/lib/types/submission";
-import { fetchAssignmentDetail } from "@/lib/api/assignment-api";
+import {
+  deleteAssignment,
+  deleteAssignmentOverride,
+  fetchAssignmentDetail,
+  releaseAssignmentGrades,
+  reopenAssignment,
+  saveAssignmentOverride,
+} from "@/lib/api/assignment-api";
+import { updateCourseGrade } from "@/lib/api/gradebook-api";
+import { isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import {
   downloadAllSubmissions,
   fetchAssignmentSubmissions,
@@ -63,6 +77,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import RichContent from "@/components/content/RichContent";
 import DocumentPreview from "@/components/resource/DocumentPreview";
 import Modal from "@/app/teacher/components/Modal";
+import { translate, useI18n } from "@/lib/i18n";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 import { StudentGradeHistoryButton, TeacherGradeHistoryModal } from "./ActivityGradeHistory";
@@ -102,14 +117,13 @@ function Card({
   children: React.ReactNode;
   className?: string;
   aside?: React.ReactNode;
-  /** Căn giữa tiêu đề (khi thẻ không có nút ở góc phải) */
   centerTitle?: boolean;
 }) {
   return (
     <section className={`rounded-2xl border border-slate-200/90 bg-white shadow-xs ${className}`}>
       {title && (
         <h2 className={`flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 text-[14px] font-bold text-slate-800 ${centerTitle ? "justify-center" : ""}`}>
-          {Icon && <Icon className="h-4 w-4 text-[#0f6cbf]" />}
+          {Icon && <Icon className="h-4 w-4 text-brand" />}
           {title}
           {aside && <span className="ml-auto">{aside}</span>}
         </h2>
@@ -129,7 +143,6 @@ function InfoRow({ icon: Icon, label, value }: { icon: typeof FileText; label: s
   );
 }
 
-/** Một dòng trong bảng trạng thái nộp bài (giống "Submission status" của Moodle) */
 function StatusRow({ label, children, highlight }: { label: string; children: React.ReactNode; highlight?: boolean }) {
   return (
     <div className={`grid gap-1 px-5 py-3 sm:grid-cols-[200px_1fr] sm:gap-6 ${highlight ? "bg-amber-50/60" : ""}`}>
@@ -139,7 +152,6 @@ function StatusRow({ label, children, highlight }: { label: string; children: Re
   );
 }
 
-/** `fixed`: cùng chiều rộng để các dòng trong bảng thẳng hàng */
 function StateBadge({ submission, isPastDue, fixed }: { submission: SubmissionDto | null | undefined; isPastDue?: boolean; fixed?: boolean }) {
   const s = submissionStateLabel(submission, { isPastDue: Boolean(isPastDue) });
   return (
@@ -162,19 +174,19 @@ function StateBadge({ submission, isPastDue, fixed }: { submission: SubmissionDt
   );
 }
 
-/** Dòng tệp đính kèm của bài nộp: xem trực tiếp / tải xuống */
 function SubmissionFileRow({ file, onPreview }: { file: SubmissionFileDto; onPreview: (f: SubmissionFileDto) => void }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-[#0f6cbf] ring-1 ring-slate-200">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-brand ring-1 ring-slate-200">
         <FileText className="h-4.5 w-4.5" />
       </span>
       <span className="min-w-0 flex-1">
         <button
           type="button"
           onClick={() => onPreview(file)}
-          className="block max-w-full truncate text-left text-[13.5px] font-semibold text-[#0f6cbf] hover:underline"
+          className="block max-w-full truncate text-left text-[13.5px] font-semibold text-brand hover:underline"
         >
           {file.fileName}
         </button>
@@ -185,7 +197,7 @@ function SubmissionFileRow({ file, onPreview }: { file: SubmissionFileDto; onPre
       <button
         type="button"
         onClick={() => onPreview(file)}
-        title="Xem trực tiếp"
+        title={t("assignmentView.previewTitle")}
         className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-slate-800"
       >
         <Eye className="h-4 w-4" />
@@ -194,10 +206,12 @@ function SubmissionFileRow({ file, onPreview }: { file: SubmissionFileDto; onPre
         type="button"
         onClick={async () => {
           setBusy(true);
-          await triggerResourceDownload(file.id, file.fileName).catch(() => toast.error("Không tải được tệp", "Vui lòng thử lại sau ít phút."));
+          await triggerResourceDownload(file.id, file.fileName).catch(() =>
+            toast.error(t("assignmentView.downloadErrorTitle"), t("assignmentView.tryLater")),
+          );
           setBusy(false);
         }}
-        title="Tải xuống"
+        title={t("assignmentView.downloadTitle")}
         className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-slate-800"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -206,8 +220,8 @@ function SubmissionFileRow({ file, onPreview }: { file: SubmissionFileDto; onPre
   );
 }
 
-/** Bài làm văn bản: thu gọn, bấm để xem đầy đủ */
 function OnlineTextPreview({ html }: { html: string }) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   return (
     <div>
@@ -217,18 +231,16 @@ function OnlineTextPreview({ html }: { html: string }) {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="mt-1.5 text-[12.5px] font-semibold text-[#0f6cbf] hover:underline"
+        className="mt-1.5 text-[12.5px] font-semibold text-brand hover:underline"
       >
-        {expanded ? "Thu gọn" : "Xem đầy đủ"}
+        {expanded ? t("assignmentView.collapse") : t("assignmentView.expandFull")}
       </button>
     </div>
   );
 }
 
-/** Số dòng mỗi trang trong bảng bài nộp */
 const PAGE_SIZE = 10;
 
-/** Các số trang hiển thị: luôn có đầu / cuối, quanh trang hiện tại, chỗ bỏ qua là "…" */
 function pageNumbers(current: number, count: number): (number | "…")[] {
   if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1);
   const pages = new Set([1, count, current - 1, current, current + 1].filter((p) => p >= 1 && p <= count));
@@ -256,14 +268,15 @@ function Pagination({
   total: number;
   onChange: (page: number) => void;
 }) {
+  const { t } = useI18n();
   const btn = "grid h-8 min-w-8 place-items-center rounded-lg px-2 text-[12.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3">
       <p className="text-[12.5px] text-slate-500">
-        Hiển thị <b className="text-slate-700">{from}–{to}</b> trong <b className="text-slate-700">{total}</b> học viên
+        {t("assignmentView.showingStudents", { from, to, total })}
       </p>
       <div className="flex items-center gap-1">
-        <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Trang trước" className={`${btn} text-slate-600 hover:bg-slate-100`}>
+        <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("assignmentView.prevPageAria")} className={`${btn} text-slate-600 hover:bg-slate-100`}>
           <ChevronLeft className="h-4 w-4" />
         </button>
         {pageNumbers(page, pageCount).map((p, i) =>
@@ -275,13 +288,13 @@ function Pagination({
               type="button"
               onClick={() => onChange(p)}
               aria-current={p === page ? "page" : undefined}
-              className={`${btn} ${p === page ? "bg-[#0f6cbf] text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`${btn} ${p === page ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}
             >
               {p}
             </button>
           ),
         )}
-        <button type="button" disabled={page >= pageCount} onClick={() => onChange(page + 1)} aria-label="Trang sau" className={`${btn} text-slate-600 hover:bg-slate-100`}>
+        <button type="button" disabled={page >= pageCount} onClick={() => onChange(page + 1)} aria-label={t("assignmentView.nextPageAria")} className={`${btn} text-slate-600 hover:bg-slate-100`}>
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
@@ -305,7 +318,226 @@ function StatTile({ label, value, tone }: { label: string; value: number; tone: 
   );
 }
 
+function toLocalInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const fromLocalInput = (value: string) => (value ? new Date(value).toISOString() : null);
+
+type RowStudent = { id: string; fullName: string };
+
+function ManualGradeDialog({
+  courseId,
+  gradeItemId,
+  maxScore,
+  student,
+  onClose,
+  onSaved,
+}: {
+  courseId: string;
+  gradeItemId: string;
+  maxScore: string;
+  student: RowStudent;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const [score, setScore] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [reason, setReason] = useState(() => translate("assignmentView.defaultManualReason"));
+  const [saving, setSaving] = useState(false);
+  const max = Number(maxScore);
+  const value = Number(score.replace(",", "."));
+  const invalid = score.trim() === "" || !Number.isFinite(value) || value < 0 || value > max;
+  const save = async () => {
+    if (invalid) return;
+    setSaving(true);
+    try {
+      await updateCourseGrade(courseId, gradeItemId, student.id, {
+        score: Math.round(value * 100) / 100,
+        feedback: feedback.trim() || undefined,
+        reason: reason.trim() || undefined,
+      });
+      toast.success(t("assignmentView.gradeSavedToast"), `${student.fullName}: ${formatScore(value)}/${formatScore(maxScore)}`);
+      onSaved();
+    } catch (err) {
+      toast.error(t("assignmentView.gradeSaveFailedToast"), (err as Error)?.message || t("common.retry"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title={t("assignmentView.manualGradeModalTitle", { name: student.fullName })} widthClass="max-w-[480px]">
+      <div className="space-y-3 text-[13.5px]">
+        <p className="text-slate-600">{t("assignmentView.manualGradeDesc")}</p>
+        <label className="block">
+          <span className="mb-1 block font-semibold text-slate-700">{t("assignmentView.scoreField", { max: formatScore(maxScore) })}</span>
+          <input
+            type="number"
+            min={0}
+            max={max}
+            step="0.01"
+            value={score}
+            onChange={(e) => setScore(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none"
+            autoFocus
+          />
+          {score.trim() !== "" && invalid && (
+            <span className="mt-1 block text-[12px] text-red-600">{t("assignmentView.scoreRangeError", { max: formatScore(maxScore) })}</span>
+          )}
+        </label>
+        <label className="block">
+          <span className="mb-1 block font-semibold text-slate-700">{t("assignmentView.feedbackOptional")}</span>
+          <textarea
+            value={feedback}
+            onChange={(e) => setFeedback(e.target.value)}
+            rows={3}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block font-semibold text-slate-700">{t("assignmentView.reasonInternalLabel")}</span>
+          <input
+            value={reason}
+            maxLength={255}
+            onChange={(e) => setReason(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none"
+          />
+        </label>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50">
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            disabled={invalid || saving}
+            onClick={save}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />} {t("assignmentView.saveGradeBtn")}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function OverrideDialog({
+  courseId,
+  assignment,
+  student,
+  current,
+  onClose,
+  onSaved,
+}: {
+  courseId: string;
+  assignment: AssignmentDto;
+  student: RowStudent;
+  current: { dueAt: string | null; cutoffAt: string | null } | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const [dueAt, setDueAt] = useState(toLocalInput(current?.dueAt ?? null));
+  const [cutoffAt, setCutoffAt] = useState(toLocalInput(current?.cutoffAt ?? null));
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await saveAssignmentOverride(courseId, assignment.id, student.id, {
+        dueAt: fromLocalInput(dueAt),
+        cutoffAt: assignment.allowLateSubmission ? fromLocalInput(cutoffAt) : null,
+      });
+      toast.success(t("assignmentView.overrideSavedToast"), t("assignmentView.overrideSavedDesc", { name: student.fullName }));
+      onSaved();
+    } catch (err) {
+      toast.error(t("assignmentView.overrideSaveFailedToast"), (err as Error)?.message || t("common.retry"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const remove = async () => {
+    setSaving(true);
+    try {
+      await deleteAssignmentOverride(courseId, assignment.id, student.id);
+      toast.success(t("assignmentView.overrideRemovedToast"), t("assignmentView.overrideRemovedDesc", { name: student.fullName }));
+      onSaved();
+    } catch (err) {
+      toast.error(t("assignmentView.overrideRemoveFailedToast"), (err as Error)?.message || t("common.retry"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title={t("assignmentView.overrideModalTitle", { name: student.fullName })} widthClass="max-w-[480px]">
+      <div className="space-y-3 text-[13.5px]">
+        <p className="text-slate-600">
+          {t("assignmentView.generalDuePrefix")} <b>{formatDateTime(assignment.dueAt)}</b>
+          {assignment.cutoffAt && (
+            <>
+              {" "}
+              {t("assignmentView.lateCutoffPrefix")} <b>{formatDateTime(assignment.cutoffAt)}</b>
+            </>
+          )}
+          . {t("assignmentView.blankFollowsGeneral")}
+        </p>
+        <label className="block">
+          <span className="mb-1 block font-semibold text-slate-700">{t("assignmentView.personalDueField")}</span>
+          <input
+            type="datetime-local"
+            value={dueAt}
+            onChange={(e) => setDueAt(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none"
+          />
+        </label>
+        {assignment.allowLateSubmission && (
+          <label className="block">
+            <span className="mb-1 block font-semibold text-slate-700">{t("assignmentView.personalCutoffField")}</span>
+            <input
+              type="datetime-local"
+              value={cutoffAt}
+              onChange={(e) => setCutoffAt(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none"
+            />
+          </label>
+        )}
+        <div className="flex flex-wrap justify-between gap-2 pt-1">
+          {current ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={remove}
+              className="rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+            >
+              {t("assignmentView.removeOverrideBtn")}
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50">
+              {t("common.cancel")}
+            </button>
+            <button
+              type="button"
+              disabled={saving || (!dueAt && !cutoffAt)}
+              onClick={save}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />} {t("assignmentView.saveOverrideBtn")}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function AssignmentView({ courseId, assignmentId, role, backHref }: AssignmentViewProps) {
+  const { t, locale } = useI18n();
   const router = useRouter();
   const confirm = useConfirm();
   const coursePath = coursePathOf(role, courseId);
@@ -318,30 +550,32 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const [removing, setRemoving] = useState(false);
   const [previewFile, setPreviewFile] = useState<SubmissionFileDto | null>(null);
   const [viewing, setViewing] = useState<SubmissionDto | null>(null);
-  // Bộ lọc bảng bài nộp của giáo viên + trạng thái tải gói .zip
   const [filter, setFilter] = useState<"all" | "ungraded" | "graded" | "late" | "missing">("all");
-  // Phân trang bảng bài nộp (phía client — danh sách lớp thường vài chục học viên)
   const [page, setPage] = useState(1);
-  // Giáo viên bấm vào điểm → xem lịch sử điểm của học viên đó
   const [historyFor, setHistoryFor] = useState<{ student: { id: string; fullName: string }; submissionId: string | null } | null>(null);
   const [zipping, setZipping] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
+  const [gradeFor, setGradeFor] = useState<RowStudent | null>(null);
+  const [overrideFor, setOverrideFor] = useState<{
+    student: RowStudent;
+    current: { dueAt: string | null; cutoffAt: string | null } | null;
+  } | null>(null);
+  const [busyAction, setBusyAction] = useState<"" | "reopen" | "delete" | "release">("");
 
   const handleDownloadAll = async () => {
     if (!assignment) return;
     setZipping(true);
     try {
       const total = await downloadAllSubmissions(courseId, assignmentId);
-      toast.success("Đang tải gói bài nộp", `${total} tệp đính kèm — tệp không tải được (nếu có) ghi trong README.txt`);
+      toast.success(t("assignmentView.downloadingZipToast"), t("assignmentView.downloadingZipDesc", { count: total }));
     } catch (err) {
-      toast.error("Không tải được gói bài nộp", (err as Error)?.message || "Vui lòng thử lại sau ít phút.");
+      toast.error(t("assignmentView.downloadZipFailedToast"), (err as Error)?.message || t("assignmentView.tryLater"));
     } finally {
       setZipping(false);
     }
   };
-  // Đồng hồ cập nhật "thời gian còn lại" mỗi phút
   const [now, setNow] = useState(() => Date.now());
 
-  // Tải bài tập + bài nộp (học viên) / danh sách bài nộp (giáo viên); dùng lại sau khi loại bỏ bài nộp
   const load = useCallback(
     () =>
       Promise.all([
@@ -354,7 +588,10 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
           else setTeacherData(extra as TeacherSubmissionListResponse);
           setError("");
         })
-        .catch((err) => setError((err as Error)?.message || "Không tải được bài tập")),
+        .catch((err) => {
+          setForbidden(isForbiddenError(err));
+          setError((err as Error)?.message || translate("assignmentView.loadFailed"));
+        }),
     [courseId, assignmentId, role],
   );
 
@@ -370,82 +607,155 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   const topic = course?.modules.find((m) => m.id === assignment?.moduleId);
   const isArchived = course?.status === "ARCHIVED";
   const submission = mine?.submission ?? null;
-  // Điểm ghi sổ: có thể có dù chưa nộp bài (giáo viên nhập trong sổ điểm)
   const grade = mine?.grade ?? null;
   const window_ = role === "STUDENT" ? mine?.window : teacherData?.window;
-  const remaining = useMemo(
-    () => (assignment ? timeRemainingLabel(assignment.dueAt, submission, now) : null),
-    [assignment, submission, now],
-  );
+  const remaining = useMemo(() => {
+    void locale;
+    return assignment ? timeRemainingLabel(mine?.window.dueAt ?? assignment.dueAt, submission, now) : null;
+  }, [assignment, submission, now, mine, locale]);
 
   const submitHref = `${coursePath}/assignments/${assignmentId}/submit`;
 
   const handleRemove = async () => {
     const ok = await confirm({
-      title: "Loại bỏ bài nộp?",
+      title: t("assignmentView.removeConfirmTitle"),
       message: (
         <>
-          Bài làm văn bản và tệp đính kèm sẽ bị xóa, bài tập trở về trạng thái <b>chưa nộp</b>.
-          {window_?.isPastDue && assignment?.allowLateSubmission && (
-            <>
-              {" "}
-              Đã quá hạn nộp — nếu nộp lại, bài sẽ bị đánh dấu <b>Nộp trễ</b>.
-            </>
-          )}
+          {t("assignmentView.removeConfirmBody")}
+          {window_?.isPastDue && assignment?.allowLateSubmission && <> {t("assignmentView.removeConfirmLateWarn")}</>}
         </>
       ),
-      confirmText: "Loại bỏ",
+      confirmText: t("assignmentView.removeConfirmBtn"),
       tone: "danger",
     });
     if (!ok) return;
     setRemoving(true);
     try {
       await removeSubmission(courseId, assignmentId);
-      toast.success("Đã loại bỏ bài nộp", "Bài tập trở về trạng thái chưa nộp. Bạn có thể nộp lại khi còn hạn.");
+      toast.success(t("assignmentView.removedToast"), t("assignmentView.removedDesc"));
       await load();
     } catch (err) {
-      toast.error("Không thể loại bỏ bài nộp", (err as Error)?.message || "Vui lòng thử lại.");
+      toast.error(t("assignmentView.removeFailedToast"), (err as Error)?.message || t("common.retry"));
     } finally {
       setRemoving(false);
     }
   };
 
-  // ===================== Banner =====================
+  const handleReopen = async () => {
+    if (!assignment) return;
+    setBusyAction("reopen");
+    try {
+      await reopenAssignment(courseId, assignmentId);
+      toast.success(t("assignmentView.reopenedToast"), t("assignmentView.reopenedDesc"));
+      await load();
+    } catch (err) {
+      toast.error(t("assignmentView.reopenFailedToast"), (err as Error)?.message || t("common.retry"));
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!assignment) return;
+    const ok = await confirm({
+      title: t("assignmentView.deleteConfirmTitle"),
+      message: t("assignmentView.deleteConfirmBody", { title: assignment.title }),
+      confirmText: t("assignmentView.deleteConfirmBtn"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusyAction("delete");
+    try {
+      await deleteAssignment(courseId, assignmentId);
+      toast.success(t("assignmentView.deletedToast"));
+      router.push(`${coursePath}#module-section-${assignment.moduleId}`);
+    } catch (err) {
+      toast.error(t("assignmentView.deleteFailedToast"), (err as Error)?.message || t("common.retry"));
+      setBusyAction("");
+    }
+  };
+
+  const handleRelease = async () => {
+    if (!assignment) return;
+    const graded = teacherData?.summary.graded ?? 0;
+    const ok = await confirm({
+      title: t("assignmentView.releaseConfirmTitle"),
+      message: t("assignmentView.releaseConfirmBody", { count: graded }),
+      confirmText: t("assignmentView.releaseConfirmBtn"),
+    });
+    if (!ok) return;
+    setBusyAction("release");
+    try {
+      const res = await releaseAssignmentGrades(courseId, assignmentId);
+      toast.success(t("assignmentView.releasedToast"), t("assignmentView.releasedDesc", { count: res.notifiedCount }));
+      await load();
+    } catch (err) {
+      toast.error(t("assignmentView.releaseFailedToast"), (err as Error)?.message || t("common.retry"));
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const gradesPending = Boolean(assignment?.manualGradeRelease && !assignment.gradesReleasedAt);
+
   const heroStats = (): HeroStat[] => {
     if (!assignment) return [];
     const stats: HeroStat[] = [
-      { dot: "amber", label: `Hạn nộp ${formatDateTime(assignment.dueAt)}` },
-      { dot: "violet", label: `${formatScore(assignment.maxScore)} điểm` },
+      { dot: "amber", label: t("assignmentView.statDue", { date: formatDateTime(assignment.dueAt) }) },
+      { dot: "violet", label: t("assignmentView.statPoints", { score: formatScore(assignment.maxScore) }) },
       { dot: "sky", label: submissionTypesLabel(assignment) },
     ];
-    if (assignment.allowLateSubmission) stats.push({ dot: "emerald", label: "Cho phép nộp trễ" });
+    if (assignment.allowLateSubmission) {
+      stats.push({
+        dot: "emerald",
+        label: assignment.cutoffAt
+          ? t("assignmentView.statLateCutoff", { date: formatDateTime(assignment.cutoffAt) })
+          : t("assignmentView.statAllowLate"),
+      });
+    }
+    if (role === "STUDENT" && assignment.hasPersonalDeadline) stats.push({ dot: "sky", label: t("assignmentView.statPersonalDue") });
+    if (role === "TEACHER" && gradesPending) stats.push({ dot: "amber", label: t("assignmentView.statGradesHidden") });
     if (role === "STUDENT" && submission) {
       stats.push(
         submission.isLate
-          ? { dot: "rose", label: "Đã nộp · Nộp trễ" }
-          : { icon: Check, highlight: true, label: "Đã nộp" },
+          ? { dot: "rose", label: t("assignmentView.statSubmittedLate") }
+          : { icon: Check, highlight: true, label: t("assignmentView.statSubmitted") },
       );
     }
     if (role === "TEACHER" && teacherData) {
-      stats.push({ dot: "slate", label: `${teacherData.summary.submitted}/${teacherData.summary.enrolled} đã nộp` });
+      stats.push({
+        dot: "slate",
+        label: t("assignmentView.statSubmittedRatio", {
+          submitted: teacherData.summary.submitted,
+          enrolled: teacherData.summary.enrolled,
+        }),
+      });
     }
-    if (isArchived) stats.push({ dot: "slate", label: role === "TEACHER" ? "Khóa học đã lưu trữ (chỉ đọc)" : "Khóa học đã lưu trữ" });
+    if (isArchived) {
+      stats.push({
+        dot: "slate",
+        label: role === "TEACHER" ? t("assignmentView.statArchivedTeacher") : t("assignmentView.statArchivedStudent"),
+      });
+    }
     return stats;
   };
 
-  // Trạng thái trên banner: phân biệt rõ "đang nhận bài", "quá hạn nhưng còn nhận bài trễ" và "đã hết hạn"
   const heroStatus = (() => {
     if (!assignment) return undefined;
-    const caption = "Trạng thái bài tập";
-    if (assignment.status === "DRAFT") return { caption, label: "Bản nháp", tone: "amber" as const };
-    if (assignment.status === "CLOSED") return { caption, label: "Đã đóng", tone: "slate" as const };
-    if (new Date(assignment.openAt).getTime() > now) return { caption, label: "Chưa mở nộp bài", tone: "amber" as const };
-    if (new Date(assignment.dueAt).getTime() < now) {
-      return assignment.allowLateSubmission
-        ? { caption, label: "Quá hạn · còn nhận bài trễ", tone: "amber" as const }
-        : { caption, label: "Đã hết hạn nộp", tone: "slate" as const };
+    const caption = t("assignmentView.statusCaption");
+    if (assignment.status === "DRAFT") return { caption, label: t("assignmentView.statusDraft"), tone: "amber" as const };
+    if (assignment.status === "CLOSED") return { caption, label: t("assignmentView.statusClosed"), tone: "slate" as const };
+    if (role === "STUDENT" && mine?.window.reason === "COURSE_CLOSED") {
+      return { caption, label: t("assignmentView.statusCourseClosed"), tone: "slate" as const };
     }
-    return { caption, label: "Đang nhận bài", tone: "emerald" as const };
+    if (new Date(assignment.openAt).getTime() > now) return { caption, label: t("assignmentView.statusNotOpen"), tone: "amber" as const };
+    if (new Date(assignment.dueAt).getTime() < now) {
+      const cutoffAt = assignment.cutoffAt ? new Date(assignment.cutoffAt).getTime() : null;
+      return assignment.allowLateSubmission && (cutoffAt === null || cutoffAt >= now)
+        ? { caption, label: t("assignmentView.statusLateOpen"), tone: "amber" as const }
+        : { caption, label: t("assignmentView.statusExpired"), tone: "slate" as const };
+    }
+    return { caption, label: t("assignmentView.statusOpen"), tone: "emerald" as const };
   })();
 
   const heroActions =
@@ -456,31 +766,45 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
             variant="solid"
             href={`/teacher/content/courses/${courseId}/lessons/new?section=${assignment.moduleId}&type=ASSIGNMENT&assignmentId=${assignment.id}`}
           >
-            <Pencil className="h-4 w-4" /> Chỉnh sửa
+            <Pencil className="h-4 w-4" /> {t("assignmentView.editBtn")}
+          </HeroButton>
+        )}
+        {assignment && assignment.status === "CLOSED" && !isArchived && (
+          <HeroButton variant="solid" onClick={handleReopen} disabled={busyAction !== ""}>
+            {busyAction === "reopen" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} {t("assignmentView.reopenBtn")}
+          </HeroButton>
+        )}
+        {assignment && gradesPending && assignment.status !== "DRAFT" && !isArchived && (
+          <HeroButton onClick={handleRelease} disabled={busyAction !== ""}>
+            {busyAction === "release" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />} {t("assignmentView.releaseBtn")}
           </HeroButton>
         )}
         {teacherData && teacherData.rows.some((r) => r.submission?.file) && (
           <HeroButton onClick={handleDownloadAll} disabled={zipping}>
-            {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderDown className="h-4 w-4" />} Tải tất cả tệp (.zip)
+            {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderDown className="h-4 w-4" />} {t("assignmentView.downloadAllZipBtn")}
+          </HeroButton>
+        )}
+        {assignment && !isArchived && (
+          <HeroButton onClick={handleDelete} disabled={busyAction !== ""}>
+            {busyAction === "delete" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} {t("assignmentView.deleteBtn")}
           </HeroButton>
         )}
         <HeroButton href={`${coursePath}#module-section-${assignment?.moduleId ?? ""}`}>
-          <ArrowLeft className="h-4 w-4" /> Về trang khóa học
+          <ArrowLeft className="h-4 w-4" /> {t("assignmentView.backToCourse")}
         </HeroButton>
       </>
     ) : (
       <HeroButton href={`${coursePath}#module-section-${assignment?.moduleId ?? ""}`}>
-        <ArrowLeft className="h-4 w-4" /> Về trang khóa học
+        <ArrowLeft className="h-4 w-4" /> {t("assignmentView.backToCourse")}
       </HeroButton>
     );
 
-  // ===================== Khối hành động của học viên =====================
   const renderStudentActions = () => {
     if (!mine || !assignment) return null;
     const { window } = mine;
 
     if (!window.canSubmit) {
-      const reason = window.reason ? BLOCK_REASON_TEXT[window.reason] : "Hiện không thể nộp bài.";
+      const reason = window.reason ? BLOCK_REASON_TEXT[window.reason] : t("assignmentView.cannotSubmitNow");
       const Icon = window.reason === "GRADED" ? ShieldCheck : Lock;
       return (
         <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-[13.5px] text-slate-700">
@@ -495,10 +819,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
         {window.wouldBeLate && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
             <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600" />
-            <span>
-              Đã quá hạn nộp. Giáo viên cho phép nộp trễ — bài {submission ? "sửa" : "nộp"} lúc này sẽ được đánh dấu{" "}
-              <b>Nộp trễ</b>.
-            </span>
+            <span>{submission ? t("assignmentView.lateSubmitBannerEdit") : t("assignmentView.lateSubmitBannerNew")}</span>
           </div>
         )}
         <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -507,9 +828,9 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
               <button
                 type="button"
                 onClick={() => router.push(submitHref)}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e]"
+                className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover"
               >
-                <PencilLine className="h-4 w-4" /> Chỉnh sửa bài nộp
+                <PencilLine className="h-4 w-4" /> {t("assignmentView.editSubmissionBtn")}
               </button>
               <button
                 type="button"
@@ -518,93 +839,106 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                 className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-white px-5 py-2.5 text-[14px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
               >
                 {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                Loại bỏ bài nộp
+                {t("assignmentView.removeSubmissionBtn")}
               </button>
             </>
           ) : (
             <button
               type="button"
               onClick={() => router.push(submitHref)}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e]"
+              className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover"
             >
-              <Send className="h-4 w-4" /> Nộp bài
+              <Send className="h-4 w-4" /> {t("assignmentView.submitBtn")}
             </button>
           )}
         </div>
-        {submission && (
-          <p className="text-center text-[12.5px] text-slate-500">
-            Khi lưu chỉnh sửa, thời gian nộp sẽ được cập nhật thành thời điểm lưu.
-          </p>
-        )}
+        {submission && <p className="text-center text-[12.5px] text-slate-500">{t("assignmentView.editTimestampHint")}</p>}
       </div>
     );
   };
 
-  // ===================== Bảng trạng thái nộp bài (học viên) =====================
   const renderStudentStatus = () => {
     if (!assignment || !mine) return null;
     return (
-      <Card title="Trạng thái nộp bài" icon={ClipboardList}>
+      <Card title={t("assignmentView.submissionStatusCard")} icon={ClipboardList}>
         <div className="divide-y divide-slate-100">
-          <StatusRow label="Trạng thái nộp bài">
+          <StatusRow label={t("assignmentView.submissionStatusCard")}>
             <StateBadge submission={submission} isPastDue={mine.window.isPastDue} />
           </StatusRow>
-          <StatusRow label="Trạng thái chấm điểm">
-            {grade ? (
+          <StatusRow label={t("assignmentView.gradingStatusRow")}>
+            {mine.gradeHidden ? (
+              <span className="flex items-center gap-1.5 text-slate-600">
+                <EyeOff className="h-4 w-4 text-slate-400" /> {t("assignmentView.gradesPendingNote")}
+              </span>
+            ) : grade ? (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-semibold text-sky-700">
-                  Đã chấm: {formatScore(grade.score)}/{formatScore(assignment.maxScore)} điểm
+                  {t("assignmentView.gradedScoreText", { score: formatScore(grade.score), max: formatScore(assignment.maxScore) })}
                 </span>
                 <StudentGradeHistoryButton courseId={courseId} category="ASSIGNMENT" sourceId={assignmentId} />
               </span>
             ) : (
-              <span className="text-slate-600">Chưa chấm</span>
+              <span className="text-slate-600">{t("assignmentView.ungradedText")}</span>
             )}
           </StatusRow>
           {grade && (
-            <StatusRow label="Nhận xét của giáo viên" highlight>
+            <StatusRow label={t("assignmentView.teacherFeedbackRow")} highlight>
               {grade.feedback ? (
                 <div className="rounded-xl border border-sky-200 bg-white px-4 py-3">
                   <RichContent html={grade.feedback} className="!text-[13.5px]" />
                   {grade.gradedAt && (
                     <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-slate-400">
-                      <MessageSquareText className="h-3.5 w-3.5" /> Chấm lúc {formatDateTime(grade.gradedAt)}
+                      <MessageSquareText className="h-3.5 w-3.5" /> {t("assignmentView.gradedAtPrefix", { date: formatDateTime(grade.gradedAt) })}
                     </p>
                   )}
                 </div>
               ) : (
-                <span className="text-slate-400">Giáo viên không để lại nhận xét.</span>
+                <span className="text-slate-400">{t("assignmentView.noFeedbackText")}</span>
               )}
             </StatusRow>
           )}
-          <StatusRow label="Hạn nộp">{formatDateTimeLong(assignment.dueAt)}</StatusRow>
-          <StatusRow label="Thời gian còn lại" highlight={remaining?.tone === "danger" && !submission}>
+          <StatusRow label={t("assignmentView.dueRow")}>
+            {formatDateTimeLong(mine.window.dueAt ?? assignment.dueAt)}
+            {(mine.window.hasPersonalDeadline ?? assignment.hasPersonalDeadline) && (
+              <span className="ml-2 rounded-md bg-sky-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-sky-700">
+                {t("assignmentView.statPersonalDue")}
+              </span>
+            )}
+          </StatusRow>
+          {assignment.allowLateSubmission && (mine.window.cutoffAt ?? assignment.cutoffAt) && (
+            <StatusRow label={t("assignmentView.lateCutoffRow")}>{formatDateTimeLong(mine.window.cutoffAt ?? assignment.cutoffAt)}</StatusRow>
+          )}
+          <StatusRow label={t("assignmentView.timeRemainingRow")} highlight={remaining?.tone === "danger" && !submission}>
             {remaining && <span className={`font-semibold ${REMAIN_TONE[remaining.tone]}`}>{remaining.text}</span>}
           </StatusRow>
-          <StatusRow label="Lần sửa cuối">
+          <StatusRow label={t("assignmentView.lastModifiedRow")}>
             {submission ? (
               <span className="flex flex-wrap items-center gap-2">
                 {formatDateTimeLong(submission.submittedAt)}
                 {submission.isLate && (
-                  <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-red-600">Nộp trễ</span>
+                  <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-red-600">
+                    {t("assignmentView.lateBadge")}
+                  </span>
                 )}
               </span>
             ) : (
               "—"
             )}
           </StatusRow>
-          {/* Vẫn hiện phần đã nộp dù giáo viên đã tắt hình thức nộp sau đó */}
+          {submission && submission.firstSubmittedAt && submission.firstSubmittedAt !== submission.submittedAt && (
+            <StatusRow label={t("assignmentView.firstSubmittedRow")}>{formatDateTimeLong(submission.firstSubmittedAt)}</StatusRow>
+          )}
           {(assignment.allowTextSubmission || submission?.content) && (
-            <StatusRow label="Bài làm văn bản">
-              {submission?.content ? <OnlineTextPreview html={submission.content} /> : <span className="text-slate-400">Chưa có</span>}
+            <StatusRow label={t("assignmentView.textSubmissionRow")}>
+              {submission?.content ? <OnlineTextPreview html={submission.content} /> : <span className="text-slate-400">{t("assignmentView.noneYet")}</span>}
             </StatusRow>
           )}
           {(assignment.allowFileSubmission || submission?.file) && (
-            <StatusRow label="Tệp đính kèm">
+            <StatusRow label={t("assignmentView.attachmentRow")}>
               {submission?.file ? (
                 <SubmissionFileRow file={submission.file} onPreview={setPreviewFile} />
               ) : (
-                <span className="text-slate-400">Chưa có</span>
+                <span className="text-slate-400">{t("assignmentView.noneYet")}</span>
               )}
             </StatusRow>
           )}
@@ -614,18 +948,17 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
     );
   };
 
-  // ===================== Bảng bài nộp (giáo viên) =====================
   const renderTeacherTable = () => {
     if (!assignment || !teacherData) return null;
     const { summary, rows } = teacherData;
     const ungraded = rows.filter((r) => r.submission && !r.grade).length;
     const gradeHref = (id: string) => `${coursePath}/assignments/${assignmentId}/submissions/${id}`;
     const filters: { key: typeof filter; label: string; count: number }[] = [
-      { key: "all", label: "Tất cả", count: rows.length },
-      { key: "ungraded", label: "Chưa chấm", count: ungraded },
-      { key: "graded", label: "Đã chấm", count: summary.graded },
-      { key: "late", label: "Nộp trễ", count: summary.late },
-      { key: "missing", label: "Chưa nộp", count: summary.notSubmitted },
+      { key: "all", label: t("assignmentView.filterAll"), count: rows.length },
+      { key: "ungraded", label: t("assignmentView.filterUngraded"), count: ungraded },
+      { key: "graded", label: t("assignmentView.filterGraded"), count: summary.graded },
+      { key: "late", label: t("assignmentView.filterLate"), count: summary.late },
+      { key: "missing", label: t("assignmentView.filterMissing"), count: summary.notSubmitted },
     ];
     const visibleRows = rows.filter(({ submission: s, grade: g }) => {
       if (filter === "ungraded") return s && !g;
@@ -640,20 +973,16 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
     return (
       <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <StatTile label="Học viên" value={summary.enrolled} tone="slate" />
-          <StatTile label="Đã nộp" value={summary.submitted} tone="emerald" />
-          <StatTile label="Nộp trễ" value={summary.late} tone="amber" />
-          <StatTile label="Chưa nộp" value={summary.notSubmitted} tone="red" />
-          <StatTile label="Đã chấm" value={summary.graded} tone="sky" />
+          <StatTile label={t("assignmentView.tileStudents")} value={summary.enrolled} tone="slate" />
+          <StatTile label={t("assignmentView.tileSubmitted")} value={summary.submitted} tone="emerald" />
+          <StatTile label={t("assignmentView.tileLate")} value={summary.late} tone="amber" />
+          <StatTile label={t("assignmentView.tileMissing")} value={summary.notSubmitted} tone="red" />
+          <StatTile label={t("assignmentView.tileGraded")} value={summary.graded} tone="sky" />
         </div>
 
-        <Card
-          title="Bài nộp của học viên"
-          icon={Users}
-          centerTitle
-        >
+        <Card title={t("assignmentView.studentSubmissionsCard")} icon={Users} centerTitle>
           {rows.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">Khóa học chưa có học viên nào.</p>
+            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">{t("assignmentView.noStudentsInCourse")}</p>
           ) : (
             <div className="overflow-x-auto">
               <div className="flex flex-wrap gap-1.5 border-b border-slate-100 px-4 py-2.5">
@@ -666,7 +995,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                       setPage(1);
                     }}
                     className={`rounded-full px-3 py-1 text-[12.5px] font-semibold transition ${
-                      filter === f.key ? "bg-[#0f6cbf] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      filter === f.key ? "bg-brand text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
                     {f.label} <span className={filter === f.key ? "text-blue-100" : "text-slate-400"}>{f.count}</span>
@@ -676,24 +1005,24 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
               <table className="w-full min-w-[860px] text-left text-[13px]">
                 <thead className="bg-slate-50 text-[11.5px] uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="px-5 py-2.5 font-semibold">Học viên</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Trạng thái</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Thời gian nộp</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Bài nộp</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Điểm</th>
-                    <th className="px-5 py-2.5 text-center font-semibold">Chấm bài</th>
+                    <th className="px-5 py-2.5 font-semibold">{t("assignmentView.colStudent")}</th>
+                    <th className="px-3 py-2.5 text-center font-semibold">{t("assignmentView.colStatus")}</th>
+                    <th className="px-3 py-2.5 text-center font-semibold">{t("assignmentView.colSubmittedAt")}</th>
+                    <th className="px-3 py-2.5 text-center font-semibold">{t("assignmentView.colWork")}</th>
+                    <th className="px-3 py-2.5 text-center font-semibold">{t("assignmentView.colScore")}</th>
+                    <th className="px-5 py-2.5 text-center font-semibold">{t("assignmentView.colGrading")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibleRows.length === 0 && (
                     <tr>
                       <td colSpan={6} className="px-5 py-8 text-center text-[13px] text-slate-400">
-                        Không có học viên nào trong bộ lọc này.
+                        {t("assignmentView.noStudentsInFilter")}
                       </td>
                     </tr>
                   )}
-                  {pagedRows.map(({ student, submission: s, grade: g }) => {
-                    const lateBy = s?.isLate ? timeRemainingLabel(assignment.dueAt, s, now) : null;
+                  {pagedRows.map(({ student, submission: s, grade: g, override, isPastDue }) => {
+                    const lateBy = s?.isLate ? timeRemainingLabel(override?.dueAt ?? assignment.dueAt, s, now) : null;
                     return (
                       <tr key={student.id} className={`align-middle ${s?.isLate ? "bg-amber-50/40" : ""}`}>
                         <td className="px-5 py-3">
@@ -707,17 +1036,28 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                             <span className="min-w-0">
                               <span className="block truncate font-semibold text-slate-800">{student.fullName}</span>
                               <span className="block truncate text-[11.5px] text-slate-500">{student.email}</span>
+                              {override && (
+                                <span className="mt-0.5 block truncate text-[11.5px] font-semibold text-sky-700">
+                                  {t("assignmentView.personalDueLine", { due: formatDateTime(override.dueAt ?? assignment.dueAt) })}
+                                  {override.cutoffAt ? t("assignmentView.personalCutoffSuffix", { cutoff: formatDateTime(override.cutoffAt) }) : ""}
+                                </span>
+                              )}
                             </span>
                           </div>
                         </td>
                         <td className="px-3 py-3 text-center">
-                          <StateBadge submission={s} isPastDue={teacherData.window.isPastDue} fixed />
+                          <StateBadge submission={s} isPastDue={isPastDue ?? teacherData.window.isPastDue} fixed />
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums text-slate-700">
                           {s ? (
                             <>
                               {formatDateTime(s.submittedAt)}
                               {lateBy && <span className="block text-[11.5px] font-semibold text-red-600">{lateBy.text}</span>}
+                              {s.firstSubmittedAt && s.firstSubmittedAt !== s.submittedAt && (
+                                <span className="block text-[11.5px] text-slate-400">
+                                  {t("assignmentView.firstSubmittedInline", { date: formatDateTime(s.firstSubmittedAt) })}
+                                </span>
+                              )}
                             </>
                           ) : (
                             "—"
@@ -725,7 +1065,6 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                         </td>
                         <td className="px-3 py-3 text-center">
                           {s ? (
-                            // Thẻ cùng kích thước để các dòng thẳng hàng; tên tệp dài hiện "…" (xem đầy đủ khi mở)
                             <div className="inline-flex flex-col items-stretch gap-1.5">
                               {s.content && (
                                 <button
@@ -733,7 +1072,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                                   onClick={() => setViewing(s)}
                                   className="inline-flex h-8 w-[176px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
                                 >
-                                  <Eye className="h-3.5 w-3.5 shrink-0" /> Xem bài làm
+                                  <Eye className="h-3.5 w-3.5 shrink-0" /> {t("assignmentView.viewWorkBtn")}
                                 </button>
                               )}
                               {s.file && (
@@ -741,7 +1080,7 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                                   type="button"
                                   onClick={() => setPreviewFile(s.file)}
                                   title={s.file.fileName}
-                                  className="inline-flex h-8 w-[176px] items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 text-[12px] font-semibold text-[#0f6cbf] hover:bg-blue-50"
+                                  className="inline-flex h-8 w-[176px] items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 text-[12px] font-semibold text-brand hover:bg-blue-50"
                                 >
                                   <Paperclip className="h-3.5 w-3.5 shrink-0" />
                                   <span className="min-w-0 truncate">{s.file.fileName}</span>
@@ -754,11 +1093,10 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                         </td>
                         <td className="px-3 py-3 text-center font-semibold text-slate-800">
                           {g && assignment.gradeItemId ? (
-                            // Bấm để xem lịch sử điểm (đồng bộ với trang đề kiểm tra)
                             <button
                               type="button"
                               onClick={() => setHistoryFor({ student, submissionId: s?.id ?? null })}
-                              title="Bấm để xem lịch sử điểm"
+                              title={t("assignmentView.viewGradeHistoryTitle")}
                               className="rounded-md px-1.5 py-0.5 underline decoration-dotted decoration-slate-300 underline-offset-4 transition hover:bg-slate-100"
                             >
                               {formatScore(g.score)}/{formatScore(assignment.maxScore)}
@@ -776,14 +1114,33 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                               onClick={() => router.push(gradeHref(s.id))}
                               className={`inline-flex h-9 w-[124px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-[12.5px] font-semibold transition ${
                                 s.status === "GRADED"
-                                  ? "border border-[#0f6cbf]/40 bg-white text-[#0f6cbf] hover:bg-blue-50"
-                                  : "bg-[#0f6cbf] text-white hover:bg-[#0c599e]"
+                                  ? "border border-brand/40 bg-white text-brand hover:bg-blue-50"
+                                  : "bg-brand text-white hover:bg-brand-hover"
                               }`}
                             >
-                              <PencilLine className="h-3.5 w-3.5" /> {s.status === "GRADED" ? "Sửa điểm" : "Chấm điểm"}
+                              <PencilLine className="h-3.5 w-3.5" />{" "}
+                              {s.status === "GRADED" ? t("assignmentView.editScoreBtn") : t("assignmentView.gradeNowBtn")}
+                            </button>
+                          ) : !g && assignment.gradeItemId && assignment.status !== "DRAFT" && !isArchived ? (
+                            <button
+                              type="button"
+                              onClick={() => setGradeFor(student)}
+                              className="inline-flex h-9 w-[124px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <PencilLine className="h-3.5 w-3.5" /> {t("assignmentView.enterScoreBtn")}
                             </button>
                           ) : (
                             <span className="text-slate-300">—</span>
+                          )}
+                          {!isArchived && assignment.status !== "CLOSED" && (
+                            <button
+                              type="button"
+                              onClick={() => setOverrideFor({ student, current: override ?? null })}
+                              className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-semibold text-brand hover:underline"
+                            >
+                              <CalendarPlus className="h-3.5 w-3.5" />{" "}
+                              {override ? t("assignmentView.editOverrideLink") : t("assignmentView.addOverrideLink")}
+                            </button>
                           )}
                         </td>
                       </tr>
@@ -809,39 +1166,52 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
   };
 
   return (
-    <CourseShell course={course} courseId={courseId} role={role} backHref={backHref} activeModuleId={assignment?.moduleId}>
+    <CourseShell
+      course={course}
+      courseId={courseId}
+      role={role}
+      backHref={backHref}
+      activeModuleId={assignment?.moduleId}
+      pageTitle={assignment?.title}
+    >
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{
             icon: ClipboardList,
-            primary: course?.name ?? "Khóa học",
+            primary: course?.name ?? t("assignmentView.fallbackCourse"),
             primaryHref: coursePath,
             secondary: topic?.title,
             secondaryHref: topic ? `${coursePath}#module-section-${topic.id}` : undefined,
           }}
-          title={assignment?.title ?? "Bài tập"}
+          title={assignment?.title ?? t("assignmentView.brandAssignment")}
           stats={heroStats()}
-          brandTag="Bài tập"
+          brandTag={t("assignmentView.brandAssignment")}
           status={heroStatus}
           actions={heroActions}
         />
       </div>
 
       <main className="page-enter mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-        {error ? (
+        {error && forbidden ? (
+          <AccessDenied variant="inline" message={error} backHref={coursePath} backLabel={t("assignmentView.backToCourse")} />
+        ) : error ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
         ) : !assignment ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
-            <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
+            <Loader2 className="h-6 w-6 animate-spin text-brand" />
           </div>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-5">
-              <Card title="Mô tả & Hướng dẫn" icon={FileText}>
+              <Card title={t("assignmentView.instructionsCard")} icon={FileText}>
                 {assignment.description ? (
                   <RichContent html={assignment.description} className="px-5 py-4 !text-[14.5px] text-slate-700" />
+                ) : assignment.descriptionHidden ? (
+                  <p className="px-5 py-6 text-[13.5px] italic text-slate-500">
+                    {t("assignmentView.hiddenUntilOpen", { date: formatDateTime(assignment.openAt) })}
+                  </p>
                 ) : (
-                  <p className="px-5 py-6 text-[13.5px] italic text-slate-400">Giáo viên chưa thêm mô tả cho bài tập này.</p>
+                  <p className="px-5 py-6 text-[13.5px] italic text-slate-400">{t("assignmentView.noDescription")}</p>
                 )}
               </Card>
 
@@ -853,55 +1223,74 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
                   category="ASSIGNMENT"
                   student={historyFor.student}
                   activityTitle={assignment.title}
-                  // Có bài nộp → sửa ở trang chấm bài; điểm nhập thẳng trong sổ (không có bài nộp) → sang Sổ điểm
                   editHref={
                     historyFor.submissionId
                       ? `${coursePath}/assignments/${assignmentId}/submissions/${historyFor.submissionId}`
                       : `${coursePath}?tab=grades`
                   }
-                  editLabel={historyFor.submissionId ? "Mở trang chấm bài" : "Sửa trong Sổ điểm"}
+                  editLabel={historyFor.submissionId ? t("assignmentView.openGradingPage") : t("assignmentView.editInGradebook")}
                   onClose={() => setHistoryFor(null)}
                 />
               )}
             </div>
 
             <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-              <Card title="Thông tin bài tập" icon={Info}>
+              <Card title={t("assignmentView.infoCard")} icon={Info}>
                 <div className="py-2">
-                  <InfoRow icon={CalendarDays} label="Mở nộp bài" value={formatDateTime(assignment.openAt)} />
-                  <InfoRow icon={CalendarClock} label="Hạn nộp" value={formatDateTime(assignment.dueAt)} />
-                  <InfoRow icon={Award} label="Điểm tối đa" value={`${formatScore(assignment.maxScore)} điểm`} />
-                  <InfoRow icon={FileUp} label="Hình thức nộp" value={submissionTypesLabel(assignment)} />
+                  <InfoRow icon={CalendarDays} label={t("assignmentView.infoOpenAt")} value={formatDateTime(assignment.openAt)} />
+                  <InfoRow
+                    icon={CalendarClock}
+                    label={assignment.hasPersonalDeadline ? t("assignmentView.infoPersonalDue") : t("assignmentView.dueRow")}
+                    value={formatDateTime(assignment.dueAt)}
+                  />
+                  {assignment.allowLateSubmission && assignment.cutoffAt && (
+                    <InfoRow icon={CalendarClock} label={t("assignmentView.lateCutoffRow")} value={formatDateTime(assignment.cutoffAt)} />
+                  )}
+                  {role === "TEACHER" && assignment.manualGradeRelease && (
+                    <InfoRow
+                      icon={Megaphone}
+                      label={t("assignmentView.infoGradeRelease")}
+                      value={
+                        assignment.gradesReleasedAt ? (
+                          <span className="text-emerald-700">{t("assignmentView.infoReleasedAt", { date: formatDateTime(assignment.gradesReleasedAt) })}</span>
+                        ) : (
+                          <span className="text-amber-700">{t("assignmentView.infoManualHidden")}</span>
+                        )
+                      }
+                    />
+                  )}
+                  <InfoRow icon={Award} label={t("assignmentView.infoMaxScore")} value={t("assignmentView.statPoints", { score: formatScore(assignment.maxScore) })} />
+                  <InfoRow icon={FileUp} label={t("assignmentView.infoSubmissionType")} value={submissionTypesLabel(assignment)} />
                   <InfoRow
                     icon={Clock}
-                    label="Nộp trễ"
+                    label={t("assignmentView.infoLatePolicy")}
                     value={
                       assignment.allowLateSubmission ? (
-                        <span className="text-emerald-700">Cho phép (bài nộp sau hạn được đánh dấu “Nộp trễ”)</span>
+                        <span className="text-emerald-700">
+                          {assignment.cutoffAt
+                            ? t("assignmentView.infoLateAllowedCutoff", { date: formatDateTime(assignment.cutoffAt) })
+                            : t("assignmentView.infoLateAllowed")}
+                        </span>
                       ) : (
-                        <span className="text-slate-700">Không nhận bài sau hạn</span>
+                        <span className="text-slate-700">{t("assignmentView.infoLateDisallowed")}</span>
                       )
                     }
                   />
-                  {topic && <InfoRow icon={ClipboardList} label="Chủ đề" value={topic.title} />}
+                  {topic && <InfoRow icon={ClipboardList} label={t("assignmentView.infoTopic")} value={topic.title} />}
                 </div>
               </Card>
 
               {role === "STUDENT" && assignment.allowFileSubmission && mine && (
-                <Card title="Quy định tệp nộp" icon={ShieldCheck}>
+                <Card title={t("assignmentView.fileRulesCard")} icon={ShieldCheck}>
                   <ul className="space-y-2 px-5 py-4 text-[13px] text-slate-600">
                     {[
-                      <>
-                        Mỗi bài nộp đính kèm <b>1 tệp</b> — nhiều tệp thì nén thành .zip.
-                      </>,
-                      <>
-                        Dung lượng tối đa <b>{formatFileSize(mine.rules.maxFileBytes)}</b>.
-                      </>,
-                      <>Không nhận tệp thực thi / mã script ({mine.rules.blockedExtensions.slice(0, 6).join(", ")}, …).</>,
-                      <>Tệp được lưu riêng tư — chỉ bạn và giáo viên phụ trách xem được.</>,
+                      t("assignmentView.fileRuleSingle"),
+                      t("assignmentView.fileRuleMaxSize", { size: formatFileSize(mine.rules.maxFileBytes) }),
+                      t("assignmentView.fileRuleBlocked", { exts: mine.rules.blockedExtensions.slice(0, 6).join(", ") }),
+                      t("assignmentView.fileRulePrivate"),
                     ].map((rule, i) => (
                       <li key={i} className="flex gap-2">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0f6cbf]" />
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
                         <span>{rule}</span>
                       </li>
                     ))}
@@ -912,6 +1301,33 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
           </div>
         )}
       </main>
+
+      {gradeFor && assignment?.gradeItemId && (
+        <ManualGradeDialog
+          courseId={courseId}
+          gradeItemId={assignment.gradeItemId}
+          maxScore={assignment.maxScore}
+          student={gradeFor}
+          onClose={() => setGradeFor(null)}
+          onSaved={() => {
+            setGradeFor(null);
+            void load();
+          }}
+        />
+      )}
+      {overrideFor && assignment && (
+        <OverrideDialog
+          courseId={courseId}
+          assignment={assignment}
+          student={overrideFor.student}
+          current={overrideFor.current}
+          onClose={() => setOverrideFor(null)}
+          onSaved={() => {
+            setOverrideFor(null);
+            void load();
+          }}
+        />
+      )}
 
       <DocumentPreview
         resourceId={previewFile?.id ?? null}
@@ -925,15 +1341,17 @@ export default function AssignmentView({ courseId, assignmentId, role, backHref 
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title={viewing ? `Bài làm của ${viewing.student.fullName}` : ""}
+        title={viewing ? t("assignmentView.studentWorkModalTitle", { name: viewing.student.fullName }) : ""}
         widthClass="max-w-[860px]"
       >
         {viewing && (
           <div className="space-y-3">
             <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-500">
-              Nộp lúc {formatDateTime(viewing.submittedAt)}
+              {t("assignmentView.submittedAtPrefix", { date: formatDateTime(viewing.submittedAt) })}
               {viewing.isLate && (
-                <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-red-600">Nộp trễ</span>
+                <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-red-600">
+                  {t("assignmentView.lateBadge")}
+                </span>
               )}
             </p>
             <div className="max-h-[65vh] overflow-y-auto rounded-xl border border-slate-200 px-5 py-4">

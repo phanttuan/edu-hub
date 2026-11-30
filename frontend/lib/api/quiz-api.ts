@@ -1,4 +1,5 @@
-import { apiFetch, API_CACHE_TTL } from './http-client';
+import { apiFetch, API_CACHE_TTL, ApiError } from './http-client';
+import { translate } from '../i18n';
 import type {
   AddQuizQuestionPayload,
   AiDraftStatus,
@@ -14,7 +15,12 @@ import type {
   TeacherAttemptListResponse,
   CreateQuestionPayload,
   CreateQuizPayload,
+  QuestionBankPage,
   QuestionBankQuestionDto,
+  QuizOverrideDto,
+  RegradeQuestionPayload,
+  RegradeQuestionResult,
+  UpsertQuizOverridePayload,
   QuestionSetDto,
   QuestionTypeKey,
   QuizDto,
@@ -48,7 +54,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 /** Thông báo lỗi tiếng Việt thân thiện cho các mã 400/403/404/409 của API đề kiểm tra. */
 export function formatQuizApiError(
   err: unknown,
-  fallback = 'Không thể thực hiện thao tác với đề kiểm tra. Vui lòng thử lại.',
+  fallback = translate('apiErrors.quizActionFailed'),
 ): string {
   // Máy chủ luôn trả kèm lời giải thích tiếng Việt cụ thể và http-client đã Việt hóa lỗi mạng / lỗi không có
   // nội dung → dùng thẳng, không dò chuỗi mã lỗi trong thông báo (cách cũ `includes('403')` đổi sai mọi
@@ -142,16 +148,52 @@ export async function closeQuiz(
   return unwrap(res);
 }
 
-/** Mở lại đề đã đóng (CLOSED → PUBLISHED) — máy chủ từ chối (409) nếu đã có lượt bị chốt do đóng đề */
+/**
+ * Mở lại đề đã đóng (CLOSED → PUBLISHED) — máy chủ từ chối (409) nếu đã có lượt bị chốt do đóng đề, hoặc
+ * (CS-12) khi đã có học viên xem đáp án mà chưa xác nhận `acknowledgeAnswerExposure`.
+ */
 export async function reopenQuiz(
   courseId: string,
   quizId: string,
+  acknowledgeAnswerExposure = false,
 ): Promise<QuizDto> {
   const res = await apiFetch<ApiEnvelope<QuizDto> | QuizDto>(
     `/courses/${courseId}/quizzes/${quizId}/reopen`,
+    {
+      method: 'POST',
+      body: JSON.stringify(acknowledgeAnswerExposure ? { acknowledgeAnswerExposure: true } : {}),
+      skipAuthRedirect: true,
+    },
+  );
+  return unwrap(res);
+}
+
+/** Gỡ công bố (PUBLISHED → DRAFT) khi chưa có lượt làm nào — CS-13 */
+export async function unpublishQuiz(courseId: string, quizId: string): Promise<QuizDto> {
+  const res = await apiFetch<ApiEnvelope<QuizDto> | QuizDto>(
+    `/courses/${courseId}/quizzes/${quizId}/unpublish`,
     { method: 'POST', skipAuthRedirect: true },
   );
   return unwrap(res);
+}
+
+/**
+ * CS-12: máy chủ chặn (409, mã ANSWERS_EXPOSED) thao tác cho học viên đã xem đáp án làm lại.
+ * ApiError chưa mang mã máy đọc được → nhận diện theo cụm từ đặc trưng của thông báo kèm mã 409.
+ */
+export function isAnswersExposedError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409 && err.message.includes('đã được xem đáp án');
+}
+
+/** CS-16: lưu đáp án bị từ chối vì lượt đã kết thúc (máy chủ trả 409 mã ATTEMPT_ENDED — mọi 409 của API lưu đều là trường hợp này) */
+export function isAttemptEndedError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409;
+}
+
+/** Lỗi không phải do máy chủ từ chối nội dung (mất mạng, máy chủ khởi động lại, 5xx, 429) → nên tự thử lại */
+export function isRetryableSaveError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status === 429 || err.status === 408 || err.status >= 500 || err.interrupted;
 }
 
 export async function deleteQuiz(
@@ -235,21 +277,69 @@ export async function removeQuizQuestion(
 // NGÂN HÀNG CÂU HỎI (CH-105)
 // =========================================================================
 
-export async function fetchQuestionBank(
+export interface QuestionBankFilters {
+  setId?: string;
+  unfiled?: boolean;
+  /** CS-18: HIDDEN = câu đã ẩn */
+  status?: 'ACTIVE' | 'HIDDEN';
+}
+
+/** Một trang ngân hàng câu hỏi kèm tổng số (CS-17: phân trang phía máy chủ) */
+export async function fetchQuestionBankPage(
   search?: string,
   questionType?: QuestionTypeKey,
-  filters?: { setId?: string; unfiled?: boolean },
-): Promise<QuestionBankQuestionDto[]> {
+  filters?: QuestionBankFilters,
+  page = 1,
+  limit = 50,
+): Promise<QuestionBankPage> {
   const query = new URLSearchParams();
   if (search?.trim()) query.set('search', search.trim());
   if (questionType) query.set('questionType', questionType);
   if (filters?.setId) query.set('setId', filters.setId);
   if (filters?.unfiled) query.set('unfiled', 'true');
-  const qs = query.toString();
+  if (filters?.status) query.set('status', filters.status);
+  query.set('page', String(page));
+  query.set('limit', String(limit));
+  const res = await apiFetch<ApiEnvelope<QuestionBankPage> | QuestionBankPage>(
+    `/question-bank?${query.toString()}`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
 
-  const res = await apiFetch<
-    ApiEnvelope<QuestionBankQuestionDto[]> | QuestionBankQuestionDto[]
-  >(`/question-bank${qs ? `?${qs}` : ''}`, { skipAuthRedirect: true });
+/**
+ * Toàn bộ câu hỏi khớp bộ lọc (hộp chọn câu hỏi của trình soạn đề): tải lần lượt từng trang thay vì
+ * một lần cắt cứng 2.000 câu như trước (CS-17).
+ */
+export async function fetchQuestionBank(
+  search?: string,
+  questionType?: QuestionTypeKey,
+  filters?: QuestionBankFilters,
+): Promise<QuestionBankQuestionDto[]> {
+  const all: QuestionBankQuestionDto[] = [];
+  for (let page = 1; ; page++) {
+    const chunk = await fetchQuestionBankPage(search, questionType, filters, page, 200);
+    all.push(...chunk.items);
+    if (page >= chunk.totalPages || chunk.items.length === 0) break;
+  }
+  return all;
+}
+
+/** Lịch sử phiên bản của câu hỏi (CS-18) */
+export async function fetchQuestionVersions(id: string): Promise<QuestionBankQuestionDto[]> {
+  const res = await apiFetch<ApiEnvelope<QuestionBankQuestionDto[]> | QuestionBankQuestionDto[]>(
+    `/question-bank/${id}/versions`,
+    { skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+/** Khôi phục câu hỏi đã ẩn (CS-18) */
+export async function restoreQuestionBankQuestion(id: string): Promise<QuestionBankQuestionDto> {
+  const res = await apiFetch<ApiEnvelope<QuestionBankQuestionDto> | QuestionBankQuestionDto>(
+    `/question-bank/${id}/restore`,
+    { method: 'POST', skipAuthRedirect: true },
+  );
   return unwrap(res);
 }
 
@@ -289,11 +379,13 @@ export async function updateQuestionBankQuestion(
   return unwrap(res);
 }
 
+/** Ẩn câu hỏi. `force` = đã xác nhận dù câu đang nằm trong đề nháp (chưa xác nhận → 409 — CS-18) */
 export async function deleteQuestionBankQuestion(
   id: string,
+  force = false,
 ): Promise<{ id: string }> {
   const res = await apiFetch<ApiEnvelope<{ id: string }> | { id: string }>(
-    `/question-bank/${id}`,
+    `/question-bank/${id}${force ? '?force=true' : ''}`,
     { method: 'DELETE', skipAuthRedirect: true },
   );
   return unwrap(res);
@@ -487,6 +579,62 @@ export async function fetchQuizAttemptResult(courseId: string, quizId: string, a
 /** Giáo viên: bảng lượt làm bài theo học viên */
 export async function fetchQuizAttempts(courseId: string, quizId: string): Promise<TeacherAttemptListResponse> {
   const res = await apiFetch<ApiEnvelope<TeacherAttemptListResponse>>(attemptsBase(courseId, quizId), {
+    skipAuthRedirect: true,
+  });
+  return unwrap(res);
+}
+
+/* =========================================================================
+ * GIÁO VIÊN: CHẤM LẠI, NGOẠI LỆ, HỦY LƯỢT (CS-11, CS-15)
+ * ========================================================================= */
+
+/** Chấm lại một câu hỏi của đề đã có lượt làm */
+export async function regradeQuizQuestion(
+  courseId: string,
+  quizId: string,
+  quizQuestionId: string,
+  payload: RegradeQuestionPayload,
+): Promise<RegradeQuestionResult> {
+  const res = await apiFetch<ApiEnvelope<RegradeQuestionResult>>(
+    `/courses/${courseId}/quizzes/${quizId}/questions/${quizQuestionId}/regrade`,
+    { method: 'POST', body: JSON.stringify(payload), skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+export async function fetchQuizOverrides(courseId: string, quizId: string): Promise<QuizOverrideDto[]> {
+  const res = await apiFetch<ApiEnvelope<QuizOverrideDto[]>>(`/courses/${courseId}/quizzes/${quizId}/overrides`, {
+    skipAuthRedirect: true,
+  });
+  return unwrap(res);
+}
+
+export async function saveQuizOverride(
+  courseId: string,
+  quizId: string,
+  studentId: string,
+  payload: UpsertQuizOverridePayload,
+): Promise<QuizOverrideDto> {
+  const res = await apiFetch<ApiEnvelope<QuizOverrideDto>>(
+    `/courses/${courseId}/quizzes/${quizId}/overrides/${studentId}`,
+    { method: 'PUT', body: JSON.stringify(payload), skipAuthRedirect: true },
+  );
+  return unwrap(res);
+}
+
+export async function deleteQuizOverride(courseId: string, quizId: string, studentId: string, acknowledgeAnswerExposure = false): Promise<{ id: string }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string }>>(
+    `/courses/${courseId}/quizzes/${quizId}/overrides/${studentId}`,
+    { method: 'DELETE', skipAuthRedirect: true, body: JSON.stringify({ acknowledgeAnswerExposure }) },
+  );
+  return unwrap(res);
+}
+
+/** Hủy một lượt làm của học viên (trả lại lượt, ghi nhật ký, tính lại điểm sổ) */
+export async function deleteQuizAttempt(courseId: string, quizId: string, attemptId: string, acknowledgeAnswerExposure = false): Promise<{ id: string }> {
+  const res = await apiFetch<ApiEnvelope<{ id: string }>>(`${attemptsBase(courseId, quizId)}/${attemptId}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ acknowledgeAnswerExposure }),
     skipAuthRedirect: true,
   });
   return unwrap(res);

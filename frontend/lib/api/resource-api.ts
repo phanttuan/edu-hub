@@ -1,4 +1,5 @@
 import { apiFetch } from './http-client';
+import { translate } from '../i18n';
 import type {
   ResourceDto,
   ResourcePreviewResponse,
@@ -70,7 +71,7 @@ export async function triggerResourceDownload(
 ): Promise<void> {
   const data = await fetchResourceDownload(resourceId);
   if (!data?.url) {
-    throw new Error('Không lấy được đường dẫn tải tài liệu');
+    throw new Error(translate('apiErrors.downloadUrlMissing'));
   }
   const fileName = preferredFileName || data.fileName || 'download';
 

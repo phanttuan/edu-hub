@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { SidebarProvider } from "@/lib/context/sidebar-context";
+import vi from "@/lib/i18n/vi.json";
 
 export const metadata: Metadata = {
-  title: "EduHub | Học viên",
-  description: "Không gian học tập của học viên: khóa học, bài tập, kiểm tra, điểm số và lịch học.",
+  title: `${vi.common.appName} | ${vi.dashboard.studentMetaTitle}`,
+  description: vi.dashboard.studentMetaDesc,
 };
 
 export default async function StudentLayout({ children }: { children: React.ReactNode }) {

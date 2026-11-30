@@ -171,6 +171,8 @@ describe.skipIf(!canReachDatabase)(
         .set(auth(teacherOwner.token))
         .send({ questionId });
       expect(addQuestionRes.status).toBe(201);
+      // Đề đã công bố → sửa câu hỏi phải sinh phiên bản mới (đề nháp thì sửa tại chỗ — CS-19)
+      await prisma.quiz.update({ where: { id: quizId }, data: { status: 'PUBLISHED', publishedAt: new Date() } });
     });
 
     afterAll(async () => {
@@ -217,8 +219,8 @@ describe.skipIf(!canReachDatabase)(
         .get(`/question-bank?setId=${setAId}`)
         .set(auth(teacherOwner.token));
       expect(inSetRes.status).toBe(200);
-      expect(inSetRes.body.data).toHaveLength(1);
-      expect(inSetRes.body.data[0]).toMatchObject({
+      expect(inSetRes.body.data.items).toHaveLength(1);
+      expect(inSetRes.body.data.items[0]).toMatchObject({
         id: questionId,
         setId: setAId,
         setName: 'Bộ A',
@@ -229,7 +231,7 @@ describe.skipIf(!canReachDatabase)(
         .get('/question-bank?unfiled=true')
         .set(auth(teacherOwner.token));
       expect(unfiledRes.status).toBe(200);
-      expect(unfiledRes.body.data).toHaveLength(0);
+      expect(unfiledRes.body.data.items).toHaveLength(0);
     });
 
     it('chuyển câu hỏi sang bộ khác không tạo phiên bản mới', async () => {
@@ -272,7 +274,7 @@ describe.skipIf(!canReachDatabase)(
         .get('/question-bank?unfiled=true')
         .set(auth(teacherOwner.token));
       expect(unfiledRes.status).toBe(200);
-      expect(unfiledRes.body.data.map((q: { id: string }) => q.id)).toContain(
+      expect(unfiledRes.body.data.items.map((q: { id: string }) => q.id)).toContain(
         questionId,
       );
     });
@@ -313,28 +315,17 @@ describe.skipIf(!canReachDatabase)(
         .get(`/question-bank?setId=${setCId}`)
         .set(auth(teacherOwner.token));
       expect(listRes.status).toBe(200);
-      expect(listRes.body.data).toHaveLength(1);
-      expect(listRes.body.data[0].version).toBe(2);
+      expect(listRes.body.data.items).toHaveLength(1);
+      expect(listRes.body.data.items[0].version).toBe(2);
 
       questionId = res.body.data.id;
     });
 
     it('sửa câu hỏi đã dùng kèm đổi bộ tạo version mới mang setId mới', async () => {
-      // Đề DRAFT đã được chuyển sang bản v2 ngay khi sửa (snapshot làm mới) → v2 đang được dùng;
-      // thêm lại v2 bị từ chối vì trùng questionKey (chống trùng theo câu, không theo id)
-      const inDraft = await prisma.quizQuestion.findFirst({
-        where: { quizId, questionId: BigInt(questionId) },
-        select: { questionSnapshot: true },
+      // v2 cũng được dùng trong đề đã công bố → sửa tiếp phải sinh v3 (đề đã công bố giữ nguyên bản cũ)
+      await prisma.quizQuestion.create({
+        data: { quizId, questionId: BigInt(questionId), orderIndex: 2, maxScore: 1, questionSnapshot: { version: 2 } },
       });
-      expect(inDraft).not.toBeNull();
-      expect(inDraft?.questionSnapshot).toMatchObject({ version: 2 });
-      const addRes = await request(app.getHttpServer())
-        .post(
-          `/courses/${courseId.toString()}/quizzes/${quizId.toString()}/questions`,
-        )
-        .set(auth(teacherOwner.token))
-        .send({ questionId });
-      expect(addRes.status).toBe(409);
 
       const res = await request(app.getHttpServer())
         .patch(`/question-bank/${questionId}`)
@@ -366,7 +357,7 @@ describe.skipIf(!canReachDatabase)(
         .set(auth(teacherOwner.token));
       expect(listRes.status).toBe(200);
       expect(
-        listRes.body.data.some(
+        listRes.body.data.items.some(
           (q: { id: string; version: number }) => q.version === 3,
         ),
       ).toBe(true);
@@ -422,7 +413,7 @@ describe.skipIf(!canReachDatabase)(
         .get('/question-bank')
         .set(auth(teacherOwner.token));
       expect(listRes.status).toBe(200);
-      expect(listRes.body.data.map((q: { id: string }) => q.id)).not.toContain(
+      expect(listRes.body.data.items.map((q: { id: string }) => q.id)).not.toContain(
         questionId,
       );
     });
