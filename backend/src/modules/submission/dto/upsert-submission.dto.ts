@@ -28,4 +28,13 @@ export class UpsertSubmissionDto {
   })
   @IsBoolean()
   removeFile?: boolean;
+
+  /**
+   * NC-A8: mã tệp đã tải thẳng lên kho lưu trữ (`POST /uploads/sign` với purpose `submission-file`).
+   * Gửi thay cho field `file` — không gửi cả hai.
+   */
+  @IsOptional()
+  @IsString({ message: 'Mã tệp tải lên không hợp lệ' })
+  @MaxLength(64, { message: 'Mã tệp tải lên không hợp lệ' })
+  uploadId?: string;
 }

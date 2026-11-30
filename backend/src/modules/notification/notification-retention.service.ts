@@ -1,20 +1,21 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { RedisLockService } from '../../common/redis/redis-lock.service.js';
+import { deleteInBatches } from './batch-delete.js';
 
 const DAY_MS = 24 * 60 * 60_000;
-/** Thông báo ĐÃ ĐỌC cũ hơn bấy nhiêu ngày bị xóa */
-export const READ_RETENTION_DAYS = 180;
+/** Thông báo ĐÃ ĐỌC cũ hơn bấy nhiêu ngày bị xóa (NC-A5) */
+export const READ_RETENTION_DAYS = 90;
 /** Mọi thông báo (kể cả chưa đọc) cũ hơn bấy nhiêu ngày bị xóa — sau một năm nội dung không còn giá trị nhắc việc */
 export const MAX_RETENTION_DAYS = 365;
-/** Xóa theo lô để không khóa bảng lâu khi lần đầu dọn một lượng lớn dữ liệu cũ */
-const BATCH_SIZE = 5_000;
-const MAX_BATCHES_PER_RUN = 200;
+/** Khóa tác vụ định kỳ: đủ dài cho lượt dọn lớn nhất (200 lô × 5.000 dòng) */
+const LOCK_TTL_MS = 30 * 60_000;
 
 /**
- * Thời hạn lưu thông báo (CS-37): bảng thông báo tăng theo (số học viên × số sự kiện) nên phải có hạn lưu.
- * Chạy mỗi đêm; xóa là thao tác lặp lại an toàn nên nhiều instance cùng chạy không gây sai dữ liệu.
+ * Thời hạn lưu thông báo (CS-37, NC-A5): bảng thông báo tăng theo (số học viên × số sự kiện) nên phải có hạn lưu.
+ * Chạy mỗi đêm, chỉ một máy chủ chạy mỗi lượt (NC-A4); xóa theo lô 5.000 dòng để không khóa bảng lâu.
  * Số chưa đọc không đổi khi xóa bản đã đọc; bản chưa đọc quá 365 ngày bị xóa thì số chưa đọc tự giảm
  * ở lần tải sau (đệm tổng quan chỉ sống 60 giây).
  */
@@ -22,9 +23,21 @@ const MAX_BATCHES_PER_RUN = 200;
 export class NotificationRetentionService {
   private readonly logger = new Logger(NotificationRetentionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Tùy chọn cho unit test; trong ứng dụng luôn có (RedisModule toàn cục)
+    @Optional() private readonly locks?: RedisLockService,
+  ) {}
 
   @Cron('40 3 * * *', { waitForCompletion: true })
+  async scheduled(): Promise<void> {
+    if (!this.locks) {
+      await this.run();
+      return;
+    }
+    await this.locks.runExclusive('notification-retention', LOCK_TTL_MS, () => this.run());
+  }
+
   async run(now = new Date()): Promise<{ removed: number }> {
     const where: Prisma.NotificationWhereInput = {
       OR: [
@@ -34,15 +47,13 @@ export class NotificationRetentionService {
     };
     let removed = 0;
     try {
-      for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
-        const ids = await this.prisma.notification.findMany({ where, select: { id: true }, take: BATCH_SIZE });
-        if (ids.length === 0) break;
-        const { count } = await this.prisma.notification.deleteMany({ where: { id: { in: ids.map((r) => r.id) } } });
-        removed += count;
-        if (ids.length < BATCH_SIZE) break;
-      }
+      removed = await deleteInBatches(
+        async (take) =>
+          (await this.prisma.notification.findMany({ where, select: { id: true }, take })).map((r) => r.id),
+        async (ids) => (await this.prisma.notification.deleteMany({ where: { id: { in: ids } } })).count,
+      );
     } catch (err) {
-      this.logger.warn(`NOTIFICATION_RETENTION_FAILED removed=${removed}: ${(err as Error).message}`);
+      this.logger.warn(`NOTIFICATION_RETENTION_FAILED: ${(err as Error).message}`);
     }
     if (removed) this.logger.log(`NOTIFICATION_RETENTION removed=${removed}`);
     return { removed };

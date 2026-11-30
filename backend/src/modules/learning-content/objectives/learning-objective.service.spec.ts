@@ -5,6 +5,10 @@ import type { AiService } from '../../ai/ai.service.js';
 import type { LearningContentService } from '../learning-content.service.js';
 import { LearningObjectiveService } from './learning-objective.service.js';
 import { objectiveKey, suggestObjectivesOperation } from './learning-objective.operation.js';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
+import { FakeJobQueue } from '../../ai/testing/fake-job-queue.js';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
+import { CacheService } from '../../../common/redis/cache.service.js';
 
 const courseId = 1n;
 const moduleId = 5n;
@@ -29,14 +33,17 @@ function setup() {
     aiRequestLog: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   };
-  const ai = { generateStructured: vi.fn() };
+  const ai = { generateStructured: vi.fn(), preflight: vi.fn().mockResolvedValue(undefined) };
   const content = { invalidateCourseCache: vi.fn().mockResolvedValue(undefined) };
+  const queue = new FakeJobQueue();
   const service = new LearningObjectiveService(
     prisma as unknown as PrismaService,
     ai as unknown as AiService,
     content as unknown as LearningContentService,
+    new AiJobRunner(queue, new RedisLockService(), new CacheService()),
   );
-  return { service, prisma, tx, ai, content };
+  service.onModuleInit();
+  return { service, prisma, tx, ai, content, queue };
 }
 
 describe('LearningObjectiveService', () => {
@@ -124,7 +131,7 @@ describe('LearningObjectiveService', () => {
     it('rejects a module from another course and archived courses', async () => {
       s.prisma.module.findFirst.mockResolvedValueOnce(null);
       await expect(s.service.save(courseId, moduleId, teacherId, [])).rejects.toBeInstanceOf(NotFoundException);
-      expect(s.prisma.module.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: moduleId, courseId } }));
+      expect(s.prisma.module.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: moduleId, courseId, deletedAt: null } }));
 
       s.prisma.module.findFirst.mockResolvedValueOnce({ id: moduleId, title: 'x', course: { name: 'y', status: 'ARCHIVED' } });
       await expect(s.service.save(courseId, moduleId, teacherId, [])).rejects.toBeInstanceOf(BadRequestException);
@@ -142,7 +149,17 @@ describe('LearningObjectiveService', () => {
         ],
       });
 
-      const result = await s.service.suggest(courseId, moduleId, teacherId);
+      // NC-D1: kiểm tra quyền + hạn mức ngay, gọi AI trong việc nền; bấm lại khi chưa xong → cùng một việc
+      const { jobId } = await s.service.requestSuggest(courseId, moduleId, teacherId);
+      await expect(s.service.requestSuggest(courseId, moduleId, teacherId)).resolves.toEqual({ jobId });
+      expect(s.ai.preflight).toHaveBeenCalledTimes(2);
+      expect(s.ai.generateStructured).not.toHaveBeenCalled();
+      expect(s.queue.jobs).toHaveLength(1);
+      expect(s.queue.jobs[0].input).toMatchObject({ queue: 'ai', type: 'ai.objective-suggest', createdBy: teacherId });
+
+      const [job] = await s.queue.runAll();
+      expect(job.status).toBe('SUCCEEDED');
+      const result = job.result;
 
       expect(result).toEqual({ requestId: '42', suggestions: [{ content: 'So sánh mảng và danh sách liên kết', bloomLevel: 'ANALYZE' }] });
       const request = s.ai.generateStructured.mock.calls[0][0];
@@ -159,7 +176,9 @@ describe('LearningObjectiveService', () => {
 
     it('refuses to call AI for a module without lessons', async () => {
       s.prisma.lesson.findMany.mockResolvedValue([]);
-      await expect(s.service.suggest(courseId, moduleId, teacherId)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(s.service.requestSuggest(courseId, moduleId, teacherId)).rejects.toBeInstanceOf(BadRequestException);
+      expect(s.ai.preflight).not.toHaveBeenCalled();
+      expect(s.queue.jobs).toHaveLength(0);
       expect(s.ai.generateStructured).not.toHaveBeenCalled();
     });
   });

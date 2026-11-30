@@ -209,7 +209,7 @@ describe.skipIf(!databaseUrl)('Teaching plan PostgreSQL transactions', () => {
     expect(await db.teachingPlan.count({ where: { courseId } })).toBe(1);
   });
   it('keeps staged files on rollback, attaches them atomically and publishes only selected items', async () => {
-    const [file] = await service.stageFile(teacherId, courseId, 'lesson', []);
+    const [file] = await service.stageFile(teacherId, courseId, 'lesson', [{} as Express.Multer.File]);
     const data = payload();
     Object.assign(data.modules[0].items[0], {
       lessonType: 'FILE',

@@ -727,38 +727,50 @@ describe('QuizService', () => {
     });
   });
 
-  describe('remove', () => {
-    it('should delete a DRAFT quiz', async () => {
-      prisma.quiz.findFirst.mockResolvedValue({
-        id: quizId,
-        status: ActivityStatus.DRAFT,
-      });
-      prisma.quiz.delete.mockResolvedValue({ id: quizId });
+  describe('remove (NC-A5: chuyển vào thùng rác)', () => {
+    const updateMany = () => {
+      const fn = vi.fn().mockResolvedValue({ count: 1 });
+      Object.assign(prisma.quiz, { updateMany: fn });
+      return fn;
+    };
 
-      const result = await service.remove(courseId, quizId);
+    it('đề nháp: đặt deletedAt / deletedBy, không xóa cứng, tìm đề chỉ trong mục còn hoạt động', async () => {
+      const moved = updateMany();
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT, title: 'x', moduleId, publishedAt: null });
 
-      expect(prisma.quiz.delete).toHaveBeenCalledWith({
-        where: { id: quizId },
+      const result = await service.remove(courseId, quizId, teacherId);
+
+      expect(prisma.quiz.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: quizId, courseId, deletedAt: null } }),
+      );
+      expect(moved).toHaveBeenCalledWith({
+        where: { id: quizId, deletedAt: null },
+        data: { deletedAt: expect.any(Date), deletedBy: teacherId },
       });
-      expect(result.id).toBe('100');
+      expect(prisma.quiz.delete).not.toHaveBeenCalled();
+      expect(result).toEqual({ id: '100', trashed: true });
     });
 
-    it('should delete a PUBLISHED quiz without attempts (CS-13)', async () => {
+    it('đề đã có lượt làm vẫn vào thùng rác được — lượt làm / điểm được giữ, lượt dở được chốt', async () => {
+      updateMany();
+      const attempts = { finalizeOpenAttempts: vi.fn().mockResolvedValue(0) };
+      const svc = new QuizService(prisma as unknown as PrismaService, undefined, attempts as never);
       prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.PUBLISHED, title: 'x', moduleId, publishedAt: null });
-      await expect(service.remove(courseId, quizId)).resolves.toEqual({ id: '100' });
-    });
-
-    it('should throw ConflictException when deleting a quiz that has attempts (CS-63)', async () => {
-      prisma.quiz.findFirst.mockResolvedValue({
-        id: quizId,
-        status: ActivityStatus.PUBLISHED,
-      });
       prisma.quizAttempt.count.mockResolvedValue(3);
 
-      await expect(service.remove(courseId, quizId)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(svc.remove(courseId, quizId)).resolves.toEqual({ id: '100', trashed: true });
+      expect(attempts.finalizeOpenAttempts).toHaveBeenCalledWith(quizId);
       expect(prisma.quiz.delete).not.toHaveBeenCalled();
+    });
+
+    it('đề không còn hoạt động (đã ở thùng rác / bị xóa song song) → 404', async () => {
+      const moved = updateMany();
+      prisma.quiz.findFirst.mockResolvedValue(null);
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(NotFoundException);
+
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT, title: 'x', moduleId, publishedAt: null });
+      moved.mockResolvedValue({ count: 0 });
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -963,7 +975,8 @@ describe('QuizService', () => {
           where: {
             courseId,
             hiddenFromCourse: false,
-            module: { hiddenFromCourse: false },
+            deletedAt: null,
+            module: { hiddenFromCourse: false, deletedAt: null },
             status: {
               in: [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED],
             },
@@ -983,17 +996,12 @@ describe('QuizService', () => {
             { maxScore: new Prisma.Decimal(5) },
             { maxScore: new Prisma.Decimal(5) },
           ],
-          // Học viên 20 làm 2 lượt (1 đã nộp, 1 đang làm), học viên 21 nộp 1 lượt → 2 học viên đã làm
-          attempts: [
-            { studentId: studentId, status: AttemptStatus.SUBMITTED },
-            { studentId: studentId, status: AttemptStatus.GRADED },
-            { studentId: studentId, status: AttemptStatus.IN_PROGRESS },
-            { studentId: 21n, status: AttemptStatus.GRADED },
-            { studentId: 22n, status: AttemptStatus.IN_PROGRESS },
-          ],
         },
       ]);
       prisma.enrollment.count.mockResolvedValue(30);
+      // NC-A2: số học viên (distinct) đã nộp đếm trong cơ sở dữ liệu
+      const queryRaw = vi.fn().mockResolvedValue([{ quiz_id: quizId, submitted: 2 }]);
+      Object.assign(prisma, { $queryRaw: queryRaw });
 
       const result = await service.findAll(
         courseId,
@@ -1003,10 +1011,13 @@ describe('QuizService', () => {
 
       expect(prisma.quiz.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { courseId, status: ActivityStatus.DRAFT },
+          where: { courseId, deletedAt: null, status: ActivityStatus.DRAFT },
           orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          include: { gradeItem: { select: { id: true } }, quizQuestions: { select: { maxScore: true } } },
         }),
       );
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+      expect(queryRaw.mock.calls[0][0].join('?')).toContain('COUNT(DISTINCT student_id)');
       expect(prisma.enrollment.count).toHaveBeenCalledWith({
         where: { courseId, status: 'ACTIVE' },
       });

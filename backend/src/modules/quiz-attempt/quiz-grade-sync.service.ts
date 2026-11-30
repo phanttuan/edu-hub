@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   ActorType,
@@ -7,6 +7,8 @@ import {
 } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { aggregateAttemptScores } from './quiz-grading.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { bumpGradebook } from '../gradebook/gradebook-cache.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -27,7 +29,12 @@ export interface GradeSyncOptions {
  */
 @Injectable()
 export class QuizGradeSyncService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // NC-A2: `syncStudentGrade` chạy trong giao dịch của người gọi → người gọi làm mới bộ đệm sổ điểm sau khi commit;
+    // `resyncQuizGrades` tự quản lý giao dịch nên tự làm mới
+    @Optional() private readonly cache?: CacheService,
+  ) {}
 
   /** Tính lại và ghi điểm của một học viên cho một đề. Không làm gì nếu đề không chấm điểm (không có GradeItem). */
   async syncStudentGrade(
@@ -145,6 +152,10 @@ export class QuizGradeSyncService {
     });
     for (const { studentId } of students) {
       await this.prisma.$transaction((tx) => this.syncStudentGrade(quizId, studentId, tx));
+    }
+    if (students.length) {
+      const quiz = await this.prisma.quiz.findUnique({ where: { id: quizId }, select: { courseId: true } });
+      if (quiz) await bumpGradebook(this.cache, quiz.courseId);
     }
     return students.length;
   }

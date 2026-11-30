@@ -8,7 +8,9 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Post,
   Put,
+  Query,
   Req,
   Res,
   UploadedFile,
@@ -30,6 +32,8 @@ import {
 import { SubmissionService } from './submission.service.js';
 import { UpsertSubmissionDto } from './dto/upsert-submission.dto.js';
 import { GradeSubmissionDto } from './dto/grade-submission.dto.js';
+import { ListSubmissionsQueryDto } from './dto/list-submissions-query.dto.js';
+import { SubmissionExportService } from './submission-export.service.js';
 
 function parseId(raw: string, label: string): bigint {
   const trimmed = (raw ?? '').trim();
@@ -46,7 +50,10 @@ function parseId(raw: string, label: string): bigint {
 @UseGuards(JwtAuthGuard, RolesGuard, CourseMemberGuard)
 @Controller('courses/:courseId/assignments/:assignmentId')
 export class SubmissionController {
-  constructor(private readonly submissionService: SubmissionService) {}
+  constructor(
+    private readonly submissionService: SubmissionService,
+    private readonly exportService: SubmissionExportService,
+  ) {}
 
   /** Bài nộp của chính học viên (kèm cửa sổ nộp + quy tắc tệp) */
   @Get('submission')
@@ -63,7 +70,10 @@ export class SubmissionController {
     return { message: 'Lấy bài nộp thành công', data };
   }
 
-  /** Nộp bài / chỉnh sửa bài nộp — multipart: `content` (HTML), `file` (1 tệp), `removeFile` */
+  /**
+   * Nộp bài / chỉnh sửa bài nộp — multipart: `content` (HTML), `file` (1 tệp), `removeFile`,
+   * hoặc `uploadId` (NC-A8: tệp đã tải thẳng lên kho lưu trữ, thay cho `file`)
+   */
   @Put('submission')
   @Roles(UserRole.STUDENT)
   @HttpCode(HttpStatus.OK)
@@ -104,40 +114,69 @@ export class SubmissionController {
     );
   }
 
-  /** Danh sách bài nộp theo học viên (giáo viên phụ trách / admin) */
+  /**
+   * Bảng bài nộp theo học viên (giáo viên phụ trách / admin) — NC-A2: `{ items, meta, summary, window }`,
+   * query `page`, `limit` (≤ 100), `filter` (all | submitted | ungraded | graded | late | missing), `search`
+   */
   @Get('submissions')
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
   async listSubmissions(
     @Req() req: RequestWithCourseContext,
     @Param('assignmentId') assignmentIdParam: string,
+    @Query() query: ListSubmissionsQueryDto,
   ) {
     const data = await this.submissionService.listForTeacher(
       req.course!.id,
       parseId(assignmentIdParam, 'Mã bài tập'),
+      query,
     );
     return { message: 'Lấy danh sách bài nộp thành công', data };
   }
 
-  /** Tải toàn bộ tệp bài nộp dạng .zip (giáo viên phụ trách / admin) — khai báo trước :submissionId */
-  @Get('submissions/download')
+  /**
+   * NC-A3: tạo gói .zip toàn bộ bài nộp chạy nền (giáo viên phụ trách / admin) → 202 `{ jobId }`.
+   * Theo dõi tiến độ qua `GET /jobs/:id` hoặc sự kiện `job:update`; xong thì tải tại `result.downloadUrl`.
+   * Khai báo trước :submissionId.
+   */
+  @Post('submissions/export')
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
-  async downloadAllSubmissions(
+  @HttpCode(HttpStatus.ACCEPTED)
+  async exportSubmissions(
+    @Req() req: RequestWithCourseContext,
+    @Param('assignmentId') assignmentIdParam: string,
+  ) {
+    const data = await this.exportService.requestExport(
+      req.course!.id,
+      parseId(assignmentIdParam, 'Mã bài tập'),
+      BigInt(req.user!.id),
+    );
+    return { message: 'Đang tạo gói bài nộp', data };
+  }
+
+  /** Tải gói .zip đã tạo — chỉ người tạo việc hoặc quản trị viên, trong 24 giờ */
+  @Get('submissions/export/:jobId')
+  @Roles(UserRole.TEACHER, UserRole.ADMIN)
+  async downloadSubmissionsExport(
     @Req() req: RequestWithCourseContext,
     @Res() res: Response,
     @Param('assignmentId') assignmentIdParam: string,
+    @Param('jobId') jobIdParam: string,
   ) {
-    const { archive, fileName, total } = await this.submissionService.buildSubmissionsArchive(
+    const { stream, fileName, fileCount } = await this.exportService.openExport(
       req.course!.id,
       parseId(assignmentIdParam, 'Mã bài tập'),
+      parseId(jobIdParam, 'Mã công việc'),
+      { id: BigInt(req.user!.id), isAdmin: req.user!.role === UserRole.ADMIN },
     );
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="submissions.zip"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     );
-    res.setHeader('X-Submission-Files', String(total));
-    archive.on('error', () => res.destroy());
-    archive.pipe(res);
+    res.setHeader('X-Submission-Files', String(fileCount));
+    res.setHeader('Cache-Control', 'no-store');
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
   }
 
   /** Chấm điểm / chấm lại bài nộp (chỉ giáo viên phụ trách — admin chỉ xem) */

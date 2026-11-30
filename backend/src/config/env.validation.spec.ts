@@ -131,3 +131,38 @@ describe('describeEnvValue — không lộ bí mật trong log lỗi cấu hình
     expect(message).not.toContain('leaked-secret');
   });
 });
+
+describe('Environment Validation – platform upgrades (NC-A1, A3, A6)', () => {
+  const base = {
+    JWT_SECRET: 'classroom_hub_test_jwt_secret_key_minimum_32_chars',
+    JWT_REFRESH_SECRET: 'classroom_hub_test_refresh_secret_key_minimum_32_chars',
+  };
+
+  it('applies defaults and converts types for the new variables', () => {
+    const result = validateEnvironment({ ...base, JOB_WORKER_ENABLED: 'false', SENTRY_TRACES_SAMPLE_RATE: '0.2' });
+    expect(result).toMatchObject({
+      DB_SLOW_QUERY_MS: 500,
+      JOB_WORKER_ENABLED: false,
+      JOB_STALE_AFTER_MS: 600000,
+      JOB_RETENTION_DAYS: 14,
+      SENTRY_TRACES_SAMPLE_RATE: 0.2,
+    });
+    expect(validateEnvironment(base).JOB_WORKER_ENABLED).toBeUndefined();
+  });
+
+  it.each([
+    ['JOB_WORKER_QUEUES', 'ai,unknown'],
+    ['JOB_CONCURRENCY', 'ai:2'],
+    ['LOG_LEVEL', 'loud'],
+    ['LOG_FORMAT', 'xml'],
+    ['SENTRY_TRACES_SAMPLE_RATE', '2'],
+    ['DB_SLOW_QUERY_MS', '-1'],
+  ])('rejects invalid %s', (key, value) => {
+    expect(() => validateEnvironment({ ...base, [key]: value })).toThrow(key);
+  });
+
+  it('never echoes METRICS_TOKEN / SENTRY_DSN values in errors', () => {
+    expect(() => validateEnvironment({ ...base, METRICS_TOKEN: 'short-tok' })).toThrow(/METRICS_TOKEN[\s\S]*ẩn/);
+    expect(describeEnvValue('SENTRY_DSN', 'https://abc@o1.ingest.sentry.io/1')).toBe('(ẩn, dài 33 ký tự)');
+  });
+});

@@ -50,6 +50,7 @@ describe('AssignmentService', () => {
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
+      groupBy: ReturnType<typeof vi.fn>;
     };
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -116,6 +117,7 @@ describe('AssignmentService', () => {
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        groupBy: vi.fn().mockResolvedValue([]),
       },
       $transaction: vi.fn(async (cb: (tx: typeof prisma) => Promise<unknown>) =>
         cb(prisma),
@@ -296,7 +298,8 @@ describe('AssignmentService', () => {
         where: {
           courseId,
           hiddenFromCourse: false,
-          module: { hiddenFromCourse: false },
+          deletedAt: null,
+          module: { hiddenFromCourse: false, deletedAt: null },
           status: { in: [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED] },
         },
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
@@ -317,8 +320,10 @@ describe('AssignmentService', () => {
     });
 
     it('should return all assignments for teacher and support status filter', async () => {
-      prisma.assignment.findMany.mockResolvedValue([
-        { ...baseAssignment, submissions: [{ isLate: false }, { isLate: true }] },
+      prisma.assignment.findMany.mockResolvedValue([baseAssignment]);
+      prisma.submission.groupBy.mockResolvedValue([
+        { assignmentId, isLate: false, _count: { _all: 1 } },
+        { assignmentId, isLate: true, _count: { _all: 1 } },
       ]);
 
       const result = await service.findAll(
@@ -327,16 +332,19 @@ describe('AssignmentService', () => {
         'DRAFT',
       );
 
-      // BT-5: chỉ đếm bài nộp của học viên đang tham gia khóa học (khớp bảng bài nộp)
+      // NC-A5: không liệt kê bài trong thùng rác
       expect(prisma.assignment.findMany).toHaveBeenCalledWith({
-        where: { courseId, status: ActivityStatus.DRAFT },
+        where: { courseId, deletedAt: null, status: ActivityStatus.DRAFT },
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
-        include: {
-          submissions: {
-            where: { student: { enrollments: { some: { courseId, status: 'ACTIVE' } } } },
-            select: { isLate: true },
-          },
+      });
+      // NC-A2 + BT-5: đếm bằng groupBy, chỉ bài nộp của học viên đang tham gia khóa học (khớp bảng bài nộp)
+      expect(prisma.submission.groupBy).toHaveBeenCalledWith({
+        by: ['assignmentId', 'isLate'],
+        where: {
+          assignmentId: { in: [assignmentId] },
+          student: { enrollments: { some: { courseId, status: 'ACTIVE' } } },
         },
+        _count: { _all: true },
       });
       expect(result).toHaveLength(1);
       expect(result[0]).not.toHaveProperty('mySubmission');
@@ -588,6 +596,7 @@ describe('AssignmentService', () => {
           targetType: 'ASSIGNMENT',
           targetId: assignmentId,
         }),
+        prisma, // NC-A3: outbox cùng giao dịch công bố
       );
     });
 
@@ -609,6 +618,7 @@ describe('AssignmentService', () => {
       expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
       expect(notifications.notifyScheduleChanged).toHaveBeenCalledWith(
         expect.objectContaining({ targetType: 'ASSIGNMENT', targetId: assignmentId, changeKey: expect.stringContaining(newDue.toISOString()) }),
+        prisma, // NC-A3: outbox cùng giao dịch cập nhật
       );
     });
 
@@ -715,17 +725,35 @@ describe('AssignmentService', () => {
       await expect(service.reopen(teacherId, courseId, assignmentId)).rejects.toThrow(ConflictException);
     });
 
-    it('CS-03 / CS-63: xóa bài đã có bài nộp → 409, không đụng tới cơ sở dữ liệu; bài trống thì xóa được', async () => {
+    it('NC-A5: xóa bài (kể cả đã có bài nộp) = chuyển vào thùng rác, không xóa cứng, giữ bài nộp / điểm', async () => {
       prisma.assignment.findUnique.mockResolvedValue(baseAssignment);
       Object.assign(extra().submission, { count: vi.fn().mockResolvedValue(2) });
-      Object.assign(extra().assignment, { delete: vi.fn() });
-      await expect(service.remove(teacherId, courseId, assignmentId)).rejects.toThrow(/2 bài nộp/);
-      expect(extra().assignment.delete).not.toHaveBeenCalled();
-
-      extra().submission.count.mockResolvedValue(0);
+      Object.assign(extra().assignment, {
+        delete: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      });
       const res = await service.remove(teacherId, courseId, assignmentId);
-      expect(res.deleted).toBe(true);
-      expect(extra().assignment.delete).toHaveBeenCalledWith({ where: { id: assignmentId } });
+      expect(res).toMatchObject({ deleted: true, trashed: true });
+      expect(extra().assignment.delete).not.toHaveBeenCalled();
+      expect(extra().assignment.updateMany).toHaveBeenCalledWith({
+        where: { id: assignmentId, deletedAt: null },
+        data: { deletedAt: expect.any(Date), deletedBy: teacherId },
+      });
+      expect(prisma.assignment.findUnique).toHaveBeenCalledWith({ where: { id: assignmentId, deletedAt: null } });
+
+      // Sổ điểm đệm theo phiên bản: xóa (sau commit) → làm mới đệm sổ điểm của khóa
+      const cache = { bumpVersion: vi.fn().mockResolvedValue(1) };
+      const withCache = new AssignmentService(prisma as unknown as PrismaService, undefined, undefined, cache as never);
+      await withCache.remove(teacherId, courseId, assignmentId);
+      expect(cache.bumpVersion).toHaveBeenCalledWith(`gradebook:${courseId}`);
+
+      // Bài đã ở thùng rác / vừa bị xóa song song → 404
+      extra().assignment.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.remove(teacherId, courseId, assignmentId)).rejects.toThrow(NotFoundException);
+      prisma.assignment.findUnique.mockResolvedValue(null);
+      await expect(service.findOne(courseId, assignmentId, { id: teacherId, role: UserRole.TEACHER })).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('CS-05: công bố điểm một lần; bài không bật công bố thủ công → 409', async () => {

@@ -18,23 +18,16 @@ import { AiQuestionService } from './ai-question.service.js';
 export class AiQuestionController {
   constructor(@Inject(AiQuestionService) private readonly service: AiQuestionService) {}
 
+  /**
+   * NC-D1: xếp lần sinh vào hàng đợi `ai` → 202 `{ jobId }`. Lỗi quyền / nguồn bài học / AI tắt / hết lượt trả ngay;
+   * kết quả (`job.result`) có hình dạng `data` của phản hồi đồng bộ trước đây, kèm `message`.
+   */
   @Post('lessons/:lessonId/ai-questions')
-  @HttpCode(200)
+  @HttpCode(202)
   @Header('Cache-Control', 'private, no-store')
   async generate(@Req() req: RequestWithUser, @Param('lessonId') lessonId: string, @Body() dto: GenerateAiQuestionsDto) {
-    const result = await this.service.generate(BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học'), dto);
-    return {
-      message:
-        (result.discarded
-          ? `Đã sinh ${result.drafts.length} câu hỏi chờ duyệt (bỏ ${result.discarded} câu không hợp lệ hoặc trùng)`
-          : `Đã sinh ${result.drafts.length} câu hỏi chờ duyệt`) +
-        (result.partialReason === 'RATE_LIMITED'
-          ? '. Bạn đã dùng hết lượt AI trong phút này nên chưa soạn đủ số câu yêu cầu.'
-          : result.partial
-            ? '. AI đang bận nên chưa soạn đủ số câu yêu cầu.'
-            : ''),
-      data: result,
-    };
+    const job = await this.service.requestGenerate(BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học'), dto);
+    return { message: 'Đã nhận yêu cầu sinh câu hỏi, AI đang soạn', data: { jobId: job.jobId } };
   }
 
   @Get('ai-questions')

@@ -35,6 +35,9 @@ import { GradebookModule } from './modules/gradebook/gradebook.module.js';
 import { AnnouncementModule } from './modules/announcement/announcement.module.js';
 import { NotificationModule } from './modules/notification/notification.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { ObservabilityModule } from './modules/observability/observability.module.js';
+import { JobsModule } from './modules/jobs/jobs.module.js';
+import { UploadsModule } from './modules/uploads/uploads.module.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 
@@ -64,6 +67,12 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
     }),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    // NC-A6: chỉ số Prometheus, /health, /ready, /metrics
+    ObservabilityModule,
+    // NC-A3: hàng đợi việc nền — đặt SAU DatabaseModule để khi tắt máy được hủy trước (còn ghi được trạng thái việc)
+    JobsModule,
+    // NC-A8: tải tệp thẳng lên kho
+    UploadsModule,
     AiModule,
     NotificationModule,
     UserModule,

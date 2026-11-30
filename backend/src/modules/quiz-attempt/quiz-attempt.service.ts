@@ -30,6 +30,11 @@ import {
 import type { AttemptAnswerInputDto } from './dto/save-answers.dto.js';
 import type { RegradeQuestionDto } from './dto/regrade-question.dto.js';
 import type { UpsertQuizOverrideDto } from './dto/upsert-quiz-override.dto.js';
+import type { AttemptListFilter } from './dto/list-attempts-query.dto.js';
+import { resolvePage, toPaginated } from '../../common/pagination/pagination.js';
+import { ACTIVE } from '../../common/soft-delete.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { bumpGradebook } from '../gradebook/gradebook-cache.js';
 
 /**
  * Gia hạn kỹ thuật sau hạn chót (bù trễ mạng / lệch đồng hồ) — chỉ áp dụng cho việc lưu nháp đáp án.
@@ -130,6 +135,8 @@ export class QuizAttemptService {
     private readonly prisma: PrismaService,
     private readonly gradeSync: QuizGradeSyncService,
     @Optional() private readonly audit?: AuditLogService,
+    // NC-A2: làm mới bộ đệm sổ điểm khi điểm đề thay đổi
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   // ===========================================================================
@@ -137,7 +144,8 @@ export class QuizAttemptService {
   // ===========================================================================
 
   private async loadQuiz(courseId: bigint, quizId: bigint): Promise<QuizRow> {
-    const quiz = await this.prisma.quiz.findFirst({ where: { id: quizId, courseId }, include: quizInclude });
+    // NC-A5: đề trong thùng rác bị ẩn — không bắt đầu / lưu / nộp lượt, không xem bảng lượt làm (404)
+    const quiz = await this.prisma.quiz.findFirst({ where: { id: quizId, courseId, ...ACTIVE }, include: quizInclude });
     if (!quiz) throw new NotFoundException('Đề kiểm tra không tồn tại trong khóa học này');
     return quiz;
   }
@@ -381,16 +389,43 @@ export class QuizAttemptService {
     });
   }
 
-  /** Tự nộp lượt đã quá hạn khi học viên quay lại / giáo viên mở bảng / job định kỳ (QuizAttemptScheduler) */
-  private async finalizeIfExpired(quiz: QuizRow, attempt: AttemptRow): Promise<AttemptRow> {
-    if (attempt.status !== AttemptStatus.IN_PROGRESS) return attempt;
-    const deadline = QuizAttemptService.attemptDeadline(quiz, attempt);
-    const now = Date.now();
+  /**
+   * Lượt đang làm đã đến lúc phải chốt chưa: quá hạn chót + gia hạn kỹ thuật, hoặc giáo viên đã đóng đề / khóa học
+   * lưu trữ. Dùng chung cho chốt khi truy cập và tác vụ định kỳ xếp việc chốt (QuizAttemptScheduler).
+   */
+  static isFinalizable(
+    quiz: Pick<QuizRow, 'status' | 'dueAt' | 'durationMinutes'> & { course: { status: CourseStatus } },
+    attempt: { status: AttemptStatus; startedAt: Date | null; deadlineAt?: Date | null },
+    now = Date.now(),
+  ): boolean {
+    if (attempt.status !== AttemptStatus.IN_PROGRESS) return false;
     // Giáo viên đã đóng đề / khóa học lưu trữ → kết thúc lượt dở ngay với đáp án đã lưu
+    if (quiz.status === ActivityStatus.CLOSED || quiz.course.status === CourseStatus.ARCHIVED) return true;
+    return now > QuizAttemptService.attemptDeadline(quiz, attempt).getTime() + SUBMIT_GRACE_MS;
+  }
+
+  /** Tự nộp lượt đã quá hạn khi học viên quay lại / giáo viên mở bảng / việc nền `finalize.quiz-attempt` */
+  private async finalizeIfExpired(quiz: QuizRow, attempt: AttemptRow): Promise<AttemptRow> {
+    const now = Date.now();
+    if (!QuizAttemptService.isFinalizable(quiz, attempt, now)) return attempt;
+    const deadline = QuizAttemptService.attemptDeadline(quiz, attempt);
     const forcedEnd = quiz.status === ActivityStatus.CLOSED || quiz.course.status === CourseStatus.ARCHIVED;
-    if (!forcedEnd && now <= deadline.getTime() + SUBMIT_GRACE_MS) return attempt;
     await this.gradeAndFinalize(quiz, attempt, forcedEnd && now < deadline.getTime() ? new Date(now) : deadline);
     return this.loadAttempt(quiz.id, attempt.id);
+  }
+
+  /**
+   * Việc nền `finalize.quiz-attempt` (NC-A3): chốt MỘT lượt hết giờ. Idempotent — lượt đã chốt, chưa tới hạn
+   * (vừa được gia hạn) hoặc không còn tồn tại thì bỏ qua. Không lọc đề trong thùng rác: lượt dở vẫn phải được chốt
+   * để dữ liệu điểm nhất quán khi khôi phục đề.
+   */
+  async finalizeAttemptById(attemptId: bigint): Promise<{ finalized: boolean }> {
+    const attempt = await this.prisma.quizAttempt.findUnique({ where: { id: attemptId }, include: attemptInclude });
+    if (!attempt || attempt.status !== AttemptStatus.IN_PROGRESS) return { finalized: false };
+    const quiz = await this.prisma.quiz.findUnique({ where: { id: attempt.quizId }, include: quizInclude });
+    if (!quiz) return { finalized: false };
+    const after = await this.finalizeIfExpired(quiz, attempt);
+    return { finalized: after.status !== AttemptStatus.IN_PROGRESS };
   }
 
   /**
@@ -474,6 +509,7 @@ export class QuizAttemptService {
       });
       if (quiz.scoringEnabled) await this.gradeSync.syncStudentGrade(quiz.id, attempt.studentId, tx);
     });
+    if (quiz.scoringEnabled) await bumpGradebook(this.cache, quiz.courseId);
   }
 
   // ===========================================================================
@@ -722,32 +758,93 @@ export class QuizAttemptService {
   // GIÁO VIÊN
   // ===========================================================================
 
-  /** Bảng lượt làm bài theo từng học viên đang tham gia khóa học */
-  async listForTeacher(courseId: bigint, quizId: bigint) {
+  /**
+   * Bảng lượt làm bài theo từng học viên đang tham gia khóa học — NC-A2: phân trang, lọc và tìm ở máy chủ;
+   * số liệu tổng hợp đếm bằng `count` / `groupBy` thay vì tải mọi lượt làm của cả lớp.
+   */
+  async listForTeacher(
+    courseId: bigint,
+    quizId: bigint,
+    query: { page?: number; limit?: number; filter?: AttemptListFilter; search?: string } = {},
+  ) {
     const quiz = await this.loadQuiz(courseId, quizId);
     await this.finalizeOpenAttempts(quizId);
-    const [enrollments, attempts, grades, overrides] = await Promise.all([
-      this.prisma.enrollment.findMany({
-        where: { courseId, status: EnrollmentStatus.ACTIVE },
-        select: { student: { select: studentSelect } },
-        orderBy: { student: { fullName: 'asc' } },
-      }),
-      this.prisma.quizAttempt.findMany({
-        where: { quizId },
-        orderBy: { attemptNumber: 'asc' },
-        select: { id: true, studentId: true, attemptNumber: true, status: true, startedAt: true, submittedAt: true, totalScore: true },
-      }),
-      quiz.gradeItem
-        ? this.prisma.grade.findMany({
-            where: { gradeItemId: quiz.gradeItem.id },
-            select: { studentId: true, score: true, gradingMethod: true },
-          })
-        : Promise.resolve([]),
-      this.prisma.quizOverride.findMany({
-        where: { quizId },
-        select: { studentId: true, updatedAt: true, ...overrideSelect },
-      }),
-    ]);
+    const pageInfo = resolvePage(query);
+
+    const activeStudent: Prisma.UserWhereInput = {
+      enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } },
+    };
+    const byFilter: Record<AttemptListFilter, Prisma.UserWhereInput> = {
+      all: {},
+      attempted: { quizAttempts: { some: { quizId } } },
+      inProgress: { quizAttempts: { some: { quizId, status: AttemptStatus.IN_PROGRESS } } },
+      missing: { quizAttempts: { none: { quizId } } },
+    };
+    const search = query.search?.trim();
+    const enrollmentWhere: Prisma.EnrollmentWhereInput = {
+      courseId,
+      status: EnrollmentStatus.ACTIVE,
+      student: {
+        AND: [
+          byFilter[query.filter ?? 'all'],
+          search
+            ? {
+                OR: [
+                  { fullName: { contains: search, mode: 'insensitive' } },
+                  { email: { contains: search, mode: 'insensitive' } },
+                ],
+              }
+            : {},
+        ],
+      },
+    };
+
+    const [total, enrollments, enrolled, attemptedGroups, inProgressGroups, totalAttempts, overriddenCount, averageScore] =
+      await Promise.all([
+        this.prisma.enrollment.count({ where: enrollmentWhere }),
+        this.prisma.enrollment.findMany({
+          where: enrollmentWhere,
+          select: { student: { select: studentSelect } },
+          // Thêm khóa phụ để thứ tự ổn định giữa các trang khi trùng họ tên
+          orderBy: [{ student: { fullName: 'asc' } }, { studentId: 'asc' }],
+          skip: pageInfo.skip,
+          take: pageInfo.take,
+        }),
+        this.prisma.enrollment.count({ where: { courseId, status: EnrollmentStatus.ACTIVE } }),
+        this.prisma.quizAttempt.groupBy({ by: ['studentId'], where: { quizId, student: activeStudent } }),
+        this.prisma.quizAttempt.groupBy({
+          by: ['studentId'],
+          where: { quizId, status: AttemptStatus.IN_PROGRESS, student: activeStudent },
+        }),
+        this.prisma.quizAttempt.count({ where: { quizId, student: activeStudent } }),
+        quiz.gradeItem
+          ? this.prisma.grade.count({
+              where: { gradeItemId: quiz.gradeItem.id, gradingMethod: GradingMethod.MANUAL, student: activeStudent },
+            })
+          : Promise.resolve(0),
+        this.classAverageScore(quiz, activeStudent),
+      ]);
+
+    const studentIds = enrollments.map((e) => e.student.id);
+    const [attempts, grades, overrides] = studentIds.length
+      ? await Promise.all([
+          this.prisma.quizAttempt.findMany({
+            where: { quizId, studentId: { in: studentIds } },
+            orderBy: { attemptNumber: 'asc' },
+            select: { id: true, studentId: true, attemptNumber: true, status: true, startedAt: true, submittedAt: true, totalScore: true },
+          }),
+          quiz.gradeItem
+            ? this.prisma.grade.findMany({
+                where: { gradeItemId: quiz.gradeItem.id, studentId: { in: studentIds } },
+                select: { studentId: true, score: true, gradingMethod: true },
+              })
+            : Promise.resolve([]),
+          this.prisma.quizOverride.findMany({
+            where: { quizId, studentId: { in: studentIds } },
+            select: { studentId: true, updatedAt: true, ...overrideSelect },
+          }),
+        ])
+      : [[], [], []];
     const gradeByStudent = new Map(grades.map((g) => [g.studentId, g.score]));
     const overriddenStudents = new Set(grades.filter((g) => g.gradingMethod === GradingMethod.MANUAL).map((g) => g.studentId));
     const overrideByStudent = new Map(overrides.map((o) => [o.studentId, o]));
@@ -781,15 +878,19 @@ export class QuizAttemptService {
           : null,
       };
     });
-    const attempted = rows.filter((r) => r.attemptCount > 0);
-    const scores = rows.map((r) => r.gradeScore).filter((s): s is string => s !== null).map(Number);
     return {
+      ...toPaginated(rows, total, pageInfo),
+      // Số liệu cả lớp — không phụ thuộc bộ lọc / trang đang xem
       summary: {
-        enrolled: rows.length,
-        attempted: attempted.length,
-        notAttempted: rows.length - attempted.length,
-        inProgress: rows.filter((r) => r.inProgress).length,
-        averageScore: scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : null,
+        enrolled,
+        attempted: attemptedGroups.length,
+        notAttempted: enrolled - attemptedGroups.length,
+        inProgress: inProgressGroups.length,
+        averageScore,
+        /** Tổng số lượt làm của học viên đang tham gia (cảnh báo "đề chưa có lượt làm") */
+        totalAttempts,
+        /** Số học viên có điểm sổ do giáo viên sửa tay */
+        overriddenCount,
       },
       window: QuizAttemptService.computeWindow(quiz, []),
       attemptGrading: quiz.attemptGrading,
@@ -799,10 +900,43 @@ export class QuizAttemptService {
       maxAttempts: quiz.maxAttempts,
       dueAt: quiz.dueAt,
       totalMaxScore: fmt(quiz.gradeItem?.maxScore) ?? null,
-      rows,
       // Giờ máy chủ → trang giáo viên hiển thị "Đang mở / Đã hết hạn" không phụ thuộc đồng hồ máy khách
       serverTime: new Date(),
     };
+  }
+
+  /**
+   * Điểm trung bình lớp (thang điểm đề): điểm sổ của học viên nếu có, không thì điểm tính theo chính sách nhiều lượt
+   * từ các lượt đã chấm — cùng quy tắc với cột "Điểm" của bảng. Chỉ tải điểm sổ và lượt đã chấm của học viên
+   * chưa có điểm sổ.
+   */
+  private async classAverageScore(quiz: QuizRow, activeStudent: Prisma.UserWhereInput): Promise<string | null> {
+    const gradeItemId = quiz.gradeItem?.id;
+    const [grades, finished] = await Promise.all([
+      gradeItemId
+        ? this.prisma.grade.findMany({ where: { gradeItemId, student: activeStudent }, select: { score: true } })
+        : Promise.resolve([]),
+      this.prisma.quizAttempt.findMany({
+        where: {
+          quizId: quiz.id,
+          status: AttemptStatus.GRADED,
+          student: gradeItemId
+            ? { AND: [activeStudent, { receivedGrades: { none: { gradeItemId } } }] }
+            : activeStudent,
+        },
+        orderBy: { attemptNumber: 'asc' },
+        select: { studentId: true, attemptNumber: true, totalScore: true },
+      }),
+    ]);
+    const byStudent = new Map<bigint, typeof finished>();
+    for (const a of finished) byStudent.set(a.studentId, [...(byStudent.get(a.studentId) ?? []), a]);
+    const scores = [
+      ...grades.map((g) => fmt(g.score)),
+      ...[...byStudent.values()].map((list) => fmt(aggregateAttemptScores(quiz.attemptGrading, list))),
+    ]
+      .filter((s): s is string => s !== null)
+      .map(Number);
+    return scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : null;
   }
 
   /**
@@ -957,6 +1091,8 @@ export class QuizAttemptService {
       });
       return row;
     });
+    // Hạn riêng đổi → ô "quá hạn / thiếu điểm" của học viên trong sổ điểm đổi theo
+    await bumpGradebook(this.cache, courseId);
     return {
       id: saved.id.toString(),
       studentId: saved.studentId.toString(),
@@ -986,6 +1122,7 @@ export class QuizAttemptService {
         after: null,
       });
     });
+    await bumpGradebook(this.cache, courseId);
     return { id: existing.id.toString() };
   }
 
@@ -1066,6 +1203,7 @@ export class QuizAttemptService {
         });
       }
     });
+    await bumpGradebook(this.cache, courseId);
     return { id: attempt.id.toString() };
   }
 
@@ -1262,7 +1400,10 @@ export class QuizAttemptService {
       );
 
     try {
-      return await run();
+      const result = await run();
+      // Điểm sổ / thang điểm có thể đã đổi (chấm lại, loại câu)
+      await bumpGradebook(this.cache, courseId);
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2034' || error.code === 'P2028')) {
         throw new ConflictException('Đề đang được chấm / nộp đồng thời, vui lòng thử lại sau giây lát');

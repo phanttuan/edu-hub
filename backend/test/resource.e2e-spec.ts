@@ -16,6 +16,7 @@ import {
 import bcrypt from 'bcryptjs';
 import { ResourceUploadService } from '../src/modules/resource/resource-upload.service.js';
 import { CloudinaryService } from '../src/modules/resource/cloudinary.service.js';
+import { FileUploads } from '../src/common/files/file-uploads.js';
 
 describe('Resource Preview & Download Endpoints (E2E)', () => {
   let app: INestApplication;
@@ -321,6 +322,63 @@ describe('Resource Preview & Download Endpoints (E2E)', () => {
       prepared.mockRestore();
       destroy.mockRestore();
     }
+  });
+
+  it('NC-A8: thêm tệp bằng uploadId (tải thẳng) — kiểm tra quyền rồi consume, tạo Resource từ thông tin trả về', async () => {
+    const server = app.getHttpServer();
+    const uploads = app.get(FileUploads, { strict: false });
+    const consume = vi.spyOn(uploads, 'consume').mockResolvedValue({
+      storageKey: 'raw:classroom-hub/tests/direct.pdf',
+      fileName: 'truc-tiep.pdf',
+      mimeType: 'application/pdf',
+      fileSizeBytes: 4321n,
+      url: 'https://example.invalid/direct.pdf',
+    });
+    const destroy = vi.spyOn(app.get(CloudinaryService), 'destroyMany').mockResolvedValue(undefined);
+    try {
+      // Học viên / người ngoài bị chặn trước khi đụng tới tệp
+      await request(server)
+        .post(`/lessons/${publishedLessonId}/resources`)
+        .set('Authorization', `Bearer ${studentUser.token}`)
+        .send({ uploadIds: ['up-1'] })
+        .expect(403);
+      expect(consume).not.toHaveBeenCalled();
+
+      await request(server)
+        .post(`/lessons/${publishedLessonId}/resources`)
+        .set('Authorization', `Bearer ${teacherUser.token}`)
+        .send({ uploadIds: 'khong-phai-mang' })
+        .expect(400);
+
+      const res = await request(server)
+        .post(`/lessons/${publishedLessonId}/resources`)
+        .set('Authorization', `Bearer ${teacherUser.token}`)
+        .send({ uploadIds: ['up-1'] })
+        .expect(201);
+      expect(consume).toHaveBeenCalledWith('up-1', teacherUser.id, 'lesson-file', expect.anything());
+      expect(res.body.data).toEqual([expect.objectContaining({ fileName: 'truc-tiep.pdf', mimeType: 'application/pdf' })]);
+      const row = await prisma.resource.findFirstOrThrow({ where: { lessonId: publishedLessonId, fileName: 'truc-tiep.pdf' } });
+      expect(row).toMatchObject({ storageKey: 'raw:classroom-hub/tests/direct.pdf', fileSizeBytes: 4321n });
+    } finally {
+      consume.mockRestore();
+      destroy.mockRestore();
+    }
+  });
+
+  it('NC-A5: học liệu trong thùng rác → tệp không xem / tải / liệt kê được (404); khôi phục thì xem lại được', async () => {
+    const server = app.getHttpServer();
+    const teacher = `Bearer ${teacherUser.token}`;
+    await request(server).delete(`/lessons/${draftLessonId}`).set('Authorization', teacher).expect(200);
+    // Tệp vẫn còn trong cơ sở dữ liệu (khôi phục được)
+    expect(await prisma.resource.findUnique({ where: { id: draftResourceId } })).not.toBeNull();
+
+    await request(server).get(`/resources/${draftResourceId}/preview`).set('Authorization', teacher).expect(404);
+    await request(server).get(`/resources/${draftResourceId}/download`).set('Authorization', teacher).expect(404);
+    await request(server).get(`/lessons/${draftLessonId}/resources`).set('Authorization', teacher).expect(404);
+    await request(server).delete(`/resources/${draftResourceId}`).set('Authorization', teacher).expect(404);
+
+    await request(server).post(`/courses/${courseId}/trash/lesson/${draftLessonId}/restore`).set('Authorization', teacher).expect(200);
+    await request(server).get(`/resources/${draftResourceId}/preview`).set('Authorization', teacher).expect(200);
   });
 });
 

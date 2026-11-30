@@ -15,6 +15,8 @@ import { CreateQuestionDto } from './dto/create-question.dto.js';
 import { UpdateQuestionDto } from './dto/update-question.dto.js';
 import { CreateQuestionSetDto } from './dto/create-question-set.dto.js';
 import { UpdateQuestionSetDto } from './dto/update-question-set.dto.js';
+import { resolvePage, toPaginated } from '../../common/pagination/pagination.js';
+import { ACTIVE } from '../../common/soft-delete.js';
 
 function formatScore(val: Prisma.Decimal | number | string): string {
   if (typeof val === 'object' && 'toFixed' in val) return val.toFixed(2);
@@ -63,9 +65,8 @@ interface ChoiceInput {
   isCorrect: boolean;
 }
 
-/** Kích thước trang mặc định / tối đa của danh sách ngân hàng câu hỏi (CS-17) */
+/** Kích thước trang mặc định của danh sách ngân hàng câu hỏi (CS-17); tối đa theo hợp đồng chung MAX_PAGE_LIMIT (NC-A2) */
 export const QUESTION_PAGE_SIZE = 50;
-export const QUESTION_PAGE_MAX = 200;
 
 export interface QuestionListOptions {
   /** ACTIVE (mặc định) hoặc HIDDEN — câu đã ẩn, chỉ phiên bản mới nhất của mỗi câu (CS-18) */
@@ -126,26 +127,24 @@ export class QuestionBankService {
       where.setId = null;
     }
 
-    const limit = Math.min(QUESTION_PAGE_MAX, Math.max(1, Math.floor(options.limit ?? QUESTION_PAGE_SIZE)));
-    const page = Math.max(1, Math.floor(options.page ?? 1));
+    // NC-A2: hợp đồng phân trang chung { items, meta } (limit tối đa 100)
+    const pageInfo = resolvePage(options, QUESTION_PAGE_SIZE);
     const [total, questions] = await Promise.all([
       this.prisma.questionBank.count({ where }),
       this.prisma.questionBank.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: this.questionInclude(),
-        skip: (page - 1) * limit,
-        take: limit,
+        skip: pageInfo.skip,
+        take: pageInfo.take,
       }),
     ]);
 
-    return {
-      items: questions.map((question) => this.formatQuestion(question)),
+    return toPaginated(
+      questions.map((question) => this.formatQuestion(question)),
       total,
-      page,
-      limit,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-    };
+      pageInfo,
+    );
   }
 
   /** Mã các câu đã ẩn mà là phiên bản mới nhất và chưa có phiên bản ACTIVE cùng questionKey */
@@ -575,7 +574,8 @@ export class QuestionBankService {
 
     if (!force) {
       const drafts = await this.prisma.quizQuestion.findMany({
-        where: { questionId: existing.id, quiz: { status: ActivityStatus.DRAFT } },
+        // NC-A5: đề nháp trong thùng rác không cần cảnh báo (vẫn giữ bản chụp riêng khi được khôi phục)
+        where: { questionId: existing.id, quiz: { status: ActivityStatus.DRAFT, ...ACTIVE } },
         select: { quiz: { select: { title: true } } },
         take: 5,
       });

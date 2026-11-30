@@ -8,6 +8,9 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Prisma } from '../../generated/prisma/client.js';
+import { currentRequestContext } from '../audit/request-context.js';
+import { captureServerError } from '../observability/sentry.js';
+import { routeTemplate } from '../observability/http-observability.js';
 
 /** Lỗi Prisma đã biết mà service chưa tự bắt → mã HTTP + thông báo an toàn (không lộ tên bảng / cột) */
 const PRISMA_ERROR_RESPONSES: Record<string, { status: number; message: string }> = {
@@ -114,6 +117,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.error(
         `Unhandled non-Error exception: ${request.method} ${request.url} -> ${status}: ${safeStringify(exception)}`,
       );
+    }
+
+    // NC-A6: lỗi máy chủ (5xx) gửi lên Sentry nếu đã cấu hình — kèm mã yêu cầu để đối chiếu nhật ký
+    if (status >= 500) {
+      captureServerError(exception, {
+        requestId: currentRequestContext()?.requestId,
+        userId: (request as Request & { user?: { id?: string | number | bigint } }).user?.id,
+        method: request.method,
+        route: routeTemplate(request),
+        statusCode: status,
+      });
     }
 
     // Chỉ trả về pathname, không kèm query string (tránh phản chiếu token / tham số nhạy cảm trong phản hồi lỗi)

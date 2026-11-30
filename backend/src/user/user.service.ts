@@ -196,7 +196,8 @@ export class UserService {
   private async invalidateOwnedCourseCaches(userId: bigint): Promise<void> {
     if (!this.cache) return;
     const owned = await this.prisma.course.findMany({ where: { ownerId: userId }, select: { id: true } });
-    await Promise.all(owned.map((course) => this.cache!.delByPrefix(`course:${course.id}:`)));
+    // Phiên bản theo khóa học (NC-A4): không quét SCAN toàn Redis
+    await Promise.all(owned.map((course) => this.cache!.bumpVersion(`course:${course.id}`)));
   }
 
   async changePassword(

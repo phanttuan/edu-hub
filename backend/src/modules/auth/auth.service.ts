@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { AccountNoticeService } from '../mail/account-notice.service.js';
+import { MailQueueService } from '../mail/mail-queue.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto.js';
@@ -67,6 +68,8 @@ export const MAX_SESSION_FAMILY_AGE_MS = 30 * 24 * 60 * 60_000;
 const ROTATION_GRACE_MS = 15_000;
 /** Thời gian chờ giữa hai lần gửi mã OTP */
 const OTP_COOLDOWN_MS = 60_000;
+/** Thời hạn mã OTP (phút) — email OTP xếp hàng cũng dừng thử lại khi quá hạn này */
+const OTP_EXPIRES_MINUTES = 5;
 /** Mỗi email chỉ nhận tối đa 1 email "có người đăng ký bằng email của bạn" trong khoảng này */
 const REGISTER_NOTICE_INTERVAL_MS = 10 * 60_000;
 
@@ -154,6 +157,8 @@ export class AuthService {
     @Optional() private readonly loginAttempts?: LoginAttemptService,
     @Optional() private readonly notices?: AccountNoticeService,
     @Optional() private readonly cache?: CacheService,
+    // NC-A3: email OTP qua hàng đợi `mail`; không có (unit test cũ) → gửi trực tiếp như trước
+    @Optional() private readonly mailQueue?: MailQueueService,
   ) {
     this.isProduction =
       this.configService.get<string>('NODE_ENV') === 'production';
@@ -223,10 +228,10 @@ export class AuthService {
 
   private registerResponse(email: string) {
     return {
-      message: 'Mã xác thực OTP đã được gửi đến email của bạn.',
+      message: 'Mã xác thực đã được gửi tới email của bạn. Nếu chưa thấy sau ít phút, hãy kiểm tra thư mục thư rác.',
       email,
       cooldownSeconds: OTP_COOLDOWN_MS / 1000,
-      expiresInSeconds: 300,
+      expiresInSeconds: OTP_EXPIRES_MINUTES * 60,
     };
   }
 
@@ -260,17 +265,22 @@ export class AuthService {
   }
 
   /**
-   * Tạo OTP mới rồi gửi email. Chỉ vô hiệu mã cũ SAU khi gửi thành công; gửi lỗi thì xóa mã vừa tạo
-   * để người dùng không bị chặn 60 giây vì một mã họ không hề nhận được (CS-49).
+   * Tạo OTP mới rồi gửi email (CS-49). Chỉ vô hiệu mã cũ SAU khi gửi thành công; gửi lỗi thì xóa mã vừa tạo
+   * để người dùng không bị chặn 60 giây vì một mã họ không hề nhận được.
+   * NC-A3: có hàng đợi → email được xếp hàng `mail.send` (thử lại vài lần, dừng khi mã hết hạn) và yêu cầu trả thành
+   * công ngay — nhà cung cấp email chậm / lỗi thoáng qua không còn làm hỏng đăng ký (CS-34). Việc nền tự vô hiệu mã cũ
+   * khi gửi xong và xóa mã mới khi thất bại hẳn. Chưa cấu hình gửi email → vẫn báo lỗi ngay.
    */
   private async issueOtp(params: {
     email: string;
     type: OtpType;
     payload?: string | null;
-    send: (otp: string) => Promise<unknown>;
+    fullName: string;
+    roleName: string;
   }) {
     const now = new Date();
     const otp = crypto.randomInt(100000, 1000000).toString();
+    const expiresAt = new Date(now.getTime() + OTP_EXPIRES_MINUTES * 60 * 1000);
     const created = await this.prisma.otp.create({
       data: {
         email: params.email,
@@ -278,17 +288,31 @@ export class AuthService {
         otpHash: await bcrypt.hash(otp, PASSWORD_HASH_ROUNDS),
         attempts: 0,
         maxAttempts: 5,
-        expiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+        expiresAt,
         payload: params.payload ?? null,
       },
       select: { id: true },
     });
+    const mail = {
+      to: params.email,
+      fullName: params.fullName,
+      otp,
+      roleName: params.roleName,
+      expiresInMinutes: OTP_EXPIRES_MINUTES,
+      type: params.type,
+    };
+    let queued = false;
     try {
-      await params.send(otp);
+      if (this.mailQueue) {
+        ({ queued } = await this.mailQueue.sendOtp({ ...mail, otpId: created.id, expiresAt }));
+      } else {
+        await this.mailService.sendOtpEmail(mail);
+      }
     } catch (err) {
       await this.prisma.otp.deleteMany({ where: { id: created.id } }).catch(() => undefined);
       throw err;
     }
+    if (queued) return;
     await this.prisma.otp.updateMany({
       where: { email: params.email, type: params.type, consumedAt: null, id: { not: created.id } },
       data: { consumedAt: now },
@@ -350,15 +374,8 @@ export class AuthService {
       email,
       type: OtpType.REGISTER_VERIFY,
       payload,
-      send: (otp) =>
-        this.mailService.sendOtpEmail({
-          to: email,
-          fullName: dto.fullName,
-          otp,
-          roleName: roleLabel(role),
-          expiresInMinutes: 5,
-          type: OtpType.REGISTER_VERIFY,
-        }),
+      fullName: dto.fullName,
+      roleName: roleLabel(role),
     });
 
     return this.registerResponse(email);
@@ -452,7 +469,7 @@ export class AuthService {
         'Nếu email này có tài khoản EduHub, mã đặt lại mật khẩu đã được gửi tới hộp thư của bạn.',
       email,
       cooldownSeconds: OTP_COOLDOWN_MS / 1000,
-      expiresInSeconds: 300,
+      expiresInSeconds: OTP_EXPIRES_MINUTES * 60,
     };
 
     // Nhánh "không gửi" vẫn chạy một lượt bcrypt như nhánh gửi thật: nếu trả về ngay thì thời gian phản hồi
@@ -487,15 +504,8 @@ export class AuthService {
     void this.issueOtp({
       email,
       type: OtpType.PASSWORD_RESET,
-      send: (otp) =>
-        this.mailService.sendOtpEmail({
-          to: email,
-          fullName: user.fullName,
-          otp,
-          roleName: '',
-          expiresInMinutes: 5,
-          type: OtpType.PASSWORD_RESET,
-        }),
+      fullName: user.fullName,
+      roleName: '',
     }).catch((err: unknown) => {
       this.logger.error(`[AuthService] Không gửi được email đặt lại mật khẩu: ${(err as Error)?.message}`);
     });
@@ -653,9 +663,9 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const now = new Date();
     const response = {
-      message: 'Đã gửi mã OTP mới đến email của bạn.',
+      message: 'Đã gửi mã xác thực mới tới email của bạn.',
       cooldownSeconds: OTP_COOLDOWN_MS / 1000,
-      expiresInSeconds: 300,
+      expiresInSeconds: OTP_EXPIRES_MINUTES * 60,
     };
 
     const existingUser = await this.prisma.user.findUnique({
@@ -703,15 +713,8 @@ export class AuthService {
       email,
       type: OtpType.REGISTER_VERIFY,
       payload: latestOtp.payload,
-      send: (otp) =>
-        this.mailService.sendOtpEmail({
-          to: email,
-          fullName: payload.fullName,
-          otp,
-          roleName: roleLabel(payload.role === UserRole.TEACHER ? UserRole.TEACHER : UserRole.STUDENT),
-          expiresInMinutes: 5,
-          type: OtpType.REGISTER_VERIFY,
-        }),
+      fullName: payload.fullName,
+      roleName: roleLabel(payload.role === UserRole.TEACHER ? UserRole.TEACHER : UserRole.STUDENT),
     });
 
     return response;

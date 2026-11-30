@@ -5,6 +5,8 @@ import { ConfigService } from '@nestjs/config';
 import { resolveMaxFileBytes } from '../resource/resource-upload.service.js';
 import { CourseController } from './course.controller.js';
 import { CourseService } from './course.service.js';
+import { CourseTrashController } from './course-trash.controller.js';
+import { CourseTrashService } from './course-trash.service.js';
 import { DatabaseModule } from '../../database/database.module.js';
 import { QuizAttemptModule } from '../quiz-attempt/quiz-attempt.module.js';
 import { AiModule } from '../ai/ai.module.js';
@@ -42,8 +44,8 @@ import { LearningFollowUpService } from './learning-analysis/learning-follow-up.
       }),
     }),
   ],
-  controllers: [CourseController, TeachingPlanController, LearningAnalysisController],
-  providers: [CourseService, TeachingPlanService, LearningAnalysisService, LearningFollowUpService],
+  controllers: [CourseController, CourseTrashController, TeachingPlanController, LearningAnalysisController],
+  providers: [CourseService, CourseTrashService, TeachingPlanService, LearningAnalysisService, LearningFollowUpService],
   exports: [CourseService],
 })
 export class CourseModule {}

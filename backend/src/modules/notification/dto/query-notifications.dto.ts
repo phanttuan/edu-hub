@@ -16,10 +16,17 @@ export class QueryNotificationsDto {
   @Matches(/^[1-9]\d{0,18}$/, { message: 'Mã khóa học không hợp lệ' })
   courseId?: string;
 
-  /** Phân trang theo con trỏ: lấy các thông báo có id nhỏ hơn giá trị này */
+  /** Phân trang theo con trỏ ("Tải thêm"): lấy các thông báo có id nhỏ hơn giá trị này (`meta.nextCursor`) */
   @IsOptional()
   @Matches(/^[1-9]\d{0,18}$/, { message: 'Vị trí phân trang không hợp lệ' })
   before?: string;
+
+  /** Phân trang theo số trang (NC-A2), bắt đầu từ 1; bỏ qua khi có `before` */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'Số trang phải là số nguyên' })
+  @Min(1, { message: 'Số trang phải từ 1 trở lên' })
+  page?: number;
 
   @IsOptional()
   @Type(() => Number)

@@ -20,7 +20,7 @@ describe('Teaching plan HTTP (real role/owner guards; mocked authentication and 
   let app: INestApplication;
   const plans = {
     get: vi.fn(),
-    suggest: vi.fn(),
+    requestSuggest: vi.fn(),
     apply: vi.fn(),
     stageFile: vi.fn(),
     deleteStagedFile: vi.fn(),
@@ -37,7 +37,7 @@ describe('Teaching plan HTTP (real role/owner guards; mocked authentication and 
       course: { id: '2', status: 'ACTIVE' },
       plan: null,
     });
-    plans.suggest.mockResolvedValue({ proposal: [] });
+    plans.requestSuggest.mockResolvedValue({ jobId: '77', joined: false });
     plans.apply.mockResolvedValue({ replayed: false, plan: { id: '10' } });
     const module = await Test.createTestingModule({
       controllers: [TeachingPlanController],
@@ -85,7 +85,7 @@ describe('Teaching plan HTTP (real role/owner guards; mocked authentication and 
         .expect(403);
     }
     expect(plans.get).not.toHaveBeenCalled();
-    expect(plans.suggest).not.toHaveBeenCalled();
+    expect(plans.requestSuggest).not.toHaveBeenCalled();
     expect(plans.apply).not.toHaveBeenCalled();
   });
 
@@ -136,8 +136,8 @@ describe('Teaching plan HTTP (real role/owner guards; mocked authentication and 
       .post('/courses/2/teaching-plan/suggest')
       .set('x-test-role', 'TEACHER')
       .send({})
-      .expect(200)
-      .expect((res) => expect(res.body.data).toEqual({ proposal: [] }));
+      .expect(202)
+      .expect((res) => expect(res.body.data).toEqual({ jobId: '77' }));
   });
   it('only bypasses the suggestion cache for an explicit refresh', async () => {
     for (const [suffix, refresh] of [
@@ -149,15 +149,15 @@ describe('Teaching plan HTTP (real role/owner guards; mocked authentication and 
         .post(`/courses/2/teaching-plan/suggest${suffix}`)
         .set('x-test-role', 'TEACHER')
         .send({})
-        .expect(200);
-      expect(plans.suggest).toHaveBeenLastCalledWith(1n, 2n, {}, refresh);
+        .expect(202);
+      expect(plans.requestSuggest).toHaveBeenLastCalledWith(1n, 2n, {}, refresh);
     }
     await request(app.getHttpServer())
       .post('/courses/2/teaching-plan/suggest?refresh=invalid')
       .set('x-test-role', 'TEACHER')
       .send({})
       .expect(400);
-    expect(plans.suggest).toHaveBeenCalledTimes(3);
+    expect(plans.requestSuggest).toHaveBeenCalledTimes(3);
   });
   it('guards upload/delete routes before processing any files', async () => {
     for (const role of ['STUDENT', 'ADMIN']) {
@@ -183,6 +183,20 @@ describe('Teaching plan HTTP (real role/owner guards; mocked authentication and 
       .set('x-test-role', 'TEACHER')
       .send({ token: 123 })
       .expect(400);
+    // NC-A8: tệp đã tải thẳng lên kho gửi bằng JSON { uploadIds }
+    plans.stageFile.mockResolvedValue([{ token: 't', fileName: 'a.pdf' }]);
+    await request(app.getHttpServer())
+      .post('/courses/2/teaching-plan/items/lesson/files')
+      .set('x-test-role', 'TEACHER')
+      .send({ uploadIds: ['u-1', ' u-1 ', 'u-2'] })
+      .expect(201);
+    expect(plans.stageFile).toHaveBeenLastCalledWith(1n, 2n, 'lesson', [], ['u-1', 'u-2']);
+    await request(app.getHttpServer())
+      .post('/courses/2/teaching-plan/items/lesson/files')
+      .set('x-test-role', 'TEACHER')
+      .send({ uploadIds: 'u-1' })
+      .expect(400);
+    expect(plans.stageFile).toHaveBeenCalledTimes(1);
     plans.deleteStagedFile.mockResolvedValue({ message: 'Removed' });
     await request(app.getHttpServer())
       .delete('/courses/2/teaching-plan/files')

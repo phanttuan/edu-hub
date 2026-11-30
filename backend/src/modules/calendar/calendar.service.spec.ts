@@ -42,6 +42,8 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         update: vi.fn(),
         delete: vi.fn(),
       },
+      // Giao dịch giả: tx chính là prisma giả
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
     service = new CalendarService(prisma);
     // Mốc "hiện tại" cố định trước các sự kiện trong test (chỉ giả Date, không giả bộ hẹn giờ)
@@ -115,7 +117,9 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
           targetType: 'CALENDAR_EVENT',
           targetId: 100n,
         }),
+        prisma, // NC-A3: xếp hàng trong CÙNG giao dịch tạo sự kiện (outbox)
       );
+      expect(prisma.$transaction).toHaveBeenCalledOnce();
 
       notifications.notifyCourseStudents.mockClear();
       await withNotifications.createEvent(teacherOwner, {
@@ -148,6 +152,21 @@ describe('CalendarService (Jira 135 Course Events & Jira 138 Personal Events)', 
         durationMinutes: 90,
       });
       expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
+    });
+
+    it('NC-B23: tạo / sửa lịch → làm mới đệm trang tổng quan của chính người thao tác', async () => {
+      const cache = { bumpVersion: vi.fn() };
+      const withCache = new CalendarService(prisma, undefined, undefined, cache as never);
+      prisma.calendarEvent.create.mockImplementation(async ({ data }: any) => ({ id: 5n, ...data, course: null, tagCourse: null }));
+      await withCache.createEvent(studentMember, {
+        title: 'Tự học',
+        scope: CalendarEventScope.PERSONAL,
+        startAt: '2026-10-28T09:00:00.000Z',
+        withoutDuration: true,
+      });
+      expect(cache.bumpVersion).toHaveBeenCalledWith('dashboard:user:50');
+      // Lịch cá nhân không có thông báo → không mở giao dịch
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('CS-37: quá trần số sự kiện → báo lỗi rõ ràng thay vì cắt im lặng', async () => {

@@ -1,13 +1,24 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ACTIVE } from '../../../common/soft-delete.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AttemptStatus } from '../../../generated/prisma/enums.js';
 import { AiService } from '../../ai/ai.service.js';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
 import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { ADVICE_MAX_QUESTIONS, ADVICE_PROMPT_VERSION, itemAdviceOperation } from './item-advice.operation.js';
 import {
   analyzeItems,
+  quizReliability,
+  scoreHistogram,
   summarizeScores,
   MIN_ATTEMPTS_FOR_DISCRIMINATION,
   MIN_FIRST_ATTEMPTS,
@@ -16,6 +27,15 @@ import {
   type ItemQuestion,
   type ItemStat,
 } from './item-analysis.js';
+
+/** Việc nền xin lời khuyên AI cho đề (hàng đợi `ai`, qua AiJobRunner) */
+export const ITEM_ADVICE_JOB = 'ai.quiz-advice';
+
+interface AdviceJobPayload extends Record<string, unknown> {
+  courseId: string;
+  quizId: string;
+  userId: string;
+}
 
 type Snapshot = {
   content?: unknown;
@@ -62,26 +82,29 @@ function statsHash(stats: ItemStat[], attempts: number) {
 
 /**
  * Phân tích đề kiểm tra (CH-160): độ khó, độ phân biệt, phương án nhiễu của từng câu — chỉ tính từ lượt
- * làm đầu tiên của mỗi học viên. AI chỉ diễn giải các câu đã bị công thức đánh dấu bất thường;
- * không có thao tác nào ở đây sửa đề.
+ * làm đầu tiên của mỗi học viên. NC-B18: thêm tương quan điểm–câu, độ tin cậy (KR-20 / Cronbach's alpha)
+ * và phân bố điểm. AI chỉ diễn giải các câu đã bị công thức đánh dấu bất thường, chạy qua hàng đợi `ai`
+ * (NC-A3 / NC-D1); không có thao tác nào ở đây sửa đề.
  */
 @Injectable()
-export class ItemAnalysisService {
-  /** Khóa "đang xin lời khuyên" theo đề — dùng chung mọi tiến trình qua Redis (CS-72) */
-  private readonly locks: RedisLockService;
-
+export class ItemAnalysisService implements OnModuleInit {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AiService) private readonly ai: AiService,
-    // Tùy chọn để unit test cũ không phải truyền; thiếu thì dùng khóa trong bộ nhớ
-    @Optional() @Inject(RedisLockService) locks?: RedisLockService,
-  ) {
-    this.locks = locks ?? new RedisLockService();
+    // NC-D1: chạy lời khuyên AI như việc nền; thiếu (unit test cũ) → xin lời khuyên trả 503
+    @Optional() @Inject(AiJobRunner) private readonly aiJobs?: AiJobRunner,
+  ) {}
+
+  onModuleInit() {
+    this.aiJobs?.register<AdviceJobPayload>(ITEM_ADVICE_JOB, (payload) =>
+      this.adviseNow(BigInt(payload.courseId), BigInt(payload.quizId), BigInt(payload.userId)),
+    );
   }
 
   private async compute(courseId: bigint, quizId: bigint) {
     const quiz = await this.prisma.quiz.findFirst({
-      where: { id: quizId, courseId },
+      // NC-A5: đề trong thùng rác bị ẩn
+      where: { id: quizId, courseId, ...ACTIVE },
       select: {
         id: true,
         title: true,
@@ -119,6 +142,7 @@ export class ItemAnalysisService {
         // Bỏ trống câu hỏi được tính là làm sai
         isCorrect: q.attemptAnswer?.isCorrect === true,
         selectedChoiceIds: q.attemptAnswer?.selectedChoices.map((c) => c.choiceId.toString()) ?? [],
+        score: Number(q.attemptAnswer?.awardedScore ?? 0),
       })),
     }));
 
@@ -137,6 +161,8 @@ export class ItemAnalysisService {
         })
       : null;
     const flagged = stats.filter((s) => s.needsReview).length;
+    const scores = firstAttempts.map((a) => a.totalScore);
+    const maxScore = quiz.quizQuestions.reduce((sum, q) => sum + Number(q.maxScore), 0);
 
     return {
       quiz: { id: quiz.id.toString(), title: quiz.title },
@@ -146,9 +172,13 @@ export class ItemAnalysisService {
       questionCount: questions.length,
       // CS-19: thống kê tổng điểm đề (lượt đầu tiên của mỗi học viên)
       scoreSummary: {
-        ...summarizeScores(firstAttempts.map((a) => a.totalScore)),
-        maxScore: quiz.quizQuestions.reduce((sum, q) => sum + Number(q.maxScore), 0),
+        ...summarizeScores(scores),
+        maxScore,
       },
+      // NC-B18: phân bố tổng điểm theo khoảng 10% điểm tối đa
+      scoreDistribution: scoreHistogram(scores, maxScore),
+      // NC-B18: độ tin cậy toàn đề — chỉ khi đủ số lượt tối thiểu như các chỉ số khác
+      reliability: sufficient ? quizReliability(questions, firstAttempts) : null,
       sufficient,
       flagged,
       questions: stats,
@@ -165,22 +195,34 @@ export class ItemAnalysisService {
     };
   }
 
-  async advise(courseId: bigint, quizId: bigint, userId: bigint) {
-    // Chặn bấm hai lần / hai thẻ trình duyệt / hai instance máy chủ (CS-72). TTL dài hơn lần gọi AI lâu nhất.
-    return this.locks.withLock(
-      `quiz-advice:${quizId}`,
-      5 * 60_000,
-      () => this.adviseOnce(courseId, quizId, userId),
-      () => {
-        throw new ConflictException('Đang lấy lời khuyên cho đề này. Vui lòng chờ trong giây lát.');
-      },
-    );
-  }
-
-  private async adviseOnce(courseId: bigint, quizId: bigint, userId: bigint) {
+  /**
+   * Xin lời khuyên AI (NC-D1): kiểm tra quyền + dữ liệu + hạn mức AI ngay (lỗi trả 4xx/503 tức thì), rồi xếp việc
+   * `ai.quiz-advice` qua AiJobRunner (hàng đợi `ai`, không thử lại) → `{ jobId }`. Kết quả việc có đúng hình dạng
+   * phản hồi đồng bộ trước đây `{ items, createdAt, stale }`. Khóa chống bấm trùng (CS-72) giữ tới khi việc xong;
+   * bấm lại khi đang chạy → nhận lại đúng mã việc đó.
+   */
+  async advise(courseId: bigint, quizId: bigint, userId: bigint): Promise<{ jobId: string }> {
     // Khóa đã lưu trữ chỉ xem được số liệu, không xin thêm lời khuyên (không tốn lượt AI, không ghi dữ liệu)
     await assertCourseWritable(this.prisma, courseId);
-    const { quiz, firstAttempts, sufficient, stats } = await this.compute(courseId, quizId);
+    const computed = await this.compute(courseId, quizId);
+    const flagged = this.pickFlagged(computed);
+    await this.ai.preflight(this.adviceRequest(courseId, quizId, userId, computed, flagged), { validateInput: true });
+    if (!this.aiJobs) throw new ServiceUnavailableException('Hàng đợi việc nền chưa sẵn sàng. Vui lòng thử lại sau.');
+    const { jobId } = await this.aiJobs.enqueue<AdviceJobPayload>({
+      type: ITEM_ADVICE_JOB,
+      userId,
+      payload: { courseId: courseId.toString(), quizId: quizId.toString(), userId: userId.toString() },
+      lock: {
+        key: `quiz-advice:${userId}:${quizId}`,
+        mode: 'join',
+        busyMessage: 'Đang lấy lời khuyên cho đề này. Vui lòng chờ trong giây lát.',
+      },
+    });
+    return { jobId };
+  }
+
+  /** Câu bất thường gửi cho AI (nặng nhất trước); ném 400 khi chưa đủ dữ liệu / không có câu nào */
+  private pickFlagged({ firstAttempts, sufficient, stats }: Computed) {
     if (!sufficient) {
       throw new BadRequestException(
         `Chưa đủ dữ liệu: cần ít nhất ${MIN_FIRST_ATTEMPTS} học viên đã nộp bài (hiện có ${firstAttempts.length}).`,
@@ -191,18 +233,13 @@ export class ItemAnalysisService {
       .sort((a, b) => weight(b) - weight(a) || a.orderIndex - b.orderIndex)
       .slice(0, ADVICE_MAX_QUESTIONS);
     if (!flagged.length) throw new BadRequestException('Đề không có câu hỏi bất thường nào cần lời khuyên.');
+    return flagged;
+  }
 
-    // Số liệu chưa đổi kể từ lần xin trước → trả lời khuyên đã lưu, không tốn thêm lượt AI
-    const hash = statsHash(stats, firstAttempts.length);
-    const previous = await this.prisma.quizItemAdvice.findUnique({ where: { quizId }, select: { advice: true, statsHash: true, createdAt: true } });
-    if (previous && previous.statsHash === hash) {
-      return { items: previous.advice as Array<{ questionId: string; advice: string }>, createdAt: previous.createdAt, stale: false };
-    }
-
-    const ids = flagged.map((s) => s.quizQuestionId);
-    const { data, requestId } = await this.ai.generateStructured({
+  private adviceRequest(courseId: bigint, quizId: bigint, userId: bigint, { quiz, firstAttempts }: Computed, flagged: ItemStat[]) {
+    return {
       userId,
-      operation: itemAdviceOperation(ids),
+      operation: itemAdviceOperation(flagged.map((s) => s.quizQuestionId)),
       source: { courseId: courseId.toString(), quizId: quizId.toString() },
       input: {
         quizTitle: quiz.title,
@@ -224,7 +261,25 @@ export class ItemAnalysisService {
           })),
         })),
       },
-    });
+    };
+  }
+
+  /** Gọi AI cho các câu bất thường và lưu lời khuyên — chạy trong việc nền `ai.quiz-advice` */
+  async adviseNow(courseId: bigint, quizId: bigint, userId: bigint) {
+    // Kiểm tra lại lúc việc chạy: khóa có thể vừa lưu trữ / số liệu vừa đổi trong lúc chờ hàng đợi
+    await assertCourseWritable(this.prisma, courseId);
+    const computed = await this.compute(courseId, quizId);
+    const { firstAttempts, stats } = computed;
+    const flagged = this.pickFlagged(computed);
+
+    // Số liệu chưa đổi kể từ lần xin trước → trả lời khuyên đã lưu, không tốn thêm lượt AI
+    const hash = statsHash(stats, firstAttempts.length);
+    const previous = await this.prisma.quizItemAdvice.findUnique({ where: { quizId }, select: { advice: true, statsHash: true, createdAt: true } });
+    if (previous && previous.statsHash === hash) {
+      return { items: previous.advice as Array<{ questionId: string; advice: string }>, createdAt: previous.createdAt, stale: false };
+    }
+
+    const { data, requestId } = await this.ai.generateStructured(this.adviceRequest(courseId, quizId, userId, computed, flagged));
 
     const record = {
       aiRequestId: BigInt(requestId),
@@ -242,3 +297,5 @@ export class ItemAnalysisService {
     return { items: data, createdAt: saved.createdAt, stale: false };
   }
 }
+
+type Computed = Awaited<ReturnType<ItemAnalysisService['compute']>>;

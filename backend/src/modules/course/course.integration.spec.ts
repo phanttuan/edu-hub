@@ -154,8 +154,8 @@ describe('CourseService Real DB Integration Test', () => {
     await expect(service.joinCourse(testStudentId, testCourseCode)).rejects.toThrow(ForbiddenException);
 
     // Chủ khóa học thấy học viên trong danh sách đã gỡ
-    const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER });
-    expect(members.removedStudents?.some((s) => s.id === testStudentId)).toBe(true);
+    const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER }, { status: 'REMOVED' });
+    expect(members.items.some((s) => s.id === testStudentId)).toBe(true);
 
     // Giáo viên khôi phục -> ACTIVE lại
     await service.restoreMember(testCourseId, testStudentId);
@@ -189,7 +189,7 @@ describe('CourseService Real DB Integration Test', () => {
 
     // 12d: Học viên sau khi bị gỡ không còn trong danh sách thành viên active
     const members = await service.findMembers(testCourseId, { id: testTeacherId, role: UserRole.TEACHER });
-    expect(members.students.some((s) => s.id === testStudentId)).toBe(false);
+    expect(members.items.some((s) => s.id === testStudentId)).toBe(false);
   });
 });
 

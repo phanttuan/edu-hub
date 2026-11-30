@@ -10,6 +10,7 @@ import { CloudinaryService } from '../resource/cloudinary.service.js';
 import type { NotificationService } from '../notification/notification.service.js';
 import { UserRole, LessonStatus, LessonType, EnrollmentStatus, CourseStatus } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { extractContentImageIds } from './utils/content-images.js';
 
 describe('LearningContentService', () => {
   let service: LearningContentService;
@@ -21,6 +22,7 @@ describe('LearningContentService', () => {
       findFirst: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
     };
@@ -30,6 +32,7 @@ describe('LearningContentService', () => {
       findMany: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
       aggregate: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
@@ -39,9 +42,17 @@ describe('LearningContentService', () => {
       count: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
       aggregate: ReturnType<typeof vi.fn>;
+      groupBy: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
     };
     announcement: { findMany: ReturnType<typeof vi.fn> };
-    quiz: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn>; aggregate: ReturnType<typeof vi.fn> };
+    quiz: {
+      findMany: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
+      aggregate: ReturnType<typeof vi.fn>;
+      groupBy: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+    };
     grade: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
     gradeHistory: { count: ReturnType<typeof vi.fn> };
     questionBank: { findMany: ReturnType<typeof vi.fn> };
@@ -73,6 +84,7 @@ describe('LearningContentService', () => {
         findFirst: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         delete: vi.fn(),
         count: vi.fn(),
       },
@@ -82,6 +94,7 @@ describe('LearningContentService', () => {
         findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         delete: vi.fn(),
         aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
         create: vi.fn(),
@@ -91,10 +104,18 @@ describe('LearningContentService', () => {
         count: vi.fn().mockResolvedValue(0),
         findMany: vi.fn().mockResolvedValue([]),
         aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
+        groupBy: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       announcement: { findMany: vi.fn().mockResolvedValue([]) },
       // Các nơi khác có thể còn dùng ảnh nội dung (kiểm tra trước khi xóa ảnh trên Cloudinary)
-      quiz: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }) },
+      quiz: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+        aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
+        groupBy: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       grade: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
       gradeHistory: { count: vi.fn().mockResolvedValue(0) },
       questionBank: { findMany: vi.fn().mockResolvedValue([]) },
@@ -161,7 +182,12 @@ describe('LearningContentService', () => {
       expect(prisma.lesson.findMany.mock.calls[0][0].where).toMatchObject({
         status: LessonStatus.PUBLISHED,
         type: { not: LessonType.LABEL },
-        module: { courseId: { in: [1n, 2n] } },
+        deletedAt: null,
+        module: { courseId: { in: [1n, 2n] }, deletedAt: null },
+      });
+      // NC-A5: số chủ đề không tính chủ đề trong thùng rác
+      expect(prisma.enrollment.findMany.mock.calls[0][0].select.course.select._count).toEqual({
+        select: { modules: { where: { hiddenFromCourse: false, deletedAt: null } } },
       });
     });
 
@@ -179,9 +205,10 @@ describe('LearningContentService', () => {
       prisma.enrollment.findMany.mockResolvedValue([{ course: { id: 1n, name: 'K', _count: { modules: 1 } } }]);
       prisma.lesson.findMany.mockResolvedValue([{ module: { courseId: 1n } }, { module: { courseId: 1n } }]);
       prisma.lessonProgress.findMany.mockResolvedValue([{ lesson: { module: { courseId: 1n } } }]);
-      prisma.assignment.findMany.mockResolvedValue([{ courseId: 1n }, { courseId: 1n }]);
+      // NC-A2: tổng bài tập / đề đếm bằng groupBy
+      prisma.assignment.groupBy.mockResolvedValue([{ courseId: 1n, _count: { _all: 2 } }]);
       prisma.submission.findMany.mockResolvedValue([{ assignment: { courseId: 1n } }]);
-      prisma.quiz.findMany.mockResolvedValue([{ courseId: 1n }]);
+      prisma.quiz.groupBy.mockResolvedValue([{ courseId: 1n, _count: { _all: 1 } }]);
       prisma.quizAttempt.findMany.mockResolvedValue([{ quiz: { courseId: 1n } }]);
 
       const [row] = await service.getMyCourseProgress(studentId);
@@ -191,6 +218,11 @@ describe('LearningContentService', () => {
       expect(prisma.quizAttempt.findMany.mock.calls[0][0]).toMatchObject({
         where: { studentId, status: { in: ['SUBMITTED', 'GRADED'] } },
         distinct: ['quizId'],
+      });
+      // Bài tập / đề trong thùng rác không tính vào tiến độ
+      expect(prisma.assignment.groupBy.mock.calls[0][0]).toMatchObject({
+        by: ['courseId'],
+        where: { deletedAt: null, module: { deletedAt: null } },
       });
     });
   });
@@ -242,8 +274,29 @@ describe('LearningContentService', () => {
     });
 
     it('cây nội dung đệm dùng chung cho mọi học viên, không theo từng người (CS-29)', () => {
-      expect(LearningContentService.courseContentCacheKey(courseId, UserRole.STUDENT)).toBe('course:1:content:STUDENT');
-      expect(LearningContentService.courseContentCacheKey(courseId, UserRole.TEACHER)).toBe('course:1:content:STAFF');
+      expect(LearningContentService.courseContentCacheSubKey(UserRole.STUDENT)).toBe('content:STUDENT');
+      expect(LearningContentService.courseContentCacheSubKey(UserRole.TEACHER)).toBe('content:STAFF');
+    });
+
+    it('NC-A4: đệm theo phiên bản của khóa học; ghi nội dung thì tăng phiên bản thay vì quét khóa', async () => {
+      const cache = {
+        wrapVersioned: vi.fn(async (_ns: string, _sub: string, _ttl: number, loader: () => Promise<unknown>) => loader()),
+        bumpVersion: vi.fn().mockResolvedValue(1),
+        delByPrefix: vi.fn(),
+      };
+      const svc = new LearningContentService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        undefined,
+        cache as never,
+      );
+      prisma.course.findUnique.mockResolvedValueOnce({ ownerId: teacherId }).mockResolvedValueOnce(courseWithModules);
+      await svc.getCourseContent(teacherId, UserRole.TEACHER, courseId);
+      expect(cache.wrapVersioned).toHaveBeenCalledWith('course:1', 'content:STAFF', 60_000, expect.any(Function));
+
+      await svc.invalidateCourseCache(courseId);
+      expect(cache.bumpVersion).toHaveBeenCalledWith('course:1');
+      expect(cache.delByPrefix).not.toHaveBeenCalled();
     });
 
     it('không tính Văn bản và phương tiện (LABEL) vào tiến độ', async () => {
@@ -267,8 +320,18 @@ describe('LearningContentService', () => {
       await service.getCourseContent(studentId, UserRole.STUDENT, courseId);
 
       const query = prisma.course.findUnique.mock.calls[1][0];
-      expect(query.select.modules.where).toEqual({ hiddenFromCourse: false });
-      expect(query.select.modules.include.lessons.where).toEqual({ status: LessonStatus.PUBLISHED });
+      expect(query.select.modules.where).toEqual({ hiddenFromCourse: false, deletedAt: null });
+      expect(query.select.modules.include.lessons.where).toEqual({ status: LessonStatus.PUBLISHED, deletedAt: null });
+    });
+
+    it('NC-A5: giáo viên cũng không thấy chủ đề / học liệu trong thùng rác', async () => {
+      prisma.course.findUnique.mockResolvedValueOnce({ ownerId: teacherId }).mockResolvedValueOnce(courseWithModules);
+
+      await service.getCourseContent(teacherId, UserRole.TEACHER, courseId);
+
+      const query = prisma.course.findUnique.mock.calls[1][0];
+      expect(query.select.modules.where).toEqual({ deletedAt: null });
+      expect(query.select.modules.include.lessons.where).toEqual({ deletedAt: null });
     });
 
     it('chặn học viên đã bị xóa khỏi khóa học', async () => {
@@ -398,34 +461,42 @@ describe('LearningContentService', () => {
       expect(prisma.module.update).not.toHaveBeenCalled();
     });
 
-    it('vẫn xóa được topic thường', async () => {
-      prisma.module.findUnique.mockResolvedValue({ courseId, isDefault: false });
+    it('NC-A5: xóa topic thường = chuyển cả topic và mục bên trong vào thùng rác với CÙNG một mốc', async () => {
+      prisma.module.findUnique.mockResolvedValue({ courseId, isDefault: false, title: 'Chương 2' });
+      prisma.lesson.updateMany.mockResolvedValue({ count: 2 });
+      prisma.assignment.findMany.mockResolvedValue([{ id: 7n }]);
 
-      prisma.resource.findMany.mockResolvedValue([{ storageKey: 'raw:classroom-hub/lessons/1/2/a.pdf' }]);
+      const res = await service.deleteModule(teacherId, UserRole.TEACHER, 101n);
 
-      await service.deleteModule(teacherId, UserRole.TEACHER, 101n);
-      expect(prisma.module.delete).toHaveBeenCalledWith({ where: { id: 101n } });
-      // Dọn tệp đính kèm trên Cloudinary sau khi xóa
-      expect(cloudinary.destroyMany).toHaveBeenCalledWith(['raw:classroom-hub/lessons/1/2/a.pdf']);
+      expect(res.message).toMatch(/thùng rác/);
+      expect(prisma.module.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 101n, deletedAt: null } }),
+      );
+      const moduleCall = prisma.module.updateMany.mock.calls[0][0];
+      expect(moduleCall).toEqual({
+        where: { id: 101n, deletedAt: null },
+        data: { deletedAt: expect.any(Date), deletedBy: teacherId, orderIndex: -101 },
+      });
+      const at = moduleCall.data.deletedAt;
+      const children = { moduleId: 101n, deletedAt: null };
+      // Học liệu giữ nguyên orderIndex; bài tập / đề cũng vào thùng rác cùng mốc
+      expect(prisma.lesson.updateMany).toHaveBeenCalledWith({ where: children, data: { deletedAt: at, deletedBy: teacherId } });
+      expect(prisma.assignment.updateMany).toHaveBeenCalledWith({ where: children, data: { deletedAt: at, deletedBy: teacherId } });
+      expect(prisma.quiz.updateMany).toHaveBeenCalledWith({ where: children, data: { deletedAt: at, deletedBy: teacherId } });
+      // Không xóa cứng, không xóa tệp trên kho lưu trữ, không chặn vì bài nộp / lượt làm (dữ liệu được giữ)
+      expect(prisma.module.delete).not.toHaveBeenCalled();
+      expect(cloudinary.destroyMany).not.toHaveBeenCalled();
+      expect(prisma.submission.count).not.toHaveBeenCalled();
     });
 
-    it('không cho xóa topic còn bài nộp / lượt làm bài (tránh mất điểm học viên do xóa dây chuyền)', async () => {
-      prisma.module.findUnique.mockResolvedValue({ courseId, isDefault: false });
-      prisma.submission.count.mockResolvedValue(3);
+    it('NC-A5: topic đã ở thùng rác (hoặc bị xóa song song) → 404', async () => {
+      prisma.module.findUnique.mockResolvedValue(null);
+      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(NotFoundException);
 
-      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
-      expect(prisma.module.delete).not.toHaveBeenCalled();
-
-      prisma.submission.count.mockResolvedValue(0);
-      prisma.quizAttempt.count.mockResolvedValue(1);
-      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
-      expect(prisma.module.delete).not.toHaveBeenCalled();
-
-      // CS-63: chỉ còn lịch sử điểm (điểm đã xóa) cũng chặn
-      prisma.quizAttempt.count.mockResolvedValue(0);
-      prisma.gradeHistory.count.mockResolvedValue(2);
-      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(/chuyển các hoạt động/);
-      expect(prisma.module.delete).not.toHaveBeenCalled();
+      prisma.module.findUnique.mockResolvedValue({ courseId, isDefault: false, title: 'x' });
+      prisma.module.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.deleteModule(teacherId, UserRole.TEACHER, 101n)).rejects.toThrow(NotFoundException);
+      expect(prisma.lesson.updateMany).not.toHaveBeenCalled();
     });
 
     it('reorder luôn giữ topic mặc định ở vị trí đầu', async () => {
@@ -445,6 +516,9 @@ describe('LearningContentService', () => {
       await service.reorderModules(teacherId, UserRole.TEACHER, courseId, ['102', '100', '101']);
 
       expect(statements).toHaveLength(2);
+      // Dời tạm lên vùng rất lớn (không sang số âm — vùng của mục trong thùng rác)
+      expect(statements[0].sql).toContain('order_index = order_index + ');
+      expect(statements[0].values[0]).toBe(1_000_000_000);
       expect(statements[1].sql).toContain('UPDATE modules SET order_index = CASE id');
       // Cặp (id, vị trí) theo thứ tự mới: topic mặc định 100 lên đầu
       expect(statements[1].values.slice(0, 6)).toEqual([100n, 1, 102n, 2, 101n, 3]);
@@ -459,33 +533,60 @@ describe('LearningContentService', () => {
       prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
     });
 
-    it('xóa bài: chỉ xóa ảnh không còn bài nào khác dùng', async () => {
+    // Xóa hẳn (thùng rác) gọi cleanupContentImages với ảnh của mục bị xóa
+    const cleanup = (html: string) => service.cleanupContentImages(courseId, extractContentImageIds(html));
+
+    it('NC-A5: xóa bài = chuyển vào thùng rác, giữ tệp và ảnh (còn khôi phục được), giải phóng vị trí', async () => {
       prisma.lesson.findUnique.mockResolvedValue({
         id: 1000n,
-        content: img('a') + img('b'),
+        title: 'Bài 1',
+        type: LessonType.PAGE,
+        status: LessonStatus.PUBLISHED,
+        moduleId: 100n,
+        content: img('a'),
         description: null,
         module: { courseId },
       });
+      prisma.lessonProgress.count.mockResolvedValue(5);
+
+      const res = await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+
+      expect(res.message).toMatch(/thùng rác/);
+      expect(prisma.lesson.updateMany).toHaveBeenCalledWith({
+        where: { id: 1000n, deletedAt: null },
+        data: { deletedAt: expect.any(Date), deletedBy: teacherId, orderIndex: -1000 },
+      });
+      expect(prisma.lesson.delete).not.toHaveBeenCalled();
+      expect(cloudinary.destroyMany).not.toHaveBeenCalled();
+      expect(cloudinary.destroyContentImages).not.toHaveBeenCalled();
+    });
+
+    it('NC-A5: học liệu trong thùng rác coi như không tồn tại (xem, sửa, đánh dấu hoàn thành → 404)', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(null);
+      await expect(service.getLessonDetail(teacherId, UserRole.TEACHER, 1000n)).rejects.toThrow(NotFoundException);
+      await expect(service.toggleLessonProgress(studentId, 1000n)).rejects.toThrow(NotFoundException);
+      await expect(service.updateLesson(teacherId, UserRole.TEACHER, 1000n, { title: 'x' })).rejects.toThrow(NotFoundException);
+      for (const call of prisma.lesson.findUnique.mock.calls) {
+        expect(call[0].where).toEqual({ id: 1000n, deletedAt: null });
+      }
+    });
+
+    it('dọn ảnh: chỉ xóa ảnh không còn bài nào khác dùng', async () => {
       // Ảnh "b" đã được dán sang một bài khác → vẫn còn 1 bài dùng (một truy vấn findMany cho mọi ảnh)
       prisma.lesson.findMany.mockResolvedValue([{ content: '<p>khác</p>' + img('b'), description: null }]);
 
-      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+      await cleanup(img('a') + img('b'));
 
-      expect(prisma.lesson.delete).toHaveBeenCalled();
       expect(prisma.lesson.findMany).toHaveBeenCalledTimes(1);
+      // Không lọc mục trong thùng rác: mục đó còn khôi phục được nên ảnh của nó phải được giữ
+      expect(prisma.lesson.findMany.mock.calls[0][0].where).not.toHaveProperty('deletedAt');
       expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/1/a']);
     });
 
-    it('xóa bài: giữ ảnh còn được thông báo sử dụng', async () => {
-      prisma.lesson.findUnique.mockResolvedValue({
-        id: 1000n,
-        content: img('shared'),
-        description: null,
-        module: { courseId },
-      });
+    it('dọn ảnh: giữ ảnh còn được thông báo sử dụng', async () => {
       prisma.announcement.findMany.mockResolvedValue([{ content: img('shared') }]);
 
-      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+      await cleanup(img('shared'));
 
       expect(prisma.announcement.findMany).toHaveBeenCalledWith({
         where: { OR: [{ content: { contains: 'classroom-hub/content-images/1/shared' } }] },
@@ -516,18 +617,12 @@ describe('LearningContentService', () => {
       expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/1/bo']);
     });
 
-    it('xóa bài: giữ ảnh còn dùng trong mô tả bài tập / hướng dẫn đề / nhận xét điểm', async () => {
-      prisma.lesson.findUnique.mockResolvedValue({
-        id: 1000n,
-        content: img('bt') + img('de') + img('diem') + img('tu-do'),
-        description: null,
-        module: { courseId },
-      });
+    it('dọn ảnh: giữ ảnh còn dùng trong mô tả bài tập / hướng dẫn đề / nhận xét điểm', async () => {
       prisma.assignment.findMany.mockResolvedValue([{ description: img('bt') }]);
       prisma.quiz.findMany.mockResolvedValue([{ instructions: img('de') }]);
       prisma.grade.findMany.mockResolvedValue([{ feedback: img('diem') }]);
 
-      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
+      await cleanup(img('bt') + img('de') + img('diem') + img('tu-do'));
 
       expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/1/tu-do']);
     });
@@ -535,17 +630,41 @@ describe('LearningContentService', () => {
     it('không bao giờ xóa ảnh thuộc thư mục của khóa học khác (URL dán từ khóa học khác)', async () => {
       const foreign =
         '<img src="https://res.cloudinary.com/demo/image/upload/v1/classroom-hub/content-images/999/cua-nguoi-khac.png">';
-      prisma.lesson.findUnique.mockResolvedValue({
-        id: 1000n,
-        content: foreign,
-        description: null,
-        module: { courseId },
-      });
+      await cleanup(foreign);
 
-      await service.deleteLesson(teacherId, UserRole.TEACHER, 1000n);
-
-      expect(prisma.lesson.delete).toHaveBeenCalled();
       expect(cloudinary.destroyContentImages).not.toHaveBeenCalled();
+    });
+
+    it('NC-A8: ảnh tải thẳng (thư mục u<ownerId>/) chỉ được dọn khi là của chủ khóa học', async () => {
+      const mine = '<img src="https://res.cloudinary.com/demo/image/upload/v1/classroom-hub/content-images/u10/anh.png">';
+      const other = '<img src="https://res.cloudinary.com/demo/image/upload/v1/classroom-hub/content-images/u77/anh.png">';
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+
+      await cleanup(mine + other);
+
+      expect(cloudinary.destroyContentImages).toHaveBeenCalledWith(['classroom-hub/content-images/u10/anh']);
+    });
+
+    it('dọn ảnh mồ côi định kỳ: xử lý cả thư mục khóa học và thư mục người tải, chạy trong khóa phân tán', async () => {
+      const locks = { runExclusive: vi.fn(async (_k: string, _t: number, run: () => Promise<unknown>) => run()) };
+      Object.assign(cloudinary, {
+        listContentImages: vi.fn().mockResolvedValue([
+          'classroom-hub/content-images/1/a',
+          'classroom-hub/content-images/u10/b',
+          'classroom-hub/content-images/la/c',
+        ]),
+      });
+      const svc = new LearningContentService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        undefined, undefined, undefined, undefined, locks as never,
+      );
+      await svc.cleanupOrphanContentImages();
+      expect(locks.runExclusive).toHaveBeenCalledWith('content-images:orphan-cleanup', expect.any(Number), expect.any(Function));
+      expect(cloudinary.destroyContentImages).toHaveBeenCalledWith([
+        'classroom-hub/content-images/1/a',
+        'classroom-hub/content-images/u10/b',
+      ]);
     });
   });
 
@@ -639,6 +758,7 @@ describe('LearningContentService', () => {
           targetType: 'LESSON',
           targetId: 1000n,
         }),
+        prisma, // NC-A3: outbox cùng giao dịch công bố
       );
     });
 
@@ -729,6 +849,47 @@ describe('LearningContentService', () => {
         ]),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('saveFileContent với tệp tải thẳng (NC-A8)', () => {
+    it('consume uploadId trong giao dịch với purpose lesson-file và lưu Resource; FILE thay tệp cũ', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId, status: CourseStatus.ACTIVE });
+      const lesson = {
+        id: 1000n,
+        type: LessonType.FILE,
+        title: 'Tệp',
+        status: LessonStatus.DRAFT,
+        content: null,
+        description: null,
+        externalUrl: null,
+        settings: null,
+        moduleId: 100n,
+        module: { courseId },
+      };
+      prisma.lesson.findUnique.mockResolvedValue(lesson);
+      prisma.lesson.update.mockResolvedValue({ ...lesson, resources: [] });
+      prisma.resource.findMany.mockResolvedValue([{ id: 5n, storageKey: 'raw:cu' }]);
+      Object.assign(prisma.resource, { deleteMany: vi.fn(), createMany: vi.fn() });
+      const fileUploads = {
+        consume: vi.fn().mockResolvedValue({
+          storageKey: 'raw:moi', fileName: 'moi.pdf', mimeType: 'application/pdf', fileSizeBytes: 99n, url: 'x',
+        }),
+      };
+      const svc = new LearningContentService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        undefined, undefined, undefined, undefined, undefined, fileUploads as never,
+      );
+
+      await svc.saveFileContent(teacherId, 1000n, {}, [], [], ['up-1']);
+
+      expect(fileUploads.consume).toHaveBeenCalledWith('up-1', teacherId, 'lesson-file', prisma);
+      expect((prisma.resource as unknown as { createMany: ReturnType<typeof vi.fn> }).createMany).toHaveBeenCalledWith({
+        data: [expect.objectContaining({ lessonId: 1000n, storageKey: 'raw:moi', fileSizeBytes: 99n, mimeType: 'application/pdf' })],
+      });
+      // Tệp cũ của bài FILE bị thay → dọn trên kho sau khi lưu xong
+      expect(cloudinary.destroyMany).toHaveBeenCalledWith(['raw:cu']);
     });
   });
 

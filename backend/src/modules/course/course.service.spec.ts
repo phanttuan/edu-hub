@@ -24,6 +24,7 @@ describe('CourseService', () => {
     enrollment: {
       findUnique: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
     };
@@ -59,6 +60,7 @@ describe('CourseService', () => {
       enrollment: {
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
         create: vi.fn(),
         update: vi.fn(),
       },
@@ -340,41 +342,43 @@ describe('CourseService', () => {
     const courseId = 1n;
     const joinedAt = new Date('2026-09-01T00:00:00Z');
     const owner = { id: 10n, fullName: 'Thầy A', email: 'teacher@school.edu.vn', avatarUrl: null };
-    const mockMembers = () =>
-      prisma.course.findUnique.mockResolvedValue({
-        owner,
-        enrollments: [
-          {
-            status: EnrollmentStatus.ACTIVE,
-            joinedAt,
-            student: { id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null },
-          },
-          {
-            status: EnrollmentStatus.ACTIVE,
-            joinedAt,
-            student: { id: 21n, fullName: 'Học viên C', email: 'svc@school.edu.vn', avatarUrl: null },
-          },
-        ],
-      });
+    const mockMembers = () => {
+      prisma.course.findUnique.mockResolvedValue({ owner });
+      prisma.enrollment.findMany.mockResolvedValue([
+        {
+          status: EnrollmentStatus.ACTIVE,
+          joinedAt,
+          removedAt: null,
+          student: { id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null },
+        },
+        {
+          status: EnrollmentStatus.ACTIVE,
+          joinedAt,
+          removedAt: null,
+          student: { id: 21n, fullName: 'Học viên C', email: 'svc@school.edu.vn', avatarUrl: null },
+        },
+      ]);
+      // Lần đếm thứ nhất: tổng theo bộ lọc; lần hai (chỉ chủ khóa / admin): số học viên đã rời
+      prisma.enrollment.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    };
 
-    it('should return owner and active students with emails for the course owner', async () => {
+    it('NC-A2: trả { owner, items, meta, removedCount } cho chủ khóa học, kèm email học viên', async () => {
       mockMembers();
 
-      const result = await service.findMembers(courseId, { id: 10n, role: UserRole.TEACHER });
+      const result = await service.findMembers(courseId, { id: 10n, role: UserRole.TEACHER }, { page: 1, limit: 20 });
 
-      expect(result.removedStudents).toEqual([]);
       expect(result.owner).toEqual(owner);
-      expect(result.students).toEqual([
+      expect(result.items).toEqual([
         { id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
         { id: 21n, fullName: 'Học viên C', email: 'svc@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt },
       ]);
-      expect(prisma.course.findUnique).toHaveBeenCalledWith(
+      expect(result.meta).toEqual({ total: 2, page: 1, limit: 20, totalPages: 1 });
+      expect(result.removedCount).toBe(1);
+      expect(prisma.enrollment.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: courseId },
-          select: expect.objectContaining({
-            owner: expect.anything(),
-            enrollments: expect.anything(),
-          }),
+          where: { courseId, status: EnrollmentStatus.ACTIVE },
+          skip: 0,
+          take: 20,
         }),
       );
     });
@@ -384,22 +388,60 @@ describe('CourseService', () => {
 
       const result = await service.findMembers(courseId, { id: 999n, role: UserRole.ADMIN });
 
-      expect(result.students.map((s) => s.email)).toEqual(['sv@school.edu.vn', 'svc@school.edu.vn']);
+      expect(result.items.map((s) => s.email)).toEqual(['sv@school.edu.vn', 'svc@school.edu.vn']);
     });
 
-    it('should hide classmates emails from a student (only own email kept)', async () => {
+    it('should hide classmates emails from a student (only own email kept), không có removedCount', async () => {
       mockMembers();
 
       const result = await service.findMembers(courseId, { id: 20n, role: UserRole.STUDENT });
 
       expect(result.owner).toEqual(owner);
-      expect(result.students[0]).toEqual({
+      expect(result.items[0]).toEqual({
         id: 20n, fullName: 'Học viên B', email: 'sv@school.edu.vn', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
       });
-      expect(result.students[1]).toEqual({
+      expect(result.items[1]).toEqual({
         id: 21n, fullName: 'Học viên C', avatarUrl: null, status: EnrollmentStatus.ACTIVE, joinedAt,
       });
-      expect(result.students[1]).not.toHaveProperty('email');
+      expect(result.items[1]).not.toHaveProperty('email');
+      expect(result).not.toHaveProperty('removedCount');
+    });
+
+    it('tìm kiếm: học viên chỉ tìm theo họ tên, chủ khóa học tìm được cả email', async () => {
+      mockMembers();
+      await service.findMembers(courseId, { id: 20n, role: UserRole.STUDENT }, { search: ' An ' });
+      expect(prisma.enrollment.findMany.mock.calls[0][0].where.student).toEqual({
+        OR: [{ fullName: { contains: 'An', mode: 'insensitive' } }],
+      });
+
+      prisma.enrollment.findMany.mockClear();
+      mockMembers();
+      await service.findMembers(courseId, { id: 10n, role: UserRole.TEACHER }, { search: 'an@' });
+      expect(prisma.enrollment.findMany.mock.calls[0][0].where.student.OR).toHaveLength(2);
+    });
+
+    it('status=REMOVED: chủ khóa học xem được (kèm removedAt), học viên bị chặn 403', async () => {
+      const removedAt = new Date('2026-10-01T00:00:00Z');
+      prisma.course.findUnique.mockResolvedValue({ owner });
+      prisma.enrollment.findMany.mockResolvedValue([
+        {
+          status: EnrollmentStatus.REMOVED,
+          joinedAt,
+          removedAt,
+          student: { id: 22n, fullName: 'Học viên D', email: 'd@school.edu.vn', avatarUrl: null },
+        },
+      ]);
+      prisma.enrollment.count.mockResolvedValue(1);
+
+      const result = await service.findMembers(courseId, { id: 10n, role: UserRole.TEACHER }, { status: 'REMOVED' });
+      expect(result.items[0]).toMatchObject({ id: 22n, status: EnrollmentStatus.REMOVED, removedAt });
+      expect(prisma.enrollment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: [{ removedAt: 'desc' }, { id: 'desc' }] }),
+      );
+
+      await expect(
+        service.findMembers(courseId, { id: 20n, role: UserRole.STUDENT }, { status: 'REMOVED' }),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('should throw NotFoundException if course not found', async () => {
@@ -865,6 +907,7 @@ describe('CourseService', () => {
       expect(audit.recordIn).toHaveBeenCalledWith(prisma, expect.objectContaining({ action: 'ENROLLMENT_REMOVED' }));
       expect(notifications.createMany).toHaveBeenCalledWith(
         expect.objectContaining({ recipientIds: [studentId], type: 'ENROLLMENT_UPDATED', courseId }),
+        prisma, // NC-A3: outbox cùng giao dịch gỡ học viên
       );
     });
   });

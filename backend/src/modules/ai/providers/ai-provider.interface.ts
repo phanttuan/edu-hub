@@ -19,6 +19,16 @@ export interface AiProviderResponse {
 }
 export interface AiProvider { generate(request: AiProviderRequest): Promise<AiProviderResponse> }
 
+/** NC-D5: nhà cung cấp dự phòng thứ hai (null khi không cấu hình) */
+export const AI_FALLBACK_PROVIDER = Symbol('AI_FALLBACK_PROVIDER');
+export interface AiProviderBinding {
+  /** Tên ghi vào nhật ký AI và chỉ số vận hành, vd. `openai-compatible` */
+  name: string;
+  provider: AiProvider;
+  /** Các model thử theo thứ tự, sau khi mọi model của nhà cung cấp chính đều không dùng được */
+  models: string[];
+}
+
 export class AiProviderError extends Error {
   constructor(
     /** blocked: nội dung bị bộ lọc an toàn của nhà cung cấp chặn — đổi model hay thử lại cũng không giúp được */

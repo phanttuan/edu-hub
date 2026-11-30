@@ -19,12 +19,13 @@ export class DashboardController {
     const user = req.user!;
     const userId = BigInt(user.id);
     switch (user.role) {
+      // NC-B23: đệm ngắn hạn theo từng người dùng
       case UserRole.TEACHER:
-        return this.dashboard.getTeacherDashboard(userId);
+        return this.dashboard.getTeacherDashboardCached(userId);
       case UserRole.ADMIN:
-        return this.dashboard.getAdminDashboard();
+        return this.dashboard.getAdminDashboardCached(userId);
       default:
-        return this.dashboard.getStudentDashboard(userId);
+        return this.dashboard.getStudentDashboardCached(userId);
     }
   }
 

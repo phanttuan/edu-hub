@@ -38,7 +38,7 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
     '22': UserRole.STUDENT,
     '30': UserRole.ADMIN,
   };
-  const notifications = { createMany: vi.fn().mockResolvedValue(undefined) };
+  const notifications = { notifyCourseStudents: vi.fn().mockResolvedValue(0) };
   const row = () => ({
     id: 100n,
     courseId: 1n,
@@ -102,6 +102,8 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
         return { ...row(), ...data };
       }),
     },
+    // Giao dịch giả: tx chính là prisma giả
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
 
   function auth(id = '10') {
@@ -148,7 +150,7 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
   const path = '/courses/1/announcements';
   const payload = { title: 'Thông báo', content: '<p>Lịch học</p>' };
 
-  it('creates, serializes bigint/author and notifies only active students with a course target', async () => {
+  it('creates, serializes bigint/author and queues the class notification in the same transaction', async () => {
     const response = await request(app.getHttpServer())
       .post(path)
       .set('Authorization', auth())
@@ -161,15 +163,15 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
       status: 'ACTIVE',
       author: { id: '10', fullName: 'Giáo viên' },
     });
-    expect(notifications.createMany).toHaveBeenCalledWith(
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(
+      1n,
       expect.objectContaining({
-        recipientIds: [20n],
         eventKey: buildAnnouncementEventKey(100n),
         type: 'ANNOUNCEMENT_NEW',
         targetType: 'ANNOUNCEMENT',
         targetId: 100n,
-        courseId: 1n,
       }),
+      prisma,
     );
   });
 
@@ -187,7 +189,10 @@ describe('Announcement HTTP integration (mock Prisma, no database writes)', () =
       .get(path)
       .set('Authorization', auth('20'))
       .expect(200);
-    expect(response.body.data).toEqual({ items: [], nextCursor: null, total: 0 });
+    expect(response.body.data).toEqual({
+      items: [],
+      meta: { total: 0, page: 1, limit: 10, totalPages: 0, nextCursor: null },
+    });
     await request(app.getHttpServer())
       .patch(`${path}/100`)
       .set('Authorization', auth())

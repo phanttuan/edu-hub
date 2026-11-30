@@ -18,6 +18,7 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { LessonOwnerGuard } from '../resource/lesson-owner.guard.js';
 import { LESSON_FILES_STORAGE, removeTempFiles } from '../resource/resource-upload.service.js';
+import { parseUploadIds } from '../resource/upload-ids.js';
 import { LearningContentService } from './learning-content.service.js';
 import { CreateModuleDto } from './dto/create-module.dto.js';
 import { UpdateModuleDto } from './dto/update-module.dto.js';
@@ -50,7 +51,8 @@ export class LearningContentController {
     @UploadedFiles() files: Express.Multer.File[] = [],
   ) {
     try {
-      let parsed: { lesson?: unknown; remove?: unknown };
+      // `uploadIds` (NC-A8): tệp đã tải thẳng lên kho lưu trữ qua POST /uploads/sign — dùng thay / cùng `files`
+      let parsed: { lesson?: unknown; remove?: unknown; uploadIds?: unknown };
       try {
         parsed = JSON.parse(payload);
       } catch {
@@ -60,10 +62,11 @@ export class LearningContentController {
           !Array.isArray(parsed.remove) || !parsed.remove.every((id) => typeof id === 'string' && /^[1-9]\d*$/.test(id))) {
         throw new BadRequestException('Dữ liệu bài học hoặc danh sách tệp cần xóa không hợp lệ');
       }
+      const uploadIds = parseUploadIds(parsed.uploadIds);
       const dto = await new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
         .transform(parsed.lesson, { type: 'body', metatype: UpdateLessonDto }) as UpdateLessonDto;
       const data = await this.learningContentService.saveFileContent(
-        BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học'), dto, files, parsed.remove.map(BigInt),
+        BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học'), dto, files, parsed.remove.map(BigInt), uploadIds,
       );
       return { message: 'Đã lưu bài học và tệp đính kèm', data };
     } finally {

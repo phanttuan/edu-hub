@@ -30,13 +30,18 @@ import { UpdateModuleDto } from './dto/update-module.dto.js';
 import { CreateLessonDto } from './dto/create-lesson.dto.js';
 import { UpdateLessonDto } from './dto/update-lesson.dto.js';
 import type { ContentVisibilityDto } from './dto/content-visibility.dto.js';
-import { DEFAULT_MODULE_TITLE, LISTED_ACTIVITY } from './learning-content.constants.js';
+import { DEFAULT_MODULE_TITLE, LISTED_ACTIVITY, courseCacheNamespace } from './learning-content.constants.js';
 import { nextModuleItemOrder } from './utils/module-order.js';
 import { assertCourseStatusWritable } from '../../common/utils/course-writable.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import { Cron } from '@nestjs/schedule';
+import { RedisLockService } from '../../common/redis/redis-lock.service.js';
+import { ACTIVE, trashedOrderIndex } from '../../common/soft-delete.js';
+import { FileUploads } from '../../common/files/file-uploads.js';
+import { NotificationTarget } from '../notification/notification.constants.js';
+import { bumpGradebook } from '../gradebook/gradebook-cache.js';
 
-/** Cây nội dung khóa học được đệm bấy nhiêu ms; mọi thao tác ghi liên quan đều xóa đệm nên có thể để dài */
+/** Cây nội dung khóa học được đệm bấy nhiêu ms; mọi thao tác ghi liên quan đều tăng phiên bản đệm nên có thể để dài */
 const COURSE_CONTENT_CACHE_TTL_MS = 60_000;
 
 /**
@@ -64,6 +69,9 @@ const FINISHED_ATTEMPT = [AttemptStatus.SUBMITTED, AttemptStatus.GRADED];
 /** Bài FILE / FOLDER phải có ít nhất 1 tệp mới công bố được (CS-23) */
 const NEEDS_FILES: LessonType[] = [LessonType.FILE, LessonType.FOLDER];
 
+/** Độ dời tạm khi đánh số lại order_index — lớn hơn mọi vị trí thật, vẫn trong phạm vi int4 */
+const REORDER_TEMP_OFFSET = 1_000_000_000;
+
 /** Ảnh nội dung tải lên mà sau bấy nhiêu ms vẫn không bài nào dùng (vd. hủy soạn thảo) thì bị dọn (CS-29) */
 const ORPHAN_IMAGE_GRACE_MS = 24 * 60 * 60 * 1000;
 
@@ -85,29 +93,38 @@ export class LearningContentService {
     // Nhật ký xóa chủ đề / bài học (CS-47)
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly uploads?: ResourceUploadService,
+    // Khóa phân tán cho tác vụ định kỳ khi chạy nhiều máy chủ (NC-A4)
+    @Optional() private readonly locks?: RedisLockService,
+    // Tệp tải thẳng lên kho lưu trữ (NC-A8) — BE-INFRA cung cấp toàn cục
+    @Optional() private readonly fileUploads?: FileUploads,
   ) {}
 
   /**
    * Báo cho học viên khi học liệu được xuất bản lần đầu (ẩn rồi xuất bản lại không báo lần nữa).
    * Bỏ qua "Văn bản và phương tiện" (LABEL): chỉ là khối chữ / hình nằm ngay trên trang khóa học,
    * không có trang riêng để mở nên báo chỉ gây nhiễu.
+   * NC-A3: gọi trong giao dịch công bố (`tx`) → thông báo nằm trong outbox, chắc chắn được phát khi công bố thành công.
    */
   private async notifyLessonPublished(
     courseId: bigint,
     lesson: { id: bigint; type: LessonType; title: string; description: string | null; moduleId: bigint },
+    tx: Prisma.TransactionClient,
   ) {
     if (!this.notifications || lesson.type === LessonType.LABEL) return;
-    await this.notifications.notifyCourseStudents(courseId, await this.lessonNotification(lesson));
+    await this.notifications.notifyCourseStudents(courseId, await this.lessonNotification(lesson, tx), tx);
   }
 
-  private async lessonNotification(lesson: {
-    id: bigint;
-    type: LessonType;
-    title: string;
-    description: string | null;
-    moduleId: bigint;
-  }) {
-    const module = await this.prisma.module.findUnique({
+  private async lessonNotification(
+    lesson: {
+      id: bigint;
+      type: LessonType;
+      title: string;
+      description: string | null;
+      moduleId: bigint;
+    },
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const module = await db.module.findUnique({
       where: { id: lesson.moduleId },
       select: { title: true },
     });
@@ -146,12 +163,26 @@ export class LearningContentService {
   /**
    * Xóa trên Cloudinary các ảnh nội dung không còn bài nào dùng.
    * Gọi SAU khi đã lưu / xóa trong DB; kiểm tra lại toàn bộ bài vì cùng một ảnh có thể được dán sang bài khác.
+   * Cố ý KHÔNG lọc mục trong thùng rác (NC-A5): mục đó còn khôi phục được nên ảnh của nó phải được giữ.
    */
-  private async cleanupContentImages(courseId: bigint, candidates: Iterable<string>) {
+  async cleanupContentImages(courseId: bigint, candidates: Iterable<string>) {
     // Chỉ dọn ảnh nằm trong thư mục của CHÍNH khóa học này: URL ảnh của khóa học khác dán vào bài học
     // (ai cũng dán được) không được phép kéo theo việc xóa ảnh gốc của khóa học đó.
+    // Ảnh tải thẳng lên kho (NC-A8) nằm ở thư mục của người tải `content-images/u<ownerId>/` → chỉ dọn ảnh của
+    // chính chủ khóa học này.
     const ownPrefix = `${CONTENT_IMAGE_PREFIX}${courseId}/`;
-    const ids = [...candidates].filter((id) => id.startsWith(ownPrefix));
+    const list = [...candidates];
+    const ownerPrefix = list.some((id) => /^u\d+\//.test(id.slice(CONTENT_IMAGE_PREFIX.length)))
+      ? await this.prisma.course
+          .findUnique({ where: { id: courseId }, select: { ownerId: true } })
+          .then((c) => (c ? `${CONTENT_IMAGE_PREFIX}u${c.ownerId}/` : null))
+      : null;
+    const ids = list.filter((id) => id.startsWith(ownPrefix) || (ownerPrefix !== null && id.startsWith(ownerPrefix)));
+    await this.destroyUnusedImages(ids);
+  }
+
+  /** Xóa trên kho các ảnh (trong danh sách) không còn được dùng ở bất kỳ đâu */
+  private async destroyUnusedImages(ids: string[]) {
     if (!ids.length) return;
 
     // Giữ ảnh còn được dùng ở BẤT KỲ đâu: bài học, thông báo, mô tả bài tập, hướng dẫn đề, nhận xét điểm,
@@ -185,8 +216,9 @@ export class LearningContentService {
 
   /**
    * Gán order_index 1..n cho các dòng theo thứ tự `ids` (hoặc theo `positions` nếu truyền) bằng 2 câu UPDATE:
-   * chuyển tạm sang âm để không đụng ràng buộc unique (module_id/course_id, order_index) rồi gán vị trí mới
-   * bằng `CASE id WHEN ... END` — thay cho 2n lệnh UPDATE tuần tự.
+   * dời tạm lên vùng rất lớn để không đụng ràng buộc unique (module_id/course_id, order_index) rồi gán vị trí mới
+   * bằng `CASE id WHEN ... END` — thay cho 2n lệnh UPDATE tuần tự. Không dời sang số âm: vùng âm là chỗ của mục
+   * trong thùng rác (`trashedOrderIndex`, NC-A5), dời sang đó có thể trùng.
    */
   private async bulkSetOrderIndex(
     tx: Prisma.TransactionClient,
@@ -198,14 +230,8 @@ export class LearningContentService {
     const tableSql = Prisma.raw(table);
     const idList = Prisma.join(ids);
     const cases = ids.map((id, i) => Prisma.sql`WHEN ${id}::bigint THEN ${positions?.[i] ?? i + 1}::int`);
-    await tx.$executeRaw`UPDATE ${tableSql} SET order_index = -order_index - 1 WHERE id IN (${idList})`;
+    await tx.$executeRaw`UPDATE ${tableSql} SET order_index = order_index + ${REORDER_TEMP_OFFSET}::int WHERE id IN (${idList})`;
     await tx.$executeRaw`UPDATE ${tableSql} SET order_index = CASE id ${Prisma.join(cases, ' ')} END WHERE id IN (${idList})`;
-  }
-
-  /** Lấy storageKey các tệp đính kèm để dọn trên Cloudinary sau khi xóa trong DB */
-  private async collectStorageKeys(where: Prisma.ResourceWhereInput) {
-    const resources = await this.prisma.resource.findMany({ where, select: { storageKey: true } });
-    return resources.map((r) => r.storageKey);
   }
 
   private async verifyCourseMemberOrTeacherAccess(courseId: bigint, userId: bigint, role: UserRole) {
@@ -259,7 +285,7 @@ export class LearningContentService {
             status: true,
             updatedAt: true,
             owner: { select: { id: true, fullName: true, avatarUrl: true } },
-            _count: { select: { modules: { where: { hiddenFromCourse: false } } } },
+            _count: { select: { modules: { where: { hiddenFromCourse: false, ...ACTIVE } } } },
           },
         },
       },
@@ -290,23 +316,25 @@ export class LearningContentService {
     const trackableLesson = {
       status: LessonStatus.PUBLISHED,
       type: { not: LessonType.LABEL },
-      module: { courseId: { in: courseIds }, hiddenFromCourse: false },
+      ...ACTIVE,
+      module: { courseId: { in: courseIds }, hiddenFromCourse: false, ...ACTIVE },
     } satisfies Prisma.LessonWhereInput;
+    // LISTED_ACTIVITY đã loại mục trong thùng rác (NC-A5)
     const visibleActivity = { courseId: { in: courseIds }, ...LISTED_ACTIVITY, status: { in: VISIBLE_ACTIVITY } };
 
-
+    // NC-A2: tổng số bài tập / đề đếm bằng groupBy thay vì tải mọi dòng rồi đếm
     const [lessons, completed, assignments, submitted, quizzes, attempted] = await Promise.all([
       this.prisma.lesson.findMany({ where: trackableLesson, select: { module: { select: { courseId: true } } } }),
       this.prisma.lessonProgress.findMany({
         where: { studentId, isCompleted: true, lesson: trackableLesson },
         select: { lesson: { select: { module: { select: { courseId: true } } } } },
       }),
-      this.prisma.assignment.findMany({ where: visibleActivity, select: { courseId: true } }),
+      this.prisma.assignment.groupBy({ by: ['courseId'], where: visibleActivity, _count: { _all: true } }),
       this.prisma.submission.findMany({
         where: { studentId, assignment: visibleActivity },
         select: { assignment: { select: { courseId: true } } },
       }),
-      this.prisma.quiz.findMany({ where: visibleActivity, select: { courseId: true } }),
+      this.prisma.quiz.groupBy({ by: ['courseId'], where: visibleActivity, _count: { _all: true } }),
       // Một đề làm nhiều lượt chỉ tính một lần
       this.prisma.quizAttempt.findMany({
         where: { studentId, status: { in: FINISHED_ATTEMPT }, quiz: visibleActivity },
@@ -316,16 +344,16 @@ export class LearningContentService {
     ]);
 
     const result = new Map<bigint, CourseProgress>();
-    const bump = (courseId: bigint, key: keyof CourseProgress) => {
+    const bump = (courseId: bigint, key: keyof CourseProgress, by = 1) => {
       const p = result.get(courseId) ?? emptyProgress();
-      p[key]++;
+      p[key] += by;
       result.set(courseId, p);
     };
     lessons.forEach((l) => bump(l.module.courseId, 'lessonTotal'));
     completed.forEach((p) => bump(p.lesson.module.courseId, 'lessonDone'));
-    assignments.forEach((x) => bump(x.courseId, 'assignmentTotal'));
+    assignments.forEach((x) => bump(x.courseId, 'assignmentTotal', x._count._all));
     submitted.forEach((s) => bump(s.assignment.courseId, 'assignmentDone'));
-    quizzes.forEach((q) => bump(q.courseId, 'quizTotal'));
+    quizzes.forEach((q) => bump(q.courseId, 'quizTotal', q._count._all));
     attempted.forEach((q) => bump(q.quiz.courseId, 'quizDone'));
     return result;
   }
@@ -335,25 +363,32 @@ export class LearningContentService {
   // =========================================================================
 
   /**
-   * Khóa cache cây nội dung — DÙNG CHUNG theo nhóm người xem (CS-29): học viên chỉ thấy bài đã công bố,
-   * giáo viên / admin thấy cả bản nháp. Tiến độ riêng của từng học viên không nằm trong cây đệm.
+   * Khóa con của cây nội dung trong không gian `course:<id>` — DÙNG CHUNG theo nhóm người xem (CS-29): học viên
+   * chỉ thấy bài đã công bố, giáo viên / admin thấy cả bản nháp. Tiến độ riêng của học viên không nằm trong cây đệm.
    */
-  static courseContentCacheKey(courseId: bigint, role: UserRole) {
-    return `course:${courseId}:content:${role === UserRole.STUDENT ? 'STUDENT' : 'STAFF'}`;
+  static courseContentCacheSubKey(role: UserRole) {
+    return `content:${role === UserRole.STUDENT ? 'STUDENT' : 'STAFF'}`;
   }
 
-  /** Nội dung khóa học đổi (topic / bài học / tài liệu / trạng thái) → bỏ cache của mọi người xem khóa đó */
-  invalidateCourseCache(courseId: bigint) {
-    return this.cache?.delByPrefix(`course:${courseId}:`) ?? Promise.resolve();
+  /**
+   * Nội dung khóa học đổi (topic / bài học / tài liệu / trạng thái) → tăng phiên bản đệm của khóa học (NC-A4):
+   * mọi bản đệm cũ trên mọi máy chủ hết hiệu lực ngay, không cần quét khóa Redis.
+   */
+  async invalidateCourseCache(courseId: bigint): Promise<void> {
+    await this.cache?.bumpVersion(courseCacheNamespace(courseId));
   }
 
   async getCourseContent(userId: bigint, role: UserRole, courseId: bigint) {
     // Luôn kiểm tra quyền trước (truy vấn nhẹ, có chỉ mục) — chỉ đệm phần cây nội dung nặng phía sau
     await this.verifyCourseMemberOrTeacherAccess(courseId, userId, role);
 
-    const key = LearningContentService.courseContentCacheKey(courseId, role);
     const tree = this.cache
-      ? await this.cache.wrap(key, COURSE_CONTENT_CACHE_TTL_MS, () => this.loadCourseContent(role, courseId))
+      ? await this.cache.wrapVersioned(
+          courseCacheNamespace(courseId),
+          LearningContentService.courseContentCacheSubKey(role),
+          COURSE_CONTENT_CACHE_TTL_MS,
+          () => this.loadCourseContent(role, courseId),
+        )
       : await this.loadCourseContent(role, courseId);
 
     if (role !== UserRole.STUDENT) {
@@ -363,7 +398,7 @@ export class LearningContentService {
     // Tiến độ của riêng học viên: vài truy vấn nhỏ có chỉ mục, không đệm (đổi liên tục khi học viên học)
     const [progresses, summary] = await Promise.all([
       this.prisma.lessonProgress.findMany({
-        where: { studentId: userId, isCompleted: true, lesson: { module: { courseId } } },
+        where: { studentId: userId, isCompleted: true, lesson: { ...ACTIVE, module: { courseId } } },
         select: { lessonId: true, completedAt: true },
       }),
       this.studentProgressByCourse([courseId], userId),
@@ -412,7 +447,7 @@ export class LearningContentService {
           },
         },
         modules: {
-          where: isStudent ? { hiddenFromCourse: false } : undefined,
+          where: isStudent ? { hiddenFromCourse: false, ...ACTIVE } : ACTIVE,
           orderBy: { orderIndex: 'asc' },
           include: {
             // Mục tiêu học tập của chủ đề (CH-166) — hiển thị cho cả giáo viên và học viên
@@ -421,7 +456,7 @@ export class LearningContentService {
               select: { id: true, content: true, bloomLevel: true, orderIndex: true },
             },
             lessons: {
-              where: isStudent ? { status: LessonStatus.PUBLISHED } : undefined,
+              where: isStudent ? { status: LessonStatus.PUBLISHED, ...ACTIVE } : ACTIVE,
               orderBy: { orderIndex: 'asc' },
               include: { resources: { select: LESSON_RESOURCE_SELECT } },
             },
@@ -459,22 +494,26 @@ export class LearningContentService {
    */
   @Cron('30 3 * * *', { waitForCompletion: true })
   async cleanupOrphanContentImages() {
+    // NC-A4: nhiều máy chủ cùng lịch → chỉ một máy chạy mỗi lượt (không cấu hình khóa thì chạy thẳng)
+    if (this.locks) {
+      await this.locks.runExclusive('content-images:orphan-cleanup', 60 * 60 * 1000, () => this.runOrphanImageCleanup());
+      return;
+    }
+    await this.runOrphanImageCleanup();
+  }
+
+  private async runOrphanImageCleanup() {
     try {
       const ids = await this.cloudinary.listContentImages(
         CONTENT_IMAGE_PREFIX,
         new Date(Date.now() - ORPHAN_IMAGE_GRACE_MS),
       );
-      const byCourse = new Map<string, string[]>();
-      for (const id of ids) {
-        const courseId = id.slice(CONTENT_IMAGE_PREFIX.length).split('/')[0];
-        if (!/^\d+$/.test(courseId)) continue;
-        byCourse.set(courseId, [...(byCourse.get(courseId) ?? []), id]);
-      }
-      for (const [courseId, courseIds] of byCourse) {
-        // Kiểm tra theo lô để câu truy vấn "contains" không quá dài
-        for (let i = 0; i < courseIds.length; i += 50) {
-          await this.cleanupContentImages(BigInt(courseId), courseIds.slice(i, i + 50));
-        }
+      // Thư mục theo khóa học (`<courseId>/`, tải qua máy chủ) hoặc theo người tải (`u<ownerId>/`, tải thẳng NC-A8):
+      // đều chỉ xóa ảnh không còn nơi nào dùng (kiểm tra toàn hệ thống)
+      const known = ids.filter((id) => /^u?\d+\//.test(id.slice(CONTENT_IMAGE_PREFIX.length)));
+      // Kiểm tra theo lô để câu truy vấn "contains" không quá dài
+      for (let i = 0; i < known.length; i += 50) {
+        await this.destroyUnusedImages(known.slice(i, i + 50));
       }
     } catch (err) {
       this.logger.warn(`Dọn ảnh nội dung mồ côi thất bại: ${(err as Error).message}`);
@@ -490,7 +529,7 @@ export class LearningContentService {
     await this.verifyCourseTeacherAccess(courseId, userId, role, db, { creating: true });
 
     const maxOrder = await db.module.findFirst({
-      where: { courseId },
+      where: { courseId, ...ACTIVE },
       orderBy: { orderIndex: 'desc' },
       select: { orderIndex: true },
     });
@@ -513,7 +552,7 @@ export class LearningContentService {
 
   async updateModule(userId: bigint, role: UserRole, moduleId: bigint, dto: UpdateModuleDto) {
     const module = await this.prisma.module.findUnique({
-      where: { id: moduleId },
+      where: { id: moduleId, ...ACTIVE },
       select: { courseId: true, isDefault: true },
     });
     if (!module) throw new NotFoundException('Chủ đề không tồn tại');
@@ -538,13 +577,13 @@ export class LearningContentService {
     const data = { hiddenFromCourse: dto.hidden };
     await this.prisma.$transaction(async (tx) => {
       await this.verifyCourseTeacherAccess(courseId, userId, UserRole.TEACHER, tx);
-      const where = { id, courseId, ...(dto.hidden && { status: ActivityStatus.CLOSED }) };
+      const where = { id, courseId, ...ACTIVE, ...(dto.hidden && { status: ActivityStatus.CLOSED }) };
       let updated;
       if (dto.kind === 'module') {
         updated = await tx.module.updateMany({
-          where: { id, courseId, isDefault: false, ...(dto.hidden && {
-            assignments: { none: { status: ActivityStatus.PUBLISHED } },
-            quizzes: { none: { status: ActivityStatus.PUBLISHED } },
+          where: { id, courseId, isDefault: false, ...ACTIVE, ...(dto.hidden && {
+            assignments: { none: { status: ActivityStatus.PUBLISHED, ...ACTIVE } },
+            quizzes: { none: { status: ActivityStatus.PUBLISHED, ...ACTIVE } },
           }) }, data,
         });
       } else if (dto.kind === 'assignment') {
@@ -560,12 +599,19 @@ export class LearningContentService {
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     await this.invalidateCourseCache(courseId);
+    await bumpGradebook(this.cache, courseId);
     return { data };
   }
 
+  /**
+   * Xóa chủ đề = chuyển vào thùng rác (NC-A5): chủ đề cùng mọi học liệu, bài tập, đề kiểm tra còn hoạt động trong
+   * đó nhận CÙNG một mốc `deletedAt` để khôi phục được cả nhóm. Bài nộp, lượt làm, điểm, tiến độ và tệp trên kho
+   * lưu trữ đều giữ nguyên; chỉ tác vụ dọn thùng rác (sau TRASH_RETENTION_DAYS ngày) hoặc giáo viên xóa vĩnh viễn
+   * mới xóa hẳn — và khi đó vẫn bị chặn nếu còn dữ liệu học tập.
+   */
   async deleteModule(userId: bigint, role: UserRole, moduleId: bigint) {
     const module = await this.prisma.module.findUnique({
-      where: { id: moduleId },
+      where: { id: moduleId, ...ACTIVE },
       select: { courseId: true, isDefault: true, title: true },
     });
     if (!module) throw new NotFoundException('Chủ đề không tồn tại');
@@ -576,55 +622,60 @@ export class LearningContentService {
       throw new BadRequestException(`Không thể xóa chủ đề mặc định "${DEFAULT_MODULE_TITLE}"`);
     }
 
-    // Xóa chủ đề xóa dây chuyền mọi bài tập / đề trong đó. Bài nộp, lượt làm, điểm và lịch sử điểm đã được
-    // cơ sở dữ liệu chặn (Restrict, CS-63) — kiểm tra trước để trả 409 dễ hiểu thay vì lỗi ràng buộc.
-    // Điểm nhập tay không cần bài nộp / lượt làm (nộp giấy, làm bù) nên phải đếm cả bảng điểm.
-    const gradeItemWhere = { OR: [{ assignment: { moduleId } }, { quiz: { moduleId } }] } satisfies Prisma.GradeItemWhereInput;
-    const [submissionCount, attemptCount, gradeCount, historyCount] = await Promise.all([
-      this.prisma.submission.count({ where: { assignment: { moduleId } } }),
-      this.prisma.quizAttempt.count({ where: { quiz: { moduleId } } }),
-      this.prisma.grade.count({ where: { gradeItem: gradeItemWhere } }),
-      this.prisma.gradeHistory.count({ where: { gradeItem: gradeItemWhere } }),
-    ]);
-    if (submissionCount > 0 || attemptCount > 0 || gradeCount > 0 || historyCount > 0) {
-      throw new ConflictException(
-        'Chủ đề có bài tập / đề kiểm tra đã có bài nộp, lượt làm hoặc điểm. ' +
-          'Hãy chuyển các hoạt động đó sang chủ đề khác trước khi xóa để không mất bài làm và điểm của học viên.',
-      );
-    }
-
-    const storageKeys = await this.collectStorageKeys({ lesson: { moduleId } });
-    const lessons = await this.prisma.lesson.findMany({
-      where: { moduleId },
-      select: { content: true, description: true },
+    const deletedAt = new Date();
+    const trashed = { deletedAt, deletedBy: userId };
+    const children = { moduleId, ...ACTIVE };
+    const activities = await this.prisma.$transaction(async (tx) => {
+      // Điều kiện ACTIVE trong lệnh cập nhật: hai lần bấm xóa đồng thời chỉ một lần có hiệu lực
+      const moved = await tx.module.updateMany({
+        where: { id: moduleId, ...ACTIVE },
+        data: { ...trashed, orderIndex: trashedOrderIndex(moduleId) },
+      });
+      if (moved.count === 0) throw new NotFoundException('Chủ đề không tồn tại');
+      const [assignments, quizzes] = [
+        await tx.assignment.findMany({ where: children, select: { id: true } }),
+        await tx.quiz.findMany({ where: children, select: { id: true } }),
+      ];
+      // Học liệu giữ nguyên orderIndex: chủ đề đã vào thùng rác nên không mục nào mới chen vào được vị trí đó
+      const lessons = await tx.lesson.updateMany({ where: children, data: trashed });
+      await tx.assignment.updateMany({ where: children, data: trashed });
+      await tx.quiz.updateMany({ where: children, data: trashed });
+      await this.audit?.recordIn(tx, {
+        actorId: userId,
+        action: AuditAction.MODULE_DELETED,
+        entityType: 'Module',
+        entityId: moduleId,
+        before: { title: module.title, courseId: module.courseId.toString() },
+        after: {
+          trashedAt: deletedAt.toISOString(),
+          lessons: lessons.count,
+          assignments: assignments.length,
+          quizzes: quizzes.length,
+        },
+      });
+      return { assignments, quizzes };
     });
-    const imageIds = extractContentImageIds(...lessons.flatMap((l) => [l.content, l.description]));
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        if (await tx.lessonProgress.count({ where: { lesson: { moduleId } } })) {
-          throw new ConflictException('Chủ đề đã có tiến độ học tập. Hãy ẩn chủ đề để giữ lịch sử của học viên.');
-        }
-        await tx.module.delete({ where: { id: moduleId } });
-        await this.audit?.recordIn(tx, {
-          actorId: userId,
-          action: AuditAction.MODULE_DELETED,
-          entityType: 'Module',
-          entityId: moduleId,
-          before: { title: module.title, courseId: module.courseId.toString() },
-        });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    } catch (error) {
-      // Dữ liệu học tập phát sinh giữa lúc kiểm tra và lúc xóa → cơ sở dữ liệu chặn (Restrict)
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
-        throw new ConflictException('Chủ đề vừa phát sinh bài nộp, lượt làm hoặc điểm nên không thể xóa.');
-      }
-      throw error;
-    }
     await this.invalidateCourseCache(module.courseId);
-    await this.cloudinary.destroyMany(storageKeys);
-    await this.cleanupContentImages(module.courseId, imageIds);
+    await bumpGradebook(this.cache, module.courseId);
+    // Thông báo trỏ tới bài tập / đề đã vào thùng rác dẫn tới trang 404 → thu hồi (giống xóa từng hoạt động)
+    await this.retractActivityNotifications(NotificationTarget.ASSIGNMENT, activities.assignments.map((a) => a.id));
+    await this.retractActivityNotifications(NotificationTarget.QUIZ, activities.quizzes.map((q) => q.id));
 
-    return { message: 'Đã xóa chủ đề thành công' };
+    return { message: 'Đã chuyển chủ đề vào thùng rác' };
+  }
+
+  private async retractActivityNotifications(
+    targetType: typeof NotificationTarget.ASSIGNMENT | typeof NotificationTarget.QUIZ,
+    ids: bigint[],
+  ) {
+    if (!this.notifications) return;
+    for (const targetId of ids) {
+      try {
+        await this.notifications.retract({ targetType, targetId });
+      } catch (err) {
+        this.logger.warn(`Không thu hồi được thông báo ${targetType}#${targetId}: ${(err as Error).message}`);
+      }
+    }
   }
 
   async reorderModules(userId: bigint, role: UserRole, courseId: bigint, moduleIds: (string | number)[]) {
@@ -632,7 +683,7 @@ export class LearningContentService {
 
     // Module mặc định luôn đứng đầu, bất kể thứ tự client gửi lên
     const defaultModule = await this.prisma.module.findFirst({
-      where: { courseId, isDefault: true },
+      where: { courseId, isDefault: true, ...ACTIVE },
       select: { id: true },
     });
     let parsedIds = moduleIds.map((id) => BigInt(id));
@@ -642,8 +693,8 @@ export class LearningContentService {
     // Phải gửi đủ toàn bộ topic, không trùng: thiếu một topic thì đánh số lại sẽ đụng
     // unique (course_id, order_index) của topic còn lại → 500
     const [ownedCount, totalCount] = await Promise.all([
-      this.prisma.module.count({ where: { id: { in: parsedIds }, courseId } }),
-      this.prisma.module.count({ where: { courseId } }),
+      this.prisma.module.count({ where: { id: { in: parsedIds }, courseId, ...ACTIVE } }),
+      this.prisma.module.count({ where: { courseId, ...ACTIVE } }),
     ]);
     if (
       new Set(parsedIds).size !== parsedIds.length ||
@@ -655,6 +706,8 @@ export class LearningContentService {
 
     await this.prisma.$transaction((tx) => this.bulkSetOrderIndex(tx, 'modules', parsedIds));
     await this.invalidateCourseCache(courseId);
+    // Sổ điểm nhóm cột theo chủ đề → thứ tự chủ đề đổi thì làm mới đệm sổ điểm
+    await bumpGradebook(this.cache, courseId);
 
     return { message: 'Đã cập nhật thứ tự chủ đề thành công' };
   }
@@ -677,7 +730,7 @@ export class LearningContentService {
   ) {
     const db = transaction ?? this.prisma;
     const module = await db.module.findUnique({
-      where: { id: moduleId },
+      where: { id: moduleId, ...ACTIVE },
       select: { courseId: true },
     });
     if (!module) throw new NotFoundException('Chủ đề không tồn tại');
@@ -696,29 +749,34 @@ export class LearningContentService {
       draft: options.allowIncomplete && initialStatus === LessonStatus.DRAFT,
     });
 
-    const created = await db.lesson.create({
-      data: {
-        moduleId,
-        createdBy: userId,
-        type: dto.type,
-        ...fields,
-        settings: fields.settings as Prisma.InputJsonValue,
-        status: initialStatus,
-        publishedAt: initialStatus === LessonStatus.PUBLISHED ? new Date() : null,
-        orderIndex: nextOrder,
-      },
-      include: { resources: { select: LESSON_RESOURCE_SELECT } },
+    const create = (client: Prisma.TransactionClient) =>
+      client.lesson.create({
+        data: {
+          moduleId,
+          createdBy: userId,
+          type: dto.type,
+          ...fields,
+          settings: fields.settings as Prisma.InputJsonValue,
+          status: initialStatus,
+          publishedAt: initialStatus === LessonStatus.PUBLISHED ? new Date() : null,
+          orderIndex: nextOrder,
+        },
+        include: { resources: { select: LESSON_RESOURCE_SELECT } },
+      });
+    // Trong giao dịch của người gọi (kế hoạch giảng dạy) chỉ tạo nháp — nơi đó tự lo đệm / thông báo
+    if (transaction) return create(transaction);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await create(tx);
+      if (row.status === LessonStatus.PUBLISHED) await this.notifyLessonPublished(module.courseId, row, tx);
+      return row;
     });
-    if (!transaction) await this.invalidateCourseCache(module.courseId);
-    if (!transaction && created.status === LessonStatus.PUBLISHED) {
-      await this.notifyLessonPublished(module.courseId, created);
-    }
+    await this.invalidateCourseCache(module.courseId);
     return created;
   }
 
   async getLessonDetail(userId: bigint, role: UserRole, lessonId: bigint) {
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       include: {
         module: {
           select: { courseId: true },
@@ -754,24 +812,46 @@ export class LearningContentService {
     return lesson;
   }
 
-  async saveFileContent(userId: bigint, lessonId: bigint, dto: UpdateLessonDto, files: Express.Multer.File[], remove: bigint[]) {
+  /**
+   * Lưu bài Tệp / Thư mục cùng thay đổi tệp trong MỘT giao dịch. Tệp mới đến theo hai đường (NC-A8):
+   * multipart qua máy chủ (`files`) hoặc đã tải thẳng lên kho lưu trữ (`uploadIds` — xác nhận bằng
+   * `FileUploads.consume` trong cùng giao dịch, lỗi thì tệp vẫn PENDING và được tác vụ dọn tệp mồ côi xử lý).
+   */
+  async saveFileContent(
+    userId: bigint,
+    lessonId: bigint,
+    dto: UpdateLessonDto,
+    files: Express.Multer.File[],
+    remove: bigint[],
+    uploadIds: string[] = [],
+  ) {
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       select: { type: true, module: { select: { courseId: true } } },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
     const courseId = lesson.module.courseId;
     await this.verifyCourseTeacherAccess(courseId, userId, UserRole.TEACHER);
-    if (!NEEDS_FILES.includes(lesson.type) || (lesson.type === LessonType.FILE && files.length > 1)) {
+    const incoming = files.length + uploadIds.length;
+    if (!NEEDS_FILES.includes(lesson.type) || (lesson.type === LessonType.FILE && incoming > 1)) {
       throw new BadRequestException('Loại bài học hoặc số tệp tải lên không hợp lệ');
     }
-    if (!this.uploads) throw new ConflictException('Dịch vụ tệp chưa sẵn sàng');
-    const uploaded = files.length ? await this.uploads.prepareLessonFiles(files, `classroom-hub/lessons/${courseId}/${lessonId}`) : [];
+    if (files.length && !this.uploads) throw new ConflictException('Dịch vụ tệp chưa sẵn sàng');
+    if (uploadIds.length && !this.fileUploads) throw new ConflictException('Chưa hỗ trợ tải tệp trực tiếp lên kho lưu trữ');
+    const uploaded = files.length && this.uploads
+      ? await this.uploads.prepareLessonFiles(files, `classroom-hub/lessons/${courseId}/${lessonId}`)
+      : [];
     const removedKeys: string[] = [];
     let result;
     try {
       result = await this.prisma.$transaction(async (tx) => {
         await this.verifyCourseTeacherAccess(courseId, userId, UserRole.TEACHER, tx);
+        const direct = [];
+        for (const uploadId of uploadIds) {
+          const file = await this.fileUploads!.consume(uploadId, userId, 'lesson-file', tx);
+          direct.push({ storageKey: file.storageKey, fileName: file.fileName, size: file.fileSizeBytes, mimeType: file.mimeType });
+        }
+        const added = [...uploaded.map((file) => ({ ...file, size: BigInt(file.size) })), ...direct];
         const existing = await tx.resource.findMany({
           where: { lessonId }, select: { id: true, storageKey: true },
         });
@@ -779,8 +859,8 @@ export class LearningContentService {
         if ([...removedIds].some((id) => !existing.some((file) => file.id === id))) {
           throw new ConflictException('Danh sách tệp đã thay đổi. Hãy tải lại bài học trước khi lưu.');
         }
-        const removed = existing.filter((file) => removedIds.has(file.id) || (lesson.type === LessonType.FILE && uploaded.length > 0));
-        const total = existing.length - removed.length + uploaded.length;
+        const removed = existing.filter((file) => removedIds.has(file.id) || (lesson.type === LessonType.FILE && added.length > 0));
+        const total = existing.length - removed.length + added.length;
         if (total > (lesson.type === LessonType.FILE ? 1 : MAX_FILES_PER_FOLDER)) {
           throw new BadRequestException('Bài học vượt số tệp cho phép');
         }
@@ -788,11 +868,11 @@ export class LearningContentService {
           await tx.resource.deleteMany({ where: { id: { in: removed.map((file) => file.id) }, lessonId } });
           removedKeys.push(...removed.map((file) => file.storageKey));
         }
-        if (uploaded.length) {
+        if (added.length) {
           await tx.resource.createMany({
-            data: uploaded.map((file) => ({
+            data: added.map((file) => ({
               parentType: ResourceParent.LESSON, lessonId, uploadedBy: userId, fileName: file.fileName,
-              storageKey: file.storageKey, fileSizeBytes: BigInt(file.size), mimeType: file.mimeType,
+              storageKey: file.storageKey, fileSizeBytes: file.size, mimeType: file.mimeType,
             })),
           });
         }
@@ -816,7 +896,7 @@ export class LearningContentService {
 
   private async persistLessonUpdate(db: Prisma.TransactionClient, userId: bigint, role: UserRole, lessonId: bigint, dto: UpdateLessonDto) {
     const lesson = await db.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       include: { module: { select: { courseId: true } } },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
@@ -857,7 +937,7 @@ export class LearningContentService {
     const targetModuleId = dto.moduleId !== undefined ? BigInt(dto.moduleId) : undefined;
     if (targetModuleId !== undefined && targetModuleId !== lesson.moduleId) {
       const targetModule = await db.module.findUnique({
-        where: { id: targetModuleId },
+        where: { id: targetModuleId, ...ACTIVE },
         select: { courseId: true },
       });
       if (!targetModule || targetModule.courseId !== lesson.module.courseId) {
@@ -872,6 +952,10 @@ export class LearningContentService {
       data: updateData,
       include: { resources: { select: LESSON_RESOURCE_SELECT } },
     });
+    // Công bố lần đầu → thông báo "học liệu mới" vào outbox cùng giao dịch (NC-A3); `db` luôn là client giao dịch
+    if (lesson.status !== LessonStatus.PUBLISHED && updated.status === LessonStatus.PUBLISHED) {
+      await this.notifyLessonPublished(lesson.module.courseId, updated, db);
+    }
     return { lesson, updated };
   }
 
@@ -886,9 +970,8 @@ export class LearningContentService {
         extractContentImageIds(updated.content, updated.description),
       ),
     );
-    if (lesson.status !== LessonStatus.PUBLISHED && updated.status === LessonStatus.PUBLISHED) {
-      await this.notifyLessonPublished(lesson.module.courseId, updated);
-    } else if (this.notifications && updated.status === LessonStatus.PUBLISHED && updated.type !== LessonType.LABEL) {
+    const firstPublish = lesson.status !== LessonStatus.PUBLISHED && updated.status === LessonStatus.PUBLISHED;
+    if (!firstPublish && this.notifications && updated.status === LessonStatus.PUBLISHED && updated.type !== LessonType.LABEL) {
       // Đã đăng mà đổi tên / mô tả / chủ đề → thông báo đã gửi hiển thị thông tin mới (không gửi thêm)
       const m = await this.lessonNotification(updated);
       await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
@@ -896,22 +979,25 @@ export class LearningContentService {
     return updated;
   }
 
+  /**
+   * Xóa học liệu = chuyển vào thùng rác (NC-A5): tiến độ học, tệp đính kèm và ảnh nội dung được giữ nguyên để
+   * khôi phục; vị trí `orderIndex` được giải phóng (`trashedOrderIndex`).
+   */
   async deleteLesson(userId: bigint, role: UserRole, lessonId: bigint) {
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       include: { module: { select: { courseId: true } } },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
 
     await this.verifyCourseTeacherAccess(lesson.module.courseId, userId, role);
 
-    const storageKeys = await this.collectStorageKeys({ lessonId });
-    const imageIds = extractContentImageIds(lesson.content, lesson.description);
     await this.prisma.$transaction(async (tx) => {
-      if (await tx.lessonProgress.count({ where: { lessonId } })) {
-        throw new ConflictException('Bài học đã có tiến độ học tập. Hãy dùng “Ẩn với học viên” để giữ lịch sử.');
-      }
-      await tx.lesson.delete({ where: { id: lessonId } });
+      const moved = await tx.lesson.updateMany({
+        where: { id: lessonId, ...ACTIVE },
+        data: { deletedAt: new Date(), deletedBy: userId, orderIndex: trashedOrderIndex(lessonId) },
+      });
+      if (moved.count === 0) throw new NotFoundException('Bài học không tồn tại');
       await this.audit?.recordIn(tx, {
         actorId: userId,
         action: AuditAction.LESSON_DELETED,
@@ -924,13 +1010,12 @@ export class LearningContentService {
           moduleId: lesson.moduleId.toString(),
           courseId: lesson.module.courseId.toString(),
         },
+        after: { trashed: true },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     await this.invalidateCourseCache(lesson.module.courseId);
-    await this.cloudinary.destroyMany(storageKeys);
-    await this.cleanupContentImages(lesson.module.courseId, imageIds);
 
-    return { message: 'Đã xóa bài học thành công' };
+    return { message: 'Đã chuyển học liệu vào thùng rác' };
   }
 
   /**
@@ -945,7 +1030,7 @@ export class LearningContentService {
     items: { type: 'LESSON' | 'ASSIGNMENT' | 'QUIZ'; id: string }[],
   ) {
     const module = await this.prisma.module.findUnique({
-      where: { id: moduleId },
+      where: { id: moduleId, ...ACTIVE },
       select: { courseId: true },
     });
     if (!module) throw new NotFoundException('Chủ đề không tồn tại');
@@ -958,12 +1043,12 @@ export class LearningContentService {
     const quizIds = idsOf('QUIZ');
     const unique = new Set(items.map((i) => `${i.type}:${i.id}`));
     const [lessonTotal, assignmentTotal, quizTotal, lessonOwned, assignmentOwned, quizOwned] = await Promise.all([
-      this.prisma.lesson.count({ where: { moduleId } }),
-      this.prisma.assignment.count({ where: { moduleId } }),
-      this.prisma.quiz.count({ where: { moduleId } }),
-      this.prisma.lesson.count({ where: { id: { in: lessonIds }, moduleId } }),
-      this.prisma.assignment.count({ where: { id: { in: assignmentIds }, moduleId } }),
-      this.prisma.quiz.count({ where: { id: { in: quizIds }, moduleId } }),
+      this.prisma.lesson.count({ where: { moduleId, ...ACTIVE } }),
+      this.prisma.assignment.count({ where: { moduleId, ...ACTIVE } }),
+      this.prisma.quiz.count({ where: { moduleId, ...ACTIVE } }),
+      this.prisma.lesson.count({ where: { id: { in: lessonIds }, moduleId, ...ACTIVE } }),
+      this.prisma.assignment.count({ where: { id: { in: assignmentIds }, moduleId, ...ACTIVE } }),
+      this.prisma.quiz.count({ where: { id: { in: quizIds }, moduleId, ...ACTIVE } }),
     ]);
     if (
       unique.size !== items.length ||
@@ -988,6 +1073,7 @@ export class LearningContentService {
       await this.bulkSetOrderIndex(tx, 'quizzes', quizIds, positionsOf('QUIZ'));
     });
     await this.invalidateCourseCache(module.courseId);
+    await bumpGradebook(this.cache, module.courseId);
 
     return { message: 'Đã cập nhật thứ tự nội dung chủ đề' };
   }
@@ -998,7 +1084,7 @@ export class LearningContentService {
 
   async toggleLessonProgress(studentId: bigint, lessonId: bigint, forcedState?: boolean) {
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       include: { module: { select: { courseId: true, course: { select: { status: true } } } } },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');

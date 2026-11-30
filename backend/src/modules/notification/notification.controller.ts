@@ -26,7 +26,11 @@ export class NotificationController {
     return { id: BigInt(req.user!.id), role: req.user!.role };
   }
 
-  /** Danh sách (mới nhất trước), phân trang con trỏ `before`, lọc theo trạng thái / loại / khóa học */
+  /**
+   * Danh sách (mới nhất trước), lọc theo trạng thái / loại / khóa học.
+   * Trả `{ items, meta: { total, page, limit, totalPages, nextCursor }, unreadCount }`; lật trang bằng `page`
+   * hoặc con trỏ `before` (= `meta.nextCursor`).
+   */
   @Get()
   @Throttle(READ_THROTTLE)
   list(@Req() req: RequestWithUser, @Query() query: QueryNotificationsDto) {

@@ -58,7 +58,7 @@ describe('AdminService', () => {
   });
   it('uses safe select, stable order, filters and pagination', async () => {
     const result = await service.findUsers({
-      search: 'Test',
+      search: 'Te',
       role: 'STUDENT',
       status: 'ACTIVE',
       page: 2,
@@ -74,8 +74,8 @@ describe('AdminService', () => {
           role: 'STUDENT',
           status: 'ACTIVE',
           OR: [
-            { fullName: { contains: 'Test', mode: 'insensitive' } },
-            { email: { contains: 'Test', mode: 'insensitive' } },
+            { fullName: { contains: 'Te', mode: 'insensitive' } },
+            { email: { contains: 'Te', mode: 'insensitive' } },
           ],
         },
       }),
@@ -100,6 +100,44 @@ describe('AdminService', () => {
         'updatedAt',
       ].sort(),
     );
+  });
+  it('NC-A1: từ khóa ≥ 3 ký tự → xếp theo độ giống bằng truy vấn có tham số, giữ bộ lọc + phân trang + meta', async () => {
+    const a = { ...target, id: 1n };
+    const b = { ...target, id: 2n };
+    db.$queryRaw = vi.fn().mockResolvedValue([{ id: 2n }, { id: 1n }]);
+    db.user.findMany.mockResolvedValue([a, b]);
+    db.user.count.mockResolvedValue(12);
+
+    const result = await service.findUsers({ search: ' 50%_an ', role: 'STUDENT', status: 'ACTIVE', page: 2, limit: 10 } as never);
+
+    // Tổng đếm bằng đúng điều kiện ILIKE của Prisma (dùng chỉ mục trigram)
+    expect(db.user.count).toHaveBeenCalledWith({
+      where: {
+        role: 'STUDENT',
+        status: 'ACTIVE',
+        OR: [
+          { fullName: { contains: '50%_an', mode: 'insensitive' } },
+          { email: { contains: '50%_an', mode: 'insensitive' } },
+        ],
+      },
+    });
+    const [strings, ...values] = db.$queryRaw.mock.calls[0];
+    const sql = strings.join('?');
+    expect(sql).toContain('similarity(u.full_name');
+    expect(sql).toContain('LIMIT');
+    // Tham số: không ghép chuỗi; ký tự đại diện của LIKE được thoát
+    const flat = JSON.stringify(values, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+    expect(flat).toContain(JSON.stringify('%50\\%\\_an%'));
+    expect(flat).toContain('STUDENT');
+    expect(flat).toContain('ACTIVE');
+    // Giữ thứ tự xếp hạng từ SQL
+    expect(result.items.map((u: { id: bigint }) => u.id)).toEqual([2n, 1n]);
+    expect(result.meta).toEqual({ total: 12, page: 2, limit: 10, totalPages: 2 });
+  });
+  it('NC-A1: từ khóa ngắn (< 3 ký tự) → vẫn sắp theo ngày tạo, không dùng truy vấn thô', async () => {
+    db.$queryRaw = vi.fn();
+    await service.findUsers({ search: 'an', page: 1, limit: 20 } as never);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
   });
   it('returns 404 for missing detail', async () => {
     db.user.findUnique.mockResolvedValue(null);
@@ -224,8 +262,12 @@ describe('Admin course status audit', () => {
       events.push('commit');
       return result;
     });
+    // Bộ đệm khóa học theo phiên bản (NC-A4): mọi cách xóa đệm đều ghi nhận vào thứ tự sự kiện
     const cache: any = {
       delByPrefix: vi.fn(async () => {
+        events.push('cache');
+      }),
+      bumpVersion: vi.fn(async () => {
         events.push('cache');
       }),
     };
@@ -402,6 +444,7 @@ describe('AdminService — mời, đổi vai trò, buộc đặt lại / đăng 
       expect.objectContaining({ email: 'new@test.local', roleLabel: 'Giáo viên' }),
       expect.any(String),
       'INVITE',
+      db, // NC-A3: email mời xếp hàng trong giao dịch tạo tài khoản (outbox)
     );
     expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'USER_INVITED' }) });
   });
@@ -442,7 +485,7 @@ describe('AdminService — mời, đổi vai trò, buộc đặt lại / đăng 
     expect(db.user.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ mustChangePassword: true }) }),
     );
-    expect(notices.sendTemporaryPassword).toHaveBeenCalledWith(expect.anything(), expect.any(String), 'RESET');
+    expect(notices.sendTemporaryPassword).toHaveBeenCalledWith(expect.anything(), expect.any(String), 'RESET', expect.anything());
   });
 
   it('nhật ký: lọc "đến ngày" dạng YYYY-MM-DD gồm trọn ngày, ô tìm kiếm theo người thực hiện / IP', async () => {

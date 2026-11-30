@@ -1,4 +1,5 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { CourseStatus, LessonType } from '../../../generated/prisma/enums.js';
 import { AiService } from '../../ai/ai.service.js';
@@ -6,12 +7,17 @@ import { LearningContentService } from '../learning-content.service.js';
 import { htmlToPlainText } from '../utils/html-sanitizer.js';
 import type { LearningObjectiveItemDto } from './learning-objective.dto.js';
 import { objectiveKey, suggestObjectivesOperation } from './learning-objective.operation.js';
+import { ACTIVE } from '../../../common/soft-delete.js';
 
 /** Số bài học và độ dài trích đoạn mỗi bài gửi cho AI — đủ ngữ cảnh mà không vượt giới hạn đầu vào */
 const LESSONS_FOR_AI = 15;
 const EXCERPT_CHARS = 600;
 
 const OBJECTIVE_SELECT = { id: true, content: true, bloomLevel: true, orderIndex: true } as const;
+
+/** Việc nền gợi ý mục tiêu học tập bằng AI (NC-D1) */
+export const SUGGEST_OBJECTIVES_JOB = 'ai.objective-suggest';
+type SuggestObjectivesJobPayload = { courseId: string; moduleId: string; userId: string };
 
 /**
  * Mục tiêu học tập của từng chủ đề (CH-166).
@@ -20,16 +26,28 @@ const OBJECTIVE_SELECT = { id: true, content: true, bloomLevel: true, orderIndex
  * học và khóa học chưa lưu trữ.
  */
 @Injectable()
-export class LearningObjectiveService {
+export class LearningObjectiveService implements OnModuleInit {
+  private readonly aiJobs: AiJobRunner;
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(LearningContentService) private readonly content: LearningContentService,
-  ) {}
+    // Hàng đợi việc nền AI (NC-D1) — AiModule cung cấp; tùy chọn để unit test cũ không phải truyền
+    @Optional() @Inject(AiJobRunner) aiJobs?: AiJobRunner,
+  ) {
+    this.aiJobs = aiJobs ?? new AiJobRunner();
+  }
+
+  onModuleInit() {
+    this.aiJobs.register<SuggestObjectivesJobPayload>(SUGGEST_OBJECTIVES_JOB, (payload) =>
+      this.suggestNow(BigInt(payload.courseId), BigInt(payload.moduleId), BigInt(payload.userId)),
+    );
+  }
 
   private async editableModule(courseId: bigint, moduleId: bigint) {
     const module = await this.prisma.module.findFirst({
-      where: { id: moduleId, courseId },
+      where: { id: moduleId, courseId, ...ACTIVE },
       select: { id: true, title: true, course: { select: { name: true, status: true } } },
     });
     if (!module) throw new NotFoundException('Chủ đề không tồn tại trong khóa học này');
@@ -97,11 +115,43 @@ export class LearningObjectiveService {
     return saved;
   }
 
-  async suggest(courseId: bigint, moduleId: bigint, userId: bigint) {
+  /**
+   * Gợi ý mục tiêu bằng AI chạy nền (NC-D1): kiểm tra quyền / đầu vào và hạn mức AI ngay (lỗi → 4xx), rồi xếp
+   * việc vào hàng đợi `ai`. Bấm lại khi việc cũ chưa xong → trả lại đúng mã việc đó (không gọi AI lần nữa).
+   * Kết quả việc (`job.result`) có dạng `{ suggestions, requestId }` như phản hồi đồng bộ trước đây.
+   */
+  async requestSuggest(courseId: bigint, moduleId: bigint, userId: bigint) {
+    const { request } = await this.buildSuggestRequest(courseId, moduleId, userId);
+    await this.ai.preflight(request);
+    const { jobId } = await this.aiJobs.enqueue<SuggestObjectivesJobPayload>({
+      type: SUGGEST_OBJECTIVES_JOB,
+      userId,
+      payload: { courseId: courseId.toString(), moduleId: moduleId.toString(), userId: userId.toString() },
+      lock: {
+        key: `objective-suggest:${userId}:${moduleId}`,
+        mode: 'join',
+        busyMessage: 'AI đang gợi ý mục tiêu cho chủ đề này. Vui lòng chờ kết quả.',
+      },
+    });
+    return { jobId };
+  }
+
+  /** Thân việc nền: dựng lại yêu cầu (dữ liệu mới nhất, kiểm tra quyền lần nữa) rồi gọi AI */
+  async suggestNow(courseId: bigint, moduleId: bigint, userId: bigint) {
+    const { request, existing } = await this.buildSuggestRequest(courseId, moduleId, userId);
+    const { data, requestId } = await this.ai.generateStructured(request);
+
+    // Bỏ gợi ý trùng mục tiêu đã có (AI đôi khi lặp lại dù đã được dặn)
+    const taken = new Set(existing.map((content) => objectiveKey(content)));
+    const suggestions = data.filter((item) => !taken.has(objectiveKey(item.content)));
+    return { suggestions, requestId };
+  }
+
+  private async buildSuggestRequest(courseId: bigint, moduleId: bigint, userId: bigint) {
     const module = await this.editableModule(courseId, moduleId);
     const [lessons, existing] = await Promise.all([
       this.prisma.lesson.findMany({
-        where: { moduleId, type: { not: LessonType.LABEL } },
+        where: { moduleId, type: { not: LessonType.LABEL }, ...ACTIVE },
         orderBy: { orderIndex: 'asc' },
         take: LESSONS_FOR_AI,
         select: { title: true, type: true, description: true, content: true },
@@ -112,7 +162,7 @@ export class LearningObjectiveService {
       throw new BadRequestException('Chủ đề chưa có bài học nào. Hãy thêm bài học trước khi nhờ AI gợi ý mục tiêu.');
     }
 
-    const { data, requestId } = await this.ai.generateStructured({
+    const request = {
       userId,
       operation: suggestObjectivesOperation,
       source: { courseId: courseId.toString(), moduleId: moduleId.toString() },
@@ -127,11 +177,7 @@ export class LearningObjectiveService {
         })),
         existing: existing.map((item) => item.content).slice(0, 10),
       },
-    });
-
-    // Bỏ gợi ý trùng mục tiêu đã có (AI đôi khi lặp lại dù đã được dặn)
-    const taken = new Set(existing.map((item) => objectiveKey(item.content)));
-    const suggestions = data.filter((item) => !taken.has(objectiveKey(item.content)));
-    return { suggestions, requestId };
+    };
+    return { request, existing: existing.map((item) => item.content) };
   }
 }

@@ -10,6 +10,8 @@ import { validatePlanInput } from './teaching-plan.validation.js';
 import { CacheService } from '../../../common/redis/cache.service.js';
 import { AiException } from '../../ai/ai.errors.js';
 import { readAiConfig, type AiConfig } from '../../../config/ai.config.js';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
+import { FakeJobQueue } from '../../ai/testing/fake-job-queue.js';
 const input = validatePlanInput({
   subjectName: 'Math',
   learningObjectives:
@@ -31,6 +33,8 @@ const lesson = {
 const modules = [{ title: 'Module', items: [lesson] }];
 const key = '57f39c79-8230-4b62-9f04-e1c737b7ea79';
 const payload = () => ({ input, modules, applyKey: key });
+/** Tệp multer giả — prepareLessonFiles đã được mock */
+const multerFile = {} as Express.Multer.File;
 describe('TeachingPlanService module plans (no DB/network)', () => {
   let cache: CacheService, aiConfig: AiConfig;
   let service: TeachingPlanService,
@@ -149,6 +153,39 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
       aiConfig,
       new RedisLockService(),
     );
+  });
+  it('validates, checks AI availability and queues the suggestion; identical requests share one job (NC-D1)', async () => {
+    const queue = new FakeJobQueue();
+    ai.preflight = vi.fn().mockResolvedValue(undefined);
+    const queued = new TeachingPlanService(
+      db, ai, new ConfigService({ JWT_SECRET: 'test-only' }), new JwtService(), learning, assignments, quizzes,
+      uploads, cloud, notifications, cache, aiConfig, new RedisLockService(), new AiJobRunner(queue, new RedisLockService(), cache),
+    );
+    queued.onModuleInit();
+    await expect(queued.requestSuggest(1n, 2n, input)).resolves.toEqual({ jobId: '1', joined: false });
+    await expect(queued.requestSuggest(1n, 2n, { ...input, subjectName: ' Math ' })).resolves.toEqual({ jobId: '1', joined: true });
+    expect(ai.preflight.mock.calls[0][0]).toMatchObject({ userId: 1n, input, source: { courseId: '2' } });
+    expect(queue.jobs[0].input).toMatchObject({ queue: 'ai', type: 'ai.teaching-plan-suggest', maxAttempts: 1, payload: { userId: '1', courseId: '2', input, refresh: false } });
+    expect(ai.generateStructured).not.toHaveBeenCalled();
+    const [job] = await queue.runAll();
+    expect(job.status).toBe('SUCCEEDED');
+    expect(job.progress).toBe(90);
+    // Kết quả có đúng hình dạng `data` của phản hồi đồng bộ cũ
+    expect(Object.keys(job.result as object).sort()).toEqual(['input', 'proposal', 'proposalToken', 'requestId']);
+    expect(job.result).toMatchObject({ requestId: '5', input });
+
+    // Lỗi đầu vào / quyền / nội dung quá dài trả ngay, không xếp hàng
+    await expect(queued.requestSuggest(1n, 2n, { subjectName: '' })).rejects.toBeInstanceOf(Error);
+    await expect(queued.requestSuggest(3n, 2n, input)).rejects.toThrow('Bạn không phụ trách');
+    ai.preflight.mockRejectedValueOnce(new AiException('AI_INPUT_INVALID'));
+    await expect(queued.requestSuggest(1n, 2n, input, true)).rejects.toThrow('Nội dung gửi AI quá dài');
+    expect(queue.jobs).toHaveLength(1);
+  });
+  it('runs the hourly staged-file cleanup on one instance only (NC-A4)', async () => {
+    const run = vi.spyOn(RedisLockService.prototype, 'runExclusive');
+    await service.cleanupStagedFiles();
+    expect(run.mock.calls[0][0]).toBe('teaching-plan:staged-cleanup');
+    run.mockRestore();
   });
   it('reuses the same normalized input, then refreshes or expires the cached suggestion', async () => {
     const now = vi.spyOn(Date, 'now');
@@ -273,7 +310,8 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     );
     expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
   });
-  it('publishes selected lessons/assignments in tx and dispatches only after commit', async () => {
+  it('publishes selected lessons/assignments in tx, writes the notification in the same tx (outbox) and refreshes caches after commit', async () => {
+    const bump = vi.spyOn(cache, 'bumpVersion');
     db.lesson.findMany.mockResolvedValue([{ id: 21n, type: 'PAGE', title: 'Lesson', status: 'PUBLISHED', module: { title: 'Module' } }]);
     db.assignment.findMany.mockResolvedValue([{ id: 22n, title: 'Assignment', status: 'PUBLISHED', dueAt: new Date('2028-02-01') }]);
     const assignment = {
@@ -302,7 +340,13 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     expect(assignments.publish).toHaveBeenCalledWith(2n, 22n, db);
     // CS-33: nhiều mục công bố cùng lúc → một thông báo gộp
     expect(notifications.notifyCourseStudents).toHaveBeenCalledTimes(1);
-    expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(2n, expect.objectContaining({ title: 'Giáo viên vừa đăng 2 nội dung mới', targetType: 'COURSE' }));
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(2n, expect.objectContaining({ title: 'Giáo viên vừa đăng 2 nội dung mới', targetType: 'COURSE' }), db);
+    // NC-A5: chỉ đếm mục chưa vào thùng rác
+    expect(db.lesson.findMany.mock.calls.at(-1)[0].where).toMatchObject({ deletedAt: null, module: { courseId: 2n, deletedAt: null } });
+    expect(db.assignment.findMany.mock.calls.at(-1)[0].where).toMatchObject({ deletedAt: null });
+    // Sau commit: làm mới bộ đệm nội dung khóa học và sổ điểm
+    expect(learning.invalidateCourseCache).toHaveBeenCalledWith(2n);
+    expect(bump).toHaveBeenCalledWith('gradebook:2');
 
     // Bấm "Thử áp dụng lại" với cùng mã áp dụng: không tạo gì mới nên không báo học viên lần nữa
     const saved = await db.teachingPlan.create.mock.results[0].value;
@@ -471,7 +515,7 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     expect(db.$transaction).toHaveBeenCalledTimes(3);
   });
   it('binds staged files to teacher/course/item and attaches only an unclaimed resource', async () => {
-    const [file] = await service.stageFile(1n, 2n, 'lesson', []);
+    const [file] = await service.stageFile(1n, 2n, 'lesson', [multerFile]);
     expect(learning.createModule).not.toHaveBeenCalled();
     expect(db.teachingPlanFile.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -511,7 +555,7 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     await expect(service.apply(1n, 2n, data)).rejects.toThrow();
   });
   it('cannot attach a file to a different item; deleting a claimed file is a no-op', async () => {
-    const [file] = await service.stageFile(1n, 2n, 'other', []);
+    const [file] = await service.stageFile(1n, 2n, 'other', [multerFile]);
     await expect(
       service.apply(1n, 2n, {
         ...payload(),
@@ -530,7 +574,7 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     expect(cloud.destroy).not.toHaveBeenCalled();
   });
   it('allows removal of an expired signed upload but never attachment', async () => {
-    const [file] = await service.stageFile(1n, 2n, 'lesson', []);
+    const [file] = await service.stageFile(1n, 2n, 'lesson', [multerFile]);
     const jwt = new JwtService();
     const token = await jwt.signAsync(
       { ...jwt.decode<Record<string, unknown>>(file.token), exp: 1 },
@@ -554,9 +598,38 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     await service.deleteStagedFile(1n, 2n, token);
     expect(cloud.destroy).toHaveBeenCalledWith('private-key');
   });
+  it('stages files uploaded directly to storage by uploadId inside the transaction (NC-A8)', async () => {
+    const consume = vi.fn().mockResolvedValue({
+      storageKey: 'raw:direct-key', fileName: 'de-cuong.pdf', mimeType: 'application/pdf', fileSizeBytes: 2048n, url: 'https://x',
+    });
+    const direct = new TeachingPlanService(
+      db, ai, new ConfigService({ JWT_SECRET: 'test-only' }), new JwtService(), learning, assignments, quizzes,
+      uploads, cloud, notifications, cache, aiConfig, new RedisLockService(), undefined, { sign: vi.fn(), consume } as never,
+    );
+    const [file] = await direct.stageFile(1n, 2n, 'lesson', [], ['u-1']);
+    expect(file.fileName).toBe('de-cuong.pdf');
+    expect(uploads.prepareLessonFiles).not.toHaveBeenCalled();
+    // consume chạy với client giao dịch (db.$transaction trong mock truyền chính db)
+    expect(consume).toHaveBeenCalledWith('u-1', 1n, 'teaching-plan-source', db);
+    expect(db.teachingPlanFile.create).toHaveBeenCalledWith({
+      data: { courseId: 2n, userId: 1n, clientKey: 'lesson', fileName: 'de-cuong.pdf', storageKey: 'raw:direct-key', fileSizeBytes: 2048n, mimeType: 'application/pdf' },
+    });
+    // Trộn multipart + uploadId; lỗi DB không xóa tệp tải thẳng (tác vụ dọn tệp mồ côi xử lý)
+    db.teachingPlanFile.create.mockRejectedValueOnce(new Error('db'));
+    await expect(direct.stageFile(1n, 2n, 'lesson', [multerFile], ['u-2'])).rejects.toThrow('db');
+    expect(cloud.destroyMany).toHaveBeenCalledWith(['private-key']);
+    // Quyền vẫn kiểm tra trước, không xác nhận tệp của khóa không phụ trách
+    consume.mockClear();
+    await expect(direct.stageFile(3n, 2n, 'lesson', [], ['u-3'])).rejects.toThrow('Bạn không phụ trách');
+    expect(consume).not.toHaveBeenCalled();
+    // Không có tệp nào / quá 20 tệp / chưa bật tải thẳng
+    await expect(direct.stageFile(1n, 2n, 'lesson', [], [])).rejects.toThrow('Chọn từ 1 đến 20 tệp');
+    await expect(direct.stageFile(1n, 2n, 'lesson', [], Array.from({ length: 21 }, (_, i) => `u${i}`))).rejects.toThrow('Chọn từ 1 đến 20 tệp');
+    await expect(service.stageFile(1n, 2n, 'lesson', [], ['u-4'])).rejects.toThrow('Chưa hỗ trợ tải tệp trực tiếp');
+  });
   it('cleans uploaded objects when staging DB write fails', async () => {
     db.teachingPlanFile.create.mockRejectedValue(new Error('db'));
-    await expect(service.stageFile(1n, 2n, 'lesson', [])).rejects.toThrow();
+    await expect(service.stageFile(1n, 2n, 'lesson', [multerFile])).rejects.toThrow();
     expect(cloud.destroyMany).toHaveBeenCalledWith(['private-key']);
   });
   it('reads old weekly plans without changing stored snapshots and marks removed items', async () => {
@@ -590,6 +663,10 @@ describe('TeachingPlanService module plans (no DB/network)', () => {
     db.teachingPlan.findUnique.mockResolvedValue(old);
     const result = await service.get(1n, 2n);
     expect(result.plan?.legacy).toBe(true);
+    // NC-A5: mục trong thùng rác coi như đã gỡ (exists: false)
+    expect(db.module.findMany.mock.calls.at(-1)[0].where).toMatchObject({ deletedAt: null });
+    expect(db.lesson.findMany.mock.calls.at(-1)[0].where).toMatchObject({ deletedAt: null, module: { deletedAt: null } });
+    expect(db.assignment.findMany.mock.calls.at(-1)[0].where).toMatchObject({ deletedAt: null, module: { deletedAt: null } });
     expect(result.plan?.input).toMatchObject({
       learningObjectives: '',
       mainTopics: '',

@@ -4,10 +4,14 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  type OnModuleInit,
 } from '@nestjs/common';
+import { AiJobRunner, type AiJobEnqueued } from '../../ai/ai-job.helper.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AiService } from '../../ai/ai.service.js';
+import { ACTIVE } from '../../../common/soft-delete.js';
 import { assertCourseWritable } from '../../../common/utils/course-writable.js';
 import { parseBigIntParam } from '../../../common/utils/parse-bigint-param.js';
 import { parseSnapshot } from '../../quiz-attempt/quiz-grading.js';
@@ -21,12 +25,27 @@ import { readLearningSnapshot } from './learning-analysis.snapshot.js';
 import type { CreateLearningFollowUpDto } from './learning-follow-up.dto.js';
 import { suggestSkillOperation } from './learning-follow-up.operation.js';
 
+/** NC-D1: loại việc nền gợi ý nhãn kỹ năng cho câu hỏi trên hàng đợi `ai` */
+export const SUGGEST_SKILL_JOB = 'ai.learning-skill-suggest';
+type SuggestSkillJobPayload = { userId: string; courseId: string; questionId: string };
+
 @Injectable()
-export class LearningFollowUpService {
+export class LearningFollowUpService implements OnModuleInit {
+  private readonly aiJobs: AiJobRunner;
+
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(AiService) private readonly ai: AiService,
-  ) {}
+    @Optional() @Inject(AiJobRunner) aiJobs?: AiJobRunner,
+  ) {
+    this.aiJobs = aiJobs ?? new AiJobRunner();
+  }
+
+  onModuleInit() {
+    this.aiJobs.register<SuggestSkillJobPayload>(SUGGEST_SKILL_JOB, (payload) =>
+      this.suggestSkill(BigInt(payload.courseId), BigInt(payload.userId), BigInt(payload.questionId)),
+    );
+  }
 
   async create(courseId: bigint, dto: CreateLearningFollowUpDto) {
     return this.db.$transaction(
@@ -70,7 +89,8 @@ export class LearningFollowUpService {
         orderBy: { id: 'desc' },
       }),
       this.db.quiz.findMany({
-        where: { courseId },
+        // NC-A5: đề trong thùng rác không được chọn làm đề kiểm tra lại
+        where: { courseId, ...ACTIVE },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true,
@@ -113,7 +133,7 @@ export class LearningFollowUpService {
             : await this.db.quizAttempt.findMany({
                 where: {
                   quizId: group.quizId,
-                  quiz: { courseId },
+                  quiz: { courseId, ...ACTIVE },
                   studentId: { in: members.map(({ id }) => BigInt(id)) },
                   submittedAt: { gte: group.createdAt },
                   status: { in: ['SUBMITTED', 'GRADED'] },
@@ -204,7 +224,7 @@ export class LearningFollowUpService {
       moduleId: string;
     };
     const quiz = await this.db.quiz.findFirst({
-      where: { id: quizId, courseId },
+      where: { id: quizId, courseId, ...ACTIVE },
       select: {
         scoringEnabled: true,
         openAt: true,
@@ -250,7 +270,7 @@ export class LearningFollowUpService {
 
   private async question(courseId: bigint, questionId: bigint) {
     const question = await this.db.quizQuestion.findFirst({
-      where: { id: questionId, quiz: { courseId } },
+      where: { id: questionId, quiz: { courseId, ...ACTIVE } },
       select: {
         questionSnapshot: true,
         quizId: true,
@@ -283,7 +303,7 @@ export class LearningFollowUpService {
         const question = await tx.quizQuestion.findFirst({
           where: {
             id: questionId,
-            quiz: { courseId, status: 'DRAFT', attempts: { none: {} } },
+            quiz: { courseId, status: 'DRAFT', attempts: { none: {} }, ...ACTIVE },
           },
           select: { questionSnapshot: true },
         });
@@ -301,7 +321,7 @@ export class LearningFollowUpService {
         const changed = await tx.quizQuestion.updateMany({
           where: {
             id: questionId,
-            quiz: { courseId, status: 'DRAFT', attempts: { none: {} } },
+            quiz: { courseId, status: 'DRAFT', attempts: { none: {} }, ...ACTIVE },
           },
           data: {
             questionSnapshot: {
@@ -318,12 +338,13 @@ export class LearningFollowUpService {
     );
   }
 
-  async suggestSkill(courseId: bigint, userId: bigint, questionId: bigint) {
+  /** Đầu vào gửi AI: câu hỏi phải thuộc đề nháp của khóa học (kiểm tra cả trước khi xếp hàng lẫn trong việc nền) */
+  private async skillRequest(courseId: bigint, userId: bigint, questionId: bigint) {
     await assertCourseWritable(this.db, courseId);
     const question = await this.question(courseId, questionId);
     if (question.quiz.status !== 'DRAFT')
       throw new ConflictException('Chọn câu hỏi trong đề nháp.');
-    const { data } = await this.ai.generateStructured({
+    return {
       userId,
       source: {
         courseId: courseId.toString(),
@@ -337,7 +358,30 @@ export class LearningFollowUpService {
         catalog: (await this.catalog(courseId)).slice(0, 20),
       },
       operation: suggestSkillOperation,
+    };
+  }
+
+  /**
+   * NC-D1: kiểm tra câu hỏi, đầu vào, AI đang bật và hạn mức rồi xếp gợi ý nhãn vào hàng đợi `ai` → `{ jobId }`.
+   * Bấm lại cho cùng câu hỏi khi việc trước còn chạy → nhận lại mã việc đó.
+   */
+  async requestSuggestSkill(courseId: bigint, userId: bigint, questionId: bigint): Promise<AiJobEnqueued> {
+    await this.ai.preflight(await this.skillRequest(courseId, userId, questionId));
+    return this.aiJobs.enqueue<SuggestSkillJobPayload>({
+      type: SUGGEST_SKILL_JOB,
+      userId,
+      payload: { userId: userId.toString(), courseId: courseId.toString(), questionId: questionId.toString() },
+      lock: {
+        key: `learning-skill-suggest:${userId}:${questionId}`,
+        mode: 'join',
+        busyMessage: 'AI đang gợi ý nhãn cho câu hỏi này. Vui lòng chờ hoàn tất.',
+      },
     });
+  }
+
+  /** Thân việc nền gợi ý nhãn — kết quả `{ name }` đúng như phản hồi đồng bộ trước đây */
+  async suggestSkill(courseId: bigint, userId: bigint, questionId: bigint) {
+    const { data } = await this.ai.generateStructured(await this.skillRequest(courseId, userId, questionId));
     return data;
   }
 }
