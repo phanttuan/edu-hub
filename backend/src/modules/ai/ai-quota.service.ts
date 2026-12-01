@@ -113,7 +113,7 @@ export class AiQuotaService {
     return `${this.prefix}${day}:${userId}`;
   }
 
-  private async read(key: string): Promise<number> {
+  private async read(key: string, nowMs = Date.now()): Promise<number> {
     const redis = this.live;
     if (redis) {
       try {
@@ -123,14 +123,14 @@ export class AiQuotaService {
       }
     }
     const entry = this.local.get(key);
-    return entry && entry.expiresAt > Date.now() ? entry.used : 0;
+    return entry && entry.expiresAt > nowMs ? entry.used : 0;
   }
 
   /** Số lượt đã dùng / còn lại hôm nay — dùng cho `GET /ai/quota` và kiểm tra trước khi xếp hàng */
   async status(userId: bigint, role?: string, now = new Date()): Promise<AiQuotaStatus> {
     const limit = this.limitFor(role ?? (await this.roleOf(userId)));
     const { day, resetsAt } = vietnamDay(now);
-    const used = await this.read(this.key(userId, day));
+    const used = await this.read(this.key(userId, day), now.getTime());
     return {
       limit: limit || null,
       used,

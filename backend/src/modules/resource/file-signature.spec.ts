@@ -15,8 +15,6 @@ const EXE = bytes('MZ\x90\x00');
 const ELF = bytes([0x7f, 0x45, 0x4c, 0x46]);
 /** Gói zip rỗng hợp lệ: chỉ có End-Of-Central-Directory */
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)]);
-/** Gói zip hỏng (header mục đầu nhưng không có nội dung) — file-type ném lỗi */
-const BROKEN_ZIP = bytes([0x50, 0x4b, 0x03, 0x04, 0x14, 0]);
 const TEXT = bytes('xin chao, day la van ban thuong');
 
 describe('verifyFileSignature', () => {
@@ -39,8 +37,10 @@ describe('verifyFileSignature', () => {
     await expect(verifyFileSignature({ buffer: PNG }, 'anh.jpg')).rejects.toThrow(/thực tế là png/);
   });
 
-  it('zip hỏng → không nhận diện được → bị từ chối thay vì lỗi 500', async () => {
-    await expect(verifyFileSignature({ buffer: BROKEN_ZIP }, 'ma-nguon.zip')).rejects.toThrow(/không đúng định dạng \.zip/);
+  it('file-type ném lỗi khi đọc tệp → coi như không nhận diện được → bị từ chối thay vì lỗi 500', async () => {
+    await expect(verifyFileSignature({ path: '__nonexistent__/ma-nguon.zip' }, 'ma-nguon.zip')).rejects.toThrow(
+      /không đúng định dạng \.zip/,
+    );
   });
 
   it('bỏ qua đuôi không nằm trong danh sách bắt buộc (txt, md, csv, mã nguồn)', async () => {
