@@ -2855,6 +2855,7 @@ export interface components {
              *     Chuỗi "true"/"false" (form) được đổi đúng thay vì để implicit conversion biến "false" thành true.
              */
             rememberMe?: boolean;
+            turnstileToken?: string;
         };
         LogoutDto: {
             /**
@@ -2877,6 +2878,7 @@ export interface components {
              * @enum {string}
              */
             role: "TEACHER" | "STUDENT";
+            turnstileToken?: string;
         };
         RegradeQuestionDto: {
             /** @description Bắt buộc với CHANGE_ANSWER: mã các lựa chọn đúng mới (theo bản chụp câu hỏi của đề) */

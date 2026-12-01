@@ -854,6 +854,10 @@
           "rememberMe": {
             "description": "Ghi nhớ đăng nhập (mặc định: có). `false` → cookie phiên, đóng trình duyệt là phải đăng nhập lại.\nChuỗi \"true\"/\"false\" (form) được đổi đúng thay vì để implicit conversion biến \"false\" thành true.",
             "type": "boolean"
+          },
+          "turnstileToken": {
+            "maxLength": 4096,
+            "type": "string"
           }
         },
         "required": [
@@ -899,6 +903,10 @@
               "TEACHER",
               "STUDENT"
             ],
+            "type": "string"
+          },
+          "turnstileToken": {
+            "maxLength": 4096,
             "type": "string"
           }
         },
