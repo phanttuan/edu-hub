@@ -42,6 +42,19 @@ describe('readLearningSnapshot', () => {
     return readLearningSnapshot(tx, 42n, now);
   };
 
+  it('leaves trashed modules, lessons, assignments and quizzes out of the statistics (NC-A5)', async () => {
+    let args: { where: unknown; select: Record<string, { where: unknown }> } | undefined;
+    const tx = {
+      enrollment: { findMany: async () => enrollments },
+      module: { findMany: async (query: typeof args) => { args = query; return []; } },
+    } as unknown as Prisma.TransactionClient;
+    await readLearningSnapshot(tx, 42n, now);
+    expect(args!.where).toEqual({ courseId: 42n, deletedAt: null });
+    for (const relation of ['lessons', 'assignments', 'quizzes']) {
+      expect(args!.select[relation].where).toMatchObject({ deletedAt: null });
+    }
+  });
+
   it('distinguishes a zero from missing scores and keeps pending submissions separate', async () => {
     const report = await read([first, second]);
     expect(report.health).toBe('SERIOUS');

@@ -8,6 +8,13 @@ export class QueryAnnouncementsDto {
   @Matches(/^[1-9]\d{0,18}$/, { message: 'Vị trí phân trang không hợp lệ' })
   before?: string;
 
+  /** Phân trang theo số trang (NC-A2), bắt đầu từ 1; bỏ qua khi có `before` */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'Số trang phải là số nguyên' })
+  @Min(1, { message: 'Số trang phải từ 1 trở lên' })
+  page?: number;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'Số lượng hiển thị không hợp lệ' })

@@ -111,7 +111,7 @@ export function Pagination({
         </button>
         {pageNumbers(page, pageCount).map((p, i) =>
           p === "…" ? (
-            <span key={`gap-${i}`} className="px-1 text-slate-400">…</span>
+            <span key={`gap-${i}`} className="px-1 text-slate-500">…</span>
           ) : (
             <button
               key={p}

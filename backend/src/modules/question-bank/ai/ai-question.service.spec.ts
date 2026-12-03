@@ -14,6 +14,10 @@ import {
   normalizeGeneratedQuestion,
 } from './generate-questions.operation.js';
 import { AiException } from '../../ai/ai.errors.js';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
+import { FakeJobQueue } from '../../ai/testing/fake-job-queue.js';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
+import { CacheService } from '../../../common/redis/cache.service.js';
 
 const teacherId = 9n;
 const lessonId = 30n;
@@ -84,7 +88,8 @@ function setup() {
         : Promise.resolve((arg as { data: ReturnType<typeof single> }[]).map((a, i) => draftRow(BigInt(i + 1), a.data))),
     ),
   };
-  const ai = { generateStructured: vi.fn() };
+  const ai = { generateStructured: vi.fn(), preflight: vi.fn().mockResolvedValue(undefined) };
+  const queue = new FakeJobQueue();
   const bank = { create: vi.fn().mockResolvedValue({ id: '501' }) };
   const cloudinary = { generateSignedUrl: vi.fn().mockReturnValue({ url: 'https://files.test/signed' }) };
   const service = new AiQuestionService(
@@ -92,8 +97,11 @@ function setup() {
     ai as unknown as AiService,
     bank as unknown as QuestionBankService,
     cloudinary as unknown as CloudinaryService,
+    undefined,
+    new AiJobRunner(queue, new RedisLockService(), new CacheService()),
   );
-  return { service, prisma, tx, ai, bank, cloudinary };
+  service.onModuleInit();
+  return { service, prisma, tx, ai, bank, cloudinary, queue };
 }
 
 describe('AiQuestionService', () => {
@@ -195,19 +203,61 @@ describe('AiQuestionService', () => {
         resources: [],
         module: { course: { id: 1n, ownerId: teacherId, status: 'ARCHIVED' } },
       });
-      await expect(s.service.generate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).rejects.toThrow(/đã lưu trữ/);
+      await expect(s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).rejects.toThrow(/đã lưu trữ/);
+      expect(s.queue.jobs).toHaveLength(0);
 
-      let release!: (value: unknown) => void;
-      s.ai.generateStructured.mockReturnValue(new Promise((resolve) => (release = resolve)));
-      const first = s.service.generate(teacherId, lessonId, { count: 1, mode: 'SINGLE' });
-      await expect(s.service.generate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).rejects.toBeInstanceOf(ConflictException);
-      // Yêu cầu của giáo viên khác không bị chặn bởi khóa của người này
-      await vi.waitFor(() => expect(s.ai.generateStructured).toHaveBeenCalledTimes(1));
-      release({ data: { questions: [single('Mảng lưu phần tử như thế nào?')], discarded: 0 }, requestId: '81' });
-      await first;
+      // NC-D1: lần sinh được xếp hàng; khóa giữ tới khi việc nền chạy xong
+      const first = await s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' });
+      expect(first).toEqual({ jobId: '1', joined: false });
+      expect(s.queue.jobs[0].input).toMatchObject({
+        queue: 'ai', type: 'ai.generate-questions', createdBy: teacherId, maxAttempts: 1,
+        payload: { userId: '9', lessonId: '30', count: 1, mode: 'SINGLE' },
+      });
+      await expect(s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).rejects.toBeInstanceOf(ConflictException);
+      expect(s.ai.generateStructured).not.toHaveBeenCalled();
+
+      s.ai.generateStructured.mockResolvedValue({ data: { questions: [single('Mảng lưu phần tử như thế nào?')], discarded: 0 }, requestId: '81' });
+      const [done] = await s.queue.runAll();
+      expect(done.status).toBe('SUCCEEDED');
+      expect(done.progress).toBe(90);
+      // Kết quả việc có hình dạng `data` của phản hồi đồng bộ cũ (đã tuần tự hóa JSON), kèm câu thông báo
+      expect(done.result).toMatchObject({ requested: 1, discarded: 0, partial: false, partialReason: null, message: 'Đã sinh 1 câu hỏi chờ duyệt' });
+      expect((done.result as { drafts: { id: string; createdAt: unknown }[] }).drafts[0].id).toBe('1');
       // Xong thì giáo viên sinh tiếp được
-      s.ai.generateStructured.mockResolvedValue({ data: { questions: [single('Mảng có kích thước cố định không?')], discarded: 0 }, requestId: '82' });
-      await expect(s.service.generate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).resolves.toBeDefined();
+      await expect(s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).resolves.toEqual({ jobId: '2', joined: false });
+    });
+
+    it('checks input, AI availability and daily quota before queueing; AI errors fail the job with a safe message', async () => {
+      // Lỗi đầu vào trả ngay, không xếp hàng
+      s.prisma.lesson.findUnique.mockResolvedValueOnce({
+        id: lessonId, title: 'Ngắn', type: 'PAGE', content: '<p>Quá ngắn</p>', resources: [],
+        module: { course: { id: 1n, ownerId: teacherId, status: 'ACTIVE' } },
+      });
+      await expect(s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).rejects.toThrow(/quá ngắn/);
+      // AI tắt / hết lượt trong ngày → lỗi của preflight trả ngay
+      s.ai.preflight.mockRejectedValueOnce(new AiException('AI_QUOTA_EXCEEDED'));
+      await expect(s.service.requestGenerate(teacherId, lessonId, { count: 12, mode: 'MIXED' })).rejects.toMatchObject({ code: 'AI_QUOTA_EXCEEDED' });
+      expect(s.ai.preflight.mock.calls[0][1]).toEqual({ validateInput: false });
+      expect(s.ai.preflight.mock.calls[0][0]).toMatchObject({ userId: teacherId, source: { courseId: '1', lessonId: '30' } });
+      expect(s.queue.jobs).toHaveLength(0);
+
+      await s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' });
+      s.ai.generateStructured.mockRejectedValue(new AiException('AI_TIMEOUT'));
+      const [failed] = await s.queue.runAll();
+      expect(failed).toMatchObject({ status: 'FAILED', error: 'AI phản hồi quá thời gian chờ. Vui lòng thử lại.' });
+      // Việc lỗi cũng nhả khóa
+      await expect(s.service.requestGenerate(teacherId, lessonId, { count: 1, mode: 'SINGLE' })).resolves.toMatchObject({ jobId: '2' });
+    });
+
+    it('reports a daily quota error ahead of other failures and explains a partial result', async () => {
+      s.ai.generateStructured.mockRejectedValue(new AiException('AI_QUOTA_EXCEEDED'));
+      await expect(s.service.generate(teacherId, lessonId, { count: 20, mode: 'SINGLE' })).rejects.toMatchObject({ code: 'AI_QUOTA_EXCEEDED' });
+      s.ai.generateStructured
+        .mockResolvedValueOnce({ data: { questions: [single('Mảng lưu phần tử như thế nào?')], discarded: 0 }, requestId: '90' })
+        .mockRejectedValueOnce(new AiException('AI_QUOTA_EXCEEDED'));
+      const result = await s.service.generate(teacherId, lessonId, { count: 15, mode: 'SINGLE' });
+      expect(result).toMatchObject({ partial: true, partialReason: 'QUOTA_EXCEEDED' });
+      expect(result.message).toMatch(/hết lượt AI hôm nay/);
     });
 
     it('drops questions that repeat ones already generated from the lesson', async () => {

@@ -63,7 +63,7 @@ export class CorsIoAdapter extends IoAdapter {
         client.on('ready', () => (warned = false));
       }
       server.adapter(createAdapter(pub, sub));
-      this.wsLogger.log('Socket.IO dùng Redis adapter (đồng bộ thông báo realtime giữa các instance)');
+      this.wsLogger.log('Thông báo realtime đồng bộ qua Redis');
     }
     return server;
   }

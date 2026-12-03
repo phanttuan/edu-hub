@@ -1,87 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowRight, BarChart3, BookOpen, ChevronDown, ClipboardList,
-  Layers, ListChecks, Sparkles, Users,
-} from "lucide-react";
-import { ApiError, apiFetchRaw } from "@/lib/api/http-client";
+import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, BarChart3, ClipboardList, ListChecks, Sparkles, Users } from "lucide-react";
+import { Button } from "@/components/ui";
+import { JobProgress } from "@/components/ui/JobProgress";
+import { toast } from "@/components/ui/Toast";
+import { AiQuotaBadge } from "@/app/components/common/AiQuotaBadge";
+import { queryKeys } from "@/lib/query/keys";
 import { getIntlLocale, translate, useI18n } from "@/lib/i18n";
 import LearningMembers, { type LearningMember, type LearningMemberFilter } from "./LearningMembers";
 import LearningFollowUps, { type LearningFinding } from "./LearningFollowUps";
 import LearningAiText from "./LearningAiText";
+import { aiJobStorageKey } from "./ai-job/ai-job-storage";
+import { describeAiError } from "./ai-job/ai-errors";
+import { useStoredAiJob } from "./ai-job/use-stored-ai-job";
+import LearningTopicBreakdown from "./learning-analysis/LearningTopicBreakdown";
+import {
+  evidenceKey,
+  fetchLearningReport,
+  processingNotice,
+  reportError,
+  requestLearningInterpretation,
+  type LearningReport,
+} from "./learning-analysis/learning-report";
 
-interface Activity {
-  id: string;
-  title: string;
-  kind: "lesson" | "assignment" | "quiz";
-  phase: "OPEN" | "CLOSED" | "OVERDUE" | null;
-  participated: number;
-  missing?: number | null;
-  late: number;
-  inProgress: number;
-  awaitingGrade: number;
-  scores: { count: number; averagePercent: number; belowHalf: number } | null;
-  overlap?: {
-    low: number; other: number;
-    lowWithoutCompletion: number | null; otherWithoutCompletion: number | null;
-    lowMissingAssignment: number | null; otherMissingAssignment: number | null;
-  };
-}
-
-interface Report {
-  health: "OK" | "ATTENTION" | "SERIOUS" | "UNKNOWN";
-  fingerprint: string;
-  processing: boolean;
-  completedAt: string | null;
-  members: LearningMember[];
-  findings: LearningFinding[];
-  limitedFindings: { key: string; title: string; evidenceIds: string[] }[];
-  snapshot: {
-    totalStudents: number;
-    participated: number;
-    hasEvidence: boolean;
-    modules: { id: string; title: string; participated: number; activities: Activity[] }[];
-  };
-  interpretation: {
-    summary: string;
-    priorities: { evidenceId: string; finding: string; reason: string; action: string; measure: string }[];
-  } | null;
-}
-
-const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
-const panel = "rounded-2xl border border-slate-200 bg-white shadow-xs";
-
-function ProgressBar({ value, total, color = "bg-brand" }: {
-  value: number; total: number; color?: string;
-}) {
-  return (
-    <span aria-hidden="true" className="block h-1.5 overflow-hidden rounded-full bg-slate-100">
-      <span className={`block h-full rounded-full ${color}`}
-        style={{ width: `${total ? Math.min(100, 100 * value / total) : 0}%` }} />
-    </span>
-  );
-}
-
-function evidenceKey(activity: Activity) {
-  return `${activity.kind}-${activity.id}`;
-}
-
-async function readReport(courseId: string, signal?: AbortSignal, interpret = false) {
-  const endpoint = `/courses/${courseId}/learning-analysis`;
-  const response = await apiFetchRaw(interpret ? `${endpoint}/interpret` : endpoint, {
-    method: interpret ? "POST" : "GET", signal, skipAuthRedirect: true, cache: "no-store",
-  });
-  const res: { data: Report } = await response.json();
-  return res.data;
-}
-
-function reportError(error: unknown) {
-  if (error instanceof ApiError && error.retryAfterSeconds) {
-    return translate("learningAnalysis.rateLimitedError", { seconds: error.retryAfterSeconds });
-  }
-  return error instanceof Error ? error.message : translate("learningAnalysis.loadReportFailed");
-}
+const panel = "rounded-2xl border border-line bg-white shadow-xs";
+/** Khoảng hỏi lại khi báo cáo đang được máy chủ xử lý */
+const PROCESSING_POLL_MS = 2500;
 
 export default function LearningAnalysisTab({ courseId, onOpenModule }: {
   courseId: string;
@@ -96,66 +42,60 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
   const ratio = (numerator: number, denominator: number) =>
     denominator ? `${numerator}/${denominator} · ${percent.format((100 * numerator) / denominator)}%` : t("learningAnalysis.noData");
 
-  const kinds = {
-    lesson: { label: t("learningAnalysis.kindLesson"), metric: t("learningAnalysis.metricCompleted"), icon: BookOpen, tone: "bg-teal-50 text-teal-700", bar: "bg-teal-600" },
-    assignment: { label: t("learningAnalysis.kindAssignment"), metric: t("learningAnalysis.metricSubmitted"), icon: ClipboardList, tone: "bg-amber-50 text-amber-800", bar: "bg-amber-500" },
-    quiz: { label: t("learningAnalysis.kindQuiz"), metric: t("learningAnalysis.metricSubmitted"), icon: ListChecks, tone: "bg-indigo-50 text-indigo-700", bar: "bg-indigo-600" },
-  } as const;
-
-  const phases = {
-    OPEN: { label: t("learningAnalysis.phaseOpen"), tone: "bg-emerald-50 text-emerald-800" },
-    CLOSED: { label: t("learningAnalysis.phaseClosed"), tone: "bg-slate-100 text-slate-700" },
-    OVERDUE: { label: t("learningAnalysis.phaseOverdue"), tone: "bg-amber-50 text-amber-800" },
-  };
-
-  const [report, setReport] = useState<Report | null>(null);
+  const queryClient = useQueryClient();
+  const reportKey = queryKeys.ai.learningAnalysis(courseId);
   const [busy, setBusy] = useState(false);
+  const refreshing = useRef(false);
   const [notice, setNotice] = useState("");
   const [selectedFinding, setSelectedFinding] = useState<LearningFinding | null>(null);
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [filter, setFilter] = useState<LearningMemberFilter>(null);
-  const refreshRequest = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    readReport(courseId, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setReport(data); })
-      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(reportError(failure)); });
-    return () => { controller.abort(); refreshRequest.current?.abort(); };
-  }, [courseId]);
+  // NC-D1: diễn giải bằng AI chạy qua hàng đợi; jobId nhớ theo khóa học để quay lại trang vẫn theo dõi tiếp
+  const interpretation = useStoredAiJob<LearningReport>(aiJobStorageKey("learning-analysis", courseId), {
+    onSuccess: (next) => {
+      if (next?.snapshot) queryClient.setQueryData(reportKey, next);
+      void queryClient.invalidateQueries({ queryKey: reportKey });
+    },
+    onFailure: ({ message, cancelled }) => {
+      if (cancelled) setNotice(translate("learningAnalysis.interpretCancelled"));
+      else setActionError(message);
+    },
+  });
+  const aiRunning = interpretation.running;
 
-  useEffect(() => {
-    if (!report?.processing || busy) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      readReport(courseId, controller.signal).then((next) => {
-        if (controller.signal.aborted) return;
-        if (report.fingerprint !== next.fingerprint) setNotice(translate("learningAnalysis.newClassDataNotice"));
-        else if (!next.processing && !next.interpretation) setNotice(translate("learningAnalysis.analysisIncompleteNotice"));
-        setReport(next);
-      }).catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        setReport({ ...report, processing: false });
-        setError(reportError(failure));
-      });
-    }, 2500);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [busy, courseId, report]);
+  // NC-C4: báo cáo qua useQuery; máy chủ đang xử lý → hỏi lại định kỳ (dừng khi lỗi hoặc đang tự làm mới)
+  const reportQuery = useQuery({
+    queryKey: reportKey,
+    queryFn: ({ signal }) => fetchLearningReport(courseId, signal),
+    refetchInterval: (query) =>
+      query.state.data?.processing && !query.state.error && !refreshing.current ? PROCESSING_POLL_MS : false,
+  });
+  const report = reportQuery.data ?? null;
+  const error = actionError || (reportQuery.error ? reportError(reportQuery.error) : "");
+  const processing = !!report?.processing && !reportQuery.error;
+
+  // Báo cáo đang xử lý vừa đổi → báo dữ liệu lớp mới / phân tích chưa xong (điều chỉnh state khi vẽ, không cần effect)
+  const [seenReport, setSeenReport] = useState<LearningReport | null>(null);
+  if (report !== seenReport) {
+    setSeenReport(report);
+    const kind = report ? processingNotice(seenReport, report) : "";
+    if (kind === "newData") setNotice(translate("learningAnalysis.newClassDataNotice"));
+    else if (kind === "incomplete") setNotice(translate("learningAnalysis.analysisIncompleteNotice"));
+  }
 
   async function refresh() {
-    if (refreshRequest.current) return;
-    const controller = new AbortController();
-    refreshRequest.current = controller;
+    if (refreshing.current || aiRunning) return;
+    refreshing.current = true;
     setBusy(true);
-    setError("");
+    setActionError("");
     setNotice("");
     try {
-      const next = await readReport(courseId, controller.signal);
-      if (controller.signal.aborted) return;
-      setReport(next);
+      const next = await queryClient.fetchQuery({
+        queryKey: reportKey,
+        queryFn: ({ signal }) => fetchLearningReport(courseId, signal),
+        staleTime: 0,
+      });
       if (next.interpretation && next.completedAt) {
         setNotice(
           translate("learningAnalysis.unchangedSinceNotice", {
@@ -163,14 +103,16 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
           }),
         );
       } else if (next.snapshot.hasEvidence && !next.processing) {
-        const interpreted = await readReport(courseId, controller.signal, true);
-        if (!controller.signal.aborted) setReport(interpreted);
+        await interpretation.start(() => requestLearningInterpretation(courseId));
       }
     } catch (failure) {
-      if (!controller.signal.aborted) setError(reportError(failure));
+      const info = describeAiError(failure, translate("learningAnalysis.loadReportFailed"));
+      if (info.kind === "quota") toast.error(info.message);
+      else if (info.kind === "conflict") toast.warning(info.message);
+      if (info.kind !== "cancelled") setActionError(info.kind === "quota" || info.kind === "conflict" ? info.message : reportError(failure));
     } finally {
-      if (refreshRequest.current === controller) refreshRequest.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      refreshing.current = false;
+      setBusy(false);
     }
   }
 
@@ -240,7 +182,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
   return (
     <div className="space-y-5">
       <section className={`${panel} overflow-hidden`}>
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 bg-linear-to-br from-slate-50 via-white to-blue-50 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line bg-linear-to-br from-slate-50 via-white to-blue-50 p-5 sm:p-6">
           <div className="min-w-0 flex-1 basis-72 space-y-3">
             {report && (
               <>
@@ -271,15 +213,30 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
             )}
             {!report && <h2 className="text-xl font-bold text-slate-950">{t("learningAnalysis.defaultHeadline")}</h2>}
           </div>
-          <button
-            type="button"
-            className={`${button} border-transparent bg-brand text-white enabled:hover:bg-brand-hover`}
-            onClick={() => void refresh()}
-            disabled={busy || report?.processing || (!report && !error)}
-          >
-            <Sparkles size={16} aria-hidden="true" /> {t("learningAnalysis.refreshAnalyzeBtn")}
-          </button>
+          <div className="flex flex-col items-end gap-2">
+            <Button
+              variant="ai"
+              icon={Sparkles}
+              loading={busy || aiRunning}
+              onClick={() => void refresh()}
+              disabled={busy || aiRunning || processing || (!report && !error)}
+            >
+              {t("learningAnalysis.refreshAnalyzeBtn")}
+            </Button>
+            <AiQuotaBadge />
+          </div>
         </div>
+        {aiRunning && (
+          <JobProgress
+            className="mx-3 mt-4 sm:mx-5"
+            status={interpretation.job.status}
+            progress={interpretation.job.progress}
+            error={interpretation.job.error}
+            label={t("learningAnalysis.interpretJobLabel")}
+            cancelling={interpretation.job.cancelling}
+            onCancel={() => void interpretation.job.cancel().catch((err) => toast.fromError(err, t("jobs.cancelFailed")))}
+          />
+        )}
         {observations.length > 0 && (
           <section className="mx-3 mt-4 overflow-hidden rounded-xl border border-blue-100 bg-white sm:mx-5">
             <h3 className="flex items-center gap-2.5 bg-blue-50/60 px-4 py-3 text-sm font-semibold text-slate-900">
@@ -311,10 +268,10 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
           </section>
         )}
         <div aria-live="polite" className="space-y-2 px-5 text-sm text-slate-600 not-empty:pt-4 sm:px-6">
-          {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p>}
+          {error && <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-red-800">{error}</p>}
           {notice && <p>{notice}</p>}
           {!report && !error && <p>{t("learningAnalysis.loadingData")}</p>}
-          {(busy || report?.processing) && <p>{t("learningAnalysis.updatingAnalyzing")}</p>}
+          {(busy || processing) && !aiRunning && <p>{t("learningAnalysis.updatingAnalyzing")}</p>}
         </div>
         {report && (
           <div className="grid grid-cols-2 gap-2 p-3 sm:gap-3 sm:p-5 lg:grid-cols-4">
@@ -323,7 +280,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
                 key={key}
                 type="button"
                 aria-pressed={filter === key}
-                className="group flex min-w-0 flex-col items-start gap-2 rounded-xl border border-slate-200 p-3 text-left hover:border-blue-400 aria-pressed:border-blue-600 aria-pressed:bg-blue-50 sm:p-4"
+                className="group flex min-w-0 flex-col items-start gap-2 rounded-xl border border-line p-3 text-left hover:border-brand/50 aria-pressed:border-brand aria-pressed:bg-brand-soft sm:p-4"
                 onClick={() => {
                   setSelectedFinding(null);
                   setFilter(filter === key ? null : key);
@@ -333,7 +290,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
                 <span className="flex w-full items-center gap-2 text-xs font-semibold text-slate-700 sm:text-sm">
                   <span className={`shrink-0 rounded-lg p-1.5 ${tone}`}><Icon size={16} aria-hidden="true" /></span>
                   {label}
-                  <ArrowRight size={15} aria-hidden="true" className="ml-auto shrink-0 text-slate-400 group-hover:text-blue-700" />
+                  <ArrowRight size={15} aria-hidden="true" className="ml-auto shrink-0 text-slate-400 group-hover:text-brand" />
                 </span>
                 <span className="text-lg font-bold tabular-nums text-slate-950 sm:text-xl">
                   {value ?? t("learningAnalysis.studentsCountValue", { count: rows.length })}
@@ -365,7 +322,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
                 <strong>{selected?.title ?? activeMetric?.label}</strong>
                 <button
                   type="button"
-                  className="font-semibold text-blue-800 underline"
+                  className="font-semibold text-brand underline"
                   onClick={() => {
                     setSelectedFinding(null);
                     setFilter(null);
@@ -387,138 +344,8 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
         </LearningFollowUps>
       )}
 
-      {snapshot && snapshot.modules.length > 0 && (
-        <details className={`${panel} p-5 sm:p-6`}>
-          <summary className="cursor-pointer font-bold text-slate-950">
-            <Layers size={19} className="mx-2 inline text-blue-700" aria-hidden="true" /> {t("learningAnalysis.byTopicSummary")}
-          </summary>
-          <div className="mt-4 space-y-2.5">
-            {snapshot.modules.map((module) => (
-              <details key={module.id} className="group rounded-xl border border-slate-200 open:border-blue-200">
-                <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-xl px-4 py-3 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 group-open:bg-blue-50/60 sm:grid-cols-[minmax(0,1fr)_12rem_auto] [&::-webkit-details-marker]:hidden">
-                  <span className="min-w-0">
-                    <span className="block break-words text-sm font-semibold text-slate-950">{module.title}</span>
-                    <span className="block text-xs text-slate-500">{t("learningAnalysis.activitiesCount", { count: module.activities.length })}</span>
-                  </span>
-                  <span className="col-span-2 row-start-2 space-y-1.5 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-                    <span className="block text-xs font-medium tabular-nums text-slate-700">
-                      {snapshot.totalStudents
-                        ? t("learningAnalysis.participatedRatio", { ratio: ratio(module.participated, snapshot.totalStudents) })
-                        : t("learningAnalysis.noStudents")}
-                    </span>
-                    <ProgressBar value={module.participated} total={snapshot.totalStudents} />
-                  </span>
-                  <ChevronDown size={19} className="col-start-2 row-start-1 text-slate-500 transition-transform group-open:rotate-180 sm:col-start-3" aria-hidden="true" />
-                </summary>
-                {module.activities.length === 0 ? (
-                  <p className="px-4 py-4 text-sm text-slate-600">{t("learningAnalysis.noEligibleActivities")}</p>
-                ) : (
-                  <ul className="space-y-2 px-3 pb-3 pt-2 sm:px-4">
-                    {module.activities.map((activity) => {
-                      const { icon: Icon, label, metric, tone, bar } = kinds[activity.kind];
-                      const phase = activity.phase ? phases[activity.phase] : null;
-                      const missingCount = activity.missing ?? snapshot.totalStudents - activity.participated;
-                      return (
-                        <li
-                          key={evidenceKey(activity)}
-                          id={`evidence-${evidenceKey(activity)}`}
-                          tabIndex={-1}
-                          className="scroll-mt-24 rounded-xl border border-slate-200 p-3 text-sm target:border-blue-400 target:bg-blue-50/40 sm:p-4"
-                        >
-                          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center">
-                            <div className="flex min-w-0 items-start gap-3">
-                              <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tone}`}><Icon size={16} aria-hidden="true" /></span>
-                              <div className="min-w-0">
-                                <p className="break-words font-semibold text-slate-950">{activity.title}</p>
-                                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                                  <span>{label}</span>
-                                  {phase && <span className={`rounded-full px-2 py-0.5 font-medium ${phase.tone}`}>{phase.label}</span>}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="space-y-1.5 text-xs font-medium tabular-nums text-slate-700">
-                              <p>{metric} · {ratio(activity.participated, snapshot.totalStudents)}</p>
-                              <ProgressBar value={activity.participated} total={snapshot.totalStudents} color={bar} />
-                            </div>
-                          </div>
-                          {(activity.phase || activity.scores) && (
-                            <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
-                              {activity.phase && (
-                                <p>
-                                  {activity.phase === "OVERDUE"
-                                    ? t("learningAnalysis.overdueUnsubmittedCount", { count: missingCount })
-                                    : t("learningAnalysis.unsubmittedCount", { count: missingCount })}
-                                  {activity.kind === "quiz" && t("learningAnalysis.inProgressSuffix", { count: activity.inProgress })}
-                                  {activity.kind === "assignment" && t("learningAnalysis.lateSuffix", { count: activity.late })}
-                                  {activity.kind === "quiz"
-                                    ? t("learningAnalysis.firstAttemptAwaitingSuffix", { count: activity.awaitingGrade })
-                                    : t("learningAnalysis.awaitingGradeSuffix", { count: activity.awaitingGrade })}
-                                </p>
-                              )}
-                              {activity.scores && (
-                                <p>
-                                  <strong className="text-slate-800">
-                                    {activity.kind === "quiz" ? t("learningAnalysis.firstAttemptBasis") : t("learningAnalysis.gradebookBasis")}
-                                  </strong>
-                                  {" · "}
-                                  {activity.scores.count === 1
-                                    ? t("learningAnalysis.singleScoredStudent")
-                                    : t("learningAnalysis.scoredStudentsCount", { count: activity.scores.count })}
-                                  {" · "}
-                                  {t("learningAnalysis.averagePrefix")}{" "}
-                                  <strong className="text-slate-800">{percent.format(activity.scores.averagePercent)}%</strong>
-                                  {activity.scores.count === 1
-                                    ? activity.scores.belowHalf ? t("learningAnalysis.belowHalfSingle") : ""
-                                    : t("learningAnalysis.belowHalfRatio", { ratio: ratio(activity.scores.belowHalf, activity.scores.count) })}
-                                </p>
-                              )}
-                              {activity.overlap &&
-                                activity.overlap.low > 0 &&
-                                (activity.overlap.lowWithoutCompletion !== null || activity.overlap.lowMissingAssignment !== null) && (
-                                  <div className="space-y-1 border-t border-slate-100 pt-2">
-                                    <p className="font-semibold">
-                                      {activity.kind === "quiz" ? t("learningAnalysis.compareFirstAttempt") : t("learningAnalysis.compareGradebook")}
-                                    </p>
-                                    {activity.overlap.lowWithoutCompletion !== null && (
-                                      <p>
-                                        {t("learningAnalysis.noCompletedLessonsLine", {
-                                          low: activity.overlap.lowWithoutCompletion,
-                                          lowTotal: activity.overlap.low,
-                                        })}
-                                        {activity.overlap.other > 0 &&
-                                          t("learningAnalysis.otherStudentsHalfSuffix", {
-                                            other: activity.overlap.otherWithoutCompletion ?? 0,
-                                            otherTotal: activity.overlap.other,
-                                          })}
-                                      </p>
-                                    )}
-                                    {activity.overlap.lowMissingAssignment !== null && (
-                                      <p>
-                                        {t("learningAnalysis.missingOverdueAssignLine", {
-                                          low: activity.overlap.lowMissingAssignment,
-                                          lowTotal: activity.overlap.low,
-                                        })}
-                                        {activity.overlap.other > 0 &&
-                                          t("learningAnalysis.otherStudentsHalfSuffix", {
-                                            other: activity.overlap.otherMissingAssignment ?? 0,
-                                            otherTotal: activity.overlap.other,
-                                          })}
-                                      </p>
-                                    )}
-                                  </div>
-                                )}
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </details>
-            ))}
-          </div>
-        </details>
-      )}
+
+      {snapshot && snapshot.modules.length > 0 && <LearningTopicBreakdown snapshot={snapshot} />}
     </div>
   );
 }

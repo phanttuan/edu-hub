@@ -22,4 +22,9 @@ export class LoginDto {
   @Transform(({ obj }) => (obj.rememberMe === 'false' ? false : obj.rememberMe === 'true' ? true : obj.rememberMe))
   @IsBoolean({ message: 'Tùy chọn ghi nhớ đăng nhập không hợp lệ.' })
   rememberMe?: boolean;
+
+  @IsOptional()
+  @IsString({ message: 'Mã xác minh bảo mật không hợp lệ.' })
+  @MaxLength(4096, { message: 'Mã xác minh bảo mật không hợp lệ.' })
+  turnstileToken?: string;
 }

@@ -3,12 +3,12 @@
 import AppShell, { type AppShellProps } from "@/app/components/common/AppShell";
 
 /**
- * Khung cho mọi trang /teacher/* — dùng chung AppShell với khu học viên (CS-57).
- * Ô tìm kiếm chỉ hiện khi trang truyền `onSearchChange` (CS-54).
+ * @deprecated NC-C1 / NC-C6: khung khu giáo viên nằm ở `app/teacher/layout.tsx` (RoleShellLayout).
+ * Trang mới dùng `useShellPage({...})`; lớp bọc này chỉ khai báo cấu hình, không vẽ khung lần hai.
  */
 export default function TeacherShell(props: AppShellProps) {
   return <AppShell area="teacher" {...props} />;
 }
 
-/** Toast kiểu cũ — chuyển sang cơ chế thông báo nổi chung (xem AppShell) */
+/** Toast kiểu cũ — lớp bọc mỏng gọi `toast` dùng chung (components/ui/Toast) */
 export { Toast } from "@/app/components/common/LegacyToast";

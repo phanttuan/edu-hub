@@ -27,7 +27,7 @@ export default function ProblemSection() {
           <div className="lg:col-span-5 flex flex-col space-y-6 max-w-[460px] min-[1440px]:w-[430px]! min-[1440px]:shrink-0!">
             {/* Title */}
             <ScrollReveal variant="fade-up" delay={120} duration={1000}>
-              <h2 className="text-3xl sm:text-4xl lg:text-[44px] font-extrabold text-[#0B132B] tracking-tight leading-[1.16]">
+              <h2 className="text-3xl sm:text-4xl lg:text-[44px] font-extrabold text-[#0B132B] tracking-tight leading-[1.16] text-balance">
                 {t("home.problem.titleLine1")} <br />
                 <span className="text-blue-600">{t("home.problem.titleHighlight")}</span>
               </h2>

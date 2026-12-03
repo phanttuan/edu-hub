@@ -1,0 +1,26 @@
+# Ngữ cảnh build image backend — chỉ gửi mã nguồn cần thiết, không gửi bí mật / kết quả build trên máy
+node_modules
+dist
+coverage
+.tmp
+.temp
+*.log
+*.tsbuildinfo
+openapi.json
+
+# Prisma Client sinh lại trong image (khớp hệ điều hành của image)
+src/generated
+
+# Bí mật — biến môi trường truyền lúc chạy (docker compose env_file / trình quản lý bí mật)
+.env
+.env.*
+!.env.example
+
+# Không cần trong image
+eval/results
+test
+**/*.spec.ts
+**/*.e2e-spec.ts
+.vscode
+.idea
+.git

@@ -13,10 +13,11 @@ import {
   AlertCircle,
 } from "lucide-react";
 import Navbar from "../components/common/Navbar";
-import { toast } from "../components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
+import TurnstileWidget, { isTurnstileEnabled } from "../components/common/TurnstileWidget";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 
@@ -41,6 +42,8 @@ function LoginFormContent() {
   }>({});
 
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   useEffect(() => {
     try {
@@ -93,6 +96,11 @@ function LoginFormContent() {
       return;
     }
 
+    if (isTurnstileEnabled && !turnstileToken) {
+      setErrorMessage(t("turnstile.required"));
+      return;
+    }
+
     setFieldErrors({});
     setIsLoading(true);
 
@@ -107,6 +115,7 @@ function LoginFormContent() {
           email: trimmedEmail,
           password,
           rememberMe,
+          ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
 
@@ -119,6 +128,7 @@ function LoginFormContent() {
         const msg = result.message || t("login.invalidCredentials");
         setErrorMessage(msg);
         toast.error(t("login.loginFailedTitle"), msg);
+        setTurnstileResetKey((k) => k + 1);
         setIsLoading(false);
         return;
       }
@@ -161,6 +171,7 @@ function LoginFormContent() {
       const networkError = t("errors.networkUnreachable");
       setErrorMessage(networkError);
       toast.error(t("login.connectionErrorTitle"), networkError);
+      setTurnstileResetKey((k) => k + 1);
       setIsLoading(false);
     }
   };
@@ -300,9 +311,18 @@ function LoginFormContent() {
               </button>
             </div>
 
+            <TurnstileWidget
+              action="login"
+              resetKey={turnstileResetKey}
+              onToken={(token) => {
+                setTurnstileToken(token);
+                if (token) setErrorMessage(null);
+              }}
+            />
+
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || (isTurnstileEnabled && !turnstileToken)}
               className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-md shadow-blue-600/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2 active:scale-[0.99]"
             >
               {isLoading ? (
@@ -318,7 +338,7 @@ function LoginFormContent() {
 
           <div className="flex items-center my-3.5 sm:my-4">
             <div className="flex-1 border-t border-slate-200" />
-            <span className="px-3.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span className="px-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider">
               {t("login.or")}
             </span>
             <div className="flex-1 border-t border-slate-200" />

@@ -35,7 +35,13 @@ const unique = (list: (string | null | false | undefined)[]) => Array.from(new S
 function buildCsp(): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": unique(["'self'", "'unsafe-inline'", isDev && "'unsafe-eval'", "https://accounts.google.com"]),
+    "script-src": unique([
+      "'self'",
+      "'unsafe-inline'",
+      isDev && "'unsafe-eval'",
+      "https://accounts.google.com",
+      "https://challenges.cloudflare.com",
+    ]),
     "style-src": ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
     "img-src": unique(["'self'", "data:", "blob:", "https:", "http:"]),
     "media-src": unique(["'self'", "blob:", "data:", "https:", apiOrigin]),
@@ -50,6 +56,7 @@ function buildCsp(): string {
       "https://api.cloudinary.com",
       "https://accounts.google.com",
       "https://www.googleapis.com",
+      "https://challenges.cloudflare.com",
       "wss:",
       isDev && "ws:",
     ]),
@@ -78,8 +85,13 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // Gói chạy độc lập (.next/standalone + server.js) cho ảnh Docker gọn — không ảnh hưởng `next dev`
+  output: "standalone",
   images: {
-    unoptimized: true,
+    // NC-C10: thay cho tắt tối ưu ảnh toàn cục (unoptimized). Ảnh Cloudinary được Cloudinary co theo bề rộng và đổi
+    // định dạng (f_auto, q_auto); ảnh khác giữ nguyên URL — xem lib/image-loader.ts.
+    loader: "custom",
+    loaderFile: "./lib/image-loader.ts",
     qualities: [75, 100],
     remotePatterns: [
       {

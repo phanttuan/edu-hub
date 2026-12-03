@@ -13,6 +13,7 @@ import {
   ResourceParent,
 } from '../../generated/prisma/enums.js';
 import type { Course, Lesson, Resource } from '../../generated/prisma/client.js';
+import { ACTIVE } from '../../common/soft-delete.js';
 
 export interface UserContext {
   id: bigint;
@@ -42,7 +43,7 @@ export class ResourceService {
     course: Course;
   }> {
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       include: {
         module: {
           include: {
@@ -213,7 +214,8 @@ export class ResourceService {
 
     const lesson = resource.lesson;
     const course = lesson?.module?.course;
-    if (!lesson) throw new NotFoundException('Tài liệu không tồn tại');
+    // Học liệu trong thùng rác (NC-A5) coi như không tồn tại
+    if (!lesson || lesson.deletedAt) throw new NotFoundException('Tài liệu không tồn tại');
     if (!course) throw new NotFoundException('Khóa học chứa tài liệu không tồn tại');
     await this.checkAccess(user, course, lesson);
     return resource;

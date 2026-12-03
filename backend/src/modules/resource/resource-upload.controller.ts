@@ -1,6 +1,7 @@
 /// <reference types="multer" />
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
@@ -31,6 +32,7 @@ import {
   ResourceUploadService,
 } from './resource-upload.service.js';
 import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
+import { parseUploadIds } from './upload-ids.js';
 
 function toUser(req: RequestWithUser) {
   return { id: BigInt(req.user!.id), role: req.user!.role as UserRole };
@@ -43,7 +45,10 @@ function toUser(req: RequestWithUser) {
 export class ResourceUploadController {
   constructor(private readonly uploadService: ResourceUploadService) {}
 
-  /** Tải tệp lên bài học FILE / FOLDER — multipart field `files` */
+  /**
+   * Tải tệp lên bài học FILE / FOLDER — multipart field `files`, hoặc JSON `{ uploadIds: string[] }` cho tệp đã
+   * tải thẳng lên kho lưu trữ qua `POST /uploads/sign` (NC-A8)
+   */
   @Post('lessons/:lessonId/resources')
   @HttpCode(HttpStatus.CREATED)
   // Kiểm tra quyền TRƯỚC multer → người ngoài không ghi được tệp tạm xuống đĩa
@@ -54,13 +59,15 @@ export class ResourceUploadController {
   async uploadLessonFiles(
     @Req() req: RequestWithUser,
     @Param('lessonId') lessonIdParam: string,
-    @UploadedFiles() files: Express.Multer.File[],
+    @UploadedFiles() files: Express.Multer.File[] = [],
+    @Body('uploadIds') uploadIdsBody?: unknown,
   ) {
     const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học');
     const data = await this.uploadService.uploadLessonFiles(
       toUser(req),
       lessonId,
       files,
+      parseUploadIds(uploadIdsBody),
     );
     return { message: 'Tải tệp lên thành công', data };
   }
@@ -77,7 +84,10 @@ export class ResourceUploadController {
     return this.uploadService.deleteResource(toUser(req), resourceId);
   }
 
-  /** Ảnh chèn trong trình soạn thảo — multipart field `file` */
+  /**
+   * Ảnh chèn trong trình soạn thảo — multipart field `file`, hoặc JSON `{ uploadId }` cho ảnh đã tải thẳng lên kho
+   * lưu trữ (purpose `content-image`, NC-A8)
+   */
   @Post('courses/:courseId/content-images')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(CourseOwnerGuard)
@@ -89,8 +99,14 @@ export class ResourceUploadController {
     @Req() req: RequestWithUser,
     @Param('courseId') courseIdParam: string,
     @UploadedFile() file: Express.Multer.File,
+    @Body('uploadId') uploadId?: unknown,
   ) {
     const courseId = parseBigIntParam(courseIdParam, 'Mã khóa học');
+    if (!file && uploadId !== undefined) {
+      const [id] = parseUploadIds([uploadId]);
+      const data = await this.uploadService.attachContentImage(toUser(req), courseId, id);
+      return { message: 'Tải ảnh lên thành công', data };
+    }
     const data = await this.uploadService.uploadContentImage(
       toUser(req),
       courseId,

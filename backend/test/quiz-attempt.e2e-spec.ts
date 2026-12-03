@@ -265,8 +265,9 @@ describe('Quiz Attempt (E2E)', () => {
     // Giáo viên: bảng lượt làm + xem kết quả luôn thấy đáp án đúng; sinh viên không xem được bảng
     const list = await request(server).get(`${base(quizId)}/attempts`).set(auth(teacher));
     expect(list.status).toBe(200);
-    expect(list.body.data.summary).toMatchObject({ enrolled: 2, attempted: 1, notAttempted: 1 });
-    const row = list.body.data.rows.find((r: { student: { id: string } }) => r.student.id === student.id.toString());
+    expect(list.body.data.summary).toMatchObject({ enrolled: 2, attempted: 1, notAttempted: 1, totalAttempts: 2, averageScore: '2.50' });
+    expect(list.body.data.meta).toEqual({ total: 2, page: 1, limit: 20, totalPages: 1 });
+    const row = list.body.data.items.find((r: { student: { id: string } }) => r.student.id === student.id.toString());
     expect(row).toMatchObject({ attemptCount: 2, bestScore: '3.00', latestScore: '2.00', gradeScore: '2.50' });
     const review = await request(server).get(`${base(quizId)}/attempts/${a1.id}/result`).set(auth(teacher));
     expect(review.body.data.answersRevealed).toBe(true);
@@ -308,6 +309,25 @@ describe('Quiz Attempt (E2E)', () => {
     const past = await createQuiz({ dueAt: new Date(Date.now() - 1000), openAt: new Date(Date.now() - DAY) });
     const me = await request(server).get(`${base(past)}/attempts/me`).set(auth(student));
     expect(me.body.data.window).toMatchObject({ canStart: false, reason: 'PAST_DUE' });
+  });
+
+  it('NC-A5 / NC-A2: đề trong thùng rác → không bắt đầu lượt (404); bảng lượt làm lọc ở máy chủ', async () => {
+    const server = app.getHttpServer();
+    const trashed = await createQuiz({});
+    await prisma.quiz.update({ where: { id: BigInt(trashed) }, data: { deletedAt: new Date() } });
+    expect((await request(server).post(`${base(trashed)}/attempts`).set(auth(student))).status).toBe(404);
+    expect((await request(server).get(`${base(trashed)}/attempts`).set(auth(teacher))).status).toBe(404);
+    await prisma.quiz.update({ where: { id: BigInt(trashed) }, data: { deletedAt: null } });
+
+    const started = await request(server).post(`${base(trashed)}/attempts`).set(auth(student));
+    expect(started.status).toBe(201);
+    const inProgress = await request(server).get(`${base(trashed)}/attempts?filter=inProgress`).set(auth(teacher));
+    expect(inProgress.body.data.meta.total).toBe(1);
+    expect(inProgress.body.data.items[0].student.id).toBe(student.id.toString());
+    const missing = await request(server).get(`${base(trashed)}/attempts?filter=missing&limit=1`).set(auth(teacher));
+    expect(missing.body.data.summary).toMatchObject({ inProgress: 1, attempted: 1 });
+    expect(missing.body.data.items.every((r: { attemptCount: number }) => r.attemptCount === 0)).toBe(true);
+    expect((await request(server).get(`${base(trashed)}/attempts?limit=500`).set(auth(teacher))).status).toBe(400);
   });
 
   it('khóa học đã kết thúc chặn lượt mới và giữ quyền xem đề', async () => {
@@ -511,7 +531,6 @@ describe('Quiz Attempt (E2E)', () => {
     const used = await createQuiz({});
     await takeAttempt(used, student2, { Q1: ['A'] });
     expect((await request(server).post(`${base(used)}/unpublish`).set(auth(teacher))).status).toBe(409);
-    expect((await request(server).delete(base(used)).set(auth(teacher))).status).toBe(409);
     await request(server).post(`${base(used)}/close`).set(auth(teacher)).expect(200);
     const visibilityUrl = `/courses/${courseId}/content/${used}/visibility`;
     const studentList = () => request(server).get(`/courses/${courseId}/quizzes`).set(auth(student2));
@@ -522,6 +541,13 @@ describe('Quiz Attempt (E2E)', () => {
     expect(grades.body.data.items).toContainEqual(expect.objectContaining({ sourceId: used, grade: expect.any(Object) }));
     await request(server).patch(visibilityUrl).set(auth(teacher)).send({ kind: 'quiz', hidden: false }).expect(200);
     expect((await studentList()).body.data).toContainEqual(expect.objectContaining({ id: used }));
+
+    // NC-A5: đề đã có lượt làm → xóa mềm: lượt làm và điểm được giữ nhưng bị ẩn khỏi sổ điểm, không làm bài được
+    expect((await request(server).delete(base(used)).set(auth(teacher))).status).toBe(200);
+    expect(await prisma.quizAttempt.count({ where: { quizId: BigInt(used) } })).toBe(1);
+    const hidden = await request(server).get(`/courses/${courseId}/gradebook/me`).set(auth(student2)).expect(200);
+    expect(hidden.body.data.items).not.toContainEqual(expect.objectContaining({ sourceId: used }));
+    expect((await request(server).get(`${base(used)}/attempts/me`).set(auth(student2))).status).toBe(404);
 
     const publishedEmpty = await createQuiz({});
     expect((await request(server).delete(base(publishedEmpty)).set(auth(teacher))).status).toBe(200);

@@ -4,7 +4,10 @@ import { plainToInstance, Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
+  IsNumber,
+  Matches,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -196,6 +199,126 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   REDIS_KEY_PREFIX?: string;
+
+  // --- Truy vấn chậm (NC-A1) ---
+  // Cảnh báo truy vấn chạy lâu hơn mức này (ms, 0 = tắt); không ghi tham số truy vấn
+  @IsInt({ message: 'DB_SLOW_QUERY_MS phải là số nguyên (mili-giây)' })
+  @Min(0)
+  @Max(600000)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  DB_SLOW_QUERY_MS: number = 500;
+
+  // --- Hàng đợi việc nền (NC-A3) ---
+  // false: tiến trình chỉ phục vụ API (tách worker ra tiến trình riêng). Bỏ trống: bật, trừ NODE_ENV=test
+  @IsBoolean()
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  JOB_WORKER_ENABLED?: boolean;
+
+  // Hàng đợi mà tiến trình này xử lý, cách nhau dấu phẩy (ai,notify,mail,export,finalize,maintenance); trống = tất cả
+  @Matches(/^\s*$|^\s*(ai|notify|mail|export|finalize|maintenance)(\s*,\s*(ai|notify|mail|export|finalize|maintenance))*\s*$/, {
+    message: 'JOB_WORKER_QUEUES chỉ gồm ai, notify, mail, export, finalize, maintenance (cách nhau dấu phẩy)',
+  })
+  @IsOptional()
+  JOB_WORKER_QUEUES?: string;
+
+  // Số việc chạy đồng thời mỗi hàng đợi trong một tiến trình, vd. "ai=2,export=1" (mặc định ai 2, notify 4, mail 4,
+  // export 1, finalize 4, maintenance 1)
+  @Matches(/^\s*$|^\s*[a-z]+\s*=\s*\d{1,2}(\s*,\s*[a-z]+\s*=\s*\d{1,2})*\s*$/, {
+    message: 'JOB_CONCURRENCY có dạng "ai=2,export=1"',
+  })
+  @IsOptional()
+  JOB_CONCURRENCY?: string;
+
+  // Việc RUNNING không có nhịp tim quá thời gian này (ms) bị coi là treo (tiến trình chết) và được chạy lại
+  @IsInt({ message: 'JOB_STALE_AFTER_MS phải là số nguyên (mili-giây)' })
+  @Min(60000)
+  @Max(86400000)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  JOB_STALE_AFTER_MS: number = 600000;
+
+  // Số ngày giữ việc nền đã kết thúc trước khi dọn
+  @IsInt({ message: 'JOB_RETENTION_DAYS phải là số nguyên (ngày)' })
+  @Min(1)
+  @Max(3650)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  JOB_RETENTION_DAYS: number = 14;
+
+  // --- Thời hạn lưu và hàng đợi email (NC-A5, NC-A3) ---
+  // Số ngày giữ nhật ký kiểm toán; 0 = giữ mãi
+  @IsInt({ message: 'AUDIT_LOG_RETENTION_DAYS phải là số nguyên (ngày)' })
+  @Min(0)
+  @Max(36500)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  AUDIT_LOG_RETENTION_DAYS: number = 365;
+
+  // Khóa mã hóa OTP / mật khẩu tạm nằm trong hàng đợi email; bỏ trống thì dùng JWT_SECRET
+  @IsString()
+  @MinLength(32, { message: 'MAIL_PAYLOAD_SECRET phải có ít nhất 32 ký tự' })
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsOptional()
+  MAIL_PAYLOAD_SECRET?: string;
+
+  // --- Quan sát và vận hành (NC-A6) ---
+  @IsIn(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], {
+    message: 'LOG_LEVEL phải là fatal | error | warn | info | debug | trace | silent',
+  })
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsOptional()
+  LOG_LEVEL?: string;
+
+  // json: một dòng JSON (production, gom log); pretty: dễ đọc khi phát triển. Trống: pretty khi dev, json ở production
+  @IsIn(['json', 'pretty'], { message: 'LOG_FORMAT phải là json hoặc pretty' })
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsOptional()
+  LOG_FORMAT?: string;
+
+  // Theo dõi lỗi 5xx bằng Sentry — bỏ trống để tắt
+  @IsString()
+  @IsOptional()
+  SENTRY_DSN?: string;
+
+  @IsString()
+  @IsOptional()
+  SENTRY_ENVIRONMENT?: string;
+
+  @IsNumber({}, { message: 'SENTRY_TRACES_SAMPLE_RATE phải là số từ 0 đến 1' })
+  @Min(0)
+  @Max(1)
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsOptional()
+  SENTRY_TRACES_SAMPLE_RATE: number = 0;
+
+  // Bearer token để đọc GET /metrics. Bỏ trống: mở khi phát triển, 404 ở production
+  @IsString()
+  @MinLength(16, { message: 'METRICS_TOKEN phải có tối thiểu 16 ký tự' })
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsOptional()
+  METRICS_TOKEN?: string;
+
+  // Giao diện tài liệu API /<API_PREFIX>/docs (NC-A7). Bỏ trống: bật ngoài production
+  @IsBoolean()
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  SWAGGER_ENABLED?: boolean;
+
+  // Khóa bí mật Cloudflare Turnstile để xác thực CAPTCHA ở đăng nhập / đăng ký (bỏ trống = tắt)
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsOptional()
+  TURNSTILE_SECRET_KEY?: string;
+}
+
+function toBoolean(value: unknown): unknown {
+  // Để trống trong .env = chưa cấu hình → dùng mặc định
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  if (value === 'true' || value === true || value === '1' || value === 1) return true;
+  if (value === 'false' || value === false || value === '0' || value === 0) return false;
+  return value;
 }
 
 export function validateEnvironment(
@@ -244,7 +367,7 @@ export function validateEnvironment(
 }
 
 /** Biến chứa bí mật / thông tin đăng nhập: không bao giờ in giá trị ra log */
-const SENSITIVE_ENV = /SECRET|PASSWORD|KEY|TOKEN|DATABASE_URL|REDIS_URL|CLOUDINARY_URL/i;
+const SENSITIVE_ENV = /SECRET|PASSWORD|KEY|TOKEN|DSN|DATABASE_URL|REDIS_URL|CLOUDINARY_URL/i;
 
 /** Mô tả giá trị biến môi trường trong thông báo lỗi mà không làm lộ bí mật (log CI / máy chủ) */
 export function describeEnvValue(property: string, value: unknown): string {

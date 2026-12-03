@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { BookOpen, ClipboardList, FilePen, FileText, PenLine, Plus } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
-import TeacherShell from "./components/TeacherShell";
 import { useCourseActions } from "./components/useCourseActions";
 import KebabMenu from "@/components/ui/KebabMenu";
-import { toast } from "@/app/components/common/Toast";
+import { toast } from "@/components/ui/Toast";
+import { queryKeys } from "@/lib/query/keys";
 import RecentNotificationsCard from "../components/notifications/RecentNotificationsCard";
 import {
   ActivityIcon,
@@ -29,6 +30,7 @@ import { useI18n } from "@/lib/i18n";
 import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useDisplayName } from "@/lib/use-display-name";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 const COURSE_PREVIEW = 3;
 
@@ -51,34 +53,25 @@ export default function TeacherDashboardPage() {
     ARCHIVED: t("courseStatus.ARCHIVED"),
   };
 
-  const [courses, setCourses] = useState<CourseDto[]>([]);
-  const [coursesLoading, setCoursesLoading] = useState(true);
-  const [coursesError, setCoursesError] = useState("");
-  const [coursesAttempt, setCoursesAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    fetchTeacherCourses({ limit: 50 })
-      .then((res) => {
-        if (!active) return;
-        setCourses(res.items ?? []);
-        setCoursesError("");
-      })
-      .catch((err) => {
-        if (active) setCoursesError((err as Error)?.message || t("dashboard.coursesLoadFailed"));
-      })
-      .finally(() => {
-        if (active) setCoursesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [coursesAttempt, t]);
+  // NC-C4: khóa học của giáo viên qua TanStack Query
+  const queryClient = useQueryClient();
+  const coursesQuery = useQuery({
+    queryKey: queryKeys.course.list({ view: "teacher-dashboard", limit: 50 }),
+    queryFn: () => fetchTeacherCourses({ limit: 50 }),
+    staleTime: 0,
+  });
+  const courses: CourseDto[] = useMemo(() => coursesQuery.data?.items ?? [], [coursesQuery.data]);
+  const coursesLoading = coursesQuery.isPending;
+  const coursesError =
+    coursesQuery.isError && !coursesQuery.data
+      ? (coursesQuery.error as Error)?.message || t("dashboard.coursesLoadFailed")
+      : "";
+  const reloadCourses = () => void coursesQuery.refetch();
 
   const courseActions = useCourseActions({
     notify: (message) => toast.info(message),
     onChanged: () => {
-      setCoursesAttempt((n) => n + 1);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.course.all });
       reload();
     },
   });
@@ -91,13 +84,16 @@ export default function TeacherDashboardPage() {
 
   const stats = data?.stats;
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "home",
+    searchPlaceholder: t("dashboard.teacher.searchPlaceholder"),
+    searchValue: search,
+    onSearchChange: setSearch,
+  });
+
   return (
-    <TeacherShell
-      activeId="home"
-      searchPlaceholder={t("dashboard.teacher.searchPlaceholder")}
-      searchValue={search}
-      onSearchChange={setSearch}
-    >
+    <>
       <GreetingHeader name={name} subtitle={t("dashboard.teacher.subtitle")} dateLabel={today} />
 
       <StatGrid>
@@ -222,10 +218,7 @@ export default function TeacherDashboardPage() {
               error={coursesError}
               empty={false}
               emptyTitle=""
-              onRetry={() => {
-                setCoursesLoading(true);
-                setCoursesAttempt((n) => n + 1);
-              }}
+              onRetry={reloadCourses}
             />
           </div>
         )}
@@ -292,6 +285,6 @@ export default function TeacherDashboardPage() {
         <RecentNotificationsCard audience="teacher" />
       </div>
       {courseActions.modal}
-    </TeacherShell>
+    </>
   );
 }

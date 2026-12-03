@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -25,6 +26,7 @@ import { SaveAnswersDto } from './dto/save-answers.dto.js';
 import { RegradeQuestionDto } from './dto/regrade-question.dto.js';
 import { AcknowledgeExposureDto } from '../quiz/dto/acknowledge-exposure.dto.js';
 import { UpsertQuizOverrideDto } from './dto/upsert-quiz-override.dto.js';
+import { ListAttemptsQueryDto } from './dto/list-attempts-query.dto.js';
 
 function parseId(raw: string, label: string): bigint {
   const trimmed = (raw ?? '').trim();
@@ -49,11 +51,18 @@ export class QuizAttemptController {
     return { message: 'Lấy lượt làm bài thành công', data };
   }
 
-  /** Bảng lượt làm bài theo học viên (giáo viên phụ trách / admin) */
+  /**
+   * Bảng lượt làm bài theo học viên (giáo viên phụ trách / admin) — NC-A2: `{ items, meta, summary, … }`,
+   * query `page`, `limit` (≤ 100), `filter` (all | attempted | inProgress | missing), `search`
+   */
   @Get('attempts')
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
-  async listAttempts(@Req() req: RequestWithCourseContext, @Param('quizId') quizIdParam: string) {
-    const data = await this.attempts.listForTeacher(req.course!.id, parseId(quizIdParam, 'đề kiểm tra'));
+  async listAttempts(
+    @Req() req: RequestWithCourseContext,
+    @Param('quizId') quizIdParam: string,
+    @Query() query: ListAttemptsQueryDto,
+  ) {
+    const data = await this.attempts.listForTeacher(req.course!.id, parseId(quizIdParam, 'đề kiểm tra'), query);
     return { message: 'Lấy danh sách lượt làm bài thành công', data };
   }
 

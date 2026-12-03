@@ -20,6 +20,7 @@ import { CreateCourseDto } from './dto/create-course.dto.js';
 import { UpdateCourseDto } from './dto/update-course.dto.js';
 import { UpdateCourseStatusDto } from './dto/update-course-status.dto.js';
 import { JoinCourseDto } from './dto/join-course.dto.js';
+import { CourseMembersQueryDto } from './dto/course-members-query.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -134,16 +135,18 @@ export class CourseController {
   }
 
   /**
-   * Lấy danh sách thành viên lớp học (giảng viên phụ trách + học viên đang tham gia)
+   * Danh sách thành viên khóa học, phân trang (NC-A2): `?page&limit&search&status=ACTIVE|REMOVED`
+   * → `{ owner, items, meta, removedCount? }`
    */
   @Get(':courseId/members')
   @UseGuards(CourseMemberGuard)
-  async getCourseMembers(@Req() req: RequestWithCourseContext) {
+  async getCourseMembers(@Req() req: RequestWithCourseContext, @Query() query: CourseMembersQueryDto) {
     const courseId = req.course!.id;
-    return this.courseService.findMembers(courseId, {
-      id: BigInt(req.user!.id),
-      role: req.user!.role as UserRole,
-    });
+    return this.courseService.findMembers(
+      courseId,
+      { id: BigInt(req.user!.id), role: req.user!.role as UserRole },
+      query,
+    );
   }
 
   /**

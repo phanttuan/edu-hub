@@ -6,6 +6,8 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  PayloadTooLargeException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { rm } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -49,6 +51,11 @@ import {
 } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { UpsertSubmissionDto } from './dto/upsert-submission.dto.js';
+import type { SubmissionListFilter } from './dto/list-submissions-query.dto.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { FileUploads } from '../../common/files/file-uploads.js';
+import { resolvePage, toPaginated } from '../../common/pagination/pagination.js';
+import { bumpGradebook } from '../gradebook/gradebook-cache.js';
 import type { GradeSubmissionDto } from './dto/grade-submission.dto.js';
 
 /** Lý do học viên chưa thể nộp / sửa bài vào lúc này */
@@ -131,6 +138,10 @@ export class SubmissionService {
     @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly locks?: RedisLockService,
     @Optional() private readonly audit?: AuditLogService,
+    // NC-A2: làm mới bộ đệm sổ điểm sau khi chấm / bỏ chấm / nộp bài (cột "chờ chấm")
+    @Optional() private readonly cache?: CacheService,
+    // NC-A8: nhận tệp đã tải thẳng lên kho lưu trữ (uploadId)
+    @Optional() private readonly fileUploads?: FileUploads,
   ) {}
 
   /** Quy tắc tệp nộp — trả về cho frontend hiển thị và kiểm tra sớm trước khi tải lên */
@@ -190,12 +201,34 @@ export class SubmissionService {
     return (await db.grade.count({ where: { gradeItemId: gradeItem.id, studentId } })) > 0;
   }
 
+  /**
+   * NC-A8: tệp tải thẳng không đi qua multer → kiểm tra lại cùng quy tắc của luồng cũ (đuôi bị chặn, dung lượng)
+   * với thông tin kho lưu trữ đã xác nhận.
+   */
+  private assertDirectUploadAllowed(fileName: string, sizeBytes: bigint) {
+    if (sizeBytes <= 0n) throw new BadRequestException(`Tệp "${fileName}" rỗng`);
+    if (sizeBytes > BigInt(this.uploads.maxFileBytes)) {
+      throw new PayloadTooLargeException(
+        `Tệp "${fileName}" vượt quá dung lượng cho phép (${Math.round(this.uploads.maxFileBytes / 1024 / 1024)}MB)`,
+      );
+    }
+    if (BLOCKED_EXTENSIONS.has(extname(fileName).toLowerCase())) {
+      throw new BadRequestException(`Không cho phép tải lên loại tệp "${extname(fileName)}"`);
+    }
+  }
+
+  /** 404 khi bài tập không thuộc khóa học hoặc đang trong thùng rác */
+  async assertAssignmentExists(courseId: bigint, assignmentId: bigint): Promise<void> {
+    await this.loadAssignment(courseId, assignmentId);
+  }
+
   private async loadAssignment(courseId: bigint, assignmentId: bigint) {
     const assignment = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
       include: { course: { select: { status: true } } },
     });
-    if (!assignment || assignment.courseId !== courseId) {
+    // NC-A5: bài tập trong thùng rác bị ẩn với mọi thao tác (nộp, chấm, xem bài nộp) — khôi phục là dùng lại được
+    if (!assignment || assignment.courseId !== courseId || assignment.deletedAt) {
       throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
     }
     return assignment;
@@ -359,12 +392,20 @@ export class SubmissionService {
     const content = assignment.allowTextSubmission && hasTextInput ? sanitizeRichHtml(rawContent) : null;
 
     // --- Tệp đính kèm: chặn ở backend khi giáo viên không cho phép ---
-    if (file && !assignment.allowFileSubmission) {
+    const uploadId = dto.uploadId?.trim() || null;
+    if (file && uploadId) {
+      throw new BadRequestException('Chỉ gửi một tệp: tải qua máy chủ hoặc tải thẳng lên kho lưu trữ');
+    }
+    if (uploadId && !this.fileUploads) {
+      throw new ServiceUnavailableException('Chức năng tải tệp thẳng lên kho lưu trữ chưa sẵn sàng');
+    }
+    const hasNewFile = Boolean(file) || Boolean(uploadId);
+    if (hasNewFile && !assignment.allowFileSubmission) {
       throw new BadRequestException('Bài tập này không nhận tệp đính kèm');
     }
     const previousResource = existing?.resource ?? null;
-    const keepsPreviousFile = Boolean(previousResource) && !file && !dto.removeFile;
-    if (!content && !file && !keepsPreviousFile) {
+    const keepsPreviousFile = Boolean(previousResource) && !hasNewFile && !dto.removeFile;
+    if (!content && !hasNewFile && !keepsPreviousFile) {
       throw new BadRequestException(
         assignment.allowTextSubmission && assignment.allowFileSubmission
           ? 'Bài nộp cần có bài làm văn bản hoặc tệp đính kèm'
@@ -398,7 +439,7 @@ export class SubmissionService {
       };
     }
 
-    const dropPreviousFile = Boolean(previousResource) && (Boolean(file) || Boolean(dto.removeFile));
+    const dropPreviousFile = Boolean(previousResource) && (hasNewFile || Boolean(dto.removeFile));
 
     let saved: SubmissionWithRelations;
     try {
@@ -438,6 +479,23 @@ export class SubmissionService {
         if (dropPreviousFile) {
           await tx.resource.delete({ where: { id: previousResource!.id } });
         }
+        if (uploadId) {
+          // NC-A8: tệp đã nằm trên kho lưu trữ — xác nhận (đúng chủ, đúng mục đích, đã tải xong) trong CÙNG giao dịch,
+          // ghi DB lỗi thì tệp vẫn ở trạng thái chờ và được tác vụ dọn tệp mồ côi xóa
+          const consumed = await this.fileUploads!.consume(uploadId, studentId, 'submission-file', tx);
+          this.assertDirectUploadAllowed(consumed.fileName, consumed.fileSizeBytes);
+          await tx.resource.create({
+            data: {
+              parentType: ResourceParent.SUBMISSION,
+              submissionId: submission.id,
+              uploadedBy: studentId,
+              fileName: consumed.fileName,
+              storageKey: consumed.storageKey,
+              fileSizeBytes: consumed.fileSizeBytes,
+              mimeType: consumed.mimeType || 'application/octet-stream',
+            },
+          });
+        }
         if (uploaded) {
           await tx.resource.create({
             data: {
@@ -468,6 +526,8 @@ export class SubmissionService {
     }
 
     if (dropPreviousFile) await this.cloudinary.destroy(previousResource!.storageKey);
+    // Sổ điểm của giáo viên đánh dấu ô "chờ chấm" theo bài nộp
+    await bumpGradebook(this.cache, courseId);
     await this.notifyTeacherOfSubmission(courseId, assignment, saved, existing !== null);
     return this.formatSubmission(saved);
   }
@@ -521,6 +581,7 @@ export class SubmissionService {
     });
     if (deleted.count === 0) throw new ConflictException(BLOCK_MESSAGES.GRADED);
     if (existing.resource) await this.cloudinary.destroy(existing.resource.storageKey);
+    await bumpGradebook(this.cache, courseId);
     return { message: 'Đã loại bỏ bài nộp' };
   }
 
@@ -528,33 +589,93 @@ export class SubmissionService {
   // GIÁO VIÊN
   // ===========================================================================
 
-  /** Danh sách bài nộp theo từng học viên đang tham gia khóa học (giống bảng chấm bài của Moodle) */
-  async listForTeacher(courseId: bigint, assignmentId: bigint) {
+  /**
+   * Bảng bài nộp theo từng học viên đang tham gia khóa học (giống bảng chấm bài của Moodle) — NC-A2: phân trang,
+   * lọc và tìm ở máy chủ; số liệu tổng hợp đếm bằng `count` thay vì tải cả lớp.
+   */
+  async listForTeacher(
+    courseId: bigint,
+    assignmentId: bigint,
+    query: { page?: number; limit?: number; filter?: SubmissionListFilter; search?: string } = {},
+  ) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
+    const pageInfo = resolvePage(query);
+    const gradeItem = await this.prisma.gradeItem.findUnique({ where: { assignmentId }, select: { id: true } });
 
-    const [enrollments, submissions, overrides] = await Promise.all([
+    const activeStudent: Prisma.UserWhereInput = {
+      enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } },
+    };
+    const hasSubmission: Prisma.UserWhereInput = { submissions: { some: { assignmentId } } };
+    const hasGrade: Prisma.UserWhereInput = gradeItem
+      ? { receivedGrades: { some: { gradeItemId: gradeItem.id } } }
+      : { id: { in: [] } };
+    const noGrade: Prisma.UserWhereInput = gradeItem ? { receivedGrades: { none: { gradeItemId: gradeItem.id } } } : {};
+    const byFilter: Record<SubmissionListFilter, Prisma.UserWhereInput> = {
+      all: {},
+      submitted: hasSubmission,
+      ungraded: { AND: [hasSubmission, noGrade] },
+      graded: hasGrade,
+      late: { submissions: { some: { assignmentId, isLate: true } } },
+      missing: { submissions: { none: { assignmentId } } },
+    };
+    const search = query.search?.trim();
+    const studentWhere: Prisma.UserWhereInput = {
+      AND: [
+        byFilter[query.filter ?? 'all'],
+        search
+          ? {
+              OR: [
+                { fullName: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {},
+      ],
+    };
+    const enrollmentWhere: Prisma.EnrollmentWhereInput = {
+      courseId,
+      status: EnrollmentStatus.ACTIVE,
+      student: studentWhere,
+    };
+
+    const [total, enrollments, enrolled, submitted, late, graded, ungraded] = await Promise.all([
+      this.prisma.enrollment.count({ where: enrollmentWhere }),
       this.prisma.enrollment.findMany({
-        where: { courseId, status: EnrollmentStatus.ACTIVE },
+        where: enrollmentWhere,
         select: { student: { select: studentSelect } },
-        orderBy: { student: { fullName: 'asc' } },
+        // Thêm khóa phụ để thứ tự ổn định giữa các trang khi trùng họ tên
+        orderBy: [{ student: { fullName: 'asc' } }, { studentId: 'asc' }],
+        skip: pageInfo.skip,
+        take: pageInfo.take,
       }),
-      this.prisma.submission.findMany({
-        where: { assignmentId },
-        include: { resource: true, student: { select: studentSelect } },
-      }),
-      this.prisma.assignmentOverride.findMany({
-        where: { assignmentId },
-        select: { studentId: true, dueAt: true, cutoffAt: true },
-      }),
+      this.prisma.enrollment.count({ where: { courseId, status: EnrollmentStatus.ACTIVE } }),
+      this.prisma.submission.count({ where: { assignmentId, student: activeStudent } }),
+      this.prisma.submission.count({ where: { assignmentId, isLate: true, student: activeStudent } }),
+      gradeItem
+        ? this.prisma.grade.count({ where: { gradeItemId: gradeItem.id, student: activeStudent } })
+        : Promise.resolve(0),
+      this.prisma.submission.count({ where: { assignmentId, student: { AND: [activeStudent, noGrade] } } }),
     ]);
+
+    const studentIds = enrollments.map((e) => e.student.id);
+    const [submissions, overrides] = studentIds.length
+      ? await Promise.all([
+          this.prisma.submission.findMany({
+            where: { assignmentId, studentId: { in: studentIds } },
+            include: { resource: true, student: { select: studentSelect } },
+          }),
+          this.prisma.assignmentOverride.findMany({
+            where: { assignmentId, studentId: { in: studentIds } },
+            select: { studentId: true, dueAt: true, cutoffAt: true },
+          }),
+        ])
+      : [[], []];
     const overrideBy = new Map(overrides.map((o) => [o.studentId, o]));
-    // Điểm của mọi học viên trong lớp (kể cả chưa nộp nhưng đã được nhập điểm trong sổ điểm)
-    const grades = await this.loadGrades(
-      assignmentId,
-      enrollments.map((e) => e.student.id),
-    );
+    // Điểm của học viên trong trang (kể cả chưa nộp nhưng đã được nhập điểm trong sổ điểm)
+    const grades = await this.loadGrades(assignmentId, studentIds);
 
     const byStudent = new Map(submissions.map((s) => [s.studentId, s]));
+    const now = new Date();
     const rows = enrollments.map(({ student }) => {
       const s = byStudent.get(student.id);
       return {
@@ -574,22 +695,24 @@ export class SubmissionService {
             }
           : null,
         /** Cửa sổ nộp của riêng học viên này (theo hạn hiệu lực) — dùng hiển thị "Chưa nộp (quá hạn)" */
-        isPastDue: SubmissionService.computeWindow(assignment, new Date(), overrideBy.get(student.id)).isPastDue,
+        isPastDue: SubmissionService.computeWindow(assignment, now, overrideBy.get(student.id)).isPastDue,
       };
     });
 
-    const submitted = rows.filter((r) => r.submission);
     return {
+      ...toPaginated(rows, total, pageInfo),
+      // Số liệu cả lớp — không phụ thuộc bộ lọc / trang đang xem
       summary: {
-        enrolled: rows.length,
-        submitted: submitted.length,
-        notSubmitted: rows.length - submitted.length,
-        late: submitted.filter((r) => r.submission!.isLate).length,
+        enrolled,
+        submitted,
+        notSubmitted: enrolled - submitted,
+        late,
         // Đếm theo điểm ghi sổ (gồm cả học viên chưa nộp nhưng được nhập điểm trong sổ điểm)
-        graded: rows.filter((r) => r.grade).length,
+        graded,
+        // Đã nộp nhưng chưa có điểm
+        ungraded: gradeItem ? ungraded : submitted,
       },
       window: SubmissionService.computeWindow(assignment),
-      rows,
     };
   }
 
@@ -738,6 +861,7 @@ export class SubmissionService {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return runGrade();
       throw err;
     });
+    await bumpGradebook(this.cache, courseId);
 
     // Điểm thay đổi thật sự → một thông báo cho học viên (thu hồi thông báo điểm cũ — CS-05).
     // Bài tập công bố điểm thủ công mà chưa công bố → chưa báo; thông báo gửi khi giáo viên bấm "Công bố điểm".
@@ -827,6 +951,8 @@ export class SubmissionService {
       await tx.submission.update({ where: { id: submission.id }, data: { status: SubmissionStatus.SUBMITTED } });
     });
 
+    await bumpGradebook(this.cache, courseId);
+
     // Điểm đã bị gỡ → thu hồi các thông báo "Đã có điểm" cũ để học viên không đọc điểm không còn hiệu lực
     await retractGradeNotification(this.notifications, submission.studentId, { kind: 'ASSIGNMENT', id: assignmentId });
 
@@ -839,8 +965,18 @@ export class SubmissionService {
    * Mỗi học viên một thư mục `<Họ tên> (<email>)/`: tệp đính kèm (nếu có) và `bai-lam.html`
    * (bài làm văn bản, nếu có). Tệp không tải được từ Cloudinary (ví dụ dữ liệu mẫu)
    * được liệt kê trong README.txt thay vì làm hỏng cả gói.
+   *
+   * NC-A3: chạy trong việc nền `export.submissions-zip` — mỗi tệp được ghi xong vào gói rồi mới tải tệp kế tiếp
+   * (không mở hàng trăm kết nối tải cùng lúc, thời hạn tải từng tệp có nghĩa) và báo tiến độ theo số bài đã xử lý.
    */
-  async buildSubmissionsArchive(courseId: bigint, assignmentId: bigint) {
+  async buildSubmissionsArchive(
+    courseId: bigint,
+    assignmentId: bigint,
+    options: {
+      onProgress?: (done: number, total: number) => Promise<void> | void;
+      isCancelled?: () => Promise<boolean>;
+    } = {},
+  ) {
     const assignment = await this.loadAssignment(courseId, assignmentId);
     const submissions = await this.prisma.submission.findMany({
       where: {
@@ -857,38 +993,61 @@ export class SubmissionService {
     const hasText = (content: string | null) =>
       !!content && (htmlToPlainText(content).length > 0 || /<img\b/i.test(content));
 
+    /** Thêm một mục và chờ archiver ghi xong mục đó (các mục được thêm tuần tự nên sự kiện 'entry' kế tiếp là của nó) */
+    const appendAndWait = (source: Parameters<typeof archive.append>[0], data: { name: string; date?: Date }) =>
+      new Promise<void>((resolve, reject) => {
+        const onEntry = () => {
+          archive.off('error', onError);
+          resolve();
+        };
+        const onError = (err: Error) => {
+          archive.off('entry', onEntry);
+          reject(err);
+        };
+        archive.once('entry', onEntry);
+        archive.once('error', onError);
+        archive.append(source, data);
+      });
+
     let withFile = 0;
     let withText = 0;
+    let done = 0;
     const fill = async () => {
       for (const s of submissions) {
+        if (await options.isCancelled?.()) throw new Error('Đã hủy tạo gói bài nộp');
         const folder = `${safe(s.student.fullName)} (${safe(s.student.email)})${s.isLate ? ' [NOP TRE]' : ''}`;
 
         // Bài làm văn bản → bai-lam.html (content đã được làm sạch khi nộp; làm sạch lại cho chắc)
         if (hasText(s.content)) {
           withText += 1;
-          archive.append(buildTextSubmissionHtml(assignment.title, s.student.fullName, s.content!), {
+          await appendAndWait(buildTextSubmissionHtml(assignment.title, s.student.fullName, s.content!), {
             name: `${folder}/bai-lam.html`,
             date: s.submittedAt,
           });
         }
 
         const r = s.resource;
-        if (!r) continue;
-        withFile += 1;
-        const entry = `${folder}/${safe(r.fileName)}`;
-        try {
-          const signed = this.cloudinary.generateSignedUrl(r.storageKey, {
-            isDownload: true,
-            expiresInSeconds: 600,
-            format: extname(r.fileName).slice(1),
-          });
-          // Một tệp treo không được giữ cả gói zip (và response) vô thời hạn
-          const res = await fetch(signed.url, { signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS) });
-          if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-          archive.append(Readable.fromWeb(res.body as never), { name: entry, date: s.submittedAt });
-        } catch (error) {
-          missing.push(`${entry} — ${(error as Error).message}`);
+        if (r) {
+          withFile += 1;
+          const entry = `${folder}/${safe(r.fileName)}`;
+          let body: Readable | null = null;
+          try {
+            const signed = this.cloudinary.generateSignedUrl(r.storageKey, {
+              isDownload: true,
+              expiresInSeconds: 600,
+              format: extname(r.fileName).slice(1),
+            });
+            // Một tệp treo không được giữ cả gói zip vô thời hạn
+            const res = await fetch(signed.url, { signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS) });
+            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+            body = Readable.fromWeb(res.body as never);
+          } catch (error) {
+            missing.push(`${entry} — ${(error as Error).message}`);
+          }
+          if (body) await appendAndWait(body, { name: entry, date: s.submittedAt });
         }
+        done += 1;
+        await options.onProgress?.(done, submissions.length);
       }
       const lines = [
         `Bài tập: ${assignment.title}`,
@@ -904,7 +1063,7 @@ export class SubmissionService {
       await archive.finalize();
     };
 
-    // Không chờ: controller pipe archive ra response trong lúc các tệp được nạp dần
+    // Không chờ: người gọi pipe archive ra đích (tệp tạm / response) trong lúc các tệp được nạp dần
     void fill().catch((error) => archive.destroy(error as Error));
 
     const fileName = `${safe(assignment.title).replace(/\s+/g, '-').slice(0, 80) || 'bai-nop'}-bai-nop.zip`;

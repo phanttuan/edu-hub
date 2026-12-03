@@ -27,62 +27,23 @@ import {
 import type { ResourceUrlResponse, UserContext } from './resource.service.js';
 import { detectFileSignature, verifyFileSignature } from './file-signature.js';
 import { assertCourseStatusWritable } from '../../common/utils/course-writable.js';
+import {
+  BLOCKED_UPLOAD_EXTENSIONS,
+  CONTENT_IMAGE_MAX_BYTES,
+  CONTENT_IMAGE_MIME_TYPES,
+  MIME_BY_EXTENSION,
+  UPLOAD_HARD_LIMIT_BYTES,
+  resolveUploadMaxBytes,
+} from '../../common/files/upload-rules.js';
+import { ACTIVE } from '../../common/soft-delete.js';
+import { FileUploads } from '../../common/files/file-uploads.js';
+import { courseCacheNamespace } from '../learning-content/learning-content.constants.js';
 
-/** Đuôi tệp bị chặn (thực thi được / chạy script khi mở trên trình duyệt) — dùng chung cho tài liệu bài học và bài nộp */
-export const BLOCKED_EXTENSIONS = new Set([
-  '.exe',
-  '.msi',
-  '.bat',
-  '.cmd',
-  '.com',
-  '.scr',
-  '.ps1',
-  '.vbs',
-  '.sh',
-  '.jar',
-  '.apk',
-  '.js',
-  '.mjs',
-  '.html',
-  '.htm',
-  '.xhtml',
-  '.svg',
-  '.php',
-  // CS-29: các loại chạy script trên Windows / trình duyệt còn sót
-  '.hta',
-  '.wsf',
-  '.wsh',
-  '.wsc',
-  '.vbe',
-  '.jse',
-  '.cpl',
-  '.msc',
-  '.msp',
-  '.pif',
-  '.scf',
-  '.reg',
-  '.lnk',
-  '.inf',
-  '.dll',
-  '.shtml',
-  '.xht',
-  '.mht',
-  '.mhtml',
-  '.svgz',
-  '.xsl',
-  '.appx',
-  '.msix',
-  '.ps2',
-  '.psm1',
-]);
+/** Đuôi tệp bị chặn (thực thi được / chạy script khi mở trên trình duyệt) — dùng chung với luồng tải thẳng (NC-A8) */
+export const BLOCKED_EXTENSIONS = BLOCKED_UPLOAD_EXTENSIONS;
 
-const CONTENT_IMAGE_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/gif',
-  'image/webp',
-]);
-export const CONTENT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const CONTENT_IMAGE_TYPES = CONTENT_IMAGE_MIME_TYPES;
+export { CONTENT_IMAGE_MAX_BYTES };
 export const MAX_FILES_PER_FOLDER = 50;
 
 /**
@@ -105,31 +66,6 @@ export async function removeTempFiles(
   );
 }
 
-/** MIME theo đuôi tệp — dùng khi tệp không có chữ ký nhận diện được (txt, csv…) thay vì tin MIME trình duyệt gửi */
-const MIME_BY_EXTENSION: Record<string, string> = {
-  pdf: 'application/pdf',
-  doc: 'application/msword',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xls: 'application/vnd.ms-excel',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  ppt: 'application/vnd.ms-powerpoint',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  zip: 'application/zip',
-  rar: 'application/x-rar-compressed',
-  '7z': 'application/x-7z-compressed',
-  tar: 'application/x-tar',
-  gz: 'application/gzip',
-  txt: 'text/plain',
-  csv: 'text/csv',
-  mp3: 'audio/mpeg',
-  mp4: 'video/mp4',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-};
-
 /**
  * CS-29: MIME lưu cho tệp — theo chữ ký đã dò (khi khớp đuôi tệp), sau đó theo đuôi tệp; không dùng MIME do
  * trình duyệt tự khai (giả được, vd. text/html cho tệp .txt).
@@ -142,15 +78,10 @@ export function resolveStoredMime(fileName: string, detected: { ext: string; mim
 }
 
 /** Trần tuyệt đối cho multer — UPLOAD_MAX_FILE_MB không được vượt quá mức này */
-export const MULTER_HARD_LIMIT_BYTES = 100 * 1024 * 1024;
+export const MULTER_HARD_LIMIT_BYTES = UPLOAD_HARD_LIMIT_BYTES;
 
 /** Dung lượng tối đa 1 tệp theo UPLOAD_MAX_FILE_MB (mặc định 20MB, tối đa MULTER_HARD_LIMIT_BYTES) */
-export function resolveMaxFileBytes(
-  uploadMaxFileMb: string | undefined,
-): number {
-  const mb = Number(uploadMaxFileMb) || 20;
-  return Math.min(mb * 1024 * 1024, MULTER_HARD_LIMIT_BYTES);
-}
+export const resolveMaxFileBytes = (uploadMaxFileMb: string | undefined): number => resolveUploadMaxBytes(uploadMaxFileMb);
 
 /**
  * Multer giải mã originalname theo latin1 → tên tiếng Việt bị lỗi font.
@@ -193,8 +124,10 @@ export class ResourceUploadService {
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
     configService: ConfigService,
-    // Tài liệu nằm trong cây nội dung khóa học đã đệm → xóa đệm khi thêm / xóa tệp
+    // Tài liệu nằm trong cây nội dung khóa học đã đệm → tăng phiên bản đệm khi thêm / xóa tệp (NC-A4)
     @Optional() private readonly cache?: CacheService,
+    // Tệp tải thẳng lên kho lưu trữ (NC-A8) — BE-INFRA cung cấp toàn cục
+    @Optional() private readonly fileUploads?: FileUploads,
   ) {
     this.maxFileBytes = resolveMaxFileBytes(
       configService.get<string>('UPLOAD_MAX_FILE_MB'),
@@ -254,17 +187,24 @@ export class ResourceUploadService {
   /**
    * Tải tệp lên bài học FILE (1 tệp — tệp mới THAY tệp cũ trong cùng giao dịch, CS-24: tải lỗi thì tệp cũ còn
    * nguyên, bài không bao giờ rơi vào trạng thái 0 tệp) hoặc FOLDER (nhiều tệp, thêm vào thư mục).
+   * Tệp đến qua multipart (`files`) hoặc đã tải thẳng lên kho lưu trữ (`uploadIds`, NC-A8).
    */
   async uploadLessonFiles(
     user: UserContext,
     lessonId: bigint,
     files: Express.Multer.File[],
+    uploadIds: string[] = [],
   ) {
     try {
-      return await this.storeLessonFiles(user, lessonId, files);
+      return await this.storeLessonFiles(user, lessonId, files ?? [], uploadIds);
     } finally {
       await removeTempFiles(files);
     }
+  }
+
+  /** Tăng phiên bản đệm nội dung của khóa học (NC-A4) */
+  private async bumpCourseCache(courseId: bigint) {
+    await this.cache?.bumpVersion(courseCacheNamespace(courseId));
   }
 
   async prepareLessonFiles(files: Express.Multer.File[], folder: string) {
@@ -324,11 +264,16 @@ export class ResourceUploadService {
     user: UserContext,
     lessonId: bigint,
     files: Express.Multer.File[],
+    uploadIds: string[],
   ) {
-    if (!files?.length) throw new BadRequestException('Chưa chọn tệp nào');
+    const incoming = files.length + uploadIds.length;
+    if (!incoming) throw new BadRequestException('Chưa chọn tệp nào');
+    if (uploadIds.length && !this.fileUploads) {
+      throw new ConflictException('Chưa hỗ trợ tải tệp trực tiếp lên kho lưu trữ');
+    }
 
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       select: {
         id: true,
         type: true,
@@ -350,12 +295,12 @@ export class ResourceUploadService {
         'Chỉ tài nguyên Tệp hoặc Thư mục mới có tệp đính kèm',
       );
     }
-    if (lesson.type === LessonType.FILE && files.length > 1) {
+    if (lesson.type === LessonType.FILE && incoming > 1) {
       throw new BadRequestException('Tài nguyên Tệp chỉ chứa 1 tệp');
     }
     if (
       lesson.type === LessonType.FOLDER &&
-      lesson._count.resources + files.length > MAX_FILES_PER_FOLDER
+      lesson._count.resources + incoming > MAX_FILES_PER_FOLDER
     ) {
       throw new BadRequestException(
         `Thư mục chứa tối đa ${MAX_FILES_PER_FOLDER} tệp`,
@@ -363,13 +308,19 @@ export class ResourceUploadService {
     }
 
     let previous: { id: bigint; storageKey: string }[] = [];
-    const uploaded = await this.prepareLessonFiles(
-      files,
-      `classroom-hub/lessons/${course.id}/${lesson.id}`,
-    );
+    const prepared = files.length
+      ? await this.prepareLessonFiles(files, `classroom-hub/lessons/${course.id}/${lesson.id}`)
+      : [];
 
     const created = await this.prisma
       .$transaction(async (tx) => {
+        // NC-A8: xác nhận tệp tải thẳng TRONG giao dịch — lỗi thì tệp vẫn PENDING, tác vụ dọn tệp mồ côi xử lý
+        const uploaded: { storageKey: string; fileName: string; size: bigint; mimeType: string }[] =
+          prepared.map((u) => ({ ...u, size: BigInt(u.size) }));
+        for (const uploadId of uploadIds) {
+          const file = await this.fileUploads!.consume(uploadId, user.id, 'lesson-file', tx);
+          uploaded.push({ storageKey: file.storageKey, fileName: file.fileName, size: file.fileSizeBytes, mimeType: file.mimeType });
+        }
         if (lesson.type === LessonType.FILE) {
           previous = await tx.resource.findMany({
             where: { lessonId, parentType: ResourceParent.LESSON },
@@ -395,7 +346,7 @@ export class ResourceUploadService {
                 uploadedBy: user.id,
                 fileName: u.fileName,
                 storageKey: u.storageKey,
-                fileSizeBytes: BigInt(u.size),
+                fileSizeBytes: u.size,
                 mimeType: u.mimeType,
               },
               select: {
@@ -413,13 +364,13 @@ export class ResourceUploadService {
         return rows;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
       .catch(async (error: unknown) => {
-        // Lưu DB lỗi → tệp vừa tải lên Cloudinary thành mồ côi, dọn ngay
-        await this.cloudinary.destroyMany(uploaded.map((u) => u.storageKey));
+        // Lưu DB lỗi → tệp vừa tải lên Cloudinary qua máy chủ thành mồ côi, dọn ngay
+        await this.cloudinary.destroyMany(prepared.map((u) => u.storageKey));
         throw error;
       });
 
     await this.cloudinary.destroyMany(previous.map((r) => r.storageKey));
-    await this.cache?.delByPrefix(`course:${course.id}:`);
+    await this.bumpCourseCache(course.id);
     return created;
   }
 
@@ -436,6 +387,7 @@ export class ResourceUploadService {
               id: true,
               type: true,
               status: true,
+              deletedAt: true,
               _count: { select: { resources: true } },
               module: {
                 select: {
@@ -449,7 +401,9 @@ export class ResourceUploadService {
       if (
         !resource ||
         resource.parentType !== ResourceParent.LESSON ||
-        !resource.lesson
+        !resource.lesson ||
+        // Học liệu trong thùng rác (NC-A5): giữ nguyên tệp để khôi phục được
+        resource.lesson.deletedAt
       ) {
         throw new NotFoundException('Tài liệu không tồn tại');
       }
@@ -465,9 +419,7 @@ export class ResourceUploadService {
       await tx.resource.delete({ where: { id: resourceId } });
       return { courseId: resource.lesson.module.course.id, storageKey: resource.storageKey };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    await this.cache?.delByPrefix(
-      `course:${resource.courseId}:`,
-    );
+    await this.bumpCourseCache(resource.courseId);
     await this.cloudinary.destroy(resource.storageKey);
     return { message: 'Đã xóa tài liệu' };
   }
@@ -512,6 +464,25 @@ export class ResourceUploadService {
       deliveryType: 'upload',
     });
     return { url: result.secureUrl };
+  }
+
+  /**
+   * Ảnh nội dung đã tải thẳng lên kho lưu trữ (NC-A8, purpose `content-image`): kiểm tra quyền trên khóa học như
+   * luồng multipart rồi xác nhận tệp. Định dạng / dung lượng ảnh do bước ký và `consume` đối chiếu với kho.
+   */
+  async attachContentImage(user: UserContext, courseId: bigint, uploadId: string) {
+    if (!this.fileUploads) throw new ConflictException('Chưa hỗ trợ tải ảnh trực tiếp lên kho lưu trữ');
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { ownerId: true, status: true },
+    });
+    if (!course) throw new NotFoundException('Khóa học không tồn tại');
+    this.assertCanManageCourse(user, course);
+    const file = await this.fileUploads.consume(uploadId, user.id, 'content-image');
+    if (!CONTENT_IMAGE_TYPES.has(file.mimeType)) {
+      throw new BadRequestException('Chỉ hỗ trợ ảnh PNG, JPEG, GIF hoặc WEBP');
+    }
+    return { url: file.url };
   }
 
   /** Tệp đính kèm trong trình soạn thảo (PDF, Word, Excel, ZIP...) — lưu riêng tư authenticated */

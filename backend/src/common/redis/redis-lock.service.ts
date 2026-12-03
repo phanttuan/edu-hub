@@ -81,6 +81,20 @@ export class RedisLockService {
   }
 
   /**
+   * Dùng cho tác vụ định kỳ (`@Cron`) khi chạy nhiều máy chủ (NC-A4): chỉ một instance chạy mỗi lượt,
+   * instance khác thấy khóa đang bị giữ thì bỏ qua lượt đó. Trả `undefined` khi bỏ qua.
+   */
+  async runExclusive<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T | undefined> {
+    const token = await this.tryAcquire(`cron:${key}`, ttlMs);
+    if (!token) return undefined;
+    try {
+      return await fn();
+    } finally {
+      await this.release(`cron:${key}`, token);
+    }
+  }
+
+  /**
    * Chạy `fn` trong khóa. Khóa đang bị giữ thì gọi `onBusy` (thường ném 409) — không chạy `fn`.
    */
   async withLock<T>(key: string, ttlMs: number, fn: () => Promise<T>, onBusy: () => never): Promise<T> {

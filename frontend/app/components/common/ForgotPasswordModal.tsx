@@ -127,7 +127,7 @@ export function ForgotPasswordModal({
   };
 
   const inputClass =
-    "w-full px-4 py-3 text-[15px] bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition";
+    "w-full px-4 py-3 text-[15px] bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand focus:bg-white transition";
 
   return (
     <div className="fixed inset-0 z-50 flex justify-center overflow-y-auto p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
@@ -174,7 +174,7 @@ export function ForgotPasswordModal({
                 onDone?.(email.trim());
                 onClose();
               }}
-              className="w-full py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 cursor-pointer transition"
+              className="w-full py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-brand/25 hover:bg-brand-hover cursor-pointer transition"
             >
               {t("forgotPassword.loginNow")}
             </button>
@@ -188,7 +188,7 @@ export function ForgotPasswordModal({
             className="space-y-5"
             noValidate
           >
-            <div className="w-16 h-16 rounded-full bg-blue-50 text-blue-600 ring-8 ring-blue-50/60 mx-auto flex items-center justify-center">
+            <div className="w-16 h-16 rounded-full bg-brand-soft text-brand ring-8 ring-blue-50/60 mx-auto flex items-center justify-center">
               {step === "email" ? <KeyRound className="w-7 h-7" /> : <MailCheck className="w-7 h-7" />}
             </div>
             <div className="space-y-2 text-center">
@@ -216,6 +216,7 @@ export function ForgotPasswordModal({
                 <input
                   id="forgot-email"
                   type="email"
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- ô đầu tiên của hộp thoại / khung nổi vừa mở: đặt tiêu điểm sẵn là chủ ý
                   autoFocus
                   autoComplete="email"
                   value={email}
@@ -234,6 +235,7 @@ export function ForgotPasswordModal({
                     id="forgot-otp"
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    // eslint-disable-next-line jsx-a11y/no-autofocus -- ô đầu tiên của hộp thoại / khung nổi vừa mở: đặt tiêu điểm sẵn là chủ ý
                     autoFocus
                     maxLength={6}
                     value={otp}
@@ -288,7 +290,7 @@ export function ForgotPasswordModal({
                     type="button"
                     disabled={cooldown > 0 || loading}
                     onClick={() => void requestCode()}
-                    className="font-semibold text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
+                    className="font-semibold text-brand hover:underline disabled:text-slate-400 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
                   >
                     {cooldown > 0 ? t("forgotPassword.resendIn", { seconds: cooldown }) : t("forgotPassword.resendCode")}
                   </button>
@@ -331,7 +333,7 @@ export function ForgotPasswordModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-1/2 py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-1/2 py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-brand/25 hover:bg-brand-hover flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading
                   ? t("common.processing")

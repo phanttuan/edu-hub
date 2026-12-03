@@ -7,6 +7,25 @@ import { OtpType } from '../../generated/prisma/enums.js';
 
 const DEFAULT_LOGO_URL = 'https://files.catbox.moe/27b245.png';
 
+const NOT_READY_MESSAGE = 'Hệ thống gửi email tạm thời chưa sẵn sàng. Vui lòng thử lại sau hoặc liên hệ quản trị viên.';
+const SEND_FAILED_MESSAGE = 'Không thể gửi email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.';
+
+/**
+ * Lỗi gửi email. `permanent`: thử lại vô ích (chưa cấu hình, địa chỉ / tham số sai) — hàng đợi `mail` dừng ngay;
+ * ngược lại (mạng, giới hạn tần suất, lỗi phía nhà cung cấp) thì thử lại có giãn cách (NC-A3).
+ */
+export class MailDeliveryError extends BadRequestException {
+  constructor(
+    message: string,
+    readonly permanent: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/** Mã lỗi Resend mà gửi lại cũng không thành công */
+const PERMANENT_RESEND_ERRORS = /validation|invalid|missing|not_found|restricted|forbidden|unauthorized/i;
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -21,12 +40,22 @@ export class MailService {
 
     if (apiKey && apiKey.trim() !== '') {
       this.resend = new Resend(apiKey.trim());
-      this.logger.log('✅ Resend Mail Service đã được khởi tạo thành công.');
+      this.logger.log('Email (Resend) sẵn sàng');
     } else {
       this.logger.warn(
-        '⚠️ Chưa tìm thấy RESEND_API_KEY hợp lệ trong file .env. Hệ thống sẵn sàng gửi mail ngay khi bạn điền key.',
+        'Chưa cấu hình RESEND_API_KEY — chưa gửi được email (OTP, thông báo tài khoản)',
       );
     }
+  }
+
+  /** true khi đã cấu hình nhà cung cấp email (RESEND_API_KEY) */
+  get isConfigured(): boolean {
+    return this.resend !== null;
+  }
+
+  /** Báo lỗi ngay khi chưa cấu hình gửi email — dùng trước khi xếp hàng một email người dùng đang chờ (OTP, mật khẩu tạm) */
+  assertConfigured(): void {
+    if (!this.resend) throw new MailDeliveryError(NOT_READY_MESSAGE, true);
   }
 
   private get logoUrl(): string {
@@ -90,9 +119,7 @@ export class MailService {
       this.logger.error(
         'Hệ thống gửi email chưa được cấu hình khóa RESEND_API_KEY trong file .env. Vui lòng kiểm tra lại cấu hình.',
       );
-      throw new BadRequestException(
-        'Hệ thống gửi email tạm thời chưa sẵn sàng. Vui lòng thử lại sau hoặc liên hệ quản trị viên.',
-      );
+      throw new MailDeliveryError(NOT_READY_MESSAGE, true);
     }
 
     try {
@@ -103,9 +130,7 @@ export class MailService {
         this.logger.error(
           `Lỗi từ Resend API khi gửi mail ${kind} tới <${to}>: [${data.error.name}] ${data.error.message}`,
         );
-        throw new BadRequestException(
-          'Không thể gửi email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
-        );
+        throw new MailDeliveryError(SEND_FAILED_MESSAGE, PERMANENT_RESEND_ERRORS.test(String(data.error.name)));
       }
 
       this.logger.log(`✅ Email ${kind} đã được gửi thành công tới: <${to}> (ID: ${data.data?.id})`);
@@ -115,9 +140,8 @@ export class MailService {
         throw err;
       }
       this.logger.error(`Ngoại lệ khi gửi email qua Resend: ${err.message}`, err.stack);
-      throw new BadRequestException(
-        'Không thể gửi email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.',
-      );
+      // Lỗi mạng / ngoại lệ không rõ → thử lại được
+      throw new MailDeliveryError(SEND_FAILED_MESSAGE, false);
     }
   }
 

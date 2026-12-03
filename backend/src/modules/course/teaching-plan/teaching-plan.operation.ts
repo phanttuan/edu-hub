@@ -8,6 +8,9 @@ import {
   type TeachingPlanModule,
 } from './teaching-plan.validation.js';
 
+/** Phiên bản lời nhắc gợi ý cấu trúc khóa học — đổi khi sửa lời nhắc / schema (NC-D3) */
+export const PROMPT_VERSION = 'course-structure.v3';
+
 export type TeachingPlanSuggestion =
   TeachingPlanModule[] | { unsuitable: true };
 export function teachingPlanOperation(
@@ -15,7 +18,7 @@ export function teachingPlanOperation(
 ): AiOperation<TeachingPlanInput, TeachingPlanSuggestion> {
   return {
     feature: 'GV_1',
-    promptVersion: 'course-structure.v3',
+    promptVersion: PROMPT_VERSION,
     temperature: 0.5,
     // Khung 6 chủ đề ~1.000 token, đo được 11–25 giây
     attemptTimeoutMs: 35_000,

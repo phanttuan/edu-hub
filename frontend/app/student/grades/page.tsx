@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Award, BookOpen, CheckCircle2, ChevronDown, ChevronRight, EyeOff } from "lucide-react";
-import StudentShell from "../components/StudentShell";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import { ActivityIcon, activityKindLabel, Badge, PanelState, StatGrid, StatTile } from "@/app/components/dashboard/dashboard-ui";
 import { fetchStudentGrades, type StudentCourseGrades } from "@/lib/api/dashboard-api";
@@ -11,6 +10,7 @@ import { isForbiddenError } from "@/lib/api/http-client";
 import { dateLabel, scoreLabel, usePageData } from "@/lib/dashboard/use-dashboard";
 import { useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
   const { t } = useI18n();
@@ -64,7 +64,7 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
             <span>
               {t("studentGrades.quizAvg")} <b>{c.quizAvg !== null ? `${scoreLabel(c.quizAvg)}/10` : "—"}</b>
             </span>
-            <Link href={`/student/content/courses/${c.course.id}?tab=grades`} className="font-semibold text-blue-600 hover:underline">
+            <Link href={`/student/content/courses/${c.course.id}?tab=grades`} className="font-semibold text-brand hover:underline">
               {t("studentGrades.viewInCourse")}
             </Link>
           </div>
@@ -94,7 +94,7 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
                       </span>
                     ) : item.score !== null ? (
                       <>
-                        <span className="block text-[15px] font-extrabold tabular-nums text-emerald-600">
+                        <span className="block text-[15px] font-extrabold tabular-nums text-emerald-700">
                           {scoreLabel(item.score)}
                           <span className="text-[12px] font-medium text-slate-600"> / {scoreLabel(item.maxScore)}</span>
                         </span>
@@ -126,13 +126,16 @@ export default function StudentGradesPage() {
   const errorMessage = error ? (error as Error).message || t("studentGrades.loadFailed") : "";
   const gradedTotal = (data?.courses ?? []).reduce((s, c) => s + c.gradedCount, 0);
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "grades",
+    searchPlaceholder: t("studentGrades.searchPlaceholder"),
+    searchValue: search,
+    onSearchChange: setSearch,
+  });
+
   return (
-    <StudentShell
-      activeId="grades"
-      searchPlaceholder={t("studentGrades.searchPlaceholder")}
-      searchValue={search}
-      onSearchChange={setSearch}
-    >
+    <>
       <div className="mb-5">
         <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">{t("studentGrades.pageTitle")}</h1>
         <p className="mt-1 text-[13.5px] text-slate-500">
@@ -178,6 +181,6 @@ export default function StudentGradesPage() {
           </div>
         </>
       )}
-    </StudentShell>
+    </>
   );
 }

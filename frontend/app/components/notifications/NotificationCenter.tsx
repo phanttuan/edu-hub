@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BellOff, CheckCheck, GraduationCap, Inbox, Loader2, Mail, MailOpen, RefreshCw, X } from "lucide-react";
-import { toast } from "@/app/components/common/Toast";
-import { fetchNotifications, fetchNotificationSummary } from "@/lib/api/notification-api";
+import { toast } from "@/components/ui/Toast";
 import { useI18n } from "@/lib/i18n";
 import {
   groupByDay,
@@ -13,18 +12,9 @@ import {
   NOTIFICATION_TYPE_ORDER,
   useNow,
 } from "@/lib/notifications/notification-meta";
-import {
-  markAllNotificationsAsRead,
-  onNotificationEvent,
-  startNotifications,
-  useNotificationState,
-} from "@/lib/notifications/notification-store";
-import type {
-  NotificationAudience,
-  NotificationItem,
-  NotificationSummary,
-  NotificationType,
-} from "@/lib/types/notification";
+import { markAllNotificationsAsRead, useNotificationState } from "@/lib/notifications/notification-store";
+import { useNotificationList, useNotificationSummary } from "@/lib/notifications/notification-queries";
+import type { NotificationAudience, NotificationType } from "@/lib/types/notification";
 import NotificationRow, { NotificationRowSkeleton, useOpenNotification } from "./NotificationRow";
 
 const PAGE_SIZE = 20;
@@ -37,11 +27,6 @@ interface Filters {
   type: NotificationType | null;
   courseId: string | null;
 }
-
-const matchesFilters = (item: NotificationItem, f: Filters) =>
-  (f.status === "all" || !item.isRead) &&
-  (!f.type || item.type === f.type) &&
-  (!f.courseId || item.course?.id === f.courseId);
 
 export default function NotificationCenter({
   audience,
@@ -60,114 +45,27 @@ export default function NotificationCenter({
     queueMicrotask(() => setFilters((f) => ({ ...f, courseId: fromUrl })));
   }, []);
 
-  const [items, setItems] = useState<NotificationItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
-  const [summary, setSummary] = useState<NotificationSummary | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const requestId = useRef(0);
-  const summaryTimer = useRef<number | null>(null);
   const now = useNow();
   const openNotification = useOpenNotification(audience);
 
-  useEffect(() => {
-    startNotifications();
-  }, []);
+  // NC-C4: danh sách + thẻ tổng hợp qua TanStack Query; sự kiện realtime được áp thẳng vào bộ đệm
+  const list = useNotificationList({ ...filters, limit: PAGE_SIZE });
+  const summary = useNotificationSummary().data ?? null;
+  const items = useMemo(() => {
+    // Thông báo mới chen vào đầu có thể làm một dòng xuất hiện ở hai trang liền nhau → bỏ trùng
+    const seen = new Set<string>();
+    return (list.data?.pages.flatMap((p) => p.items) ?? []).filter((n) => !seen.has(n.id) && !!seen.add(n.id));
+  }, [list.data]);
+  const loading = list.isPending;
+  const error = list.isError && !list.data;
+  const loadingMore = list.isFetchingNextPage;
 
-  const loadSummary = useCallback(() => {
-    fetchNotificationSummary()
-      .then(setSummary)
-      .catch(() => undefined);
-  }, []);
-
-  const scheduleSummary = useCallback(() => {
-    if (summaryTimer.current) window.clearTimeout(summaryTimer.current);
-    summaryTimer.current = window.setTimeout(loadSummary, 400);
-  }, [loadSummary]);
-
-  useEffect(() => {
-    loadSummary();
-    return () => {
-      if (summaryTimer.current) window.clearTimeout(summaryTimer.current);
-    };
-  }, [loadSummary]);
-
-  useEffect(() => {
-    const id = ++requestId.current;
-    Promise.resolve()
-      .then(() => {
-        setLoading(true);
-        setError(false);
-        return fetchNotifications({
-          status: filters.status,
-          type: filters.type ?? undefined,
-          courseId: filters.courseId ?? undefined,
-          limit: PAGE_SIZE,
-        });
-      })
-      .then((page) => {
-        if (id !== requestId.current) return;
-        setItems(page.items);
-        setNextCursor(page.nextCursor);
-      })
-      .catch(() => {
-        if (id === requestId.current) setError(true);
-      })
-      .finally(() => {
-        if (id === requestId.current) setLoading(false);
-      });
-  }, [filters, reloadKey]);
-
-  useEffect(
-    () =>
-      onNotificationEvent((event) => {
-        switch (event.kind) {
-          case "new":
-            setItems((list) =>
-              matchesFilters(event.item, filters) && !list.some((n) => n.id === event.item.id)
-                ? [event.item, ...list]
-                : list,
-            );
-            break;
-          case "update":
-            setItems((list) => list.map((n) => (n.id === event.item.id ? event.item : n)));
-            break;
-          case "remove":
-            setItems((list) => list.filter((n) => n.id !== event.id));
-            break;
-          case "all-read":
-            setItems((list) => list.map((n) => (n.isRead ? n : { ...n, isRead: true, readAt: new Date().toISOString() })));
-            break;
-          case "resync":
-            setReloadKey((k) => k + 1);
-            break;
-        }
-        scheduleSummary();
-      }),
-    [filters, scheduleSummary],
-  );
-
+  const hasMore = !!list.hasNextPage;
   const loadMore = async () => {
-    if (!nextCursor || loadingMore) return;
-    const id = requestId.current;
-    setLoadingMore(true);
-    try {
-      const page = await fetchNotifications({
-        status: filters.status,
-        type: filters.type ?? undefined,
-        courseId: filters.courseId ?? undefined,
-        before: nextCursor,
-        limit: PAGE_SIZE,
-      });
-      if (id !== requestId.current) return;
-      setItems((list) => [...list, ...page.items.filter((n) => !list.some((x) => x.id === n.id))]);
-      setNextCursor(page.nextCursor);
-    } catch {
+    if (!hasMore || loadingMore) return;
+    const res = await list.fetchNextPage();
+    if (res.isFetchNextPageError) {
       toast.error(t("notificationsCenter.loadMoreFailedTitle"), t("notificationsCenter.tryAgainMsg"));
-    } finally {
-      setLoadingMore(false);
     }
   };
 
@@ -318,7 +216,7 @@ export default function NotificationCenter({
                     {count && count.unreadCount > 0 && (
                       <span
                         className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10.5px] font-bold ${
-                          active ? "bg-white text-blue-700" : "bg-red-500 text-white"
+                          active ? "bg-white text-blue-700" : "bg-danger text-white"
                         }`}
                       >
                         {count.unreadCount}
@@ -337,7 +235,7 @@ export default function NotificationCenter({
               <p className="text-[14px] text-slate-600">{t("notificationsCenter.loadFailed")}</p>
               <button
                 type="button"
-                onClick={() => setReloadKey((k) => k + 1)}
+                onClick={() => void list.refetch()}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> {t("common.retry")}
@@ -398,7 +296,7 @@ export default function NotificationCenter({
                   </ul>
                 </div>
               ))}
-              {nextCursor && (
+              {hasMore && (
                 <div className="px-3 pb-2 pt-1">
                   <button
                     type="button"

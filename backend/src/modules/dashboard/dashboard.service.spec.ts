@@ -37,8 +37,8 @@ describe('DashboardService', () => {
       gradeConfig: { findMany: vi.fn().mockResolvedValue([]) },
       assignmentOverride: { findMany: vi.fn().mockResolvedValue([]) },
       quizOverride: { findMany: vi.fn().mockResolvedValue([]) },
-      lesson: { findMany: vi.fn().mockResolvedValue([]) },
-      submission: { findMany: vi.fn().mockResolvedValue([]) },
+      lesson: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
+      submission: { findMany: vi.fn().mockResolvedValue([]), groupBy: vi.fn().mockResolvedValue([]) },
       calendarEvent: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
       course: { findMany: vi.fn().mockResolvedValue([]), groupBy: vi.fn().mockResolvedValue([]) },
       user: { groupBy: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
@@ -198,27 +198,74 @@ describe('DashboardService', () => {
       assignment,
     });
 
+    const enrollments = [
+      { courseId: 1n, studentId: 100n },
+      { courseId: 1n, studentId: 101n },
+    ];
+    const submissions = [
+      sub(1n, 100n, inDays(-1), a1),
+      sub(2n, 101n, inDays(-2), a1, true),
+      sub(3n, 999n, inDays(-9), a1), // đã bị gỡ khỏi khóa học
+      sub(4n, 100n, inDays(-5), a2),
+    ];
+
     beforeEach(() => {
       prisma.course.findMany.mockResolvedValue([course(1n, 'A')]);
-      prisma.enrollment.findMany.mockResolvedValue([
-        { courseId: 1n, studentId: 100n },
-        { courseId: 1n, studentId: 101n },
-      ]);
-      prisma.submission.findMany.mockResolvedValue([
-        sub(1n, 100n, inDays(-1), a1),
-        sub(2n, 101n, inDays(-2), a1, true),
-        sub(3n, 999n, inDays(-9), a1), // đã bị gỡ khỏi khóa học
-        sub(4n, 100n, inDays(-5), a2),
-      ]);
+      prisma.enrollment.findMany.mockResolvedValue(enrollments);
+      prisma.submission.findMany.mockResolvedValue(submissions);
+      // Mô phỏng các truy vấn tổng hợp trên cùng bộ dữ liệu (đúng điều kiện where mà service gửi xuống)
+      prisma.user.count.mockImplementation(async ({ where }: any) => {
+        const ids = where.enrollments.some.courseId.in as bigint[];
+        return new Set(enrollments.filter((e) => ids.includes(e.courseId)).map((e) => e.studentId)).size;
+      });
+      prisma.submission.groupBy.mockImplementation(async ({ where }: any) => {
+        const groups = new Map<bigint, { assignmentId: bigint; _count: { _all: number }; _min: { submittedAt: Date } }>();
+        for (const s of submissions) {
+          const ok = where.OR.some(
+            (b: any) =>
+              b.assignment.courseId === s.assignment.courseId &&
+              enrollments.some((e) => e.courseId === b.student.enrollments.some.courseId && e.studentId === s.studentId),
+          );
+          if (!ok) continue;
+          const g = groups.get(s.assignment.id) ?? { assignmentId: s.assignment.id, _count: { _all: 0 }, _min: { submittedAt: s.submittedAt } };
+          g._count._all += 1;
+          if (s.submittedAt < g._min.submittedAt) g._min.submittedAt = s.submittedAt;
+          groups.set(s.assignment.id, g);
+        }
+        return [...groups.values()];
+      });
+      prisma.assignment.findMany.mockImplementation(async ({ where }: any) =>
+        where?.id?.in ? [a1, a2].filter((a) => where.id.in.includes(a.id)) : [],
+      );
     });
 
-    it('đếm bài chờ chấm theo bài tập, bỏ bài của học viên đã bị gỡ; bài chờ lâu nhất lên đầu', async () => {
+    it('NC-A2: đếm bài chờ chấm bằng groupBy — bỏ bài của học viên đã bị gỡ; bài chờ lâu nhất lên đầu', async () => {
       const result = await service.getTeacherDashboard(5n, now);
       expect(result.stats).toMatchObject({ courses: 1, students: 2, toGrade: 3 });
       expect(result.toGrade.map((a) => [a.title, a.pending])).toEqual([
         ['BT 2', 1],
         ['BT 1', 2],
       ]);
+      // Không còn tải toàn bộ bài nộp / ghi danh về để đếm
+      expect(prisma.submission.findMany).not.toHaveBeenCalled();
+      expect(prisma.enrollment.findMany).not.toHaveBeenCalled();
+      const where = prisma.submission.groupBy.mock.calls[0][0].where;
+      expect(where).toMatchObject({ status: 'SUBMITTED', assignment: { courseId: { in: [1n] }, deletedAt: null, module: { deletedAt: null } } });
+    });
+
+    it('NC-A2: kết quả trên trang tổng quan y hệt cách tính đầy đủ của trang "Cần chấm" (cùng dữ liệu)', async () => {
+      const [dash, queue] = [await service.getTeacherDashboard(5n, now), await service.getTeacherGradingQueue(5n)];
+      expect(dash.stats.toGrade).toBe(queue.total);
+      expect(dash.toGrade).toEqual(
+        queue.assignments.map((a) => ({
+          id: a.id,
+          title: a.title,
+          course: a.course,
+          dueAt: a.dueAt,
+          pending: a.pending,
+          oldestSubmittedAt: a.oldestSubmittedAt,
+        })),
+      );
     });
 
     it('trang Cần chấm: đầy đủ bài nộp chờ chấm theo bài tập, kèm học viên và nộp trễ', async () => {
@@ -232,20 +279,63 @@ describe('DashboardService', () => {
       prisma.lesson.findMany.mockResolvedValue([
         { id: 30n, title: 'Bài học nháp', updatedAt: inDays(-3), module: { courseId: 1n } },
       ]);
-      prisma.assignment.findMany.mockResolvedValue([{ id: 10n, title: 'BT nháp', updatedAt: inDays(-1), courseId: 1n }]);
+      prisma.assignment.findMany.mockImplementation(async ({ where }: any) =>
+        where?.status === 'DRAFT' ? [{ id: 10n, title: 'BT nháp', updatedAt: inDays(-1), courseId: 1n }] : [],
+      );
       prisma.quiz.findMany.mockResolvedValue([{ id: 20n, title: 'Đề nháp', updatedAt: inDays(-2), courseId: 1n }]);
+      // Tổng số bản nháp đếm riêng (danh sách chỉ nạp vài bản mới nhất)
+      prisma.lesson.count.mockResolvedValue(4);
+      prisma.assignment.count.mockImplementation(async ({ where }: any) => (where?.status === 'DRAFT' ? 2 : 0));
+      prisma.quiz.count.mockImplementation(async ({ where }: any) => (where?.status === 'DRAFT' ? 1 : 0));
 
       const result = await service.getTeacherDashboard(5n, now);
 
-      expect(result.stats.drafts).toBe(3);
+      expect(result.stats.drafts).toBe(7);
       expect(result.drafts.map((d) => [d.kind, d.title])).toEqual([
         ['ASSIGNMENT', 'BT nháp'],
         ['QUIZ', 'Đề nháp'],
         ['LESSON', 'Bài học nháp'],
       ]);
       expect(prisma.lesson.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ status: 'DRAFT', type: { not: 'LABEL' } }) }),
+        expect.objectContaining({
+          // NC-A5: bỏ bài học / chủ đề trong thùng rác
+          where: expect.objectContaining({ status: 'DRAFT', type: { not: 'LABEL' }, deletedAt: null }),
+          orderBy: { updatedAt: 'desc' },
+          take: 6,
+        }),
       );
+    });
+  });
+
+  describe('NC-B23: đệm theo người dùng', () => {
+    it('khóa đệm riêng từng người + vai trò; TTL ngắn', async () => {
+      const cache = { wrapVersioned: vi.fn(async (_ns: string, _k: string, _ttl: number, loader: () => Promise<unknown>) => loader()) };
+      const cached = new DashboardService(prisma as unknown as PrismaService, cache as never);
+      await cached.getStudentDashboardCached(7n);
+      await cached.getTeacherDashboardCached(8n);
+      expect(cache.wrapVersioned.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+        ['dashboard:user:7', 'STUDENT'],
+        ['dashboard:user:8', 'TEACHER'],
+      ]);
+      for (const call of cache.wrapVersioned.mock.calls) {
+        expect(call[2]).toBeGreaterThanOrEqual(30_000);
+        expect(call[2]).toBeLessThanOrEqual(60_000);
+      }
+    });
+  });
+
+  describe('NC-A5: bỏ mục trong thùng rác', () => {
+    it('việc cần làm / tiến độ / đầu điểm của học viên lọc deletedAt', async () => {
+      enroll([1n, CourseStatus.ACTIVE]);
+      await service.getStudentDashboard(7n, now);
+      const todoWhere = prisma.assignment.findMany.mock.calls[0][0].where;
+      expect(todoWhere).toMatchObject({ deletedAt: null, hiddenFromCourse: false, module: { hiddenFromCourse: false, deletedAt: null } });
+      expect(prisma.quiz.findMany.mock.calls[0][0].where).toMatchObject({ deletedAt: null, module: { deletedAt: null } });
+      expect(prisma.assignment.count.mock.calls[0][0].where).toMatchObject({ deletedAt: null });
+      expect(prisma.gradeItem.findMany.mock.calls[0][0].where.NOT).toEqual([
+        { assignment: { is: { deletedAt: { not: null } } } },
+        { quiz: { is: { deletedAt: { not: null } } } },
+      ]);
     });
   });
 

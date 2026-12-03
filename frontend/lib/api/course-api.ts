@@ -7,6 +7,9 @@ import type {
   UpdateCourseStatusPayload,
   CourseListResponse,
   CourseMembersResponse,
+  CourseMembersQuery,
+  CourseTrashResponse,
+  TrashItemType,
   BackendCourseStatus,
 } from '../types/course';
 
@@ -62,9 +65,24 @@ export async function fetchCourseDetail(courseId: string): Promise<CourseDto> {
   return unwrap(res);
 }
 
-export async function fetchCourseMembers(courseId: string): Promise<CourseMembersResponse> {
+/**
+ * Thành viên khóa học, phân trang + tìm kiếm ở máy chủ (NC-A2): `{ owner, items, meta, removedCount? }`.
+ * `status: 'REMOVED'` lấy học viên đã bị gỡ (chỉ chủ khóa học / quản trị viên).
+ */
+export async function fetchCourseMembers(
+  courseId: string,
+  params: CourseMembersQuery = {},
+  signal?: AbortSignal,
+): Promise<CourseMembersResponse> {
+  const query = new URLSearchParams();
+  if (params.page) query.set('page', String(params.page));
+  if (params.limit) query.set('limit', String(params.limit));
+  if (params.search?.trim()) query.set('search', params.search.trim());
+  if (params.status) query.set('status', params.status);
+  const qs = query.toString();
   const res = await apiFetch<ApiEnvelope<CourseMembersResponse> | CourseMembersResponse>(
-    `/courses/${courseId}/members`,
+    `/courses/${courseId}/members${qs ? `?${qs}` : ''}`,
+    { signal },
   );
   return unwrap(res);
 }
@@ -179,3 +197,32 @@ export async function fetchStudentCourses(params?: {
   return fetchTeacherCourses(params);
 }
 
+// =========================================================================
+// THÙNG RÁC KHÓA HỌC (NC-A5) — chủ khóa học / quản trị viên
+// =========================================================================
+
+/** Các mục đã xóa (chủ đề, học liệu, bài tập, đề kiểm tra) còn trong thời hạn lưu giữ */
+export async function fetchCourseTrash(courseId: string, signal?: AbortSignal): Promise<CourseTrashResponse> {
+  const res = await apiFetch<ApiEnvelope<CourseTrashResponse> | CourseTrashResponse>(`/courses/${courseId}/trash`, {
+    signal,
+  });
+  return unwrap(res);
+}
+
+/** Khôi phục một mục — 409 khi chủ đề chứa mục vẫn còn trong thùng rác */
+export async function restoreTrashItem(
+  courseId: string,
+  type: TrashItemType,
+  itemId: string,
+): Promise<{ type: TrashItemType; id: string; title: string }> {
+  const res = await apiFetch<ApiEnvelope<{ type: TrashItemType; id: string; title: string }>>(
+    `/courses/${courseId}/trash/${type}/${itemId}/restore`,
+    { method: 'POST' },
+  );
+  return unwrap(res);
+}
+
+/** Xóa vĩnh viễn một mục — 409 khi mục còn bài nộp / lượt làm / điểm */
+export async function purgeTrashItem(courseId: string, type: TrashItemType, itemId: string): Promise<void> {
+  await apiFetch(`/courses/${courseId}/trash/${type}/${itemId}`, { method: 'DELETE' });
+}

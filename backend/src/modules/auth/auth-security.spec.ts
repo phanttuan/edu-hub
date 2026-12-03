@@ -226,7 +226,7 @@ describe('CS-43 / CS-41: chính sách đăng ký và mật khẩu', () => {
       undefined, undefined, undefined, undefined, notices as any, new CacheService(null),
     );
     const res = await service.register({ email: 'old@gmail.com', fullName: 'X Y', password: 'Abcdef12', role: 'STUDENT' });
-    expect(res).toMatchObject({ message: 'Mã xác thực OTP đã được gửi đến email của bạn.', cooldownSeconds: 60 });
+    expect(res).toMatchObject({ message: 'Mã xác thực đã được gửi tới email của bạn. Nếu chưa thấy sau ít phút, hãy kiểm tra thư mục thư rác.', cooldownSeconds: 60 });
     expect(notices.notifyRegistrationAttempt).toHaveBeenCalledOnce();
   });
 

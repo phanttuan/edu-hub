@@ -1,0 +1,20 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Ma trận quyền toàn bộ API (E2E) > danh sách route công khai (@Public) khớp ảnh chụp đã duyệt 1`] = `
+[
+  "GET /",
+  "GET /health",
+  "GET /metrics",
+  "GET /ready",
+  "POST /auth/forgot-password",
+  "POST /auth/google/login",
+  "POST /auth/google/register",
+  "POST /auth/login",
+  "POST /auth/logout",
+  "POST /auth/refresh",
+  "POST /auth/register",
+  "POST /auth/resend-otp",
+  "POST /auth/reset-password",
+  "POST /auth/verify-otp",
+]
+`;

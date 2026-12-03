@@ -254,6 +254,81 @@ describe('SubmissionService', () => {
     });
   });
 
+  describe('NC-A8: nộp tệp đã tải thẳng (uploadId) và NC-A2: làm mới đệm sổ điểm', () => {
+    const consumed = {
+      storageKey: 'raw:classroom-hub/submissions/direct/x.pdf',
+      fileName: 'bai-lam.pdf',
+      mimeType: 'application/pdf',
+      fileSizeBytes: 2048n,
+      url: 'https://cdn.example/x.pdf',
+    };
+    const make = (fileUploads?: unknown, cache?: unknown) =>
+      new SubmissionService(
+        prisma as unknown as PrismaService,
+        cloudinary as unknown as CloudinaryService,
+        uploads as unknown as ResourceUploadService,
+        undefined,
+        undefined,
+        undefined,
+        cache as never,
+        fileUploads as never,
+      );
+
+    it('xác nhận tệp trong cùng giao dịch, không tải lại lên Cloudinary', async () => {
+      const fileUploads = { consume: vi.fn().mockResolvedValue(consumed) };
+      await make(fileUploads).upsert(courseId, assignmentId, studentId, { uploadId: 'up-1' });
+
+      expect(fileUploads.consume).toHaveBeenCalledWith('up-1', studentId, 'submission-file', prisma);
+      expect(cloudinary.uploadFile).not.toHaveBeenCalled();
+      expect(prisma.resource.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ storageKey: consumed.storageKey, fileName: 'bai-lam.pdf', fileSizeBytes: 2048n }),
+      });
+    });
+
+    it('kiểm tra quyền / thời hạn như luồng cũ trước khi xác nhận tệp', async () => {
+      const fileUploads = { consume: vi.fn() };
+      prisma.assignment.findUnique.mockResolvedValue(pastDueAssignment);
+      await expect(make(fileUploads).upsert(courseId, assignmentId, studentId, { uploadId: 'up-1' })).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, allowFileSubmission: false });
+      await expect(make(fileUploads).upsert(courseId, assignmentId, studentId, { uploadId: 'up-1' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(fileUploads.consume).not.toHaveBeenCalled();
+    });
+
+    it('không nhận cùng lúc tệp multipart và uploadId; chặn đuôi tệp nguy hiểm sau khi xác nhận', async () => {
+      const fileUploads = { consume: vi.fn().mockResolvedValue({ ...consumed, fileName: 'virus.exe' }) };
+      await expect(
+        make(fileUploads).upsert(courseId, assignmentId, studentId, { uploadId: 'up-1' }, tmpFile()),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(make(fileUploads).upsert(courseId, assignmentId, studentId, { uploadId: 'up-1' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.resource.create).not.toHaveBeenCalled();
+    });
+
+    it('nộp bài và chấm bài làm mới phiên bản đệm sổ điểm của khóa học', async () => {
+      const cache = { bumpVersion: vi.fn().mockResolvedValue(1) };
+      const svc = make(undefined, cache);
+      await svc.upsert(courseId, assignmentId, studentId, { content: '<p>Bài</p>' });
+      expect(cache.bumpVersion).toHaveBeenCalledWith('gradebook:1');
+
+      cache.bumpVersion.mockClear();
+      prisma.submission.findUnique.mockResolvedValue(submissionRow());
+      await svc.grade(courseId, assignmentId, 900n, 7n, { score: 8 });
+      expect(cache.bumpVersion).toHaveBeenCalledWith('gradebook:1');
+    });
+
+    it('NC-A5: bài tập trong thùng rác → 404 khi nộp bài', async () => {
+      prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, deletedAt: new Date() });
+      await expect(service.upsert(courseId, assignmentId, studentId, { content: '<p>Bài</p>' })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('getMySubmission', () => {
     it('trả về null khi chưa nộp kèm cửa sổ nộp và quy tắc tệp', async () => {
       const res = await service.getMySubmission(courseId, assignmentId, studentId);
@@ -623,10 +698,30 @@ describe('SubmissionService', () => {
     });
   });
 
-  describe('listForTeacher', () => {
-    it('liệt kê theo học viên đang tham gia, đếm đã nộp / nộp trễ / chưa nộp', async () => {
-      const s2 = { id: 21n, fullName: 'Lê Hoàng Nam', email: 's2@x.vn', avatarUrl: null };
-      const s3 = { id: 22n, fullName: 'Võ Thanh Hà', email: 's3@x.vn', avatarUrl: null };
+  describe('listForTeacher (NC-A2: phân trang, lọc ở máy chủ)', () => {
+    const s2 = { id: 21n, fullName: 'Lê Hoàng Nam', email: 's2@x.vn', avatarUrl: null };
+    const s3 = { id: 22n, fullName: 'Võ Thanh Hà', email: 's3@x.vn', avatarUrl: null };
+    let counts: {
+      enrollment: ReturnType<typeof vi.fn>;
+      submission: ReturnType<typeof vi.fn>;
+      grade: ReturnType<typeof vi.fn>;
+    };
+
+    beforeEach(() => {
+      counts = {
+        // lần 1: tổng theo bộ lọc; lần 2: sĩ số
+        enrollment: vi.fn().mockResolvedValueOnce(3).mockResolvedValueOnce(3),
+        // đã nộp, nộp trễ, đã nộp chưa có điểm
+        submission: vi.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockResolvedValueOnce(2),
+        grade: vi.fn().mockResolvedValue(0),
+      };
+      Object.assign(prisma.enrollment, { count: counts.enrollment });
+      Object.assign(prisma.submission, { count: counts.submission });
+      prisma.grade.count = counts.grade;
+      prisma.gradeItem.findUnique.mockResolvedValue({ id: 5n });
+    });
+
+    it('trả { items, meta } theo học viên đang tham gia, số liệu cả lớp đếm bằng count', async () => {
       prisma.enrollment.findMany.mockResolvedValue([{ student }, { student: s2 }, { student: s3 }]);
       prisma.submission.findMany.mockResolvedValue([
         submissionRow(),
@@ -635,12 +730,46 @@ describe('SubmissionService', () => {
 
       const res = await service.listForTeacher(courseId, assignmentId);
 
-      expect(res.summary).toEqual({ enrolled: 3, submitted: 2, notSubmitted: 1, late: 1, graded: 0 });
-      expect(res.rows.map((r) => [r.student.fullName, r.submission?.isLate ?? null])).toEqual([
+      expect(res.summary).toEqual({ enrolled: 3, submitted: 2, notSubmitted: 1, late: 1, graded: 0, ungraded: 2 });
+      expect(res.meta).toEqual({ total: 3, page: 1, limit: 20, totalPages: 1 });
+      expect(res.items.map((r) => [r.student.fullName, r.submission?.isLate ?? null])).toEqual([
         ['Trần Thị Mai', false],
         ['Lê Hoàng Nam', true],
         ['Võ Thanh Hà', null],
       ]);
+      // Chỉ tải bài nộp của học viên trong trang
+      expect(prisma.submission.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { assignmentId, studentId: { in: [studentId, 21n, 22n] } } }),
+      );
+    });
+
+    it('lọc "chưa chấm" + tìm kiếm + trang ở máy chủ (skip / take, thứ tự ổn định)', async () => {
+      await service.listForTeacher(courseId, assignmentId, { filter: 'ungraded', search: ' mai ', page: 2, limit: 10 });
+
+      const args = prisma.enrollment.findMany.mock.calls[0][0];
+      expect(args).toMatchObject({ skip: 10, take: 10, orderBy: [{ student: { fullName: 'asc' } }, { studentId: 'asc' }] });
+      expect(args.where).toEqual({
+        courseId,
+        status: 'ACTIVE',
+        student: {
+          AND: [
+            { AND: [{ submissions: { some: { assignmentId } } }, { receivedGrades: { none: { gradeItemId: 5n } } }] },
+            {
+              OR: [
+                { fullName: { contains: 'mai', mode: 'insensitive' } },
+                { email: { contains: 'mai', mode: 'insensitive' } },
+              ],
+            },
+          ],
+        },
+      });
+      // Trang trống → không tải bài nộp / hạn riêng
+      expect(prisma.submission.findMany).not.toHaveBeenCalled();
+    });
+
+    it('NC-A5: bài tập trong thùng rác → 404', async () => {
+      prisma.assignment.findUnique.mockResolvedValue({ ...openAssignment, deletedAt: new Date() });
+      await expect(service.listForTeacher(courseId, assignmentId)).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 

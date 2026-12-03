@@ -1,4 +1,5 @@
 import { translate } from '@/lib/i18n';
+import type { PageMeta, Paginated } from './pagination';
 
 export type QuizStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED';
 export type QuestionTypeKey = 'SINGLE' | 'MULTIPLE';
@@ -296,6 +297,10 @@ export interface TeacherAttemptListResponse {
     notAttempted: number;
     inProgress: number;
     averageScore: string | null;
+    /** Tổng số lượt làm của học viên đang tham gia (NC-A2: tính cả lớp, không phụ thuộc trang / bộ lọc) */
+    totalAttempts: number;
+    /** Số học viên có điểm sổ do giáo viên sửa tay */
+    overriddenCount: number;
   };
   window: AttemptWindowDto;
   attemptGrading: AttemptGradingMethod;
@@ -305,7 +310,9 @@ export interface TeacherAttemptListResponse {
   maxAttempts?: number;
   dueAt?: string;
   totalMaxScore: string | null;
-  rows: TeacherAttemptRowDto[];
+  /** NC-A2: một trang học viên (theo `filter` / `search`) */
+  items: TeacherAttemptRowDto[];
+  meta: PageMeta;
   /** Giờ máy chủ lúc trả dữ liệu → tính lệch đồng hồ cho nhãn "Đang mở / Đã hết hạn" */
   serverTime?: string;
 }
@@ -407,14 +414,11 @@ export interface QuestionBankQuestionDto {
   objective?: QuestionObjectiveDto | null;
 }
 
-/** Một trang ngân hàng câu hỏi (CS-17) */
-export interface QuestionBankPage {
-  items: QuestionBankQuestionDto[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
+/** Một trang ngân hàng câu hỏi (CS-17, NC-A2: `{ items, meta }`, `meta.totalPages = 0` khi rỗng) */
+export type QuestionBankPage = Paginated<QuestionBankQuestionDto>;
+
+/** Bộ lọc bảng lượt làm bài của giáo viên (lọc ở máy chủ — NC-A2) */
+export type AttemptListFilter = 'all' | 'attempted' | 'inProgress' | 'missing';
 
 export interface QuestionObjectiveDto {
   id: string;
@@ -486,5 +490,7 @@ export interface GenerateAiQuestionsResult {
   /** Một phần yêu cầu không thành công (AI bận) nên số câu nhận được ít hơn số đã yêu cầu */
   partial?: boolean;
   /** Lý do thiếu câu: hết lượt AI trong phút này hoặc AI bận */
-  partialReason?: "RATE_LIMITED" | "UNAVAILABLE" | null;
+  partialReason?: "RATE_LIMITED" | "UNAVAILABLE" | "QUOTA_EXCEEDED" | null;
+  /** Câu tóm tắt tiếng Việt của máy chủ (trước nằm ở `message` của phản hồi) */
+  message?: string;
 }

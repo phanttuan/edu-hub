@@ -1,4 +1,8 @@
 import { LISTED_ACTIVITY } from '../learning-content/learning-content.constants.js';
+import { nextModuleItemOrder } from '../learning-content/utils/module-order.js';
+import { ACTIVE } from '../../common/soft-delete.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { bumpGradebook } from '../gradebook/gradebook-cache.js';
 import {
   Injectable,
   NotFoundException,
@@ -78,7 +82,14 @@ export class AssignmentService {
     // Tùy chọn để unit test (new AssignmentService(prisma)) không phải truyền thêm
     @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly audit?: AuditLogService,
+    // Sổ điểm đệm theo phiên bản (NC-A4) — đổi bài tập / hạn / điểm thì làm mới sau khi giao dịch xong
+    @Optional() private readonly cache?: CacheService,
   ) {}
+
+  /** Bài tập là một cột của sổ điểm → làm mới bộ đệm sổ điểm sau mỗi thay đổi đã commit (không ném lỗi) */
+  private bumpGradebook(courseId: bigint) {
+    return bumpGradebook(this.cache, courseId);
+  }
 
   /**
    * Tạo bài tập mới ở trạng thái DRAFT kèm GradeItem (category: ASSIGNMENT) trong cùng transaction
@@ -106,7 +117,7 @@ export class AssignmentService {
 
     const moduleId = BigInt(dto.moduleId);
     const module = await db.module.findUnique({
-      where: { id: moduleId },
+      where: { id: moduleId, ...ACTIVE },
       select: { courseId: true },
     });
 
@@ -155,7 +166,10 @@ export class AssignmentService {
 
       return this.formatAssignment(assignment, { gradeItemId: gradeItem.id });
     };
-    return transaction ? createDraft(transaction) : this.prisma.$transaction(createDraft);
+    if (transaction) return createDraft(transaction);
+    const created = await this.prisma.$transaction(createDraft);
+    await this.bumpGradebook(courseId);
+    return created;
   }
 
   /**
@@ -216,7 +230,7 @@ export class AssignmentService {
       );
     }
 
-    const where: Prisma.AssignmentWhereInput = { courseId };
+    const where: Prisma.AssignmentWhereInput = { courseId, ...ACTIVE };
 
     if (parsedModuleId !== undefined) {
       where.moduleId = parsedModuleId;
@@ -235,26 +249,31 @@ export class AssignmentService {
     const assignments = await this.prisma.assignment.findMany({
       where,
       orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
-      include: {
-        submissions: {
-          // Chỉ đếm học viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
-          where: {
-            student: {
-              enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } },
-            },
-          },
-          select: { isLate: true },
-        },
-      },
     });
 
-    // Giáo viên thấy nhanh số bài đã nộp / nộp trễ ngay trên trang khóa học
-    return assignments.map(({ submissions, ...assignment }) =>
+    // Giáo viên thấy nhanh số bài đã nộp / nộp trễ ngay trên trang khóa học. NC-A2: đếm bằng groupBy
+    // (theo bài tập × cờ trễ) thay vì tải mọi bài nộp về rồi đếm.
+    // Chỉ đếm học viên đang tham gia khóa học — khớp với bảng bài nộp (listForTeacher)
+    const counts = assignments.length
+      ? await this.prisma.submission.groupBy({
+          by: ['assignmentId', 'isLate'],
+          where: {
+            assignmentId: { in: assignments.map((a) => a.id) },
+            student: { enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } } },
+          },
+          _count: { _all: true },
+        })
+      : [];
+    const stats = new Map<bigint, { submitted: number; late: number }>();
+    for (const row of counts) {
+      const s = stats.get(row.assignmentId) ?? { submitted: 0, late: 0 };
+      s.submitted += row._count._all;
+      if (row.isLate) s.late += row._count._all;
+      stats.set(row.assignmentId, s);
+    }
+    return assignments.map((assignment) =>
       this.formatAssignment(assignment, {
-        submissionStats: {
-          submitted: submissions?.length ?? 0,
-          late: submissions?.filter((s) => s.isLate).length ?? 0,
-        },
+        submissionStats: stats.get(assignment.id) ?? { submitted: 0, late: 0 },
       }),
     );
   }
@@ -268,7 +287,7 @@ export class AssignmentService {
     viewer: AssignmentViewer,
   ) {
     const found = await this.prisma.assignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...ACTIVE },
       include: { gradeItem: { select: { id: true } } },
     });
 
@@ -327,7 +346,7 @@ export class AssignmentService {
   ) {
     await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...ACTIVE },
     });
 
     if (!existing || existing.courseId !== courseId) {
@@ -360,7 +379,7 @@ export class AssignmentService {
     if (dto.moduleId !== undefined) {
       const newModuleId = BigInt(dto.moduleId);
       const mod = await this.prisma.module.findUnique({
-        where: { id: newModuleId },
+        where: { id: newModuleId, ...ACTIVE },
         select: { courseId: true },
       });
       if (!mod || mod.courseId !== courseId) {
@@ -535,19 +554,20 @@ export class AssignmentService {
         });
       }
 
+      // CS-31: lịch của bài đã đăng thay đổi → thông báo MỚI cho học viên (không chỉ sửa chữ thông báo cũ đã đọc).
+      // NC-A3: ghi vào outbox trong CÙNG giao dịch — cập nhật thành công thì thông báo chắc chắn được phát.
+      const scheduleChanged =
+        !sameTime(updatedAssignment.openAt, existing.openAt) ||
+        !sameTime(updatedAssignment.dueAt, existing.dueAt) ||
+        !sameTime(updatedAssignment.cutoffAt, existing.cutoffAt);
+      if (scheduleChanged && updatedAssignment.status === ActivityStatus.PUBLISHED) {
+        await this.notifySchedule(updatedAssignment, tx);
+      }
+
       return updatedAssignment;
     });
 
     await this.refreshPublishedNotification(updated);
-
-    // CS-31: lịch của bài đã đăng thay đổi → thông báo MỚI cho học viên (không chỉ sửa chữ thông báo cũ đã đọc)
-    const scheduleChanged =
-      !sameTime(updated.openAt, existing.openAt) ||
-      !sameTime(updated.dueAt, existing.dueAt) ||
-      !sameTime(updated.cutoffAt, existing.cutoffAt);
-    if (scheduleChanged && updated.status === ActivityStatus.PUBLISHED) {
-      await this.notifySchedule(updated);
-    }
 
     // Điểm quy đổi / điểm vừa được công bố do tắt công bố thủ công → báo học viên (một thông báo mỗi người)
     if (!isAssignmentGradeHidden(updated)) {
@@ -568,21 +588,27 @@ export class AssignmentService {
       await this.notifyReleasedGrades(courseId, updated, new Set(rescaled.map((r) => r.studentId)));
     }
 
+    await this.bumpGradebook(courseId);
     return this.formatAssignment(updated);
   }
 
-  /** CS-31: thông báo "lịch đã thay đổi" — không bao giờ làm hỏng thao tác cập nhật */
-  private async notifySchedule(a: {
-    id: bigint;
-    courseId: bigint;
-    title: string;
-    openAt: Date;
-    dueAt: Date;
-    cutoffAt: Date | null;
-  }) {
+  /**
+   * CS-31: thông báo "lịch đã thay đổi". Có `tx` (NC-A3) → xếp vào outbox cùng giao dịch, lỗi làm giao dịch rollback;
+   * không có `tx` → gửi ngay và không bao giờ làm hỏng thao tác cập nhật.
+   */
+  private async notifySchedule(
+    a: {
+      id: bigint;
+      courseId: bigint;
+      title: string;
+      openAt: Date;
+      dueAt: Date;
+      cutoffAt: Date | null;
+    },
+    tx?: Prisma.TransactionClient,
+  ) {
     if (!this.notifications) return;
-    try {
-      await this.notifications.notifyScheduleChanged({
+    const input = {
         courseId: a.courseId,
         targetType: NotificationTarget.ASSIGNMENT,
         targetId: a.id,
@@ -595,7 +621,13 @@ export class AssignmentService {
         ]
           .filter(Boolean)
           .join(' · '),
-      });
+    };
+    if (tx) {
+      await this.notifications.notifyScheduleChanged(input, tx);
+      return;
+    }
+    try {
+      await this.notifications.notifyScheduleChanged(input);
     } catch (err) {
       this.logger.error(`Không gửi được thông báo đổi lịch bài tập ${a.id}: ${(err as Error).message}`);
     }
@@ -622,10 +654,16 @@ export class AssignmentService {
    * Xuất bản bài tập (DRAFT -> PUBLISHED)
    */
   async publish(courseId: bigint, assignmentId: bigint, transaction?: Prisma.TransactionClient) {
-    const db = transaction ?? this.prisma;
+    if (transaction) return this.publishIn(transaction, courseId, assignmentId, false);
+    const published = await this.prisma.$transaction((tx) => this.publishIn(tx, courseId, assignmentId, true));
+    await this.bumpGradebook(courseId);
+    return published;
+  }
+
+  private async publishIn(db: Prisma.TransactionClient, courseId: bigint, assignmentId: bigint, notify: boolean) {
     await assertCourseWritable(db, courseId);
     const existing = await db.assignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...ACTIVE },
     });
 
     if (!existing || existing.courseId !== courseId) {
@@ -657,11 +695,11 @@ export class AssignmentService {
       },
     });
 
-    // FR-EDU-102: báo cho học viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập)
-    if (!transaction) await this.notifications?.notifyCourseStudents(
-      courseId,
-      NotificationMessages.assignmentPublished(updated),
-    );
+    // FR-EDU-102: báo cho học viên của khóa học (chỉ lần xuất bản đầu tiên — khóa sự kiện theo id bài tập).
+    // Gọi từ giao dịch của người khác (kế hoạch giảng dạy) → nơi đó tự lo thông báo.
+    if (notify) {
+      await this.notifications?.notifyCourseStudents(courseId, NotificationMessages.assignmentPublished(updated), db);
+    }
 
     return this.formatAssignment(updated);
   }
@@ -672,7 +710,7 @@ export class AssignmentService {
   async close(courseId: bigint, assignmentId: bigint) {
     await assertCourseWritable(this.prisma, courseId);
     const existing = await this.prisma.assignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...ACTIVE },
     });
 
     if (!existing || existing.courseId !== courseId) {
@@ -690,6 +728,7 @@ export class AssignmentService {
       },
     });
 
+    await this.bumpGradebook(courseId);
     return this.formatAssignment(updated);
   }
 
@@ -699,7 +738,7 @@ export class AssignmentService {
    */
   async reopen(teacherId: bigint, courseId: bigint, assignmentId: bigint) {
     await assertCourseWritable(this.prisma, courseId);
-    const existing = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
+    const existing = await this.prisma.assignment.findUnique({ where: { id: assignmentId, ...ACTIVE } });
     if (!existing || existing.courseId !== courseId) {
       throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
     }
@@ -721,60 +760,52 @@ export class AssignmentService {
       });
       return row;
     });
+    await this.bumpGradebook(courseId);
     return this.formatAssignment(updated);
   }
 
   /**
-   * CS-03 / CS-63: xóa bài tập. Chỉ xóa được khi chưa có bài nộp, điểm hay lịch sử điểm — bài đã có dữ liệu
-   * học tập thì trả 409 và hướng dẫn đóng bài tập (dữ liệu được giữ, cơ sở dữ liệu cũng chặn bằng Restrict).
+   * CS-03 / NC-A5: xóa bài tập = chuyển vào thùng rác của khóa học. Bài nộp, cột điểm, điểm và lịch sử điểm
+   * được GIỮ NGUYÊN (sổ điểm / lịch tự ẩn mục đã xóa); khôi phục trong TRASH_RETENTION_DAYS ngày thì mọi thứ
+   * hiện lại như cũ. Xóa vĩnh viễn (thùng rác) vẫn bị chặn khi còn dữ liệu học tập.
    */
   async remove(teacherId: bigint, courseId: bigint, assignmentId: bigint) {
     await assertCourseWritable(this.prisma, courseId);
-    const existing = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
+    const existing = await this.prisma.assignment.findUnique({ where: { id: assignmentId, ...ACTIVE } });
     if (!existing || existing.courseId !== courseId) {
       throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
     }
-    const [submissions, grades, histories] = await Promise.all([
-      this.prisma.submission.count({ where: { assignmentId } }),
-      this.prisma.grade.count({ where: { gradeItem: { assignmentId } } }),
-      this.prisma.gradeHistory.count({ where: { gradeItem: { assignmentId } } }),
-    ]);
-    if (submissions > 0 || grades > 0 || histories > 0) {
-      throw new ConflictException(blockedDeleteMessage(submissions, grades, histories));
-    }
 
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        // GradeItem, hạn riêng xóa dây chuyền theo bài tập; Grade / GradeHistory / Submission là Restrict
-        await tx.assignment.delete({ where: { id: assignmentId } });
-        await this.audit?.recordIn(tx, {
-          actorId: teacherId,
-          action: AuditAction.ASSIGNMENT_DELETED,
-          entityType: 'Assignment',
-          entityId: assignmentId,
-          before: {
-            title: existing.title,
-            status: existing.status,
-            moduleId: existing.moduleId.toString(),
-            dueAt: existing.dueAt.toISOString(),
-          },
-        });
+    await this.prisma.$transaction(async (tx) => {
+      // Điều kiện ACTIVE: hai lần bấm xóa đồng thời chỉ một lần có hiệu lực
+      const moved = await tx.assignment.updateMany({
+        where: { id: assignmentId, ...ACTIVE },
+        data: { deletedAt: new Date(), deletedBy: teacherId },
       });
-    } catch (err) {
-      // Học viên vừa nộp bài đúng lúc xóa → khóa ngoại Restrict chặn (P2003): báo 409 thay vì 500
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
-        throw new ConflictException('Bài tập vừa có bài nộp hoặc điểm mới, không thể xóa. Hãy tải lại trang.');
-      }
-      throw err;
-    }
+      if (moved.count === 0) throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
+      await this.audit?.recordIn(tx, {
+        actorId: teacherId,
+        action: AuditAction.ASSIGNMENT_DELETED,
+        entityType: 'Assignment',
+        entityId: assignmentId,
+        before: {
+          title: existing.title,
+          status: existing.status,
+          moduleId: existing.moduleId.toString(),
+          dueAt: existing.dueAt.toISOString(),
+        },
+        after: { trashed: true },
+      });
+    });
 
-    // Thu hồi các thông báo trỏ tới bài tập đã xóa (bài tập mới, đổi lịch…)
+    // Thu hồi các thông báo trỏ tới bài tập đã xóa (bài tập mới, đổi lịch…) — liên kết sẽ dẫn tới trang 404
     try {
       await this.notifications?.retract({ targetType: NotificationTarget.ASSIGNMENT, targetId: assignmentId });
     } catch (err) {
       this.logger.error(`Không thu hồi được thông báo của bài tập ${assignmentId}: ${(err as Error).message}`);
     }
-    return { id: assignmentId.toString(), deleted: true };
+    await this.bumpGradebook(courseId);
+    return { id: assignmentId.toString(), deleted: true, trashed: true };
   }
 
   /**
@@ -783,7 +814,7 @@ export class AssignmentService {
    */
   async releaseGrades(teacherId: bigint, courseId: bigint, assignmentId: bigint) {
     await assertCourseWritable(this.prisma, courseId);
-    const existing = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
+    const existing = await this.prisma.assignment.findUnique({ where: { id: assignmentId, ...ACTIVE } });
     if (!existing || existing.courseId !== courseId) {
       throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
     }
@@ -813,6 +844,7 @@ export class AssignmentService {
     });
     const updated = { ...existing, gradesReleasedAt: releasedAt };
     const notified = await this.notifyReleasedGrades(courseId, updated);
+    await this.bumpGradebook(courseId);
     return { ...this.formatAssignment(updated), releasedCount: released, notifiedCount: notified };
   }
 
@@ -863,7 +895,7 @@ export class AssignmentService {
   // ===========================================================================
 
   private async loadOwnedAssignment(courseId: bigint, assignmentId: bigint) {
-    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
+    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId, ...ACTIVE } });
     if (!assignment || assignment.courseId !== courseId) {
       throw new NotFoundException('Bài tập không tồn tại trong khóa học này');
     }
@@ -954,38 +986,36 @@ export class AssignmentService {
           : null,
         after: { studentId: studentId.toString(), dueAt: dueAt?.toISOString() ?? null, cutoffAt: cutoffAt?.toISOString() ?? null },
       });
+      // Báo riêng cho học viên được gia hạn (chỉ khi bài đã đăng) — outbox cùng giao dịch (NC-A3)
+      if (assignment.status === ActivityStatus.PUBLISHED && this.notifications) {
+        await this.notifications.createMany(
+          {
+            recipientIds: [studentId],
+            courseId,
+            eventKey: buildNotificationEventKey(
+              NotificationEventSeed.scheduleChanged(
+                NotificationTarget.ASSIGNMENT,
+                assignmentId,
+                `override:${studentId}:${effective.dueAt.toISOString()}|${effective.cutoffAt?.toISOString() ?? 'none'}`,
+              ),
+            ),
+            type: NotificationType.ACTIVITY_UPDATED,
+            title: `Bạn được gia hạn bài tập: ${assignment.title}`,
+            message: [
+              `Hạn nộp của bạn: ${formatVnDateTime(effective.dueAt)}`,
+              effective.cutoffAt ? `Nhận bài trễ tới: ${formatVnDateTime(effective.cutoffAt)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            targetType: NotificationTarget.ASSIGNMENT,
+            targetId: assignmentId,
+          },
+          tx,
+        );
+      }
       return row;
     });
-
-    // Báo riêng cho học viên được gia hạn (chỉ khi bài đã đăng)
-    if (assignment.status === ActivityStatus.PUBLISHED && this.notifications) {
-      const effective = effectiveDeadline(assignment, saved);
-      try {
-        await this.notifications.createMany({
-          recipientIds: [studentId],
-          courseId,
-          eventKey: buildNotificationEventKey(
-            NotificationEventSeed.scheduleChanged(
-              NotificationTarget.ASSIGNMENT,
-              assignmentId,
-              `override:${studentId}:${effective.dueAt.toISOString()}|${effective.cutoffAt?.toISOString() ?? 'none'}`,
-            ),
-          ),
-          type: NotificationType.ACTIVITY_UPDATED,
-          title: `Bạn được gia hạn bài tập: ${assignment.title}`,
-          message: [
-            `Hạn nộp của bạn: ${formatVnDateTime(effective.dueAt)}`,
-            effective.cutoffAt ? `Nhận bài trễ tới: ${formatVnDateTime(effective.cutoffAt)}` : null,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-          targetType: NotificationTarget.ASSIGNMENT,
-          targetId: assignmentId,
-        });
-      } catch (err) {
-        this.logger.error(`Không gửi được thông báo gia hạn riêng: ${(err as Error).message}`);
-      }
-    }
+    await this.bumpGradebook(courseId);
 
     return this.formatOverride(saved);
   }
@@ -1012,23 +1042,13 @@ export class AssignmentService {
         after: null,
       });
     });
+    await this.bumpGradebook(courseId);
     return { studentId: studentId.toString(), deleted: true };
   }
 
-  /** Vị trí kế tiếp trong chủ đề — sau mọi bài học, bài tập và đề kiểm tra (chung một dãy thứ tự, CS-25) */
-  private async nextOrderIndex(moduleId: bigint, db: Prisma.TransactionClient = this.prisma): Promise<number> {
-    const [lesson, assignment, quiz] = await Promise.all([
-      db.lesson.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
-      db.assignment.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
-      db.quiz.aggregate({ where: { moduleId }, _max: { orderIndex: true } }),
-    ]);
-    return (
-      Math.max(
-        lesson._max.orderIndex ?? 0,
-        assignment._max.orderIndex ?? 0,
-        quiz._max.orderIndex ?? 0,
-      ) + 1
-    );
+  /** Vị trí kế tiếp trong chủ đề — sau mọi bài học, bài tập và đề kiểm tra còn hoạt động (chung một dãy, CS-25) */
+  private nextOrderIndex(moduleId: bigint, db: Prisma.TransactionClient = this.prisma): Promise<number> {
+    return nextModuleItemOrder(db, moduleId);
   }
 
   /**
@@ -1129,17 +1149,6 @@ interface AssignmentRow {
   orderIndex?: number;
 }
 
-function blockedDeleteMessage(submissions: number, grades: number, histories: number): string {
-  const parts = [
-    submissions > 0 ? `${submissions} bài nộp` : null,
-    grades > 0 ? `${grades} điểm` : null,
-    grades === 0 && histories > 0 ? 'lịch sử điểm' : null,
-  ].filter(Boolean);
-  return (
-    `Bài tập đã có ${parts.join(', ')} nên không thể xóa. ` +
-    'Hãy đóng bài tập để ngừng nhận bài.'
-  );
-}
 
 export interface MySubmissionSummary {
   id: string;

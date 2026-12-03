@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { UserRole, UserStatus, CourseStatus } from '../src/generated/prisma/enums.js';
 import bcrypt from 'bcryptjs';
+import { CourseTrashService } from '../src/modules/course/course-trash.service.js';
 
 describe('Course Management Permissions & Authorization (E2E)', () => {
   let app: INestApplication;
@@ -355,6 +356,158 @@ describe('Course Management Permissions & Authorization (E2E)', () => {
       const res = await request(server()).delete(`/courses/${id}`).set('Authorization', auth(teacherA.token));
       expect(res.status).toBe(200);
       expect(await prisma.course.findUnique({ where: { id: BigInt(id) } })).toBeNull();
+    });
+  });
+
+  describe('4. Danh sách thành viên phân trang (NC-A2) và thùng rác chủ đề / học liệu (NC-A5)', () => {
+    const server = () => app.getHttpServer();
+    const auth = (token: string) => `Bearer ${token}`;
+    let moduleId: string;
+    let lessonId: string;
+    let assignmentId: string;
+
+    beforeAll(async () => {
+      await prisma.enrollment.upsert({
+        where: { uk_enrollments_course_student: { courseId: courseOfTeacherAId, studentId: student.id } },
+        create: { courseId: courseOfTeacherAId, studentId: student.id, status: 'ACTIVE' },
+        update: { status: 'ACTIVE', removedAt: null },
+      });
+    });
+
+    it('GET /members → { owner, items, meta }; học viên không xem được danh sách đã rời, không tìm theo email', async () => {
+      const res = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/members?page=1&limit=1`)
+        .set('Authorization', auth(teacherA.token));
+      expect(res.status).toBe(200);
+      const body = res.body.data ?? res.body;
+      expect(body.owner.id).toBe(teacherA.id.toString());
+      expect(body.items).toHaveLength(1);
+      expect(body.meta).toMatchObject({ page: 1, limit: 1, total: 1, totalPages: 1 });
+      expect(typeof body.removedCount).toBe('number');
+
+      const removed = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/members?status=REMOVED`)
+        .set('Authorization', auth(student.token));
+      expect(removed.status).toBe(403);
+
+      const studentEmail = (await prisma.user.findUniqueOrThrow({ where: { id: student.id } })).email;
+      const byEmail = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/members?search=${encodeURIComponent(studentEmail)}`)
+        .set('Authorization', auth(student.token));
+      expect((byEmail.body.data ?? byEmail.body).meta.total).toBe(0);
+      const byEmailOwner = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/members?search=${encodeURIComponent(studentEmail)}`)
+        .set('Authorization', auth(teacherA.token));
+      expect((byEmailOwner.body.data ?? byEmailOwner.body).meta.total).toBe(1);
+
+      const tooMany = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/members?limit=500`)
+        .set('Authorization', auth(teacherA.token));
+      expect(tooMany.status).toBe(400);
+    });
+
+    it('xóa chủ đề → chủ đề, học liệu, bài tập cùng vào thùng rác, biến mất khỏi nội dung khóa học', async () => {
+      const mod = await request(server())
+        .post(`/courses/${courseOfTeacherAId}/modules`)
+        .set('Authorization', auth(teacherA.token))
+        .send({ title: 'Chủ đề sẽ xóa' });
+      expect(mod.status).toBe(201);
+      moduleId = mod.body.data.id;
+      const lesson = await request(server())
+        .post(`/modules/${moduleId}/lessons`)
+        .set('Authorization', auth(teacherA.token))
+        .send({ type: 'PAGE', title: 'Bài 1', content: '<p>Nội dung</p>', status: 'PUBLISHED' });
+      expect(lesson.status).toBe(201);
+      lessonId = lesson.body.data.id;
+      const day = 24 * 60 * 60 * 1000;
+      const asg = await request(server())
+        .post(`/courses/${courseOfTeacherAId}/assignments`)
+        .set('Authorization', auth(teacherA.token))
+        .send({
+          moduleId,
+          title: 'BT trong chủ đề',
+          maxScore: 10,
+          openAt: new Date(Date.now() - day).toISOString(),
+          dueAt: new Date(Date.now() + 7 * day).toISOString(),
+        });
+      expect(asg.status).toBe(201);
+      assignmentId = asg.body.data.id;
+
+      const del = await request(server()).delete(`/modules/${moduleId}`).set('Authorization', auth(teacherA.token));
+      expect(del.status).toBe(200);
+
+      const content = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/content`)
+        .set('Authorization', auth(teacherA.token));
+      expect(content.body.data.modules.some((m: { id: string }) => m.id === moduleId)).toBe(false);
+      expect((await request(server()).get(`/lessons/${lessonId}`).set('Authorization', auth(teacherA.token))).status).toBe(404);
+      const asgDetail = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/assignments/${assignmentId}`)
+        .set('Authorization', auth(teacherA.token));
+      expect(asgDetail.status).toBe(404);
+      const detail = await request(server()).get(`/courses/${courseOfTeacherAId}`).set('Authorization', auth(teacherA.token));
+      expect((detail.body.data ?? detail.body)._count.assignments).toBe(0);
+
+      const trash = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/trash`)
+        .set('Authorization', auth(teacherA.token));
+      const items = trash.body.data.items as Array<{ type: string; id: string; contents?: unknown }>;
+      expect(items.find((i) => i.type === 'module' && i.id === moduleId)?.contents).toEqual({
+        lessons: 1,
+        assignments: 1,
+        quizzes: 0,
+      });
+      // Mục xóa cùng chủ đề được gộp vào chủ đề, không liệt kê riêng
+      expect(items.some((i) => i.type === 'lesson' && i.id === lessonId)).toBe(false);
+
+      // Giáo viên khác không xem được thùng rác
+      const other = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/trash`)
+        .set('Authorization', auth(teacherB.token));
+      expect(other.status).toBe(403);
+    });
+
+    it('khôi phục học liệu khi chủ đề còn trong thùng rác → 409; khôi phục chủ đề kéo theo mục con', async () => {
+      const blocked = await request(server())
+        .post(`/courses/${courseOfTeacherAId}/trash/lesson/${lessonId}/restore`)
+        .set('Authorization', auth(teacherA.token));
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.message).toMatch(/khôi phục chủ đề trước/);
+
+      const restored = await request(server())
+        .post(`/courses/${courseOfTeacherAId}/trash/module/${moduleId}/restore`)
+        .set('Authorization', auth(teacherA.token));
+      expect(restored.status).toBe(200);
+
+      const content = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/content`)
+        .set('Authorization', auth(teacherA.token));
+      const mod = content.body.data.modules.find((m: { id: string }) => m.id === moduleId);
+      expect(mod.lessons.map((l: { id: string }) => l.id)).toEqual([lessonId]);
+      // Xếp cuối khóa học
+      expect(content.body.data.modules.at(-1).id).toBe(moduleId);
+      const asgDetail = await request(server())
+        .get(`/courses/${courseOfTeacherAId}/assignments/${assignmentId}`)
+        .set('Authorization', auth(teacherA.token));
+      expect(asgDetail.status).toBe(200);
+    });
+
+    it('xóa học liệu riêng rồi tác vụ dọn thùng rác xóa hẳn khi quá 30 ngày', async () => {
+      expect((await request(server()).delete(`/lessons/${lessonId}`).set('Authorization', auth(teacherA.token))).status).toBe(200);
+      const row = await prisma.lesson.findUniqueOrThrow({ where: { id: BigInt(lessonId) } });
+      expect(row.deletedAt).not.toBeNull();
+      expect(row.orderIndex).toBeLessThan(0);
+
+      // Chưa quá hạn → giữ nguyên
+      await app.get(CourseTrashService).runPurge();
+      expect(await prisma.lesson.count({ where: { id: BigInt(lessonId) } })).toBe(1);
+
+      await prisma.lesson.update({
+        where: { id: BigInt(lessonId) },
+        data: { deletedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) },
+      });
+      await app.get(CourseTrashService).runPurge();
+      expect(await prisma.lesson.count({ where: { id: BigInt(lessonId) } })).toBe(0);
     });
   });
 });

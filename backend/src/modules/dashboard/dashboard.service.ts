@@ -1,6 +1,9 @@
 import { LISTED_ACTIVITY } from '../learning-content/learning-content.constants.js';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { ACTIVE } from '../../common/soft-delete.js';
+import { DASHBOARD_CACHE_TTL_MS, dashboardCacheNamespace } from './dashboard-cache.js';
 import { deadlineInRange } from '../assignment/assignment-deadline.js';
 import {
   ActivityStatus,
@@ -23,6 +26,15 @@ const LIST_LIMIT = 6;
 /** Sự kiện lịch sắp tới: nhìn trước bấy nhiêu ngày */
 const EVENT_HORIZON_DAYS = 7;
 const VISIBLE_ACTIVITY = [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED];
+
+/** NC-A5: hoạt động / bài học chưa vào thùng rác, nằm trong chủ đề chưa vào thùng rác */
+const LIVE_IN_MODULE = { ...ACTIVE, module: ACTIVE } as const;
+/** Học viên: như trên và không bị ẩn khỏi khóa học */
+const LISTED_LIVE = { ...LISTED_ACTIVITY, ...ACTIVE, module: { ...LISTED_ACTIVITY.module, ...ACTIVE } } as const;
+/** Đầu điểm còn hiệu lực: không gắn với bài tập / đề đã vào thùng rác (đầu điểm nhập tay không có nguồn thì giữ) */
+const LIVE_GRADE_ITEM = {
+  NOT: [{ assignment: { is: { deletedAt: { not: null } } } }, { quiz: { is: { deletedAt: { not: null } } } }],
+};
 
 export type ActivityKind = 'ASSIGNMENT' | 'QUIZ';
 /** Loại nội dung giáo viên đang soạn dở */
@@ -84,7 +96,34 @@ export interface StudentMissingItem {
  */
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // NC-B23: đệm theo người dùng; tùy chọn cho unit test (không có thì luôn đọc DB)
+    @Optional() private readonly cache?: CacheService,
+  ) {}
+
+  /**
+   * Đệm kết quả trang tổng quan của MỘT người dùng (NC-B23): không gian khóa theo userId + khóa con theo vai trò
+   * → dữ liệu không bao giờ lẫn giữa người dùng.
+   */
+  private cached<T>(userId: bigint, subKey: string, loader: () => Promise<T>): Promise<T> {
+    if (!this.cache) return loader();
+    return this.cache.wrapVersioned(dashboardCacheNamespace(userId), subKey, DASHBOARD_CACHE_TTL_MS, loader);
+  }
+
+  /** Trang tổng quan của người đang đăng nhập theo vai trò (đã đệm) */
+  getStudentDashboardCached(studentId: bigint) {
+    return this.cached(studentId, 'STUDENT', () => this.getStudentDashboard(studentId));
+  }
+
+  getTeacherDashboardCached(teacherId: bigint) {
+    return this.cached(teacherId, 'TEACHER', () => this.getTeacherDashboard(teacherId));
+  }
+
+  /** Số liệu toàn hệ thống — như nhau với mọi quản trị viên nhưng vẫn đệm theo từng người cho đơn giản và an toàn */
+  getAdminDashboardCached(adminId: bigint) {
+    return this.cached(adminId, 'ADMIN', () => this.getAdminDashboard());
+  }
 
   // ───────────────────────── Học viên ─────────────────────────
 
@@ -120,7 +159,7 @@ export class DashboardService {
       this.prisma.assignment.findMany({
         where: {
           courseId: { in: courseIds },
-          ...LISTED_ACTIVITY,
+          ...LISTED_LIVE,
           status: { in: VISIBLE_ACTIVITY },
           submissions: { none: { studentId } },
           // Điểm nhập thẳng trong sổ điểm (nộp giấy, làm bù) → coi như đã xong
@@ -141,7 +180,7 @@ export class DashboardService {
       this.prisma.quiz.findMany({
         where: {
           courseId: { in: courseIds },
-          ...LISTED_ACTIVITY,
+          ...LISTED_LIVE,
           status: { in: VISIBLE_ACTIVITY },
           attempts: { none: { studentId, status: { not: AttemptStatus.IN_PROGRESS } } },
         },
@@ -206,7 +245,7 @@ export class DashboardService {
     const [configs, gradeItems] = await Promise.all([
       this.prisma.gradeConfig.findMany({ where: { courseId: { in: courseIds } } }),
       this.prisma.gradeItem.findMany({
-        where: { courseId: { in: courseIds } },
+        where: { courseId: { in: courseIds }, ...LIVE_GRADE_ITEM },
         orderBy: { createdAt: 'asc' },
         select: {
           id: true,
@@ -271,8 +310,8 @@ export class DashboardService {
             gradeItem: {
               courseId: { in: courseIds },
               OR: [
-                { assignment: { is: { status: { in: VISIBLE_ACTIVITY } } } },
-                { quiz: { is: { status: { in: VISIBLE_ACTIVITY } } } },
+                { assignment: { is: { status: { in: VISIBLE_ACTIVITY }, ...ACTIVE } } },
+                { quiz: { is: { status: { in: VISIBLE_ACTIVITY }, ...ACTIVE } } },
               ],
             },
             NOT: { gradeItem: { assignment: { is: { manualGradeRelease: true, gradesReleasedAt: null } } } },
@@ -296,19 +335,19 @@ export class DashboardService {
         this.upcomingEvents(studentId, workCourseIds, now, learnerCourseRef),
         this.countUpcoming(studentId, workCourseIds, now, horizon, studentId),
         // Tiến độ hoàn thành: bài tập / đề kiểm tra đã công bố trong các khóa học đang tham gia, và phần đã làm
-        this.prisma.assignment.count({ where: { courseId: { in: courseIds }, ...LISTED_ACTIVITY, status: { not: ActivityStatus.DRAFT } } }),
+        this.prisma.assignment.count({ where: { courseId: { in: courseIds }, ...LISTED_LIVE, status: { not: ActivityStatus.DRAFT } } }),
         this.prisma.assignment.count({
           where: {
             courseId: { in: courseIds },
-            ...LISTED_ACTIVITY, status: { not: ActivityStatus.DRAFT },
+            ...LISTED_LIVE, status: { not: ActivityStatus.DRAFT },
             OR: [{ submissions: { some: { studentId } } }, { gradeItem: { grades: { some: { studentId } } } }],
           },
         }),
-        this.prisma.quiz.count({ where: { courseId: { in: courseIds }, ...LISTED_ACTIVITY, status: { not: ActivityStatus.DRAFT } } }),
+        this.prisma.quiz.count({ where: { courseId: { in: courseIds }, ...LISTED_LIVE, status: { not: ActivityStatus.DRAFT } } }),
         this.prisma.quiz.count({
           where: {
             courseId: { in: courseIds },
-            ...LISTED_ACTIVITY, status: { not: ActivityStatus.DRAFT },
+            ...LISTED_LIVE, status: { not: ActivityStatus.DRAFT },
             attempts: { some: { studentId, status: { not: AttemptStatus.IN_PROGRESS } } },
           },
         }),
@@ -407,7 +446,7 @@ export class DashboardService {
         select: { courseId: true, studentId: true },
       }),
       this.prisma.submission.findMany({
-        where: { status: SubmissionStatus.SUBMITTED, assignment: { courseId: { in: courseIds } } },
+        where: { status: SubmissionStatus.SUBMITTED, assignment: { courseId: { in: courseIds }, ...LIVE_IN_MODULE } },
         orderBy: { submittedAt: 'asc' },
         select: {
           id: true,
@@ -464,39 +503,106 @@ export class DashboardService {
     return { enrollments, queue };
   }
 
+  /**
+   * Số liệu "Cần chấm" cho trang tổng quan (NC-A2): đếm bằng `groupBy` thay vì tải mọi bài nộp đang chờ và mọi ghi danh
+   * về rồi đếm. Cùng quy tắc với `pendingGrading`: chỉ bài nộp SUBMITTED của học viên ĐANG tham gia đúng khóa học
+   * của bài tập; gộp theo bài tập, bài chờ lâu nhất lên đầu. Chỉ nạp chi tiết của `LIST_LIMIT` bài tập hiển thị.
+   */
+  private async pendingGradingSummary(courseIds: bigint[]) {
+    if (courseIds.length === 0) return { students: 0, total: 0, top: [] };
+    const [students, groups] = await Promise.all([
+      // Số học viên khác nhau đang học ít nhất một khóa của giáo viên
+      this.prisma.user.count({
+        where: { enrollments: { some: { courseId: { in: courseIds }, status: EnrollmentStatus.ACTIVE } } },
+      }),
+      this.prisma.submission.groupBy({
+        by: ['assignmentId'],
+        where: {
+          status: SubmissionStatus.SUBMITTED,
+          assignment: { courseId: { in: courseIds }, ...LIVE_IN_MODULE },
+          // Mỗi nhánh ràng buộc học viên đang học ĐÚNG khóa của bài tập
+          OR: courseIds.map((courseId) => ({
+            assignment: { courseId },
+            student: { enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } } },
+          })),
+        },
+        _count: { _all: true },
+        _min: { submittedAt: true },
+      }),
+    ]);
+    const ranked = groups
+      .map((g) => ({ assignmentId: g.assignmentId, pending: g._count._all, oldestSubmittedAt: g._min.submittedAt! }))
+      .sort(
+        (a, b) =>
+          a.oldestSubmittedAt.getTime() - b.oldestSubmittedAt.getTime() || (a.assignmentId < b.assignmentId ? -1 : 1),
+      );
+    const shown = ranked.slice(0, LIST_LIMIT);
+    const details = shown.length
+      ? await this.prisma.assignment.findMany({
+          where: { id: { in: shown.map((g) => g.assignmentId) } },
+          select: { id: true, title: true, courseId: true, dueAt: true },
+        })
+      : [];
+    const byId = new Map(details.map((a) => [a.id.toString(), a]));
+    return {
+      students,
+      total: ranked.reduce((sum, g) => sum + g.pending, 0),
+      top: shown.flatMap((g) => {
+        const a = byId.get(g.assignmentId.toString());
+        return a ? [{ ...a, pending: g.pending, oldestSubmittedAt: g.oldestSubmittedAt }] : [];
+      }),
+    };
+  }
+
   async getTeacherDashboard(teacherId: bigint, now = new Date()) {
     const { courses, courseIds, courseById } = await this.teacherCourses(teacherId);
     const horizon = new Date(now.getTime() + EVENT_HORIZON_DAYS * DAY_MS);
+    const draftOrder = { updatedAt: 'desc' } as const;
+    const lessonDraftWhere = {
+      ...ACTIVE,
+      status: LessonStatus.DRAFT,
+      type: { not: LessonType.LABEL },
+      module: { courseId: { in: courseIds }, ...ACTIVE },
+    };
+    const activityDraftWhere = { courseId: { in: courseIds }, ...LIVE_IN_MODULE, status: ActivityStatus.DRAFT };
+    const activityDraftSelect = { id: true, title: true, updatedAt: true, courseId: true } as const;
 
-    const [grading, openAssignments, openQuizzes, events, upcomingCount, draftLessons, draftAssignments, draftQuizzes] =
-      await Promise.all([
-        this.pendingGrading(courseIds),
-        this.prisma.assignment.count({
-          where: { courseId: { in: courseIds }, status: ActivityStatus.PUBLISHED, dueAt: { gte: now } },
-        }),
-        this.prisma.quiz.count({
-          where: { courseId: { in: courseIds }, status: ActivityStatus.PUBLISHED, dueAt: { gte: now } },
-        }),
-        this.upcomingEvents(teacherId, courseIds, now),
-        this.countUpcoming(teacherId, courseIds, now, horizon),
-        // Nội dung giáo viên đang soạn dở (bản nháp chưa xuất bản) — nhãn văn bản (LABEL) không tính là một bài
-        this.prisma.lesson.findMany({
-          where: {
-            status: LessonStatus.DRAFT,
-            type: { not: LessonType.LABEL },
-            module: { courseId: { in: courseIds } },
-          },
-          select: { id: true, title: true, updatedAt: true, module: { select: { courseId: true } } },
-        }),
-        this.prisma.assignment.findMany({
-          where: { courseId: { in: courseIds }, status: ActivityStatus.DRAFT },
-          select: { id: true, title: true, updatedAt: true, courseId: true },
-        }),
-        this.prisma.quiz.findMany({
-          where: { courseId: { in: courseIds }, status: ActivityStatus.DRAFT },
-          select: { id: true, title: true, updatedAt: true, courseId: true },
-        }),
-      ]);
+    const [
+      grading,
+      openAssignments,
+      openQuizzes,
+      events,
+      upcomingCount,
+      draftLessonCount,
+      draftAssignmentCount,
+      draftQuizCount,
+      draftLessons,
+      draftAssignments,
+      draftQuizzes,
+    ] = await Promise.all([
+      this.pendingGradingSummary(courseIds),
+      this.prisma.assignment.count({
+        where: { courseId: { in: courseIds }, ...LIVE_IN_MODULE, status: ActivityStatus.PUBLISHED, dueAt: { gte: now } },
+      }),
+      this.prisma.quiz.count({
+        where: { courseId: { in: courseIds }, ...LIVE_IN_MODULE, status: ActivityStatus.PUBLISHED, dueAt: { gte: now } },
+      }),
+      this.upcomingEvents(teacherId, courseIds, now),
+      this.countUpcoming(teacherId, courseIds, now, horizon),
+      // Nội dung giáo viên đang soạn dở (bản nháp chưa xuất bản) — nhãn văn bản (LABEL) không tính là một bài.
+      // NC-A2: đếm riêng, chỉ nạp vài bản mới sửa nhất của mỗi loại (đủ để ghép ra LIST_LIMIT bản mới nhất chung)
+      this.prisma.lesson.count({ where: lessonDraftWhere }),
+      this.prisma.assignment.count({ where: activityDraftWhere }),
+      this.prisma.quiz.count({ where: activityDraftWhere }),
+      this.prisma.lesson.findMany({
+        where: lessonDraftWhere,
+        orderBy: draftOrder,
+        take: LIST_LIMIT,
+        select: { id: true, title: true, updatedAt: true, module: { select: { courseId: true } } },
+      }),
+      this.prisma.assignment.findMany({ where: activityDraftWhere, orderBy: draftOrder, take: LIST_LIMIT, select: activityDraftSelect }),
+      this.prisma.quiz.findMany({ where: activityDraftWhere, orderBy: draftOrder, take: LIST_LIMIT, select: activityDraftSelect }),
+    ]);
 
     // Bản nháp: cái vừa sửa gần nhất lên đầu để giáo viên soạn tiếp
     const drafts = [
@@ -509,14 +615,14 @@ export class DashboardService {
       role: UserRole.TEACHER,
       stats: {
         courses: courses.length,
-        students: new Set(grading.enrollments.map((e) => e.studentId.toString())).size,
-        toGrade: grading.queue.reduce((sum, a) => sum + a.pending, 0),
+        students: grading.students,
+        toGrade: grading.total,
         openActivities: openAssignments + openQuizzes,
-        drafts: drafts.length,
+        drafts: draftLessonCount + draftAssignmentCount + draftQuizCount,
         upcomingEvents: upcomingCount,
       },
-      toGrade: grading.queue.slice(0, LIST_LIMIT).map((a) => ({
-        id: a.id,
+      toGrade: grading.top.map((a) => ({
+        id: a.id.toString(),
         title: a.title,
         course: courseById.get(a.courseId.toString())!,
         dueAt: a.dueAt,
@@ -596,7 +702,7 @@ export class DashboardService {
    * và gồm cả hạn bài tập / đề kiểm tra, khớp với những gì trang Lịch hiển thị.
    */
   private async countUpcoming(userId: bigint, courseIds: bigint[], now: Date, horizon: Date, studentId?: bigint) {
-    const deadlineWhere = { courseId: { in: courseIds }, status: { in: VISIBLE_ACTIVITY }, ...(studentId !== undefined && LISTED_ACTIVITY), ...deadlineInRange({ gte: now, lte: horizon }, studentId) };
+    const deadlineWhere = { courseId: { in: courseIds }, status: { in: VISIBLE_ACTIVITY }, ...(studentId !== undefined ? LISTED_LIVE : LIVE_IN_MODULE), ...deadlineInRange({ gte: now, lte: horizon }, studentId) };
     const [manual, assignments, quizzes] = await Promise.all([
       this.prisma.calendarEvent.count({ where: this.manualEventWhere(userId, courseIds, now, horizon) }),
       courseIds.length ? this.prisma.assignment.count({ where: deadlineWhere }) : 0,

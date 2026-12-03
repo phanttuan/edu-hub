@@ -1,40 +1,16 @@
 import type { AssignmentDto } from "./types/assignment";
 import type { SubmissionBlockReason, SubmissionDto, SubmissionWindowDto } from "./types/submission";
-import { getIntlLocale, translate } from "./i18n";
+import { translate } from "./i18n";
+import { formatDateAndTime, formatDuration } from "./format-date";
 
-const pad = (n: number) => String(n).padStart(2, "0");
+/** NC-C6: định dạng ngày giờ / thời lượng / điểm đã gộp vào lib/format-date.ts, lib/format-number.ts — giữ tên cũ cho nơi gọi hiện có */
+export { formatDateTimeLong, formatDuration } from "./format-date";
+export { formatScore } from "./format-number";
 
+/** "dd/MM/yyyy HH:mm"; rỗng → "—"; chuỗi không phải ngày → giữ nguyên chuỗi (như trước) */
 export function formatDateTime(iso?: string | null): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-export function formatDateTimeLong(iso?: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const weekday = d.toLocaleDateString(getIntlLocale(), { weekday: "long" });
-  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatDateTime(iso)}`;
-}
-
-export function formatDuration(ms: number): string {
-  const abs = Math.abs(ms);
-  const minutes = Math.floor(abs / 60_000);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  if (days >= 1) {
-    return hours % 24
-      ? translate("assignment.durationDaysHours", { days, hours: hours % 24 })
-      : translate("assignment.durationDays", { days });
-  }
-  if (hours >= 1) {
-    return minutes % 60
-      ? translate("assignment.durationHoursMinutes", { hours, minutes: minutes % 60 })
-      : translate("assignment.durationHours", { hours });
-  }
-  return translate("assignment.durationMinutes", { minutes: Math.max(1, minutes) });
+  return formatDateAndTime(iso, "") || iso;
 }
 
 export function timeRemainingLabel(dueAt: string, submission: SubmissionDto | null, now = Date.now()) {
@@ -93,8 +69,69 @@ export function submissionTypesLabel(a: Pick<AssignmentDto, "allowTextSubmission
   return translate("assignment.typeNone");
 }
 
-export function formatScore(score?: string | number | null): string {
-  if (score === null || score === undefined || score === "") return "—";
-  const n = Number(score);
-  return Number.isFinite(n) ? String(Number(n.toFixed(2))) : String(score);
+
+// ===========================================================================
+// NC-A2: chuyển bài trước / sau trên danh sách bài nộp phân trang (trang chấm bài)
+// ===========================================================================
+
+/** Vị trí (tính từ 0) của một dòng trong toàn danh sách: trang đánh số từ 1 */
+export function absolutePosition(page: number, limit: number, index: number): number {
+  return (page - 1) * limit + index;
 }
+
+/** Trang (từ 1) và chỉ số trong trang của vị trí tuyệt đối `position` */
+export function pageOfPosition(position: number, limit: number): { page: number; index: number } {
+  return { page: Math.floor(position / limit) + 1, index: position % limit };
+}
+
+/**
+ * Bài liền trước (`dir = -1`) / liền sau (`dir = 1`) của vị trí hiện tại — có thể nằm ở trang khác.
+ * null khi đã ở đầu / cuối danh sách hoặc vị trí không hợp lệ.
+ */
+export function neighborPosition(
+  position: number,
+  total: number,
+  limit: number,
+  dir: -1 | 1,
+): { page: number; index: number } | null {
+  if (position < 0 || limit <= 0) return null;
+  const target = position + dir;
+  if (target < 0 || target >= total) return null;
+  return pageOfPosition(target, limit);
+}
+
+/**
+ * Thứ tự quét các trang để tìm "bài chưa chấm kế tiếp": từ trang hiện tại tới cuối rồi vòng lại đầu
+ * (giống hành vi cũ khi cả lớp nằm trên một trang).
+ */
+export function pageScanOrder(currentPage: number, totalPages: number): number[] {
+  if (totalPages <= 0) return [];
+  const start = Math.min(Math.max(1, currentPage), totalPages);
+  const pages: number[] = [];
+  for (let p = start; p <= totalPages; p++) pages.push(p);
+  for (let p = 1; p < start; p++) pages.push(p);
+  return pages;
+}
+
+/**
+ * Bài chưa chấm kế tiếp trong các trang đã tải (theo `pageScanOrder`): trên trang đầu tiên chỉ xét các dòng sau
+ * `fromIndex`; các trang sau xét toàn bộ; cuối cùng xét phần đầu của trang hiện tại (vòng lại). Bỏ qua `excludeId`.
+ */
+export function findNextUngraded<T extends { id: string; status: string }>(
+  pages: T[][],
+  fromIndex: number,
+  excludeId: string,
+): T | null {
+  const ok = (s: T) => s.id !== excludeId && s.status !== "GRADED";
+  const [first = [], ...rest] = pages;
+  const after = first.slice(fromIndex + 1).find(ok);
+  if (after) return after;
+  for (const items of rest) {
+    const hit = items.find(ok);
+    if (hit) return hit;
+  }
+  return first.slice(0, Math.max(0, fromIndex)).find(ok) ?? null;
+}
+
+/** Khóa sessionStorage giữ mã việc nền tạo gói .zip bài nộp — quay lại trang vẫn theo dõi tiếp */
+export const submissionsExportStorageKey = (assignmentId: string) => `submissions-export:${assignmentId}`;

@@ -14,6 +14,8 @@ export const CHOICES_MAX = 6;
  * Số câu tối đa cho một lần sinh: đủ cho một đề kiểm tra ngắn, vẫn vừa giới hạn đầu ra của mô-đun AI
  * và không quá nhiều để giáo viên duyệt kỹ từng câu.
  */
+/** Phiên bản lời nhắc sinh câu hỏi — đổi khi sửa lời nhắc / schema; ghi vào nhật ký AI và kết quả `npm run ai:eval` (NC-D3) */
+export const PROMPT_VERSION = 'lesson-questions.v2';
 export const GENERATE_MAX = 20;
 /**
  * Số câu tối đa trong MỘT lần gọi AI. Đo thực tế: khoảng 1,3–1,5 giây mỗi câu, nên quá 10 câu thì một lần gọi
@@ -104,7 +106,7 @@ export function generateQuestionsOperation(
   const types = mode === 'MIXED' ? ['SINGLE', 'MULTIPLE'] : [mode];
   return {
     feature: 'AI_1',
-    promptVersion: 'lesson-questions.v2',
+    promptVersion: PROMPT_VERSION,
     attemptTimeoutMs: generationBudgetMs(count),
     // Đủ đa dạng để các câu không na ná nhau, vẫn bám sát nội dung bài
     temperature: 0.7,

@@ -45,13 +45,18 @@ export class LearningAnalysisController {
     };
   }
 
+  /**
+   * NC-D1: xếp phần diễn giải AI vào hàng đợi `ai` → 202 `{ jobId }`; `job.result` có đúng hình dạng `data` của
+   * phản hồi đồng bộ trước đây (như `GET /learning-analysis`, kèm `interpretation` khi đã có).
+   */
   @Post('interpret')
   @Header('Cache-Control', 'private, no-store')
-  @HttpCode(200)
+  @HttpCode(202)
   async interpret(@Req() req: RequestWithCourseContext) {
+    const job = await this.analysis.requestInterpret(req.course!.id, BigInt(req.user!.id));
     return {
-      message: 'Phân tích tình hình học tập của lớp',
-      data: await this.analysis.interpret(req.course!.id, BigInt(req.user!.id)),
+      message: 'Đã nhận yêu cầu phân tích, AI đang xử lý',
+      data: { jobId: job.jobId },
     };
   }
 
@@ -103,12 +108,15 @@ export class LearningAnalysisController {
     return { approved: true };
   }
 
+  /** NC-D1: 202 `{ jobId }`; `job.result` = `{ name }` như phản hồi đồng bộ trước đây */
   @Post('questions/:id/suggest-skill')
-  suggest(@Req() req: RequestWithCourseContext, @Param('id') id: string) {
-    return this.followUps.suggestSkill(
+  @HttpCode(202)
+  async suggest(@Req() req: RequestWithCourseContext, @Param('id') id: string) {
+    const job = await this.followUps.requestSuggestSkill(
       req.course!.id,
       BigInt(req.user!.id),
       parseBigIntParam(id, 'questionId'),
     );
+    return { message: 'Đã nhận yêu cầu gợi ý nhãn, AI đang xử lý', data: { jobId: job.jobId } };
   }
 }

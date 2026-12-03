@@ -35,13 +35,17 @@ export class LearningObjectiveController {
     };
   }
 
+  /**
+   * Gợi ý mục tiêu bằng AI chạy nền (NC-D1): 202 `{ jobId }`; kết quả `{ suggestions, requestId }` nhận qua
+   * sự kiện `job:update` hoặc GET /jobs/:id
+   */
   @Post('suggest')
-  @HttpCode(200)
+  @HttpCode(202)
   @Header('Cache-Control', 'private, no-store')
   async suggest(@Req() req: RequestWithCourseContext, @Param('moduleId') moduleId: string) {
     return {
-      message: 'Gợi ý mục tiêu học tập',
-      data: await this.objectives.suggest(
+      message: 'Đã nhận yêu cầu gợi ý mục tiêu học tập',
+      data: await this.objectives.requestSuggest(
         req.course!.id,
         parseBigIntParam(moduleId, 'Mã chủ đề'),
         BigInt(req.user!.id),

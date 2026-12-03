@@ -273,7 +273,11 @@ describe('NotificationService', () => {
         }),
       );
       expect(res.items.map((i) => i.id)).toEqual(['30', '29']);
-      expect(res.nextCursor).toBe('29');
+      // NC-A2: { items, meta } + con trỏ; tổng đếm theo bộ lọc (không theo con trỏ)
+      expect(res.meta).toEqual({ total: 3, page: 2, limit: 2, totalPages: 2, nextCursor: '29' });
+      expect(prisma.notification.count).toHaveBeenCalledWith({
+        where: { recipientId: 20n, readAt: null, type: 'ASSIGNMENT_NEW', courseId: 1n },
+      });
       expect(res.unreadCount).toBe(3);
       expect(res.items.every((i) => i.targetAvailable)).toBe(true);
     });
@@ -290,7 +294,8 @@ describe('NotificationService', () => {
       const res = await service.list(student, {});
 
       expect(prisma.assignment.findMany).toHaveBeenCalledWith({
-        where: { id: { in: [7n, 8n] }, status: { in: ['PUBLISHED', 'CLOSED'] } },
+        // NC-A5: bài tập / chủ đề trong thùng rác coi như không còn
+        where: { id: { in: [7n, 8n] }, deletedAt: null, module: { deletedAt: null }, status: { in: ['PUBLISHED', 'CLOSED'] } },
         select: { id: true },
       });
       expect(res.items.map((i) => [i.id, i.targetAvailable])).toEqual([
@@ -349,6 +354,16 @@ describe('NotificationService', () => {
         select: { id: true },
       });
     });
+  });
+
+  it('NC-A2: phân trang theo số trang → skip theo trang, trang cuối không có con trỏ', async () => {
+    prisma.notification.findMany.mockResolvedValue([row({ id: 5n })]);
+    prisma.notification.count.mockResolvedValue(41);
+    const res = await service.list(student, { page: 3 });
+    expect(prisma.notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { recipientId: 20n }, skip: 40, take: 21 }),
+    );
+    expect(res.meta).toEqual({ total: 41, page: 3, limit: 20, totalPages: 3, nextCursor: null });
   });
 
   describe('setRead / markAllRead / remove', () => {

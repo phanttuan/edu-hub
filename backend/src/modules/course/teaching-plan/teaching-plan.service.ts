@@ -6,7 +6,14 @@ import {
   Inject,
   Logger,
   NotFoundException,
+  Optional,
+  type OnModuleInit,
 } from '@nestjs/common';
+import type { JobContext } from '../../../common/jobs/job-queue.js';
+import { FileUploads } from '../../../common/files/file-uploads.js';
+import { ACTIVE } from '../../../common/soft-delete.js';
+import { bumpGradebook } from '../../gradebook/gradebook-cache.js';
+import { AiJobRunner, reportAiProgress, type AiJobEnqueued } from '../../ai/ai-job.helper.js';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, createHmac } from 'node:crypto';
@@ -72,6 +79,11 @@ const json = (value: unknown): Prisma.InputJsonValue =>
 const hash = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const SUGGESTION_TTL_MS = 30 * 60 * 1000;
+/** NC-D1: loại việc nền gợi ý kế hoạch giảng dạy trên hàng đợi `ai` */
+export const TEACHING_PLAN_SUGGEST_JOB = 'ai.teaching-plan-suggest';
+type SuggestJobPayload = { userId: string; courseId: string; input: unknown; refresh: boolean };
+/** NC-A4: khóa của lượt dọn tệp chờ (chỉ một instance dọn mỗi giờ) */
+const CLEANUP_LOCK_TTL_MS = 30 * 60 * 1000;
 /** Khóa chống gọi AI trùng (CS-72) giữ tối đa bấy nhiêu ms — dài hơn thời gian gọi AI lâu nhất */
 const SUGGEST_LOCK_TTL_MS = 3 * 60 * 1000;
 /** Yêu cầu trùng chờ kết quả của lần gọi đang chạy, kiểm tra lại mỗi bấy nhiêu ms */
@@ -85,8 +97,9 @@ const safeHtml = (value: string) =>
   );
 
 @Injectable()
-export class TeachingPlanService {
+export class TeachingPlanService implements OnModuleInit {
   private readonly logger = new Logger(TeachingPlanService.name);
+  private readonly aiJobs: AiJobRunner;
   constructor(
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
@@ -102,10 +115,27 @@ export class TeachingPlanService {
     @Inject(AI_CONFIG) private readonly aiConfig: AiConfig,
     // CS-72: khóa chống gọi AI trùng dùng chung giữa các tiến trình (Redis; không có Redis thì trong bộ nhớ)
     private readonly locks: RedisLockService,
-  ) {}
+    // NC-D1: chạy gợi ý như việc nền; tùy chọn để kiểm thử dựng tay không phải truyền
+    @Optional() aiJobs?: AiJobRunner,
+    // NC-A8: xác nhận tệp đã tải thẳng lên kho lưu trữ (UploadsModule toàn cục)
+    @Optional() private readonly fileUploads?: FileUploads,
+  ) {
+    this.aiJobs = aiJobs ?? new AiJobRunner(undefined, locks, cache);
+  }
 
+  onModuleInit() {
+    this.aiJobs.register<SuggestJobPayload>(TEACHING_PLAN_SUGGEST_JOB, (payload, ctx) =>
+      this.suggest(BigInt(payload.userId), BigInt(payload.courseId), payload.input, payload.refresh, ctx),
+    );
+  }
+
+  /** NC-A4: chạy nhiều máy chủ thì mỗi giờ chỉ một instance dọn tệp chờ (instance khác thấy khóa thì bỏ qua) */
   @Cron('0 * * * *', { waitForCompletion: true })
   async cleanupStagedFiles() {
+    await this.locks.runExclusive('teaching-plan:staged-cleanup', CLEANUP_LOCK_TTL_MS, () => this.cleanupStagedFilesNow());
+  }
+
+  private async cleanupStagedFilesNow() {
     try {
       const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const files = await this.prisma.teachingPlanFile.findMany({
@@ -144,12 +174,8 @@ export class TeachingPlanService {
       .digest('hex');
   }
 
-  async suggest(
-    userId: bigint,
-    courseId: bigint,
-    raw: unknown,
-    refresh = false,
-  ) {
+  /** Kiểm tra đầu vào + quyền + trạng thái khóa học — dùng cả trước khi xếp hàng lẫn trong việc nền */
+  private async suggestionContext(userId: bigint, courseId: bigint, raw: unknown) {
     const input = validateSuggestionInput(raw);
     const course = await this.course(userId, courseId);
     if (course.status !== CourseStatus.ACTIVE)
@@ -158,6 +184,55 @@ export class TeachingPlanService {
       );
     if (await this.prisma.teachingPlan.findUnique({ where: { courseId } }))
       throw new ConflictException('Khóa học đã có lộ trình gốc');
+    return input;
+  }
+
+  /**
+   * NC-D1: kiểm tra đầu vào, quyền, AI đang bật và hạn mức rồi xếp gợi ý vào hàng đợi `ai` → `{ jobId }`.
+   * Cùng giáo viên gửi lại đúng nội dung khi lần trước còn chạy (bấm hai lần / hai thẻ / hai máy chủ) → nhận lại
+   * mã việc đang chạy, không gọi AI lần nữa.
+   */
+  async requestSuggest(userId: bigint, courseId: bigint, raw: unknown, refresh = false): Promise<AiJobEnqueued> {
+    const input = await this.suggestionContext(userId, courseId, raw);
+    try {
+      await this.ai.preflight({ userId, input, operation: teachingPlanOperation(input), source: { courseId: String(courseId) } });
+    } catch (error) {
+      throw this.inputTooLong(error);
+    }
+    return this.aiJobs.enqueue<SuggestJobPayload>({
+      type: TEACHING_PLAN_SUGGEST_JOB,
+      userId,
+      payload: { userId: String(userId), courseId: String(courseId), input, refresh },
+      lock: {
+        key: `teaching-plan-suggest:${userId}:${courseId}:${hash(input)}`,
+        mode: 'join',
+        busyMessage: 'Đang tạo gợi ý kế hoạch cho yêu cầu trước của bạn. Vui lòng chờ hoàn tất.',
+      },
+    });
+  }
+
+  private inputTooLong(error: unknown) {
+    if (error instanceof AiException && error.code === 'AI_INPUT_INVALID') {
+      return new BadRequestException(
+        'Nội dung gửi AI quá dài. Hãy rút gọn đề cương (hoặc mục tiêu, nội dung chính) rồi thử lại.',
+      );
+    }
+    return error;
+  }
+
+  /**
+   * Thân việc nền gợi ý kế hoạch (chạy trong hàng đợi; kiểm thử gọi trực tiếp). Kết quả có đúng hình dạng `data`
+   * của phản hồi đồng bộ trước đây: `{ input, proposal, requestId, proposalToken }`.
+   */
+  async suggest(
+    userId: bigint,
+    courseId: bigint,
+    raw: unknown,
+    refresh = false,
+    ctx?: JobContext,
+  ) {
+    const input = await this.suggestionContext(userId, courseId, raw);
+    await reportAiProgress(ctx, 10);
     const operation = teachingPlanOperation(input);
     const { provider, model, models, maxInputChars, maxOutputTokens } = this.aiConfig;
     const key = `teaching-plan:suggest:${hash([
@@ -202,14 +277,10 @@ export class TeachingPlanService {
           fromCall = true;
         }
       } catch (error) {
-        if (error instanceof AiException && error.code === 'AI_INPUT_INVALID') {
-          throw new BadRequestException(
-            'Nội dung gửi AI quá dài. Hãy rút gọn đề cương (hoặc mục tiêu, nội dung chính) rồi thử lại.',
-          );
-        }
-        throw error;
+        throw this.inputTooLong(error);
       }
     }
+    await reportAiProgress(ctx, 90);
     if (!Array.isArray(result.data))
       throw new BadRequestException(
         'Đề cương chưa phù hợp để lập kế hoạch. Hãy bổ sung mục tiêu, chủ đề và nội dung cần học.',
@@ -266,11 +337,17 @@ export class TeachingPlanService {
     throw new ConflictException('Đang có một yêu cầu gợi ý kế hoạch giống hệt chạy quá lâu. Vui lòng thử lại sau.');
   }
 
+  /**
+   * Đưa tệp vào vùng chờ của một mục kế hoạch: multipart (`files`, tải qua máy chủ) và/hoặc `uploadIds` của tệp đã
+   * tải thẳng lên kho lưu trữ qua `POST /uploads/sign` (NC-A8, purpose `teaching-plan-source`).
+   * Tệp tải thẳng được xác nhận TRONG giao dịch: lỗi thì tệp vẫn PENDING và tác vụ dọn tệp mồ côi xử lý.
+   */
   async stageFile(
     userId: bigint,
     courseId: bigint,
     clientKey: string,
     files: Express.Multer.File[],
+    uploadIds: string[] = [],
   ) {
     const course = await this.course(userId, courseId);
     await assertCourseWritable(this.prisma, courseId, { creating: true });
@@ -278,12 +355,34 @@ export class TeachingPlanService {
       throw new BadRequestException('Mã mục không hợp lệ');
     if (await this.prisma.teachingPlan.findUnique({ where: { courseId } }))
       throw new ConflictException('Khóa học đã có kế hoạch');
-    const uploaded = await this.uploads.prepareLessonFiles(
-      files,
-      `classroom-hub/teaching-plan/${course.id}/${userId}`,
-    );
+    const incoming = (files?.length ?? 0) + uploadIds.length;
+    if (!incoming || incoming > 20)
+      throw new BadRequestException('Chọn từ 1 đến 20 tệp mỗi lần tải');
+    if (uploadIds.length && !this.fileUploads)
+      throw new ConflictException('Chưa hỗ trợ tải tệp trực tiếp lên kho lưu trữ');
+    const prepared = files?.length
+      ? await this.uploads.prepareLessonFiles(
+          files,
+          `classroom-hub/teaching-plan/${course.id}/${userId}`,
+        )
+      : [];
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const uploaded = prepared.map((file) => ({
+          storageKey: file.storageKey,
+          fileName: file.fileName,
+          fileSizeBytes: BigInt(file.size),
+          mimeType: file.mimeType,
+        }));
+        for (const uploadId of uploadIds) {
+          const file = await this.fileUploads!.consume(uploadId, userId, 'teaching-plan-source', tx);
+          uploaded.push({
+            storageKey: file.storageKey,
+            fileName: file.fileName,
+            fileSizeBytes: file.fileSizeBytes,
+            mimeType: file.mimeType,
+          });
+        }
         const result = [];
         for (const file of uploaded) {
           const resource = await tx.teachingPlanFile.create({
@@ -293,7 +392,7 @@ export class TeachingPlanService {
               clientKey,
               fileName: file.fileName,
               storageKey: file.storageKey,
-              fileSizeBytes: BigInt(file.size),
+              fileSizeBytes: file.fileSizeBytes,
               mimeType: file.mimeType,
             },
           });
@@ -316,7 +415,8 @@ export class TeachingPlanService {
         return result;
       });
     } catch (error) {
-      await this.cloudinary.destroyMany(uploaded.map((f) => f.storageKey));
+      // Chỉ xóa tệp vừa tải qua máy chủ; tệp tải thẳng còn PENDING do tác vụ dọn tệp mồ côi xử lý
+      if (prepared.length) await this.cloudinary.destroyMany(prepared.map((f) => f.storageKey));
       throw error;
     }
   }
@@ -641,12 +741,14 @@ export class TeachingPlanService {
                 createdMappings: json(mappings),
               },
             });
+            // Outbox (NC-A3): thông báo ghi trong cùng giao dịch → chỉ tồn tại khi kế hoạch được áp dụng thật.
+            // Lần phát lại (cùng mã áp dụng) trả về sớm ở trên nên không gửi lại thông báo cho học viên.
+            await this.notifyPublished(plan, tx);
             return { plan, replayed: false };
           },
           { timeout: 60_000 },
         );
-        // Lần phát lại (cùng mã áp dụng) không tạo gì mới → không gửi lại thông báo cho học viên
-        await this.afterCommit(result.plan, !result.replayed);
+        await this.afterCommit(result.plan);
         return { replayed: result.replayed, plan: this.format(result.plan) };
       } catch (error) {
         if (
@@ -664,43 +766,47 @@ export class TeachingPlanService {
     throw new ConflictException('Không thể áp dụng lộ trình');
   }
 
-  private async afterCommit(plan: TeachingPlan, notify = true) {
+  /**
+   * Sau khi giao dịch commit: các hàm tạo nội dung nhận `tx` nên hoãn việc làm mới bộ đệm → làm mới bộ đệm nội dung
+   * khóa học và sổ điểm (bài tập / đề có điểm vừa thêm cột điểm). Lỗi bộ đệm chỉ ghi log, không làm hỏng thao tác.
+   * Áp dụng lại (phát lại) cũng làm mới — vô hại.
+   */
+  private async afterCommit(plan: TeachingPlan) {
     try {
       await this.learning.invalidateCourseCache(plan.courseId);
     } catch {
       this.logger.warn(`TEACHING_PLAN_CACHE_FAILED planId=${plan.id}`);
     }
-    if (!notify) return;
-    try {
-      await this.notifyPublished(plan);
-    } catch {
-      this.logger.warn(`TEACHING_PLAN_NOTIFICATION_FAILED planId=${plan.id}`);
-    }
+    await bumpGradebook(this.cache, plan.courseId);
   }
 
   /**
    * CS-33: áp dụng kế hoạch đăng nhiều mục cùng lúc → MỘT thông báo gộp "Giáo viên vừa đăng N nội dung mới"
    * thay cho mỗi mục một thông báo. Chỉ một mục thì dùng thông báo thường của mục đó.
+   * Chạy TRONG giao dịch áp dụng (outbox) — đọc bằng `tx` để thấy các mục vừa tạo.
    */
-  private async notifyPublished(plan: TeachingPlan) {
+  private async notifyPublished(plan: TeachingPlan, tx: Prisma.TransactionClient) {
     const mappings = (plan.createdMappings as unknown as Mapping[]).filter((m) => m.published);
     const ids = (kind: Mapping['kind']) => mappings.filter((m) => m.kind === kind).map((m) => BigInt(m.id));
-    const [lessons, assignments] = await Promise.all([
-      this.prisma.lesson.findMany({
-        where: { id: { in: ids('LESSON') }, module: { courseId: plan.courseId }, status: 'PUBLISHED', type: { not: 'LABEL' } },
-        include: { module: { select: { title: true } } },
-      }),
-      this.prisma.assignment.findMany({
-        where: { id: { in: ids('ASSIGNMENT') }, courseId: plan.courseId, status: 'PUBLISHED' },
-      }),
-    ]);
+    if (!mappings.length) return;
+    // Tuần tự: client giao dịch là một kết nối
+    const lessons = await tx.lesson.findMany({
+      where: {
+        id: { in: ids('LESSON') }, module: { courseId: plan.courseId, ...ACTIVE },
+        status: 'PUBLISHED', type: { not: 'LABEL' }, ...ACTIVE,
+      },
+      include: { module: { select: { title: true } } },
+    });
+    const assignments = await tx.assignment.findMany({
+      where: { id: { in: ids('ASSIGNMENT') }, courseId: plan.courseId, status: 'PUBLISHED', ...ACTIVE },
+    });
     const total = lessons.length + assignments.length;
     if (total === 0) return;
     if (total === 1) {
       const message = lessons.length
         ? NotificationMessages.lessonPublished({ ...lessons[0], moduleTitle: lessons[0].module.title })
         : NotificationMessages.assignmentPublished(assignments[0]);
-      await this.notifications.notifyCourseStudents(plan.courseId, message);
+      await this.notifications.notifyCourseStudents(plan.courseId, message, tx);
       return;
     }
     const parts = [
@@ -715,7 +821,7 @@ export class TeachingPlanService {
       message: `${parts.join(' và ')}: ${titles.slice(0, 3).join(', ')}${titles.length > 3 ? '…' : ''}`,
       targetType: NotificationTarget.COURSE,
       targetId: plan.courseId,
-    });
+    }, tx);
   }
 
   private format(plan: TeachingPlan) {
@@ -767,21 +873,22 @@ export class TeachingPlanService {
     const mappings = plan.createdMappings as unknown as Mapping[];
     const ids = (kind: Mapping['kind']) =>
       mappings.filter((m) => m.kind === kind).map((m) => BigInt(m.id));
+    // NC-A5: mục đã vào thùng rác (hoặc nằm trong chủ đề đã vào thùng rác) coi như không còn (`exists: false`)
     const [modules, lessons, assignments, quizzes] = await Promise.all([
       this.prisma.module.findMany({
-        where: { courseId, id: { in: ids('MODULE') } },
+        where: { courseId, id: { in: ids('MODULE') }, ...ACTIVE },
         select: { id: true },
       }),
       this.prisma.lesson.findMany({
-        where: { module: { courseId }, id: { in: ids('LESSON') } },
+        where: { module: { courseId, ...ACTIVE }, id: { in: ids('LESSON') }, ...ACTIVE },
         select: { id: true },
       }),
       this.prisma.assignment.findMany({
-        where: { courseId, id: { in: ids('ASSIGNMENT') } },
+        where: { courseId, id: { in: ids('ASSIGNMENT') }, ...ACTIVE, module: ACTIVE },
         select: { id: true },
       }),
       this.prisma.quiz.findMany({
-        where: { courseId, id: { in: ids('QUIZ') } },
+        where: { courseId, id: { in: ids('QUIZ') }, ...ACTIVE, module: ACTIVE },
         select: { id: true },
       }),
     ]);

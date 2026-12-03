@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Bell, BellOff, CheckCheck, RefreshCw, X } from "lucide-react";
-import { toast } from "@/app/components/common/Toast";
-import { fetchNotifications } from "@/lib/api/notification-api";
+import { toast } from "@/components/ui/Toast";
 import { useI18n } from "@/lib/i18n";
 import { groupByDay, NOTIFICATION_COPY, notificationsPageHref, useNow } from "@/lib/notifications/notification-meta";
 import {
@@ -16,6 +15,7 @@ import {
   startNotifications,
   useNotificationState,
 } from "@/lib/notifications/notification-store";
+import { useNotificationPage } from "@/lib/notifications/notification-queries";
 import type { NotificationAudience, NotificationItem } from "@/lib/types/notification";
 import NotificationRow, {
   NotificationIcon,
@@ -33,8 +33,6 @@ export default function NotificationBell({ audience }: { audience: NotificationA
   const { unreadCount, recent, loaded, error } = useNotificationState();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("all");
-  const [unreadItems, setUnreadItems] = useState<NotificationItem[] | null>(null);
-  const [unreadLoading, setUnreadLoading] = useState(false);
   const [live, setLive] = useState<NotificationItem[]>([]);
   const [announcement, setAnnouncement] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -50,26 +48,21 @@ export default function NotificationBell({ audience }: { audience: NotificationA
     startNotifications();
   }, []);
 
-  const loadUnread = useCallback(async () => {
-    setUnreadLoading(true);
-    try {
-      const page = await fetchNotifications({ status: "unread", limit: RECENT_LIMIT });
-      setUnreadItems(page.items);
-    } catch {
-      setUnreadItems([]);
-    } finally {
-      setUnreadLoading(false);
-    }
-  }, []);
-
-  const unreadUsedRef = useRef(false);
+  // Tab "Chưa đọc" chỉ tải khi được chọn lần đầu; sự kiện realtime cập nhật thẳng bộ đệm (notification-queries)
+  const [unreadUsed, setUnreadUsed] = useState(false);
+  const unreadQuery = useNotificationPage(
+    { status: "unread", type: null, courseId: null, limit: RECENT_LIMIT },
+    unreadUsed,
+  );
+  const unreadItems = unreadQuery.isError ? [] : (unreadQuery.data?.items ?? null);
+  const loadUnread = () => {
+    if (unreadUsed) void unreadQuery.refetch();
+    else setUnreadUsed(true);
+  };
 
   const selectTab = (next: Tab) => {
     setTab(next);
-    if (next === "unread") {
-      unreadUsedRef.current = true;
-      void loadUnread();
-    }
+    if (next === "unread") loadUnread();
   };
 
   const toggleOpen = () => {
@@ -93,29 +86,20 @@ export default function NotificationBell({ audience }: { audience: NotificationA
       onNotificationEvent((event) => {
         switch (event.kind) {
           case "new":
-            setUnreadItems((list) => (list ? [event.item, ...list.filter((n) => n.id !== event.item.id)] : list));
             setLive((list) => [event.item, ...list.filter((n) => n.id !== event.item.id)].slice(0, MAX_LIVE_POPUPS));
             setAnnouncement(t("notificationsCenter.newAnnouncementSr", { title: event.item.title }));
             window.setTimeout(() => setAnnouncement((text) => (text.endsWith(event.item.title) ? "" : text)), LIVE_POPUP_MS);
             window.setTimeout(() => setLive((list) => list.filter((n) => n.id !== event.item.id)), LIVE_POPUP_MS);
             break;
           case "update":
-            setUnreadItems((list) => list && list.map((n) => (n.id === event.item.id ? event.item : n)));
             setLive((list) => (event.item.isRead ? list.filter((n) => n.id !== event.item.id) : list));
             break;
-          case "remove":
-            setUnreadItems((list) => list && list.filter((n) => n.id !== event.id));
-            break;
           case "all-read":
-            setUnreadItems((list) => list && list.map((n) => ({ ...n, isRead: true })));
             setLive([]);
-            break;
-          case "resync":
-            if (unreadUsedRef.current) void loadUnread();
             break;
         }
       }),
-    [loadUnread, t],
+    [t],
   );
 
   useEffect(() => {
@@ -153,7 +137,8 @@ export default function NotificationBell({ audience }: { audience: NotificationA
 
   const items = tab === "all" ? recent : (unreadItems ?? []);
   const shownLive = live.filter((n) => recent.some((r) => r.id === n.id));
-  const listLoading = tab === "all" ? !loaded : unreadItems === null || (unreadLoading && unreadItems.length === 0);
+  const listLoading =
+    tab === "all" ? !loaded : unreadItems === null || (unreadQuery.isFetching && unreadItems.length === 0);
   const badge = unreadCount > 99 ? "99+" : String(unreadCount);
 
   return (
@@ -171,7 +156,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
       >
         <Bell className="h-5 w-5" />
         {unreadCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-500 px-1 text-[10.5px] font-bold leading-none text-white ring-2 ring-white">
+          <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-danger px-1 text-[10.5px] font-bold leading-none text-white ring-2 ring-white">
             {badge}
           </span>
         )}
@@ -198,7 +183,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
             </button>
           </div>
 
-          <div className="flex gap-1.5 px-4 pb-2" role="tablist" aria-label={t("notificationsCenter.filterAria")} onKeyDown={onTabKeyDown}>
+          <div className="flex gap-1.5 px-4 pb-2" role="tablist" aria-label={t("notificationsCenter.filterAria")}>
             {(
               [
                 ["all", t("notificationsCenter.tabAll")],
@@ -216,6 +201,7 @@ export default function NotificationBell({ audience }: { audience: NotificationA
                 aria-controls={panelId}
                 tabIndex={tab === id ? 0 : -1}
                 onClick={() => selectTab(id)}
+                onKeyDown={onTabKeyDown}
                 className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
                   tab === id ? "bg-blue-100/80 text-blue-700" : "text-slate-600 hover:bg-slate-100"
                 }`}

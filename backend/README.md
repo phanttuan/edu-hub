@@ -23,7 +23,10 @@ dừng ngay và nêu tên biến (không in giá trị bí mật). Không commit
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Phải trùng `NEXT_PUBLIC_GOOGLE_CLIENT_ID` của frontend. |
 | Lưu trữ tệp | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `UPLOAD_MAX_FILE_MB` | |
 | Redis | `REDIS_URL`, `REDIS_KEY_PREFIX` | Bỏ trống → chạy trong bộ nhớ tiến trình (chỉ hợp lệ khi chạy **một** instance). |
-| AI | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_FALLBACK_MODELS`, `AI_TIMEOUT_MS`, `AI_ATTEMPT_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RATE_LIMIT`, `AI_RATE_TTL_MS`, `AI_MAX_INPUT_CHARS`, `AI_MAX_OUTPUT_TOKENS`, `AI_LOG_RETENTION_DAYS` | Mặc định `AI_PROVIDER=disabled`. Xem mục [AI](#ai). |
+| AI | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_FALLBACK_MODELS`, `AI_TIMEOUT_MS`, `AI_ATTEMPT_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RATE_LIMIT`, `AI_RATE_TTL_MS`, `AI_MAX_INPUT_CHARS`, `AI_MAX_OUTPUT_TOKENS`, `AI_LOG_RETENTION_DAYS`, `AI_DAILY_QUOTA_TEACHER`, `AI_DAILY_QUOTA_ADMIN`, `AI_FALLBACK_PROVIDER`, `AI_FALLBACK_BASE_URL`, `AI_FALLBACK_MODEL`, `AI_FALLBACK_API_KEY`, `AI_FALLBACK_JSON_MODE` | Mặc định `AI_PROVIDER=disabled`. Hạn mức lượt AI mỗi ngày: giáo viên 100, quản trị không giới hạn (0 = không giới hạn). Nhà cung cấp dự phòng tương thích OpenAI chỉ bật khi đặt `AI_FALLBACK_PROVIDER=openai-compatible`. Xem mục [AI](#ai). |
+| Hàng đợi việc nền | `JOB_WORKER_ENABLED`, `JOB_WORKER_QUEUES`, `JOB_CONCURRENCY`, `JOB_STALE_AFTER_MS`, `JOB_RETENTION_DAYS` | Worker mặc định bật (trừ `NODE_ENV=test`). Tách worker sang tiến trình riêng: xem [DEPLOYMENT.md › Mở rộng](../DEPLOYMENT.md#8-mở-rộng-nhiều-instance). |
+| Vận hành | `LOG_LEVEL`, `LOG_FORMAT`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE`, `METRICS_TOKEN`, `DB_SLOW_QUERY_MS`, `SWAGGER_ENABLED` | Nhật ký JSON ở production; Sentry tắt khi trống; `/metrics` cần `METRICS_TOKEN` ở production; Swagger tắt ở production trừ khi `SWAGGER_ENABLED=true`. |
+| Thời hạn lưu, email | `AUDIT_LOG_RETENTION_DAYS`, `MAIL_PAYLOAD_SECRET` | Nhật ký kiểm toán giữ 365 ngày (0 = giữ mãi). `MAIL_PAYLOAD_SECRET` mã hóa OTP / mật khẩu tạm trong hàng đợi email, mặc định dùng `JWT_SECRET`. |
 | Kiểm thử | `TEST_DATABASE_URL` | Chỉ định cơ sở dữ liệu kiểm thử có tên kết thúc bằng `_test`. |
 
 ## Chạy ở máy phát triển
@@ -99,10 +102,32 @@ liệu bằng `deleteMany`, nên `vitest.config.ts` / `vitest.config.e2e.ts` t�
 npm run test:db:prepare   # lần đầu / sau khi có migration mới: tạo <tên>_test (nếu chưa có) và migrate deploy
 npm test                  # unit + integration (src/**/*.spec.ts)
 npm run test:e2e          # đầu-cuối (test/*.e2e-spec.ts) — tự chạy test:db:prepare + prisma generate trước
-npm run test:cov          # độ phủ
+npm run test:cov          # unit + integration kèm độ phủ (báo cáo ở coverage/, có ngưỡng)
 npm run lint              # oxlint
 npx tsc --noEmit --incremental false   # kiểm tra kiểu, kể cả file spec
 ```
+
+- **Độ phủ:** `vitest.config.ts` (`coverage.thresholds`) đặt ngưỡng thấp hơn mức đo thực tế vài điểm để chống tụt; bỏ
+  qua `src/generated/**`, spec, script, `*.module.ts`, `main.ts`. Viết thêm kiểm thử thì nâng ngưỡng, không hạ.
+- **Ma trận quyền** (`test/permission-matrix.e2e-spec.ts`, chạy cùng `npm run test:e2e`): tự liệt kê mọi route từ
+  metadata controller (không liệt kê tay) và khẳng định route không `@Public()` trả 401 khi thiếu token, route
+  `@Roles(...)` trả 403 với vai trò khác, route ghi không `@AdminWritable()` trả 403 với quản trị viên. Danh sách route
+  công khai được so với ảnh chụp `test/__snapshots__/` — thêm route công khai mới phải cập nhật có chủ đích:
+  `npx vitest run --config ./vitest.config.e2e.ts test/permission-matrix.e2e-spec.ts -u`.
+
+### Tài liệu API (OpenAPI)
+
+Giao diện Swagger ở `/<API_PREFIX>/docs` (mặc định http://localhost:5000/api/v1/docs), bật ngoài production
+(production: `SWAGGER_ENABLED=true`). Lược đồ DTO do plugin CLI `@nestjs/swagger` (khai báo trong `nest-cli.json`) sinh
+lúc build, không cần gắn `@ApiProperty` thủ công; chú thích `/** … */` của trường DTO trở thành mô tả.
+
+```bash
+npm run openapi:export    # → openapi.json (biên dịch kèm plugin vào node_modules/.cache/openapi-build, không đụng dist/,
+                          #   không cần cơ sở dữ liệu); sau đó chạy `npm run api:types` trong ../frontend
+```
+
+`openapi.json` được commit và CI kiểm tra không lệch mã nguồn. Phạm vi: request (body / query / tham số) được mô tả đủ;
+phần lớn response chưa có lớp DTO nên chưa có kiểu chi tiết.
 
 > Windows: chạy vitest từ đường dẫn có ký tự ổ đĩa viết hoa (`D:\...`); từ `d:\...` vitest có thể báo lỗi
 > "reading 'config'".
@@ -112,13 +137,23 @@ npx tsc --noEmit --incremental false   # kiểm tra kiểu, kể cả file spec
 `.github/workflows/ci.yml` chạy khi push lên `main` / `develop` và trên mọi pull request:
 
 - **backend-check** — dựng service PostgreSQL 16 với cơ sở dữ liệu `classroom_hub_test`, `prisma migrate deploy`,
-  lint, `tsc --noEmit`, `npm test`, `npm run test:e2e`, `npm run build`.
-- **frontend-check** — lint, `next typegen` + `tsc --noEmit`, `next build`.
-- **dependency-audit** — `npm audit --omit=dev --audit-level=high` cho backend và frontend; **chỉ báo cáo** (kết quả ở
-  Job Summary của lượt chạy), không chặn merge cho tới khi các lỗ hổng hiện có được xử lý bằng việc nâng phiên bản
-  phụ thuộc.
+  lint, `tsc --noEmit`, `npm run test:cov` (có ngưỡng độ phủ, báo cáo tải lên dạng artifact), `npm run test:e2e`
+  (gồm ma trận quyền), kiểm tra `openapi.json` khớp mã nguồn (`npm run openapi:export` + `git diff --exit-code`),
+  `npm run build`.
+- **frontend-check** — lint, `next typegen` + `npm run typecheck`, `npm test`, kiểm tra kiểu API sinh tự động khớp
+  đặc tả, `next build`, ngân sách dung lượng JS từng route.
+- **dependency-audit** — `npm audit --omit=dev` cho backend và frontend: mức **critical chặn merge**; mức high trở xuống
+  chỉ ghi vào Job Summary (bản sửa thường cần nâng phiên bản lớn, làm và kiểm thử riêng).
+- **e2e-playwright** — kiểm thử giao diện đầu-cuối trên PostgreSQL + backend + frontend thật (bỏ qua khi chưa có
+  `frontend/e2e/`).
+
+Dependabot (`../.github/dependabot.yml`) cập nhật phụ thuộc npm, GitHub Actions và image Docker hằng tuần.
 
 ## Triển khai (production)
+
+Hướng dẫn đầy đủ — kiến trúc, bảng biến môi trường dev / staging / production, Docker (`Dockerfile` ở thư mục này,
+`docker-compose.yml` ở gốc), sao lưu / khôi phục PostgreSQL, giám sát (`/health`, `/ready`, `/metrics`, Sentry), mở rộng
+nhiều instance: **[../DEPLOYMENT.md](../DEPLOYMENT.md)**. Tóm tắt khi chạy không dùng Docker:
 
 1. **Chuẩn bị hạ tầng:** PostgreSQL 16 (bật sao lưu định kỳ); Redis nếu chạy từ hai instance trở lên (khi đó là bắt
    buộc: khóa chống bấm trùng, trạng thái AI, giới hạn tần suất, thu hồi phiên và Socket.IO đều dựa vào Redis);
@@ -131,8 +166,9 @@ npx tsc --noEmit --incremental false   # kiểm tra kiểu, kể cả file spec
    ```
 3. **Áp migration** (mỗi lần triển khai, trước khi khởi động bản mới; không xóa dữ liệu):
    ```bash
-   npx prisma migrate deploy
+   npx prisma migrate deploy --config prisma7.config.ts
    ```
+   Chạy **một lần** như bước phát hành riêng, không đặt trong lệnh khởi động của từng instance.
    Dùng `npm run start:prod` để chạy bản đã build. Lệnh `db:reset` xóa dữ liệu và chỉ dành cho môi trường phát triển.
 4. **Tạo tài khoản quản trị đầu tiên:** `npm run admin:create` (tạo admin với mật khẩu tạm, bắt buộc đổi ở lần đăng nhập
    đầu). **Không chạy `npm run seed` / `seed:demo` ở production** — seed tạo tài khoản mẫu dùng chung một mật khẩu công
@@ -143,7 +179,8 @@ npx tsc --noEmit --incremental false   # kiểm tra kiểu, kể cả file spec
    ```
    Ứng dụng xử lý tín hiệu dừng (`enableShutdownHooks`) để đóng kết nối cơ sở dữ liệu và Redis gọn gàng. Lời gọi AI đang
    chạy lúc khởi động lại được đánh dấu "bị gián đoạn" (xem mục AI) — người dùng chỉ cần thử lại.
-6. **Frontend:** xem `../frontend/README.md` (`NEXT_PUBLIC_API_URL` trỏ tới `https://<api>/api/v1`).
+6. **Frontend:** build với `NEXT_PUBLIC_API_URL` trỏ tới `https://<api>/api/v1` (giá trị được nhúng lúc build) — xem
+   [../DEPLOYMENT.md](../DEPLOYMENT.md#32-frontend).
 
 Tác vụ định kỳ chạy ngay trong tiến trình backend (`@nestjs/schedule`), ví dụ dọn nhật ký AI và đánh dấu lời gọi AI bị
 gián đoạn. Dọn ảnh không còn được nội dung nào dùng: `npm run cleanup:content-images`.

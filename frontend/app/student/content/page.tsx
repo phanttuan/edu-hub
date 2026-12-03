@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query/keys";
 import Link from "next/link";
 import CourseCoverCard, { CourseProgressChip, CourseProgressFooter } from "@/app/components/course/CourseCoverCard";
 import {
@@ -9,14 +11,14 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import StudentShell from "../components/StudentShell";
 import type { CourseProgressSummaryDto } from "@/lib/types/learning-content";
 import { fetchMyCourseProgress } from "@/lib/api/learning-content-api";
 import JoinCourseModal from "../components/JoinCourseModal";
 import StudentCourseMenu from "../components/StudentCourseMenu";
-import { toast } from "@/app/components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import { COURSE_STATUS_LABEL, type CourseDto } from "@/lib/types/course";
 import { getIntlLocale, translate, useI18n } from "@/lib/i18n";
+import { useShellPage } from "@/app/components/common/AppShell";
 
 export default function StudentContentPage() {
   const { t, locale } = useI18n();
@@ -25,49 +27,28 @@ export default function StudentContentPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState<"name" | "progress">("name");
   const [view, setView] = useState<"grid" | "list">("grid");
-  const [courses, setCourses] = useState<CourseProgressSummaryDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
   const [joinOpen, setJoinOpen] = useState(false);
+  const queryClient = useQueryClient();
+
+  // NC-C4: khóa học + tiến độ của học viên qua TanStack Query
+  const progressQuery = useQuery({
+    queryKey: queryKeys.course.list({ view: "my-progress" }),
+    queryFn: () => fetchMyCourseProgress(),
+  });
+  const courses: CourseProgressSummaryDto[] = useMemo(
+    () => (progressQuery.error ? [] : progressQuery.data ?? []),
+    [progressQuery.data, progressQuery.error],
+  );
+  const loading = progressQuery.isPending || (progressQuery.isFetching && !!progressQuery.error);
+  const loadError = progressQuery.error
+    ? (progressQuery.error as Error).message || translate("courseList.loadFailedFallback")
+    : "";
 
   const handleJoinSuccess = async (_joined: CourseDto, message: string) => {
     setJoinOpen(false);
     toast.success(t("courseList.joinSuccessTitle"), message);
-    try {
-      setCourses(await fetchMyCourseProgress());
-    } catch {
-      // Joined successfully; list will refresh on next visit
-    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.course.all });
   };
-
-  useEffect(() => {
-    let isActive = true;
-
-    async function loadData() {
-      setLoading(true);
-      setLoadError("");
-      try {
-        const list = await fetchMyCourseProgress();
-        if (!isActive) return;
-        setCourses(list);
-      } catch (err) {
-        if (!isActive) return;
-        setCourses([]);
-        setLoadError((err as Error)?.message || translate("courseList.loadFailedFallback"));
-      } finally {
-        if (isActive) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadData();
-
-    return () => {
-      isActive = false;
-    };
-  }, [reloadKey]);
 
   const filtered = useMemo(() => {
     const q = (query || topSearch).trim().toLowerCase();
@@ -92,14 +73,16 @@ export default function StudentContentPage() {
     return list;
   }, [courses, query, topSearch, statusFilter, sort, locale]);
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "content",
+    searchPlaceholder: t("courseList.searchCoursesPlaceholder"),
+    searchValue: topSearch,
+    onSearchChange: setTopSearch,
+  });
+
   return (
-    <StudentShell
-      activeId="content"
-      activeHref="/student/content"
-      searchPlaceholder={t("courseList.searchCoursesPlaceholder")}
-      searchValue={topSearch}
-      onSearchChange={setTopSearch}
-    >
+    <>
       <div className="mx-auto w-full">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -198,7 +181,7 @@ export default function StudentContentPage() {
             <h3 className="text-base font-bold text-rose-800">{t("courseList.loadFailedTitle")}</h3>
             <p className="mt-1 max-w-md text-sm text-rose-700">{loadError}</p>
             <button
-              onClick={() => setReloadKey((k) => k + 1)}
+              onClick={() => void progressQuery.refetch()}
               className="mt-4 rounded-xl bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
             >
               {t("courseList.retryBtn")}
@@ -293,6 +276,6 @@ export default function StudentContentPage() {
         )}
       </div>
       <JoinCourseModal open={joinOpen} onClose={() => setJoinOpen(false)} onSuccess={handleJoinSuccess} />
-    </StudentShell>
+    </>
   );
 }

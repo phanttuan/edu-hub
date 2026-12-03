@@ -45,7 +45,7 @@ export function createRedisClient(config: ConfigService, logger = new Logger('Re
   });
   client.on('ready', () => {
     warned = false;
-    logger.log(`Đã kết nối Redis: ${safeHost(url)}`);
+    logger.log(`Đã kết nối Redis (${safeHost(url)})`);
   });
   return client;
 }

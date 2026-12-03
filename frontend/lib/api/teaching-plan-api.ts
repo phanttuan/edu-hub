@@ -2,13 +2,13 @@ import { apiFetch } from "./http-client";
 import type {
   TeachingPlanInput,
   TeachingPlanResponse,
-  TeachingPlanProvenance,
   TeachingPlanApply,
   TeachingPlanDto,
   StagedPlanFile,
 } from "../types/teaching-plan";
 
 const base = (id: string) => `/courses/${id}/teaching-plan`;
+/** Tải tệp chờ qua máy chủ (multipart) — dùng khi máy chủ không hỗ trợ tải thẳng (`directUpload` trả `mode: "multipart"`) */
 export async function stagePlanFiles(
   courseId: string,
   clientKey: string,
@@ -22,6 +22,18 @@ export async function stagePlanFiles(
   );
   return result.data;
 }
+/** NC-A8: gắn các tệp đã tải thẳng lên kho (purpose `teaching-plan-source`) vào mục làm tệp chờ */
+export async function stagePlanUploads(
+  courseId: string,
+  clientKey: string,
+  uploadIds: string[],
+): Promise<StagedPlanFile[]> {
+  const result = await apiFetch<{ data: StagedPlanFile[] }>(
+    `${base(courseId)}/items/${clientKey}/files`,
+    { method: "POST", body: JSON.stringify({ uploadIds }), skipAuthRedirect: true },
+  );
+  return result.data;
+}
 export async function deletePlanFile(courseId: string, token: string) {
   await apiFetch(`${base(courseId)}/files`, {
     method: "DELETE",
@@ -31,23 +43,27 @@ export async function deletePlanFile(courseId: string, token: string) {
 }
 export async function fetchTeachingPlan(
   courseId: string,
+  signal?: AbortSignal,
 ): Promise<TeachingPlanResponse> {
   const result = await apiFetch<{ data: TeachingPlanResponse }>(
     base(courseId),
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, signal },
   );
   return result.data;
 }
-export async function suggestTeachingPlan(
+/**
+ * NC-D1: xếp yêu cầu gợi ý lộ trình vào hàng đợi AI → 202 `{ jobId }` (gửi lại cùng nội dung khi việc còn chạy → cùng jobId).
+ * `job.result` có kiểu `TeachingPlanProvenance`. Trả nguyên phản hồi để `useStoredAiJob` / `runJob` xử lý.
+ */
+export function requestTeachingPlanSuggestion(
   courseId: string,
   input: TeachingPlanInput,
   refresh = false,
-): Promise<TeachingPlanProvenance> {
-  const result = await apiFetch<{ data: TeachingPlanProvenance }>(
+): Promise<unknown> {
+  return apiFetch<unknown>(
     `${base(courseId)}/suggest${refresh ? "?refresh=true" : ""}`,
     { method: "POST", body: JSON.stringify(input), skipAuthRedirect: true },
   );
-  return result.data;
 }
 export async function applyTeachingPlan(
   courseId: string,

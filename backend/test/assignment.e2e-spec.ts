@@ -311,25 +311,68 @@ describe('Assignment Full Lifecycle (E2E)', () => {
     expect(await prisma.assignmentOverride.count({ where: { assignmentId: BigInt(assignmentId) } })).toBe(0);
   });
 
-  it('9. CS-03 / CS-63: bài đã có bài nộp → xóa trả 409 (không 500); bài nháp trống thì xóa được', async () => {
+  it('9. NC-A5: xóa bài đã có bài nộp → vào thùng rác (giữ bài nộp, cột điểm); biến mất khỏi danh sách và chi tiết', async () => {
+    const server = app.getHttpServer();
+    const auth = (u: { token: string }) => ({ Authorization: `Bearer ${u.token}` });
     await prisma.submission.create({
       data: { assignmentId: BigInt(assignmentId), studentId: student.id, content: '<p>x</p>', firstSubmittedAt: new Date() },
     });
-    const blocked = await request(app.getHttpServer())
-      .delete(`/courses/${courseId.toString()}/assignments/${assignmentId}`)
-      .set('Authorization', `Bearer ${teacher.token}`);
-    expect(blocked.status).toBe(409);
-    expect(blocked.body.message).toMatch(/bài nộp/);
+    const removed = await request(server).delete(`/courses/${courseId}/assignments/${assignmentId}`).set(auth(teacher));
+    expect(removed.status).toBe(200);
+    // Dữ liệu học tập vẫn còn nguyên
+    expect(await prisma.submission.count({ where: { assignmentId: BigInt(assignmentId) } })).toBe(1);
+    expect(await prisma.gradeItem.count({ where: { id: BigInt(gradeItemId) } })).toBe(1);
 
-    const draft = await request(app.getHttpServer())
-      .post(`/courses/${courseId.toString()}/assignments`)
-      .set('Authorization', `Bearer ${teacher.token}`)
+    const teacherList = await request(server).get(`/courses/${courseId}/assignments`).set(auth(teacher));
+    expect(teacherList.body.data.some((a: { id: string }) => a.id === assignmentId)).toBe(false);
+    const studentList = await request(server).get(`/courses/${courseId}/assignments`).set(auth(student));
+    expect(studentList.body.data.some((a: { id: string }) => a.id === assignmentId)).toBe(false);
+    const detail = await request(server).get(`/courses/${courseId}/assignments/${assignmentId}`).set(auth(teacher));
+    expect(detail.status).toBe(404);
+    // Xóa lần nữa → 404 (đã ở thùng rác)
+    expect((await request(server).delete(`/courses/${courseId}/assignments/${assignmentId}`).set(auth(teacher))).status).toBe(404);
+  });
+
+  it('10. NC-A5: thùng rác — liệt kê, xóa vĩnh viễn bị chặn khi còn bài nộp, khôi phục; học viên không vào được', async () => {
+    const server = app.getHttpServer();
+    const auth = (u: { token: string }) => ({ Authorization: `Bearer ${u.token}` });
+    const trash = await request(server).get(`/courses/${courseId}/trash`).set(auth(teacher));
+    expect(trash.status).toBe(200);
+    expect(trash.body.data.retentionDays).toBe(30);
+    const item = trash.body.data.items.find((i: { type: string; id: string }) => i.type === 'assignment' && i.id === assignmentId);
+    expect(item).toMatchObject({ title: expect.any(String), moduleTrashed: false, deletedBy: { id: teacher.id.toString() } });
+    expect(new Date(item.purgeAt).getTime()).toBeGreaterThan(Date.now());
+
+    expect((await request(server).get(`/courses/${courseId}/trash`).set(auth(student))).status).toBe(403);
+
+    const purge = await request(server).delete(`/courses/${courseId}/trash/assignment/${assignmentId}`).set(auth(teacher));
+    expect(purge.status).toBe(409);
+    expect(purge.body.message).toMatch(/1 bài nộp.*không thể xóa vĩnh viễn/);
+    expect(await prisma.assignment.count({ where: { id: BigInt(assignmentId) } })).toBe(1);
+
+    expect((await request(server).post(`/courses/${courseId}/trash/module/${assignmentId}/restore`).set(auth(teacher))).status).toBe(404);
+    expect((await request(server).post(`/courses/${courseId}/trash/khac/1/restore`).set(auth(teacher))).status).toBe(400);
+
+    const restored = await request(server).post(`/courses/${courseId}/trash/assignment/${assignmentId}/restore`).set(auth(teacher));
+    expect(restored.status).toBe(200);
+    const detail = await request(server).get(`/courses/${courseId}/assignments/${assignmentId}`).set(auth(teacher));
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.gradeItemId).toBe(gradeItemId);
+  });
+
+  it('11. NC-A5: bài nháp trống trong thùng rác xóa vĩnh viễn được (kèm cột điểm)', async () => {
+    const server = app.getHttpServer();
+    const auth = (u: { token: string }) => ({ Authorization: `Bearer ${u.token}` });
+    const draft = await request(server)
+      .post(`/courses/${courseId}/assignments`)
+      .set(auth(teacher))
       .send({ moduleId: moduleId.toString(), title: 'Tạo nhầm', maxScore: 10, openAt: OPEN_AT, dueAt: DUE_AT });
     expect(draft.status).toBe(201);
-    const removed = await request(app.getHttpServer())
-      .delete(`/courses/${courseId.toString()}/assignments/${draft.body.data.id}`)
-      .set('Authorization', `Bearer ${teacher.token}`);
-    expect(removed.status).toBe(200);
+    expect((await request(server).delete(`/courses/${courseId}/assignments/${draft.body.data.id}`).set(auth(teacher))).status).toBe(200);
+    expect(await prisma.assignment.count({ where: { id: BigInt(draft.body.data.id) } })).toBe(1);
+
+    const purge = await request(server).delete(`/courses/${courseId}/trash/assignment/${draft.body.data.id}`).set(auth(teacher));
+    expect(purge.status).toBe(200);
     expect(await prisma.assignment.count({ where: { id: BigInt(draft.body.data.id) } })).toBe(0);
     expect(await prisma.gradeItem.count({ where: { id: BigInt(draft.body.data.gradeItemId) } })).toBe(0);
   });

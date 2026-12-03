@@ -1,0 +1,102 @@
+# ==============================================================================
+# EduHub — chạy đủ hệ thống bằng Docker Compose (thử nghiệm / staging một máy).
+#
+#   cp backend/.env.example backend/.env.docker   # điền POSTGRES_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET, Cloudinary…
+#   docker compose --env-file backend/.env.docker up -d --build
+#       → postgres, redis → migrate (chạy một lần rồi thoát) → backend → frontend
+#   docker compose --env-file backend/.env.docker run --rm migrate npm run admin:create   # quản trị viên đầu tiên
+#
+# Bí mật KHÔNG đặt trong file này. Mọi giá trị nằm trong backend/.env.docker (đã bị backend/.gitignore loại khỏi git):
+# `--env-file` cấp POSTGRES_* / PUBLIC_* cho phần nội suy ${...} bên dưới, `env_file` cấp biến cho tiến trình backend.
+# DATABASE_URL / REDIS_URL trỏ vào các service nội bộ được ghi đè ở đây cho khớp mạng Compose.
+# ==============================================================================
+name: eduhub
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  PORT: "5000"
+  API_PREFIX: api/v1
+  DATABASE_URL: postgresql://${POSTGRES_USER:-eduhub}:${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD — chạy kèm --env-file backend/.env.docker}@postgres:5432/${POSTGRES_DB:-classroom_hub}?sslmode=disable
+  REDIS_URL: redis://redis:6379
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-eduhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD — chạy kèm --env-file backend/.env.docker}
+      POSTGRES_DB: ${POSTGRES_DB:-classroom_hub}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Không mở cổng ra ngoài; cần truy cập từ máy chủ thì thêm "127.0.0.1:5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Bật AOF để bộ đếm giới hạn tần suất / thu hồi phiên không mất khi khởi động lại
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Bước phát hành: áp migration rồi thoát. backend chỉ khởi động khi bước này thành công.
+  migrate:
+    build:
+      context: ./backend
+      target: tools
+    env_file:
+      - path: ./backend/.env.docker
+        required: true
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+      target: runtime
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env.docker
+        required: true
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${BACKEND_PORT:-5000}:5000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Địa chỉ trình duyệt dùng để gọi API (nhúng lúc build)
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:5000/api/v1}
+        NEXT_PUBLIC_SOCKET_URL: ${PUBLIC_SOCKET_URL:-}
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  postgres-data:
+  redis-data:

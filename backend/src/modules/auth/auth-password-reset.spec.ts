@@ -42,11 +42,13 @@ describe('AuthService — quên mật khẩu', () => {
   it('gửi OTP cho tài khoản mật khẩu, trả thông báo chung', async () => {
     const { service, mail, db } = setup();
     const res = await service.forgotPassword({ email: ' A@Test.Local ' });
-    expect(mail.sendOtpEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'a@test.local', type: 'PASSWORD_RESET' }),
-    );
-    expect(db.otp.create).toHaveBeenCalled();
     expect(res.message).toMatch(/Nếu email này có tài khoản/);
+    await vi.waitFor(() => {
+      expect(mail.sendOtpEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: 'a@test.local', type: 'PASSWORD_RESET' }),
+      );
+      expect(db.otp.create).toHaveBeenCalled();
+    });
   });
 
   it('không lộ email: tài khoản không tồn tại / bị khóa → cùng thông báo, không gửi mail', async () => {
@@ -63,30 +65,38 @@ describe('AuthService — quên mật khẩu', () => {
     mail.sendOtpEmail.mockReturnValue(new Promise(() => undefined)); // không bao giờ xong
     const res = await service.forgotPassword({ email: 'a@test.local' });
     expect(res.message).toMatch(/Nếu email này có tài khoản/);
-    expect(mail.sendOtpEmail).toHaveBeenCalledOnce();
+    await vi.waitFor(() => {
+      expect(mail.sendOtpEmail).toHaveBeenCalledOnce();
+    });
   });
 
   it('lỗi gửi email không lọt ra response (chỉ email có tài khoản mới gây ra lỗi này)', async () => {
-    const { service, mail } = setup();
+    const { service, mail, db } = setup();
     mail.sendOtpEmail.mockRejectedValue(new BadRequestException('Hệ thống gửi email tạm thời chưa sẵn sàng'));
     await expect(service.forgotPassword({ email: 'a@test.local' })).resolves.toMatchObject({
       message: expect.stringMatching(/Nếu email này có tài khoản/),
     });
-    await new Promise((resolve) => setImmediate(resolve)); // cho .catch ở nền chạy xong, không có unhandled rejection
+    // Chờ luồng gửi nền chạy xong và tự dọn lỗi, không để lại unhandled rejection
+    await vi.waitFor(() => {
+      expect(db.otp.deleteMany).toHaveBeenCalledWith({ where: { id: 50n } });
+    });
   });
 
   it('CS-46: tài khoản Google chưa có mật khẩu nhận được mã để đặt mật khẩu đầu tiên', async () => {
     const { service, mail } = setup({ user: { ...ACTIVE_USER, passwordHash: null } });
     await service.forgotPassword({ email: 'a@test.local' });
-    expect(mail.sendOtpEmail).toHaveBeenCalledOnce();
+    await vi.waitFor(() => {
+      expect(mail.sendOtpEmail).toHaveBeenCalledOnce();
+    });
   });
 
   it('CS-49: gửi email lỗi → xóa mã vừa tạo, không chặn người dùng 60 giây', async () => {
     const { service, mail, db } = setup();
     mail.sendOtpEmail.mockRejectedValue(new BadRequestException('lỗi gửi'));
     await service.forgotPassword({ email: 'a@test.local' });
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(db.otp.deleteMany).toHaveBeenCalledWith({ where: { id: 50n } });
+    await vi.waitFor(() => {
+      expect(db.otp.deleteMany).toHaveBeenCalledWith({ where: { id: 50n } });
+    });
   });
 
   it('cooldown 60 giây: không gửi thêm mail', async () => {

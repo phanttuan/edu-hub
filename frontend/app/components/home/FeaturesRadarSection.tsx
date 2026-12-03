@@ -26,6 +26,8 @@ interface RadarFeature {
   badgeColor: string;
   badgeShadow: string;
   labelPosClass: string;
+  /** Vị trí nhãn riêng cho tiếng Anh khi chữ dài hơn tiếng Việt và chạm vào vòng tròn */
+  labelPosClassEn?: string;
   alignClass: string;
 }
 
@@ -64,6 +66,7 @@ const radarFeatures: RadarFeature[] = [
     badgeColor: "#F59E0B",
     badgeShadow: "shadow-amber-500/25",
     labelPosClass: "top-[61%] -translate-y-1/2 left-[86%] w-44 sm:w-48",
+    labelPosClassEn: "top-[61%] -translate-y-1/2 left-[90%] w-44 sm:w-48",
     alignClass: "text-center",
   },
   {
@@ -145,7 +148,7 @@ function getDonutSlicePath(
 }
 
 export default function FeaturesRadarSection() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [hoveredFeature, setHoveredFeature] = useState<string | null>(null);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
 
@@ -163,7 +166,7 @@ export default function FeaturesRadarSection() {
           <div className="lg:col-span-5 flex flex-col space-y-5 max-w-[480px] min-[1440px]:max-w-[540px]!">
             <ScrollReveal variant="fade-up" delay={80} duration={800}>
               <h2
-                className={`text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold tracking-tight leading-[1.18] transition-all duration-300 ${
+                className={`text-balance text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold tracking-tight leading-[1.18] transition-all duration-300 ${
                   isLogoHovered ? "scale-[1.015]" : ""
                 }`}
               >
@@ -302,7 +305,9 @@ export default function FeaturesRadarSection() {
 
               {/* Center Hub: Chuẩn logo hệ thống EduHub giống trên Header, lia vào logo thì tiêu đề nhá xanh */}
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
+                {/* Hiệu ứng rê chuột thuần trang trí — không phải phần tử tương tác */}
                 <div
+                  role="presentation"
                   onMouseEnter={() => setIsLogoHovered(true)}
                   onMouseLeave={() => setIsLogoHovered(false)}
                   className={`pointer-events-auto cursor-pointer flex items-center justify-center px-3.5 py-1.5 rounded-full transition-all duration-300 ${
@@ -335,8 +340,12 @@ export default function FeaturesRadarSection() {
                 return (
                   <button
                     key={item.id}
+                    type="button"
+                    aria-label={t(item.nameKey)}
                     onMouseEnter={() => setHoveredFeature(item.id)}
                     onMouseLeave={() => setHoveredFeature(null)}
+                    onFocus={() => setHoveredFeature(item.id)}
+                    onBlur={() => setHoveredFeature(null)}
                     style={{
                       left: `${(bx / 340) * 100}%`,
                       top: `${(by / 340) * 100}%`,
@@ -360,7 +369,8 @@ export default function FeaturesRadarSection() {
                 return (
                   <div
                     key={item.id}
-                    className={`absolute z-20 flex min-h-[48px] flex-col justify-center ${item.labelPosClass} ${item.alignClass} transition-all duration-200 cursor-pointer group`}
+                    role="presentation"
+                    className={`absolute z-20 flex min-h-[48px] flex-col justify-center ${locale === "en" && item.labelPosClassEn ? item.labelPosClassEn : item.labelPosClass} ${item.alignClass} transition-all duration-200 cursor-pointer group`}
                     onMouseEnter={() => setHoveredFeature(item.id)}
                     onMouseLeave={() => setHoveredFeature(null)}
                   >

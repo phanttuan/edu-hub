@@ -1,0 +1,21 @@
+# Ngữ cảnh build image frontend
+node_modules
+.next
+out
+build
+coverage
+*.log
+*.tsbuildinfo
+next-env.d.ts
+test-results
+playwright-report
+e2e
+
+# Bí mật — NEXT_PUBLIC_* truyền bằng build arg (được nhúng vào mã trình duyệt, không phải bí mật)
+.env
+.env.*
+!.env.example
+
+.vscode
+.idea
+.git

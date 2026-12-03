@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { readAiConfig } from '../../../config/ai.config.js';
 import type { PrismaService } from '../../../database/prisma.service.js';
 import type { AiService } from '../../ai/ai.service.js';
+import { BadRequestException } from '@nestjs/common';
 import { LearningAnalysisService } from './learning-analysis.service.js';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
+import { AiException } from '../../ai/ai.errors.js';
+import { FakeJobQueue } from '../../ai/testing/fake-job-queue.js';
+import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
+import { CacheService } from '../../../common/redis/cache.service.js';
 
 function setup() {
   const cache = {
@@ -108,5 +114,43 @@ describe('LearningAnalysisService', () => {
         claimToken: expect.any(String) as string,
       },
     });
+  });
+});
+
+describe('LearningAnalysisService.requestInterpret (NC-D1)', () => {
+  function queued() {
+    const db = { course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) } };
+    const ai = { preflight: vi.fn().mockResolvedValue(undefined), generateStructured: vi.fn() };
+    const queue = new FakeJobQueue();
+    const service = new LearningAnalysisService(
+      db as unknown as PrismaService,
+      ai as unknown as AiService,
+      readAiConfig({ AI_PROVIDER: 'mock' }),
+      new AiJobRunner(queue, new RedisLockService(), new CacheService()),
+    );
+    service.onModuleInit();
+    return { db, ai, queue, service };
+  }
+
+  it('checks the course and AI availability, then queues one job per course and teacher', async () => {
+    const s = queued();
+    await expect(s.service.requestInterpret(1n, 2n)).resolves.toEqual({ jobId: '1', joined: false });
+    expect(s.ai.preflight.mock.calls[0][1]).toEqual({ validateInput: false });
+    expect(s.queue.jobs[0].input).toMatchObject({ queue: 'ai', type: 'ai.learning-analysis', maxAttempts: 1, createdBy: 2n, payload: { courseId: '1', userId: '2' } });
+    // Bấm lại khi việc còn chạy → cùng một việc
+    await expect(s.service.requestInterpret(1n, 2n)).resolves.toEqual({ jobId: '1', joined: true });
+    const interpret = vi.spyOn(s.service, 'interpret').mockResolvedValue({ fingerprint: 'f', interpretation: null } as never);
+    const [job] = await s.queue.runAll();
+    expect(interpret).toHaveBeenCalledWith(1n, 2n, expect.objectContaining({ id: 1n }));
+    expect(job).toMatchObject({ status: 'SUCCEEDED', result: { fingerprint: 'f', interpretation: null } });
+  });
+
+  it('rejects archived courses and disabled AI before queueing', async () => {
+    const s = queued();
+    s.db.course.findUnique.mockResolvedValueOnce({ status: 'ARCHIVED' });
+    await expect(s.service.requestInterpret(1n, 2n)).rejects.toBeInstanceOf(BadRequestException);
+    s.ai.preflight.mockRejectedValueOnce(new AiException('AI_DISABLED'));
+    await expect(s.service.requestInterpret(1n, 2n)).rejects.toMatchObject({ code: 'AI_DISABLED' });
+    expect(s.queue.jobs).toHaveLength(0);
   });
 });

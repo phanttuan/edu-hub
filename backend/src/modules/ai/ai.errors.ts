@@ -4,6 +4,8 @@ const ERRORS = {
   AI_DISABLED: [503, 'Tính năng AI hiện chưa được bật.'],
   AI_INPUT_INVALID: [400, 'Dữ liệu gửi cho AI không hợp lệ hoặc quá dài.'],
   AI_RATE_LIMITED: [429, 'Bạn đã đạt giới hạn gọi AI. Vui lòng thử lại sau.'],
+  // NC-D4: hết lượt AI trong ngày theo vai trò (khác AI_RATE_LIMITED là giới hạn ngắn hạn theo phút)
+  AI_QUOTA_EXCEEDED: [429, 'Bạn đã dùng hết lượt AI hôm nay. Vui lòng quay lại vào ngày mai.'],
   AI_TIMEOUT: [504, 'AI phản hồi quá thời gian chờ. Vui lòng thử lại.'],
   AI_PROVIDER_UNAVAILABLE: [503, 'Dịch vụ AI hiện không khả dụng. Vui lòng thử lại sau.'],
   AI_INVALID_OUTPUT: [502, 'AI trả về kết quả không hợp lệ. Vui lòng thử lại.'],

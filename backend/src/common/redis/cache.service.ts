@@ -21,6 +21,10 @@ export interface CacheGetOptions {
 /** Số khóa tối đa giữ ở bộ nhớ tiến trình — vượt quá thì bỏ khóa cũ nhất */
 const LOCAL_MAX_ENTRIES = 5000;
 const DEFAULT_LOCAL_TTL_MS = 5_000;
+/** Phiên bản đọc từ Redis được giữ ở bộ nhớ tiến trình tối đa 1 giây */
+const VERSION_L1_TTL_MS = 1_000;
+/** Khóa phiên bản tự hết hạn sau 30 ngày không ghi — khi đó bắt đầu lại từ 0, các khóa đệm cũ cũng đã hết TTL */
+const VERSION_KEY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Bộ đệm hai lớp: L1 bộ nhớ tiến trình (ngắn) + L2 Redis (dùng chung mọi instance).
@@ -143,6 +147,77 @@ export class CacheService {
     const before = this.invalidations;
     const value = await loader();
     if (value !== undefined && before === this.invalidations) await this.set(key, value, ttlMs, options);
+    return value;
+  }
+
+  /** Phiên bản theo không gian khóa khi không có Redis (hoặc Redis đang mất kết nối) */
+  private readonly localVersions = new Map<string, number>();
+  /** Bản sao ngắn hạn của phiên bản đọc từ Redis — tránh mỗi lần đọc đệm tốn thêm một vòng mạng */
+  private readonly versionL1 = new Map<string, { value: number; expiresAt: number }>();
+
+  /**
+   * Phiên bản hiện tại của một không gian khóa (NC-A4), ví dụ `course:12`.
+   * Khóa đệm nhúng số phiên bản → tăng phiên bản là mọi bản cũ tự hết hiệu lực trên MỌI instance,
+   * không cần quét `SCAN` toàn bộ Redis như `delByPrefix`.
+   */
+  async getVersion(namespace: string): Promise<number> {
+    const now = Date.now();
+    const l1 = this.versionL1.get(namespace);
+    if (l1 && l1.expiresAt > now) return l1.value;
+    const redis = this.live;
+    if (redis) {
+      try {
+        const raw = await redis.get(this.fullKey(`ver:${namespace}`));
+        const value = raw ? Number(raw) || 0 : 0;
+        this.versionL1.set(namespace, { value, expiresAt: now + VERSION_L1_TTL_MS });
+        return value;
+      } catch (err) {
+        this.warnOnce(err);
+      }
+    }
+    return this.localVersions.get(namespace) ?? 0;
+  }
+
+  /** Tăng phiên bản sau mỗi thao tác ghi làm thay đổi dữ liệu của không gian khóa */
+  async bumpVersion(namespace: string): Promise<number> {
+    this.invalidations += 1;
+    const local = (this.localVersions.get(namespace) ?? 0) + 1;
+    this.localVersions.set(namespace, local);
+    this.versionL1.delete(namespace);
+    const redis = this.live;
+    if (!redis) return local;
+    try {
+      const key = this.fullKey(`ver:${namespace}`);
+      const [[, value]] = (await redis.multi().incr(key).pexpire(key, VERSION_KEY_TTL_MS).exec()) as [[unknown, number]];
+      const next = Number(value);
+      this.versionL1.set(namespace, { value: next, expiresAt: Date.now() + VERSION_L1_TTL_MS });
+      return next;
+    } catch (err) {
+      this.warnOnce(err);
+      return local;
+    }
+  }
+
+  /**
+   * Giống `wrap` nhưng khóa gắn phiên bản của `namespace`: `${namespace}:v${phiên bản}:${subKey}`.
+   * Phiên bản đổi trong lúc loader chạy (có thao tác ghi xen giữa) → trả kết quả nhưng không lưu.
+   */
+  async wrapVersioned<T>(
+    namespace: string,
+    subKey: string,
+    ttlMs: number,
+    loader: () => Promise<T>,
+    options?: CacheGetOptions,
+  ): Promise<T> {
+    const version = await this.getVersion(namespace);
+    const key = `${namespace}:v${version}:${subKey}`;
+    const cached = await this.get<T>(key, options);
+    if (cached !== undefined) return cached;
+    const before = this.invalidations;
+    const value = await loader();
+    if (value === undefined || before !== this.invalidations) return value;
+    this.versionL1.delete(namespace);
+    if ((await this.getVersion(namespace)) === version) await this.set(key, value, ttlMs, options);
     return value;
   }
 

@@ -209,7 +209,11 @@ model User {
   quizItemAdvices         QuizItemAdvice[]
   assignmentOverrides     AssignmentOverride[]
   quizOverrides           QuizOverride[]
+  backgroundJobs          BackgroundJob[]
+  fileUploads             FileUpload[]
 
+  @@index([fullName(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_users_full_name_trgm")
+  @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_users_email_trgm")
   @@map("users")
 }
 
@@ -471,16 +475,19 @@ model LearningSkill {
 }
 
 model Module {
-  hiddenFromCourse Boolean @default(false) @map("hidden_from_course")
-  plannedWeek Int?     @map("planned_week")
-  id          BigInt   @id @default(autoincrement())
-  courseId    BigInt   @map("course_id")
-  title       String   @db.VarChar(255)
-  orderIndex  Int      @map("order_index")
+  hiddenFromCourse Boolean   @default(false) @map("hidden_from_course")
+  plannedWeek      Int?      @map("planned_week")
+  id               BigInt    @id @default(autoincrement())
+  courseId         BigInt    @map("course_id")
+  title            String    @db.VarChar(255)
+  orderIndex       Int       @map("order_index")
   // Module "Chung" tạo tự động cùng môn học: luôn đứng đầu, không xóa / đổi tên được
-  isDefault   Boolean  @default(false) @map("is_default")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  isDefault        Boolean   @default(false) @map("is_default")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): chủ đề đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy        BigInt?   @map("deleted_by")
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   course             Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
   lessons            Lesson[]
@@ -489,6 +496,7 @@ model Module {
   learningObjectives LearningObjective[]
 
   @@unique([courseId, orderIndex], name: "uk_modules_course_order")
+  @@index([deletedAt], map: "idx_modules_deleted_at")
   @@map("modules")
 }
 
@@ -510,6 +518,9 @@ model Lesson {
   status      LessonStatus @default(DRAFT)
   publishedAt DateTime?    @map("published_at") @db.Timestamptz(6)
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): học liệu đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   BigInt?      @map("deleted_by")
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   module             Module            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
@@ -521,6 +532,7 @@ model Lesson {
   aiQuestionDrafts   AiQuestionDraft[]
 
   @@unique([moduleId, orderIndex], name: "uk_lessons_module_order")
+  @@index([deletedAt], map: "idx_lessons_deleted_at")
   @@map("lessons")
 }
 
@@ -564,7 +576,7 @@ model Resource {
 // ==============================================================================
 
 model Assignment {
-  hiddenFromCourse Boolean @default(false) @map("hidden_from_course")
+  hiddenFromCourse    Boolean        @default(false) @map("hidden_from_course")
   id                  BigInt         @id @default(autoincrement())
   courseId            BigInt         @map("course_id")
   moduleId            BigInt         @map("module_id")
@@ -588,6 +600,9 @@ model Assignment {
   /// Vị trí trong topic, dùng chung dãy số với Lesson.orderIndex để kéo thả xen kẽ bài học / bài tập
   orderIndex          Int            @default(0) @map("order_index")
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): bài tập đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt           DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  deletedBy           BigInt?        @map("deleted_by")
   updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   course         Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -600,6 +615,7 @@ model Assignment {
 
   @@index([courseId], map: "idx_assignments_course_id")
   @@index([moduleId], map: "idx_assignments_module_id")
+  @@index([deletedAt], map: "idx_assignments_deleted_at")
   @@map("assignments")
 }
 
@@ -774,9 +790,9 @@ model QuestionChoice {
 }
 
 model Quiz {
-  closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedAt            DateTime?            @map("closed_at") @db.Timestamptz(6)
   answerReveals       QuizAnswerReveal[]
-  hiddenFromCourse Boolean @default(false) @map("hidden_from_course")
+  hiddenFromCourse    Boolean              @default(false) @map("hidden_from_course")
   id                  BigInt               @id @default(autoincrement())
   courseId            BigInt               @map("course_id")
   moduleId            BigInt               @map("module_id")
@@ -802,6 +818,9 @@ model Quiz {
   status              ActivityStatus       @default(DRAFT)
   publishedAt         DateTime?            @map("published_at") @db.Timestamptz(6)
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): đề kiểm tra đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt           DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  deletedBy           BigInt?              @map("deleted_by")
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   course            Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -817,6 +836,7 @@ model Quiz {
 
   @@index([courseId], map: "idx_quizzes_course_id")
   @@index([moduleId], map: "idx_quizzes_module_id")
+  @@index([deletedAt], map: "idx_quizzes_deleted_at")
   @@map("quizzes")
 }
 
@@ -1133,4 +1153,80 @@ model QuizOverride {
   @@unique([quizId, studentId], name: "uk_quiz_overrides_quiz_student")
   @@index([studentId], map: "idx_quiz_overrides_student_id")
   @@map("quiz_overrides")
+}
+
+// ==============================================================================
+// HÀNG ĐỢI CÔNG VIỆC NỀN VÀ OUTBOX (NC-A3)
+// ==============================================================================
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+// Công việc nền lưu trong PostgreSQL: lấy việc bằng FOR UPDATE SKIP LOCKED nên chạy an toàn với nhiều máy chủ.
+// Ghi trong cùng giao dịch với thao tác nghiệp vụ → đóng vai trò outbox (không mất việc khi tiến trình chết).
+model BackgroundJob {
+  id          BigInt    @id @default(autoincrement())
+  queue       String    @db.VarChar(40)
+  type        String    @db.VarChar(80)
+  payload     Json      @db.JsonB
+  status      JobStatus @default(PENDING)
+  priority    Int       @default(0)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3) @map("max_attempts")
+  runAt       DateTime  @default(now()) @map("run_at") @db.Timestamptz(6)
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(6)
+  lockedBy    String?   @map("locked_by") @db.VarChar(100)
+  progress    Int?
+  result      Json?     @db.JsonB
+  lastError   String?   @map("last_error") @db.Text
+  // Chống tạo trùng cùng một việc (vd. phát thông báo của một sự kiện nghiệp vụ)
+  dedupeKey   String?   @unique @map("dedupe_key") @db.VarChar(200)
+  createdBy   BigInt?   @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@index([status, runAt], map: "idx_background_jobs_status_run_at")
+  @@index([queue, status, runAt], map: "idx_background_jobs_queue_status_run_at")
+  @@index([createdBy, createdAt], map: "idx_background_jobs_creator_created")
+  @@map("background_jobs")
+}
+
+// ==============================================================================
+// THEO DÕI TỆP TẢI THẲNG LÊN KHO LƯU TRỮ (NC-A8)
+// ==============================================================================
+
+enum FileUploadStatus {
+  PENDING
+  ATTACHED
+  DISCARDED
+}
+
+// Mỗi lần trình duyệt xin chữ ký tải lên tạo một dòng PENDING; gắn vào bài học / bài nộp thì ATTACHED.
+// Dòng PENDING quá hạn được dọn định kỳ (xóa tệp mồ côi trên kho lưu trữ).
+model FileUpload {
+  id            BigInt           @id @default(autoincrement())
+  ownerId       BigInt           @map("owner_id")
+  purpose       String           @db.VarChar(40)
+  storageKey    String           @unique @map("storage_key") @db.VarChar(500)
+  resourceType  String           @map("resource_type") @db.VarChar(20)
+  fileName      String           @map("file_name") @db.VarChar(255)
+  mimeType      String?          @map("mime_type") @db.VarChar(100)
+  fileSizeBytes BigInt?          @map("file_size_bytes")
+  status        FileUploadStatus @default(PENDING)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  attachedAt    DateTime?        @map("attached_at") @db.Timestamptz(6)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt], map: "idx_file_uploads_status_created")
+  @@index([ownerId], map: "idx_file_uploads_owner")
+  @@map("file_uploads")
 }

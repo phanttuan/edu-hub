@@ -42,8 +42,11 @@ export const ADMIN_USER_SELECT = {
   updatedAt: true,
 } satisfies Prisma.UserSelect;
 
-/** Giao dịch có gửi email bên trong (mời / đặt lại mật khẩu): chờ nhà cung cấp email lâu hơn mặc định 5 giây */
+/** Giao dịch có email bên trong (mời / đặt lại mật khẩu): khi không có hàng đợi thì gửi trực tiếp → chờ nhà cung cấp lâu hơn mặc định 5 giây */
 const EMAIL_TX_OPTIONS = { timeout: 20_000, maxWait: 5_000 };
+
+/** Từ khóa tìm người dùng dài từ bấy nhiêu ký tự thì xếp theo độ giống (pg_trgm cần ≥ 3 ký tự mới có trigram đầy đủ) */
+const SIMILARITY_MIN_LENGTH = 3;
 
 /** Ngày dạng YYYY-MM-DD (bộ lọc chọn ngày) → tính trọn ngày đó cho mốc "đến" */
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -135,8 +138,15 @@ export class AdminService {
     };
   }
 
+  /**
+   * Danh sách người dùng cho trang quản trị (NC-A1): lọc vai trò / trạng thái, tìm theo tên hoặc email bằng
+   * `ILIKE '%…%'` (Prisma `contains` + `mode: 'insensitive'`) — dùng được chỉ mục trigram GIN trên `full_name`, `email`.
+   * Từ khóa từ 3 ký tự: xếp theo độ giống (`similarity` của pg_trgm, lấy max của tên và email) rồi mới tới ngày tạo,
+   * để "nguyen van an" đưa đúng người lên đầu thay vì người mới tạo gần nhất. Tập kết quả và `meta` không đổi.
+   */
   async findUsers(query: AdminUsersQueryDto) {
-    const { search, role, status, page = 1, limit = 20 } = query;
+    const { role, status, page = 1, limit = 20 } = query;
+    const search = query.search?.trim() || undefined;
     const where: Prisma.UserWhereInput = {
       ...(role && { role }),
       ...(status && { status }),
@@ -147,20 +157,59 @@ export class AdminService {
         ],
       }),
     };
+    const skip = (page - 1) * limit;
+    const meta = (total: number) => ({ total, page, limit, totalPages: Math.ceil(total / limit) });
+
+    if (search && search.length >= SIMILARITY_MIN_LENGTH) {
+      const [total, ranked] = await Promise.all([
+        this.prisma.user.count({ where }),
+        this.rankUsersBySimilarity(search, role, status, skip, limit),
+      ]);
+      const ids = ranked.map((r) => r.id);
+      const rows = ids.length
+        ? await this.prisma.user.findMany({ where: { id: { in: ids } }, select: ADMIN_USER_SELECT })
+        : [];
+      const byId = new Map(rows.map((u) => [u.id.toString(), u]));
+      const items = ids.map((id) => byId.get(id.toString())).filter((u): u is NonNullable<typeof u> => u !== undefined);
+      return { items, meta: meta(total) };
+    }
+
     const [total, items] = await Promise.all([
       this.prisma.user.count({ where }),
       this.prisma.user.findMany({
         where,
         select: ADMIN_USER_SELECT,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * limit,
+        skip,
         take: limit,
       }),
     ]);
-    return {
-      items,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
-    };
+    return { items, meta: meta(total) };
+  }
+
+  /**
+   * Một trang id người dùng khớp từ khóa, xếp theo độ giống. Truy vấn có tham số (không ghép chuỗi);
+   * điều kiện lọc trùng khớp với `where` của Prisma ở trên nên tổng số và trang luôn nhất quán.
+   */
+  private rankUsersBySimilarity(
+    search: string,
+    role: UserRole | undefined,
+    status: UserStatus | undefined,
+    skip: number,
+    take: number,
+  ): Promise<{ id: bigint }[]> {
+    // Ký tự đại diện của LIKE trong từ khóa được hiểu theo nghĩa đen, giống `contains` của Prisma
+    const pattern = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const filters = [Prisma.sql`(u.full_name ILIKE ${pattern} OR u.email ILIKE ${pattern})`];
+    if (role) filters.push(Prisma.sql`u.role::text = ${role}`);
+    if (status) filters.push(Prisma.sql`u.status::text = ${status}`);
+    return this.prisma.$queryRaw<{ id: bigint }[]>`
+      SELECT u.id
+      FROM users u
+      WHERE ${Prisma.join(filters, ' AND ')}
+      ORDER BY GREATEST(similarity(u.full_name, ${search}), similarity(u.email, ${search})) DESC,
+               u.created_at DESC, u.id DESC
+      LIMIT ${take} OFFSET ${skip}`;
   }
 
   async findUser(userId: bigint) {
@@ -255,7 +304,8 @@ export class AdminService {
 
   /**
    * Mời / tạo người dùng (CS-48): mật khẩu tạm ngẫu nhiên gửi qua email, bắt đổi ở lần đăng nhập đầu.
-   * Email gửi TRONG giao dịch: không gửi được thì không tạo tài khoản (người dùng không có cách nào đăng nhập).
+   * Email mời được xếp hàng TRONG giao dịch (outbox, NC-A3): tài khoản chỉ tồn tại khi email chắc chắn sẽ được gửi
+   * (có thử lại); chưa cấu hình gửi email thì không tạo tài khoản (người dùng không có cách nào đăng nhập).
    */
   async createUser(dto: AdminCreateUserDto, actorId: bigint) {
     const email = dto.email.trim().toLowerCase();
@@ -289,6 +339,7 @@ export class AdminService {
           { email, fullName: dto.fullName, roleLabel: roleLabel(dto.role) },
           temporaryPassword,
           'INVITE',
+          tx,
         );
         return user;
       }, EMAIL_TX_OPTIONS);
@@ -371,6 +422,7 @@ export class AdminService {
           { email: before.email, fullName: before.fullName, roleLabel: roleLabel(before.role) },
           temporaryPassword,
           'RESET',
+          tx,
         );
         return tx.user.findUniqueOrThrow({ where: { id: userId }, select: ADMIN_USER_SELECT });
       }, EMAIL_TX_OPTIONS);

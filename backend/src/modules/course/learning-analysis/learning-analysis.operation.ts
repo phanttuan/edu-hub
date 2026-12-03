@@ -1,5 +1,8 @@
 import type { AiOperation } from '../../ai/ai.types.js';
 import { ANALYSIS_PROMPT_VERSION } from './learning-analysis.js';
+
+/** Phiên bản lời nhắc phân tích học tập (định nghĩa ở learning-analysis.ts vì là một phần dấu vân tay bộ đệm) — NC-D3 */
+export const PROMPT_VERSION = ANALYSIS_PROMPT_VERSION;
 import type { LearningSnapshot } from './learning-analysis.snapshot.js';
 import { LEARNER_TERM_RULE, hasUnsafeMarkup } from '../../ai/ai-text.js';
 

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { NotificationAudience, NotificationItem, NotificationType } from "../types/notification";
 import { getIntlLocale, translate } from "../i18n";
+import { formatTimeAndDate } from "../format-date";
 
 export interface NotificationTypeMeta {
   label: string;
@@ -80,6 +81,14 @@ export const NOTIFICATION_COPY: Record<NotificationAudience, { subtitle: string;
 
 export const notificationsPageHref = (audience: NotificationAudience) => `/${audience}/notifications`;
 
+/**
+ * Nội dung gốc đã vào thùng rác / bị gỡ hoặc người xem không còn trong khóa (`targetAvailable=false`) →
+ * hiển thị thông báo không kèm liên kết, có chú thích nhẹ. Thông báo không gắn mục nào (hệ thống) không tính.
+ */
+export function isNotificationTargetGone(n: NotificationItem): boolean {
+  return n.type !== "EVENT_CANCELLED" && !!n.targetType && !n.targetAvailable;
+}
+
 export function notificationHref(n: NotificationItem, audience: NotificationAudience): string | null {
   if (n.type === "EVENT_CANCELLED") return `/${audience}/schedule`;
   if (!n.targetAvailable || !n.targetType || !n.targetId) return null;
@@ -129,9 +138,9 @@ export function formatRelativeTime(iso: string, now: number): string {
   return translate("notifications.dateAt", { date: dateLabel, time });
 }
 
+/** "HH:mm, dd/MM/yyyy" — NC-C6: dùng chung lib/format-date.ts */
 export function formatFullTime(iso: string): string {
-  const d = new Date(iso);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return formatTimeAndDate(iso, "");
 }
 
 export function dayGroupOf(iso: string, now: number): string {

@@ -5,6 +5,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { LoginAttemptService } from './login-attempt.service.js';
 import { AuthMaintenanceService } from './auth-maintenance.service.js';
+import { TurnstileService } from './turnstile.service.js';
 import { MailModule } from '../mail/mail.module.js';
 
 // Xác thực request do JwtAuthGuard toàn cục đảm nhận (đăng ký ở AppModule); JwtStrategy của Passport
@@ -28,7 +29,7 @@ import { MailModule } from '../mail/mail.module.js';
     MailModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, LoginAttemptService, AuthMaintenanceService],
+  providers: [AuthService, LoginAttemptService, AuthMaintenanceService, TurnstileService],
   exports: [AuthService],
 })
 export class AuthModule {}

@@ -28,6 +28,7 @@ import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { UserRole } from '../../../generated/prisma/enums.js';
 import type { RequestWithCourseContext } from '../../../common/interfaces/request-with-user.interface.js';
 import { TeachingPlanService } from './teaching-plan.service.js';
+import { parseUploadIds } from '../../resource/upload-ids.js';
 
 @Controller('courses/:courseId/teaching-plan')
 @UseGuards(JwtAuthGuard, RolesGuard, CourseOwnerGuard)
@@ -41,10 +42,15 @@ export class TeachingPlanController {
   @UseInterceptors(
     FilesInterceptor('files', 20, { storage: LESSON_FILES_STORAGE }),
   )
+  /**
+   * Tệp chờ của một mục: multipart field `files`, hoặc JSON `{ uploadIds: string[] }` cho tệp đã tải thẳng lên kho
+   * qua `POST /uploads/sign` với purpose `teaching-plan-source` (NC-A8). Quyền kiểm tra bằng guard trước multer.
+   */
   async stageFile(
     @Req() req: RequestWithCourseContext,
     @Param('clientKey') clientKey: string,
-    @UploadedFiles() files: Express.Multer.File[],
+    @UploadedFiles() files: Express.Multer.File[] = [],
+    @Body('uploadIds') uploadIds?: unknown,
   ) {
     try {
       return {
@@ -54,6 +60,7 @@ export class TeachingPlanController {
           req.course!.id,
           clientKey,
           files,
+          parseUploadIds(uploadIds),
         ),
       };
     } finally {
@@ -83,8 +90,12 @@ export class TeachingPlanController {
     };
   }
 
+  /**
+   * NC-D1: xếp gợi ý vào hàng đợi `ai` → 202 `{ jobId }`; `job.result` = `{ input, proposal, requestId, proposalToken }`
+   * (đúng `data` của phản hồi đồng bộ trước đây). Lỗi đầu vào / quyền / AI tắt / hết lượt trả ngay.
+   */
   @Post('suggest')
-  @HttpCode(200)
+  @HttpCode(202)
   async suggest(
     @Req() req: RequestWithCourseContext,
     @Body() body: unknown,
@@ -92,14 +103,15 @@ export class TeachingPlanController {
   ) {
     if (refresh !== undefined && refresh !== 'true' && refresh !== 'false')
       throw new BadRequestException('Tham số tạo gợi ý mới không hợp lệ');
+    const job = await this.plans.requestSuggest(
+      BigInt(req.user!.id),
+      req.course!.id,
+      body,
+      refresh === 'true',
+    );
     return {
-      message: 'Đã tạo gợi ý lộ trình',
-      data: await this.plans.suggest(
-        BigInt(req.user!.id),
-        req.course!.id,
-        body,
-        refresh === 'true',
-      ),
+      message: 'Đã nhận yêu cầu gợi ý lộ trình, AI đang soạn',
+      data: { jobId: job.jobId },
     };
   }
 

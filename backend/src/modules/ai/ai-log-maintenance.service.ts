@@ -1,8 +1,13 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AI_CONFIG, type AiConfig } from '../../config/ai.config.js';
 import { aiRequestCeilingMs } from './ai.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { RedisLockService } from '../../common/redis/redis-lock.service.js';
+
+/** NC-A4: khóa của tác vụ định kỳ giữ tối đa bấy nhiêu ms — dài hơn một lượt dọn lâu nhất */
+const SWEEP_LOCK_TTL_MS = 4 * 60_000;
+const MAINTENANCE_LOCK_TTL_MS = 30 * 60_000;
 
 /**
  * Bản ghi STARTED quá trần thời gian một yêu cầu AI + khoảng đệm này chắc chắn không còn tiến trình nào xử lý
@@ -26,18 +31,34 @@ export const AI_INTERRUPTED_CODE = 'AI_INTERRUPTED';
 export class AiLogMaintenanceService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AiLogMaintenanceService.name);
 
+  private readonly locks: RedisLockService;
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AI_CONFIG) private readonly config: AiConfig,
-  ) {}
+    // Tùy chọn cho kiểm thử dựng tay; thiếu thì khóa trong bộ nhớ (một tiến trình)
+    @Optional() @Inject(RedisLockService) locks?: RedisLockService,
+  ) {
+    this.locks = locks ?? new RedisLockService();
+  }
 
   /** Không chờ: khởi động ứng dụng không phụ thuộc việc dọn nhật ký */
   onApplicationBootstrap() {
     void this.markInterrupted();
   }
 
-  /** Đánh dấu INTERRUPTED các yêu cầu STARTED đã quá trần thời gian; không bao giờ ném lỗi */
+  /** NC-A4: chạy nhiều máy chủ thì mỗi lượt chỉ một instance quét (instance khác thấy khóa thì bỏ qua) */
   @Cron('*/5 * * * *', { waitForCompletion: true })
+  async sweepInterrupted(): Promise<void> {
+    await this.locks.runExclusive('ai-log:interrupted-sweep', SWEEP_LOCK_TTL_MS, () => this.markInterrupted());
+  }
+
+  @Cron('17 * * * *', { waitForCompletion: true })
+  async scheduledMaintenance(): Promise<void> {
+    await this.locks.runExclusive('ai-log:maintenance', MAINTENANCE_LOCK_TTL_MS, () => this.run());
+  }
+
+  /** Đánh dấu INTERRUPTED các yêu cầu STARTED đã quá trần thời gian; không bao giờ ném lỗi */
   async markInterrupted(now = new Date()): Promise<number> {
     try {
       const { count } = await this.prisma.aiRequestLog.updateMany({
@@ -55,7 +76,6 @@ export class AiLogMaintenanceService implements OnApplicationBootstrap {
     }
   }
 
-  @Cron('17 * * * *', { waitForCompletion: true })
   async run(now = new Date()) {
     const interrupted = await this.markInterrupted(now);
     let removed = 0;

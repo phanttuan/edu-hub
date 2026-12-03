@@ -93,8 +93,10 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
         <div
           role="region"
           aria-label={t("learningAnalysis.regionAria")}
+          // Vùng cuộn phải nhận được tiêu điểm để người dùng bàn phím cuộn bảng (axe: scrollable-region-focusable)
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
-          className="mt-4 max-h-[32rem] overflow-auto rounded-xl border border-slate-200 focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="mt-4 max-h-[32rem] overflow-auto rounded-xl border border-line focus-visible:outline-2 focus-visible:outline-brand"
         >
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 z-20 bg-slate-50 text-xs text-slate-600">

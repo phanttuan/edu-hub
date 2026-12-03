@@ -181,7 +181,7 @@ export function HeroButton({
 }) {
   const cls = `inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13.5px] font-semibold transition disabled:opacity-60 ${
     variant === "solid"
-      ? "bg-white text-[#0f3c78] shadow-md hover:bg-blue-50"
+      ? "bg-white text-brand-hover shadow-md hover:bg-brand-soft"
       : variant === "success"
         ? "border border-emerald-300/50 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
         : "border border-white/25 bg-white/10 text-white backdrop-blur-md hover:bg-white/20"

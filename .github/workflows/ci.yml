@@ -65,13 +65,33 @@ jobs:
       - name: Check TypeScript including specs
         run: npx tsc --noEmit --incremental false
 
-      - name: Run unit and integration specs
-        run: npm test
+      # NC-A9: unit + integration kèm độ phủ; ngưỡng chống tụt đặt trong vitest.config.ts (coverage.thresholds)
+      - name: Run unit and integration specs with coverage
+        run: npm run test:cov
 
-      # 9 file kiểm thử đầu-cuối (test/*.e2e-spec.ts) chạy trên cùng cơ sở dữ liệu _test của service Postgres.
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # Kiểm thử đầu-cuối (test/*.e2e-spec.ts, gồm ma trận quyền 401/403 của mọi route) trên cơ sở dữ liệu _test.
       # pretest:e2e tự chạy prepare-test-db (migrate deploy) và prisma generate.
       - name: Run e2e specs
         run: npm run test:e2e
+
+      # NC-A7: openapi.json là nguồn sinh kiểu cho frontend → phải khớp mã nguồn hiện tại.
+      # Sinh lại (biên dịch vào node_modules/.cache, không đụng dist/) rồi so với bản đã commit.
+      - name: Check OpenAPI spec is up to date
+        run: |
+          npm run openapi:export
+          if ! git diff --exit-code -- openapi.json; then
+            echo "::error title=openapi.json lệch mã nguồn::Chạy 'npm run openapi:export' trong backend/ (và 'npm run api:types' trong frontend/) rồi commit."
+            exit 1
+          fi
 
       - name: Build backend
         run: npm run build
@@ -103,18 +123,33 @@ jobs:
         run: npx next typegen
 
       - name: Check TypeScript
-        run: npx tsc --noEmit
+        run: npm run typecheck
+
+      # Kiểm thử đơn vị lib/ (vitest)
+      - name: Run unit tests
+        run: npm test
+
+      # NC-A7: kiểu sinh từ backend/openapi.json phải khớp bản đã commit
+      - name: Check generated API types are up to date
+        run: |
+          npm run api:types
+          if ! git diff --exit-code -- lib/types/api.generated.ts; then
+            echo "::error title=api.generated.ts lệch openapi.json::Chạy 'npm run api:types' trong frontend/ rồi commit."
+            exit 1
+          fi
 
       - name: Build frontend
         run: npm run build
 
-  # Kiểm tra lỗ hổng phụ thuộc. CHỈ BÁO CÁO, không chặn merge (continue-on-error): cây phụ thuộc hiện có lỗ hổng
-  # mức high / critical mà bản sửa cần nâng phiên bản (vd. next, multer, body-parser) — việc nâng phải làm và kiểm thử
-  # riêng, không để mọi PR bị đỏ vì lý do không liên quan. Kết quả ghi vào Job Summary của lượt chạy.
-  # Khi cây phụ thuộc đã sạch mức high, bỏ continue-on-error để chặn lỗ hổng mới.
+      # NC-C10: ngân sách JS tải lần đầu của từng route (gzip). Ngưỡng: BUNDLE_BUDGET_KB hoặc mặc định trong script.
+      - name: Check bundle budget
+        run: node scripts/check-bundle-budget.mjs
+
+  # Kiểm tra lỗ hổng phụ thuộc production.
+  # - Mức critical: CHẶN merge.
+  # - Mức high trở xuống: chỉ cảnh báo + ghi Job Summary (bản sửa thường cần nâng phiên bản lớn, làm và kiểm thử riêng).
   dependency-audit:
     runs-on: ubuntu-latest
-    continue-on-error: true
 
     strategy:
       fail-fast: false
@@ -133,7 +168,8 @@ jobs:
           node-version: "24"
 
       # npm audit chỉ cần package-lock.json, không cần cài node_modules. Chỉ xét phụ thuộc chạy thật (bỏ devDependencies).
-      - name: npm audit (production dependencies, high+)
+      - name: npm audit report (production dependencies, all levels)
+        continue-on-error: true
         run: |
           set -o pipefail
           {
@@ -144,6 +180,134 @@ jobs:
           npm audit --omit=dev --audit-level=high 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            echo "::warning title=npm audit (${{ matrix.package }})::Có lỗ hổng mức high trở lên trong phụ thuộc production — xem Job Summary"
+            echo "::warning title=npm audit (${{ matrix.package }})::Có lỗ hổng mức high trong phụ thuộc production — xem Job Summary"
           fi
           exit "$status"
+
+      - name: npm audit gate (critical)
+        run: npm audit --omit=dev --audit-level=critical
+
+  # NC-A9: kiểm thử đầu-cuối giao diện bằng Playwright cho từng vai trò (thư mục frontend/e2e/ được viết ở đợt 3 —
+  # chưa có thì các bước được bỏ qua). Dựng PostgreSQL, migrate + seed tài khoản mẫu, chạy backend + frontend thật.
+  e2e-playwright:
+    runs-on: ubuntu-latest
+    needs: [backend-check, frontend-check]
+    timeout-minutes: 30
+
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/classroom_hub_e2e?schema=public
+      JWT_SECRET: ci_access_secret_for_tests_only_1234567890
+      JWT_REFRESH_SECRET: ci_refresh_secret_for_tests_only_1234567890
+      # Seed từ chối chạy ở production; cookie Secure của production không dùng được qua http://localhost
+      NODE_ENV: development
+      PORT: "5000"
+      API_PREFIX: api/v1
+      CORS_ORIGINS: http://localhost:3000
+      AI_PROVIDER: disabled
+      NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
+      PLAYWRIGHT_BASE_URL: http://localhost:3000
+      E2E_API_URL: http://localhost:5000/api/v1
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: classroom_hub_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d classroom_hub_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect Playwright specs
+        id: specs
+        run: |
+          if [ -d frontend/e2e ] && [ -n "$(find frontend/e2e -name '*.spec.ts' -print -quit)" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Playwright::Chưa có frontend/e2e/*.spec.ts — bỏ qua kiểm thử giao diện."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.specs.outputs.present == 'true'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        if: steps.specs.outputs.present == 'true'
+        working-directory: backend
+        run: npm ci
+
+      - name: Migrate and seed database
+        if: steps.specs.outputs.present == 'true'
+        working-directory: backend
+        run: |
+          npx prisma migrate deploy --config prisma7.config.ts
+          npm run seed
+
+      - name: Build and start backend
+        if: steps.specs.outputs.present == 'true'
+        working-directory: backend
+        run: |
+          npm run build
+          nohup node dist/main.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:5000/health > /dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::Backend không khởi động được"; cat "$RUNNER_TEMP/backend.log"; exit 1
+
+      - name: Install frontend dependencies and browsers
+        if: steps.specs.outputs.present == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build and start frontend
+        if: steps.specs.outputs.present == 'true'
+        working-directory: frontend
+        # Job đặt NODE_ENV=development cho backend (seed, cookie không Secure). `next build` / `next start` phải chạy
+        # với production — nếu không Next trộn React bản phát triển vào bản build và prerender lỗi (useContext null).
+        # PORT của job (5000) dành cho backend; `next start` cũng đọc PORT nên phải đặt lại 3000.
+        env:
+          NODE_ENV: production
+          PORT: "3000"
+        run: |
+          npm run build
+          nohup npm run start > "$RUNNER_TEMP/frontend.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:3000/ > /dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::Frontend không khởi động được"; cat "$RUNNER_TEMP/frontend.log"; exit 1
+
+      - name: Run Playwright
+        if: steps.specs.outputs.present == 'true'
+        working-directory: frontend
+        run: npx playwright test
+
+      - name: Upload Playwright report and server logs
+        if: ${{ failure() && steps.specs.outputs.present == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            ${{ runner.temp }}/backend.log
+            ${{ runner.temp }}/frontend.log
+          retention-days: 14
+          if-no-files-found: ignore

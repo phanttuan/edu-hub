@@ -132,7 +132,9 @@ export default function WorkflowSection() {
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
             <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-tight">
               {t("home.workflow.titlePrefix")}{" "}
-              <span className="text-blue-600">{t("home.workflow.titleHighlight")}</span>
+              <br className="hidden sm:inline" />
+              {/* Chữ thường ở dòng trên, cụm màu ở dòng dưới; cụm màu không bị tách đôi */}
+              <span className="whitespace-nowrap text-blue-600">{t("home.workflow.titleHighlight")}</span>
             </h2>
           </ScrollReveal>
 

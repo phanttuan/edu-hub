@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
+import type { JobContext } from '../../../common/jobs/job-queue.js';
+import { AiJobRunner, reportAiProgress, type AiJobEnqueued } from '../../ai/ai-job.helper.js';
 import { AI_CONFIG, type AiConfig } from '../../../config/ai.config.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { AiService, aiRequestCeilingMs } from '../../ai/ai.service.js';
@@ -11,15 +13,59 @@ import {
 import { readLearningSnapshot } from './learning-analysis.snapshot.js';
 import { fingerprintReport } from './learning-analysis.js';
 
+/** NC-D1: loại việc nền diễn giải tình hình học tập trên hàng đợi `ai` */
+export const LEARNING_ANALYSIS_JOB = 'ai.learning-analysis';
+type InterpretJobPayload = { userId: string; courseId: string };
+
 @Injectable()
-export class LearningAnalysisService {
+export class LearningAnalysisService implements OnModuleInit {
   private readonly logger = new Logger(LearningAnalysisService.name);
+  private readonly aiJobs: AiJobRunner;
 
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(AI_CONFIG) private readonly config: AiConfig,
-  ) {}
+    @Optional() @Inject(AiJobRunner) aiJobs?: AiJobRunner,
+  ) {
+    this.aiJobs = aiJobs ?? new AiJobRunner();
+  }
+
+  onModuleInit() {
+    this.aiJobs.register<InterpretJobPayload>(LEARNING_ANALYSIS_JOB, (payload, ctx) =>
+      this.interpret(BigInt(payload.courseId), BigInt(payload.userId), ctx),
+    );
+  }
+
+  /**
+   * NC-D1: kiểm tra khóa học còn ghi được, AI đang bật và hạn mức rồi xếp phần diễn giải vào hàng đợi `ai` → `{ jobId }`.
+   * Việc nền trả về đúng `data` của phản hồi đồng bộ trước đây (trạng thái phân tích, kèm `interpretation` khi xong).
+   * Bấm lại khi việc của cùng khóa học còn chạy → nhận lại mã việc đó; nhiều máy chủ vẫn chỉ một lần gọi AI nhờ
+   * cột giữ chỗ `claimUntil` trong bảng kết quả.
+   */
+  async requestInterpret(courseId: bigint, userId: bigint): Promise<AiJobEnqueued> {
+    await assertCourseWritable(this.db, courseId);
+    // Ảnh chụp số liệu chỉ dựng trong việc nền (đọc nặng) → ở đây chỉ kiểm tra AI đang bật và còn lượt trong ngày
+    await this.ai.preflight(
+      {
+        userId,
+        source: { courseId: courseId.toString() },
+        input: undefined as never,
+        operation: learningAnalysisOperation(this.config.maxInputChars),
+      },
+      { validateInput: false },
+    );
+    return this.aiJobs.enqueue<InterpretJobPayload>({
+      type: LEARNING_ANALYSIS_JOB,
+      userId,
+      payload: { userId: userId.toString(), courseId: courseId.toString() },
+      lock: {
+        key: `learning-analysis:${courseId}:${userId}`,
+        mode: 'join',
+        busyMessage: 'AI đang phân tích tình hình học tập của lớp. Vui lòng chờ hoàn tất.',
+      },
+    });
+  }
 
   async get(courseId: bigint) {
     const { members, findings, limitedFindings, health, ...report } =
@@ -80,7 +126,8 @@ export class LearningAnalysisService {
     };
   }
 
-  async interpret(courseId: bigint, userId: bigint) {
+  /** Thân việc nền diễn giải (chạy trong hàng đợi; kiểm thử gọi trực tiếp) */
+  async interpret(courseId: bigint, userId: bigint, ctx?: JobContext) {
     // Khóa đã lưu trữ: vẫn xem được số liệu nhưng không gọi AI diễn giải mới
     await assertCourseWritable(this.db, courseId);
     const current = await this.get(courseId);
@@ -114,6 +161,7 @@ export class LearningAnalysisService {
     if (claimed.count !== 1) return this.get(courseId);
 
     const owned = { courseId, fingerprint, claimToken };
+    await reportAiProgress(ctx, 20);
     try {
       const { data } = await this.ai.generateStructured({
         userId,

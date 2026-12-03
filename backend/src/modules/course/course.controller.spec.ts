@@ -123,12 +123,12 @@ describe('CourseController', () => {
         course,
         user: { id: '10', role: UserRole.TEACHER },
       } as RequestWithCourseContext;
-      const members = { owner: { id: 10n, fullName: 'Thầy A' }, students: [] };
+      const members = { owner: { id: 10n, fullName: 'Thầy A' }, items: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } };
 
       service.findMembers.mockResolvedValue(members);
 
-      const result = await controller.getCourseMembers(req);
-      expect(service.findMembers).toHaveBeenCalledWith(1n, { id: 10n, role: UserRole.TEACHER });
+      const result = await controller.getCourseMembers(req, { page: 2, search: 'An' });
+      expect(service.findMembers).toHaveBeenCalledWith(1n, { id: 10n, role: UserRole.TEACHER }, { page: 2, search: 'An' });
       expect(result).toEqual(members);
     });
   });

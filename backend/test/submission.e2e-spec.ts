@@ -16,6 +16,9 @@ import {
   UserStatus,
 } from '../src/generated/prisma/enums.js';
 import { Prisma } from '../src/generated/prisma/client.js';
+import type { PgJobQueueService } from '../src/modules/jobs/pg-job-queue.service.js';
+import { JobQueue } from '../src/common/jobs/job-queue.js';
+import { SUBMISSIONS_ZIP_JOB } from '../src/modules/submission/submission-export.service.js';
 
 /**
  * Luồng nộp bài của học viên (bài làm văn bản — không gọi Cloudinary):
@@ -223,8 +226,23 @@ describe('Student Submission (E2E)', () => {
       .get(`/courses/${courseId.toString()}/assignments/${lenient}/submissions`)
       .set('Authorization', `Bearer ${teacher.token}`);
     expect(teacherList.status).toBe(200);
-    expect(teacherList.body.data.summary).toMatchObject({ enrolled: 1, submitted: 1, late: 1, notSubmitted: 0 });
-    expect(teacherList.body.data.rows[0].submission.isLate).toBe(true);
+    expect(teacherList.body.data.summary).toMatchObject({ enrolled: 1, submitted: 1, late: 1, notSubmitted: 0, ungraded: 1 });
+    expect(teacherList.body.data.meta).toEqual({ total: 1, page: 1, limit: 20, totalPages: 1 });
+    expect(teacherList.body.data.items[0].submission.isLate).toBe(true);
+
+    // NC-A2: lọc ở máy chủ
+    const lateOnly = await request(server)
+      .get(`/courses/${courseId.toString()}/assignments/${lenient}/submissions?filter=late&limit=5`)
+      .set('Authorization', `Bearer ${teacher.token}`);
+    expect(lateOnly.body.data.items).toHaveLength(1);
+    const missing = await request(server)
+      .get(`/courses/${courseId.toString()}/assignments/${lenient}/submissions?filter=missing`)
+      .set('Authorization', `Bearer ${teacher.token}`);
+    expect(missing.body.data).toMatchObject({ items: [], meta: { total: 0, totalPages: 0 } });
+    const badFilter = await request(server)
+      .get(`/courses/${courseId.toString()}/assignments/${lenient}/submissions?filter=abc`)
+      .set('Authorization', `Bearer ${teacher.token}`);
+    expect(badFilter.status).toBe(400);
   });
 
   it('4. Tùy chọn giáo viên được chặn ở backend: tắt bài làm văn bản / tắt tệp / chưa mở / đã đóng', async () => {
@@ -308,8 +326,8 @@ describe('Student Submission (E2E)', () => {
       .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions`)
       .set('Authorization', `Bearer ${teacher.token}`);
     expect(teacherList.status).toBe(200);
-    expect(teacherList.body.data.rows).toHaveLength(1);
-    expect(teacherList.body.data.rows[0].submission).toBeNull();
+    expect(teacherList.body.data.items).toHaveLength(1);
+    expect(teacherList.body.data.items[0].submission).toBeNull();
   });
 
   it('7. Giáo viên chấm điểm + nhận xét → học viên thấy điểm, không sửa được; bỏ chấm → sửa lại được', async () => {
@@ -368,7 +386,7 @@ describe('Student Submission (E2E)', () => {
     }
   });
 
-  it('8. Tải toàn bộ tệp bài nộp: trả về .zip (tệp không có trên Cloudinary được ghi vào README)', async () => {
+  it('8. NC-A3: tạo gói .zip bài nộp chạy nền rồi tải về (tệp không có trên Cloudinary được ghi vào README)', async () => {
     const server = app.getHttpServer();
     const assignmentId = await createAssignment({});
     const submitted = await request(server)
@@ -388,12 +406,44 @@ describe('Student Submission (E2E)', () => {
     });
 
     const forbidden = await request(server)
-      .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/download`)
+      .post(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/export`)
       .set('Authorization', `Bearer ${student.token}`);
     expect(forbidden.status).toBe(403);
 
+    // NC-A3: tạo gói chạy nền → 202 { jobId }
+    const queued = await request(server)
+      .post(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/export`)
+      .set('Authorization', `Bearer ${teacher.token}`);
+    expect(queued.status).toBe(202);
+    const jobId = queued.body.data.jobId as string;
+    expect(jobId).toMatch(/^\d+$/);
+
+    // Chưa chạy xong → 409
+    const early = await request(server)
+      .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/export/${jobId}`)
+      .set('Authorization', `Bearer ${teacher.token}`);
+    expect(early.status).toBe(409);
+
+    // Bộ chạy việc không tự chạy khi NODE_ENV=test → chạy riêng loại việc này
+    await (app.get(JobQueue) as PgJobQueueService).drain({ types: [SUBMISSIONS_ZIP_JOB] });
+    const job = { body: { data: await (app.get(JobQueue) as PgJobQueueService).getJob(BigInt(jobId), teacher.id, false) } };
+    expect(job.body.data).toMatchObject({
+      status: 'SUCCEEDED',
+      progress: 100,
+      result: {
+        fileCount: 1,
+        downloadUrl: `/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/export/${jobId}`,
+      },
+    });
+
+    // Người khác (học viên) không tải được
+    const otherDownload = await request(server)
+      .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/export/${jobId}`)
+      .set('Authorization', `Bearer ${student.token}`);
+    expect(otherDownload.status).toBe(403);
+
     const res = await request(server)
-      .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/download`)
+      .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions/export/${jobId}`)
       .set('Authorization', `Bearer ${teacher.token}`)
       .buffer(true)
       .parse((r, cb) => {
@@ -408,6 +458,28 @@ describe('Student Submission (E2E)', () => {
     expect(zip.subarray(0, 2).toString()).toBe('PK');
     expect(zip.toString('latin1')).toContain('README.txt');
   }, 30_000);
+
+  it('9. NC-A5: bài tập trong thùng rác → không nộp / không xem bài nộp (404); khôi phục là dùng lại được', async () => {
+    const server = app.getHttpServer();
+    const assignmentId = await createAssignment({});
+    await prisma.assignment.update({ where: { id: BigInt(assignmentId) }, data: { deletedAt: new Date() } });
+    const submit = await request(server)
+      .put(submissionUrl(assignmentId))
+      .set('Authorization', `Bearer ${student.token}`)
+      .field('content', '<p>Bài</p>');
+    expect(submit.status).toBe(404);
+    const list = await request(server)
+      .get(`/courses/${courseId.toString()}/assignments/${assignmentId}/submissions`)
+      .set('Authorization', `Bearer ${teacher.token}`);
+    expect(list.status).toBe(404);
+
+    await prisma.assignment.update({ where: { id: BigInt(assignmentId) }, data: { deletedAt: null } });
+    const again = await request(server)
+      .put(submissionUrl(assignmentId))
+      .set('Authorization', `Bearer ${student.token}`)
+      .field('content', '<p>Bài</p>');
+    expect(again.status).toBe(200);
+  });
 
   it('6. Bài tập nháp: học viên không xem / nộp được (403)', async () => {
     const draft = await createAssignment({ status: ActivityStatus.DRAFT, publishedAt: null });

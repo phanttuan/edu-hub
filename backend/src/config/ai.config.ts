@@ -17,6 +17,24 @@ export interface AiConfig {
   maxOutputTokens: number;
   /** Số ngày giữ nhật ký gọi AI (0 = giữ mãi) */
   logRetentionDays: number;
+  /** NC-D4: số lượt gọi AI mỗi ngày (theo giờ Việt Nam) theo vai trò; 0 = không giới hạn */
+  dailyQuota: { TEACHER: number; ADMIN: number };
+  /** NC-D5: nhà cung cấp dự phòng thứ hai, dùng khi mọi model của nhà cung cấp chính đều lỗi tạm thời */
+  fallback: AiFallbackConfig | null;
+}
+
+export interface AiFallbackConfig {
+  provider: 'openai-compatible';
+  /** Có thể rỗng (vd. Ollama chạy nội bộ không cần khóa) */
+  apiKey: string;
+  /** Gốc API kiểu OpenAI: https://api.openai.com/v1, https://api.groq.com/openai/v1, http://localhost:11434/v1… */
+  baseUrl: string;
+  model: string;
+  /**
+   * json_schema: gửi kèm schema đầu ra (OpenAI, OpenRouter, Ollama bản mới);
+   * json_object: chỉ ép trả JSON, schema đưa vào lời nhắc (nhà cung cấp chưa hỗ trợ json_schema).
+   */
+  jsonMode: 'json_schema' | 'json_object';
 }
 
 // Chỉ in tên biến, không phản chiếu key hoặc giá trị cấu hình vào log.
@@ -47,6 +65,27 @@ export function readAiConfig(env: Record<string, unknown>): AiConfig {
     if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${key} không hợp lệ`);
     return value;
   };
+  const text = (key: string) => {
+    const value = env[key];
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  // NC-D5: tên model kiểu OpenRouter có "/" và ":" (vd. meta-llama/llama-3.3-70b-instruct:free)
+  let fallback: AiFallbackConfig | null = null;
+  const fallbackProvider = text('AI_FALLBACK_PROVIDER');
+  if (fallbackProvider) {
+    if (fallbackProvider !== 'openai-compatible') throw new Error('AI_FALLBACK_PROVIDER không hợp lệ');
+    const baseUrl = text('AI_FALLBACK_BASE_URL').replace(/\/+$/, '');
+    let url: URL | null = null;
+    try { url = new URL(baseUrl); } catch { url = null; }
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new Error('AI_FALLBACK_BASE_URL không hợp lệ');
+    }
+    const fallbackModel = text('AI_FALLBACK_MODEL');
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/.test(fallbackModel)) throw new Error('AI_FALLBACK_MODEL không hợp lệ');
+    const jsonMode = text('AI_FALLBACK_JSON_MODE') || 'json_schema';
+    if (jsonMode !== 'json_schema' && jsonMode !== 'json_object') throw new Error('AI_FALLBACK_JSON_MODE không hợp lệ');
+    fallback = { provider: 'openai-compatible', apiKey: text('AI_FALLBACK_API_KEY'), baseUrl, model: fallbackModel, jsonMode };
+  }
   return {
     provider: provider as AiConfig['provider'], apiKey, model, models,
     timeoutMs: integer('AI_TIMEOUT_MS', 45_000, 1, 90_000),
@@ -57,5 +96,10 @@ export function readAiConfig(env: Record<string, unknown>): AiConfig {
     maxInputChars: integer('AI_MAX_INPUT_CHARS', 24_000, 1, 1_000_000),
     maxOutputTokens: integer('AI_MAX_OUTPUT_TOKENS', 8192, 1, 65_536),
     logRetentionDays: integer('AI_LOG_RETENTION_DAYS', 180, 0, 3650),
+    dailyQuota: {
+      TEACHER: integer('AI_DAILY_QUOTA_TEACHER', 100, 0, 1_000_000),
+      ADMIN: integer('AI_DAILY_QUOTA_ADMIN', 0, 0, 1_000_000),
+    },
+    fallback,
   };
 }

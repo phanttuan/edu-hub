@@ -8,18 +8,24 @@
  * tiếng Việt thuộc nhiều môn, theo đúng prompt + bộ kiểm tra đầu ra của hệ thống. Kết quả lưu vào
  * eval/results/<thời điểm>.json kèm promptVersion và model để so sánh giữa các lần đổi.
  *
+ * NC-D3 — chạy định kỳ trong CI (.github/workflows/ai-eval.yml): kết quả ghi vào eval/results/<ngày>-<phiên bản lời nhắc>.json
+ * kèm điểm tổng (0–100), rồi so với lần chạy đầy đủ gần nhất trong thư mục đó. Điểm giảm quá AI_EVAL_MAX_DROP điểm
+ * (mặc định 5) → báo suy giảm và thoát với mã 2; có bài không đạt → mã 1.
+ *
  * Không dùng cơ sở dữ liệu, không tính vào hạn mức người dùng; mỗi lần chạy tốn khoảng 2 lượt gọi cho mỗi bài
  * trong hạn mức miễn phí của khóa API (đọc AI_API_KEY / AI_MODEL / AI_FALLBACK_MODELS từ .env, không in khóa ra).
  * Tiêu chí tự động chỉ là sàng lọc — "đáp án có thật sự đúng không" vẫn cần người đọc lại (xem trường `sample`).
  */
 import 'dotenv/config';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAiConfig } from '../src/config/ai.config.js';
 import type { AiOperation } from '../src/modules/ai/ai.types.js';
 import { GeminiAiProvider } from '../src/modules/ai/providers/gemini-ai.provider.js';
-import { generateQuestionsOperation, questionKey, type GeneratedQuestion } from '../src/modules/question-bank/ai/generate-questions.operation.js';
+import {
+  generateQuestionsOperation, questionKey, PROMPT_VERSION as QUESTIONS_PROMPT_VERSION, type GeneratedQuestion,
+} from '../src/modules/question-bank/ai/generate-questions.operation.js';
 import { BLOOM_LEVELS, objectiveKey, suggestObjectivesOperation } from '../src/modules/learning-content/objectives/learning-objective.operation.js';
 
 interface GoldenLesson {
@@ -175,34 +181,118 @@ for (const lesson of LESSONS.filter((l) => !only || l.id === only)) {
     objectiveMetrics.count >= 3 &&
     objectiveMetrics.distinctBloomLevels >= 2;
   if (!passed) failures++;
+  const score = lessonScore(questionMetrics, covered.length / lesson.keyIdeas.length, objectiveMetrics);
 
   console.log(
     `${passed ? '✅' : '❌'} ${lesson.subject.padEnd(13)} câu hỏi ${questionMetrics.valid}/5 · bám bài ${questionMetrics.groundedAnswers} · phủ ý ${questionMetrics.keyIdeaCoverage} · ` +
-      `có giải thích ${questionMetrics.withExplanation} · ${q.ms}ms | mục tiêu ${objectiveMetrics.count} (${objectiveMetrics.distinctBloomLevels} mức Bloom) · ${o.ms}ms`,
+      `có giải thích ${questionMetrics.withExplanation} · ${q.ms}ms | mục tiêu ${objectiveMetrics.count} (${objectiveMetrics.distinctBloomLevels} mức Bloom) · ${o.ms}ms · điểm ${score}`,
   );
-  report.push({ lesson: lesson.id, subject: lesson.subject, passed, questions: questionMetrics, objectives: objectiveMetrics });
+  report.push({ lesson: lesson.id, subject: lesson.subject, passed, score, questions: questionMetrics, objectives: objectiveMetrics });
 }
 
+// ---- NC-D3: lưu kết quả theo phiên bản lời nhắc và so với lần chạy đầy đủ gần nhất ----
+const promptVersions = { questions: QUESTIONS_PROMPT_VERSION, objectives: suggestObjectivesOperation.promptVersion };
+const versionTag = Object.values(promptVersions).join('+').replace(/[^a-zA-Z0-9._+-]/g, '_');
+const ranAt = new Date().toISOString();
+const score = report.length ? round(report.reduce((sum, item) => sum + (item.score as number), 0) / report.length) : 0;
 const outDir = join(dirname(fileURLToPath(import.meta.url)), 'results');
 mkdirSync(outDir, { recursive: true });
-const file = join(outDir, `${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+
+interface StoredRun {
+  ranAt: string;
+  score?: number;
+  only?: string | null;
+  passed: number;
+  total: number;
+  promptVersions?: Record<string, string>;
+  models?: string[];
+  lessons?: { lesson: string; score?: number }[];
+}
+/** Lần chạy đầy đủ gần nhất (bỏ qua lần chạy một bài `--only`); tệp cũ chưa có điểm → quy từ tỉ lệ bài đạt */
+function previousRun(): (StoredRun & { file: string }) | null {
+  let latest: (StoredRun & { file: string }) | null = null;
+  for (const name of readdirSync(outDir).filter((item) => item.endsWith('.json'))) {
+    try {
+      const run = JSON.parse(readFileSync(join(outDir, name), 'utf8')) as StoredRun;
+      if (run.only || typeof run.ranAt !== 'string' || !(run.total > 0)) continue;
+      if (!latest || run.ranAt > latest.ranAt) latest = { ...run, file: name };
+    } catch { /* tệp hỏng: bỏ qua */ }
+  }
+  return latest;
+}
+const previous = only ? null : previousRun();
+
+const file = join(outDir, `${ranAt.slice(0, 10)}-${versionTag}${only ? `-only-${only.replace(/[^a-z0-9-]/gi, '_')}` : ''}.json`);
 writeFileSync(
   file,
   JSON.stringify(
     {
-      ranAt: new Date().toISOString(),
+      ranAt,
       models: config.models,
-      promptVersions: {
-        questions: generateQuestionsOperation('MIXED', 5).promptVersion,
-        objectives: suggestObjectivesOperation.promptVersion,
-      },
+      promptVersions,
+      only: only ?? null,
+      score,
       passed: report.length - failures,
       total: report.length,
+      previous: previous ? { file: previous.file, ranAt: previous.ranAt, score: previousScore(previous) } : null,
       lessons: report,
     },
     null,
     2,
   ),
 );
-console.log(`\n${report.length - failures}/${report.length} bài đạt · chi tiết: ${file}`);
+console.log(`\n${report.length - failures}/${report.length} bài đạt · điểm ${score}/100 · chi tiết: ${file}`);
 process.exitCode = failures ? 1 : 0;
+
+if (previous) {
+  const maxDrop = Number(process.env.AI_EVAL_MAX_DROP ?? 5);
+  const limit = Number.isFinite(maxDrop) && maxDrop >= 0 ? maxDrop : 5;
+  const before = previousScore(previous);
+  const drop = round(before - score);
+  const changed = JSON.stringify(previous.promptVersions ?? {}) !== JSON.stringify(promptVersions) ? ' (đổi phiên bản lời nhắc)' : '';
+  console.log(`So với ${previous.file}${changed}: ${before} → ${score} (${drop > 0 ? `-${drop}` : `+${round(-drop)}`} điểm)`);
+  for (const item of report) {
+    const old = previous.lessons?.find((entry) => entry.lesson === item.lesson)?.score;
+    if (typeof old === 'number' && old - (item.score as number) > limit) {
+      console.log(`  ↓ ${item.subject}: ${old} → ${item.score as number}`);
+    }
+  }
+  if (drop > limit) {
+    console.error(`SUY GIẢM CHẤT LƯỢNG: điểm giảm ${drop} điểm, vượt ngưỡng AI_EVAL_MAX_DROP=${limit}.`);
+    process.exitCode = 2;
+  }
+} else if (!only) {
+  console.log('Chưa có lần chạy trước để so sánh — lần này làm mốc.');
+}
+
+function round(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+function previousScore(run: StoredRun) {
+  return typeof run.score === 'number' ? run.score : round((run.passed / run.total) * 100);
+}
+
+/**
+ * Điểm một bài (0–100): trung bình các tiêu chí sàng lọc — đủ số câu hợp lệ, không trùng, có giải thích, đáp án bám bài,
+ * độ phủ ý chính; mục tiêu đủ số lượng, nhiều mức Bloom, mức hợp lệ, không trùng. Dùng để thấy xu hướng giữa các lần chạy.
+ */
+function lessonScore(
+  q: { valid: number; requested: number; duplicates: number; withExplanation: number; groundedAnswers: number },
+  coverage: number,
+  o: { count: number; distinctBloomLevels: number; allLevelsValid: boolean; duplicates: number },
+) {
+  const ratio = (part: number, whole: number) => (whole > 0 ? Math.min(1, part / whole) : 0);
+  const parts = [
+    ratio(q.valid, q.requested),
+    q.valid > 0 && q.duplicates === 0 ? 1 : 0,
+    ratio(q.withExplanation, q.valid),
+    ratio(q.groundedAnswers, q.valid),
+    coverage,
+    ratio(o.count, 3),
+    ratio(o.distinctBloomLevels, 2),
+    o.count > 0 && o.allLevelsValid ? 1 : 0,
+    o.count > 0 && o.duplicates === 0 ? 1 : 0,
+  ];
+  return round((parts.reduce((sum, value) => sum + value, 0) / parts.length) * 100);
+}

@@ -86,36 +86,33 @@ export default function ActivityChooser({ onSelect, onSelectAssign, onSelectQuiz
               className={`group relative flex flex-col items-center rounded-xl border p-4 text-center transition ${
                 disabled
                   ? "cursor-not-allowed border-slate-100 bg-slate-50/60"
-                  : "cursor-pointer border-slate-200 hover:border-brand hover:shadow-md"
+                  : "border-slate-200 hover:border-brand hover:shadow-md"
               }`}
-              onClick={disabled ? undefined : handleItemClick}
-              role={disabled ? undefined : "button"}
-              tabIndex={disabled ? -1 : 0}
-              onKeyDown={(e) => {
-                if (!disabled && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  handleItemClick();
-                }
-              }}
             >
-              <div className={`grid h-14 w-14 place-items-center rounded-2xl ${item.iconClass} ${disabled ? "opacity-50" : ""}`}>
-                <Icon className="h-7 w-7" />
-              </div>
-              <p className={`mt-3 text-[14px] font-semibold ${disabled ? "text-slate-400" : "text-slate-800 group-hover:text-brand"}`}>
-                {item.label}
-              </p>
-              {disabled && (
-                <span className="mt-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10.5px] font-semibold text-slate-500">
-                  {t("courseShell.chooser.comingSoon")}
-                </span>
-              )}
+              {/* Cả thẻ là một nút thật (bàn phím: Tab + Enter / Space) — nút "Thông tin" nằm ngoài để không lồng nút */}
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setInfoKey(infoKey === item.key ? null : item.key);
-                }}
-                className="mt-2 text-[12.5px] font-medium text-slate-400 hover:text-brand"
+                disabled={disabled}
+                onClick={handleItemClick}
+                className="flex w-full flex-col items-center rounded-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 disabled:cursor-not-allowed"
+              >
+                <span className={`grid h-14 w-14 place-items-center rounded-2xl ${item.iconClass} ${disabled ? "opacity-50" : ""}`}>
+                  <Icon className="h-7 w-7" aria-hidden />
+                </span>
+                <span className={`mt-3 text-[14px] font-semibold ${disabled ? "text-slate-500" : "text-slate-800 group-hover:text-brand"}`}>
+                  {item.label}
+                </span>
+                {disabled && (
+                  <span className="mt-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                    {t("courseShell.chooser.comingSoon")}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInfoKey(infoKey === item.key ? null : item.key)}
+                aria-expanded={infoKey === item.key}
+                className="mt-2 text-[12.5px] font-medium text-slate-600 hover:text-brand"
               >
                 {t("courseShell.chooser.infoBtn")}
               </button>

@@ -52,13 +52,15 @@ describe('AnnouncementService', () => {
         findFirst: vi.fn().mockResolvedValue(record),
         update: vi.fn().mockResolvedValue(record),
       },
+      // Giao dịch giả: chạy callback với chính đối tượng prisma giả (tx === prisma)
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
   }
 
   beforeEach(() => {
     prisma = makePrisma();
     notifications = {
-      createMany: vi.fn().mockResolvedValue(undefined),
+      notifyCourseStudents: vi.fn().mockResolvedValue(0),
       updateContent: vi.fn().mockResolvedValue(1),
       retractEvent: vi.fn().mockResolvedValue(1),
     };
@@ -70,7 +72,7 @@ describe('AnnouncementService', () => {
     );
   });
 
-  it('sanitizes content, trims title and emits a deterministic event to active students', async () => {
+  it('NC-A3: lưu bài đăng và xếp việc phát thông báo cho cả lớp trong CÙNG giao dịch (outbox)', async () => {
     await service.create(owner, 1n, dto);
     expect(prisma.announcement.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -83,20 +85,21 @@ describe('AnnouncementService', () => {
         },
       }),
     );
-    expect(prisma.enrollment.findMany).toHaveBeenCalledWith({
-      where: { courseId: 1n, status: 'ACTIVE' },
-      select: { studentId: true },
-    });
-    expect(notifications.createMany).toHaveBeenCalledWith({
-      recipientIds: [20n],
-      eventKey: buildAnnouncementEventKey(100n),
-      type: 'ANNOUNCEMENT_NEW',
-      title: 'Thông báo lớp: Lịch học',
-      message: 'Thứ hai',
-      targetType: 'ANNOUNCEMENT',
-      targetId: 100n,
-      courseId: 1n,
-    });
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    // Danh sách học viên lấy lúc việc nền chạy, không đọc ở đây
+    expect(prisma.enrollment.findMany).not.toHaveBeenCalled();
+    expect(notifications.notifyCourseStudents).toHaveBeenCalledWith(
+      1n,
+      {
+        eventKey: buildAnnouncementEventKey(100n),
+        type: 'ANNOUNCEMENT_NEW',
+        title: 'Thông báo lớp: Lịch học',
+        message: 'Thứ hai',
+        targetType: 'ANNOUNCEMENT',
+        targetId: 100n,
+      },
+      prisma, // tx của giao dịch tạo bài đăng
+    );
     expect(buildAnnouncementEventKey(100n)).toBe(
       buildAnnouncementEventKey(100n),
     );
@@ -141,13 +144,18 @@ describe('AnnouncementService', () => {
     );
   });
 
+  it('NC-A3: xếp hàng lỗi → giao dịch hủy, không có bài đăng thiếu thông báo', async () => {
+    vi.mocked(notifications.notifyCourseStudents).mockRejectedValueOnce(new Error('db down'));
+    await expect(service.create(owner, 1n, dto)).rejects.toThrow('db down');
+  });
+
   it('CS-37: phân trang phía máy chủ — chỉ ACTIVE, mới nhất trước, con trỏ theo id', async () => {
     prisma.announcement.findMany.mockResolvedValue([
       { ...record, id: 105n },
       { ...record, id: 104n },
       { ...record, id: 103n },
     ]);
-    prisma.announcement.count.mockResolvedValue(7);
+    prisma.announcement.count.mockResolvedValueOnce(7).mockResolvedValueOnce(2);
     const page = await service.findAll(student, 1n, { limit: 2, before: '106' });
     expect(prisma.announcement.findMany).toHaveBeenCalledWith({
       where: { courseId: 1n, status: 'ACTIVE', id: { lt: 106n } },
@@ -158,8 +166,17 @@ describe('AnnouncementService', () => {
       take: 3,
     });
     expect(page.items.map((a) => a.id)).toEqual([105n, 104n]);
-    expect(page.nextCursor).toBe('104');
-    expect(page.total).toBe(7);
+    // NC-A2: hợp đồng chung { items, meta }; 2 bài đứng trước con trỏ → đang ở trang 2
+    expect(page.meta).toEqual({ total: 7, page: 2, limit: 2, totalPages: 4, nextCursor: '104' });
+    expect(prisma.announcement.count).toHaveBeenLastCalledWith({ where: { courseId: 1n, status: 'ACTIVE', id: { gte: 106n } } });
+  });
+
+  it('NC-A2: phân trang theo số trang → skip theo trang, meta đầy đủ', async () => {
+    prisma.announcement.findMany.mockResolvedValue([{ ...record, id: 103n }]);
+    prisma.announcement.count.mockResolvedValue(7);
+    const page = await service.findAll(student, 1n, { limit: 2, page: 4 });
+    expect(prisma.announcement.findMany.mock.calls[0][0]).toMatchObject({ skip: 6, take: 3 });
+    expect(page.meta).toEqual({ total: 7, page: 4, limit: 2, totalPages: 4, nextCursor: null });
   });
 
   it('CS-37: tìm kiếm phía máy chủ theo tiêu đề / nội dung; trang cuối không có con trỏ', async () => {
@@ -168,7 +185,7 @@ describe('AnnouncementService', () => {
       { title: { contains: 'lịch', mode: 'insensitive' } },
       { content: { contains: 'lịch', mode: 'insensitive' } },
     ]);
-    expect(page.nextCursor).toBeNull();
+    expect(page.meta.nextCursor).toBeNull();
   });
 
   it('CS-37: mở một bài đăng (đích của thông báo); bài đã hủy → 404', async () => {
@@ -191,7 +208,7 @@ describe('AnnouncementService', () => {
     expect(prisma.announcement.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ data: { status: 'CANCELLED' } }),
     );
-    expect(notifications.createMany).not.toHaveBeenCalled();
+    expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
   });
 
   it('sửa nội dung → cập nhật thông báo đã gửi (không gửi mới); sửa y nguyên → không đụng thông báo', async () => {
@@ -205,7 +222,7 @@ describe('AnnouncementService', () => {
     vi.mocked(notifications.updateContent!).mockClear();
     await service.update(owner, 1n, 100n, { title: 'Lịch học' });
     expect(notifications.updateContent).not.toHaveBeenCalled();
-    expect(notifications.createMany).not.toHaveBeenCalled();
+    expect(notifications.notifyCourseStudents).not.toHaveBeenCalled();
   });
 
   it('hủy thông báo lớp → thu hồi thông báo đã gửi cho học viên và ghi nhật ký (CS-47)', async () => {

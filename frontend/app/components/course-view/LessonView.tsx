@@ -28,8 +28,10 @@ import {
 import type { LessonDto, ResourceDto } from "@/lib/types/learning-content";
 import { fetchLessonDetail, toggleLessonProgress } from "@/lib/api/learning-content-api";
 import { fetchResourcePreview, triggerResourceDownload } from "@/lib/api/resource-api";
-import { DISPLAY_OPTIONS, LESSON_TYPE_META, fileTypeLabel, formatFileSize } from "@/lib/lesson-types";
-import { formatDate, readingMinutes, withHeadingAnchors } from "@/lib/rich-html";
+import { DISPLAY_OPTIONS, LESSON_TYPE_META, fileTypeLabel } from "@/lib/lesson-types";
+import { formatFileSize } from "@/lib/format-number";
+import { formatDate } from "@/lib/format-date";
+import { readingMinutes, withHeadingAnchors } from "@/lib/rich-html";
 import DocumentPreview from "@/components/resource/DocumentPreview";
 import RichContent from "@/components/content/RichContent";
 import { toast } from "@/app/components/common/Toast";
@@ -103,7 +105,10 @@ function EmbeddedFile({ resource }: { resource: ResourceDto }) {
     // eslint-disable-next-line @next/next/no-img-element -- external signed URL
     return <img src={url} alt={resource.fileName} className="mx-auto max-h-[78vh] rounded-xl" />;
   }
+  // Tệp giáo viên tải lên không kèm phụ đề → không có <track> để gắn (giáo viên có thể đính kèm bản ghi chữ riêng)
+  // eslint-disable-next-line jsx-a11y/media-has-caption -- xem chú thích trên
   if (mime.startsWith("video/")) return <video src={url} controls className="w-full rounded-xl bg-black" />;
+  // eslint-disable-next-line jsx-a11y/media-has-caption -- xem chú thích trên
   if (mime.startsWith("audio/")) return <audio src={url} controls className="m-5 w-[calc(100%-2.5rem)]" />;
   return <iframe src={url} title={resource.fileName} className="h-[78vh] w-full rounded-xl" />;
 }
@@ -275,7 +280,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         stats.push({ dot: "sky", label: new URL(lesson.externalUrl).hostname });
       } catch {}
     }
-    const updated = formatDate(lesson.updatedAt);
+    const updated = formatDate(lesson.updatedAt, "");
     if (updated) stats.push({ dot: "slate", label: t("lessonView.updatedStat", { date: updated }) });
     if (role === "STUDENT" && isCompleted) stats.push({ icon: Check, highlight: true, label: t("lessonView.completed") });
     if (isArchived) {
@@ -338,7 +343,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
           <div className={showPageAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
             <article className="rounded-2xl border border-slate-200/90 bg-white px-6 py-8 shadow-xs sm:px-8 lg:px-10 lg:py-10">
               {lesson.description && (
-                <div className="mb-8 rounded-xl border-l-4 border-brand bg-blue-50/60 px-5 py-4">
+                <div className="mb-8 rounded-xl border-l-4 border-brand bg-brand-soft/60 px-5 py-4">
                   <RichContent html={lesson.description} className="!text-[14.5px] text-slate-700" />
                 </div>
               )}
@@ -358,7 +363,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                             e.preventDefault();
                             document.getElementById(h.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
                           }}
-                          className={`block border-l-2 border-transparent py-1.5 pr-4 text-[13px] text-slate-600 transition hover:border-brand hover:bg-blue-50/50 hover:text-brand ${
+                          className={`block border-l-2 border-transparent py-1.5 pr-4 text-[13px] text-slate-600 transition hover:border-brand hover:bg-brand-soft/50 hover:text-brand ${
                             h.level === 1 ? "pl-4 font-semibold" : h.level === 2 ? "pl-4" : "pl-8"
                           }`}
                         >
@@ -377,7 +382,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                         label={t("lessonView.infoReadTime")}
                         value={t("lessonView.readMinutesVal", { mins: readingMinutes(lesson.content) })}
                       />
-                      <InfoRow icon={CalendarDays} label={t("lessonView.infoUpdated")} value={formatDate(lesson.updatedAt) || "—"} />
+                      <InfoRow icon={CalendarDays} label={t("lessonView.infoUpdated")} value={formatDate(lesson.updatedAt)} />
                     </div>
                   </Card>
                 )}
@@ -469,7 +474,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     <div className="py-2">
                       {showType && <InfoRow icon={FileText} label={t("lessonView.infoFormat")} value={fileTypeLabel(file.fileName, file.mimeType)} />}
                       {showSize && <InfoRow icon={HardDrive} label={t("lessonView.infoSize")} value={formatFileSize(file.fileSizeBytes)} />}
-                      <InfoRow icon={CalendarDays} label={t("lessonView.infoUploaded")} value={formatDate(file.createdAt) || "—"} />
+                      <InfoRow icon={CalendarDays} label={t("lessonView.infoUploaded")} value={formatDate(file.createdAt)} />
                     </div>
                     <div className="space-y-2 border-t border-slate-100 p-4">
                       <button
@@ -546,7 +551,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                           </td>
                           <td className="px-4 py-3 text-[13px] text-slate-600">{fileTypeLabel(r.fileName, r.mimeType)}</td>
                           <td className="px-4 py-3 text-[13px] text-slate-600">{formatFileSize(r.fileSizeBytes)}</td>
-                          <td className="px-4 py-3 text-[13px] text-slate-600">{formatDate(r.createdAt)}</td>
+                          <td className="px-4 py-3 text-[13px] text-slate-600">{formatDate(r.createdAt, "")}</td>
                           <td className="px-5 py-3">
                             <div className="flex justify-end gap-1">
                               <button
@@ -592,7 +597,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     href={url}
                     target={sameTab ? undefined : "_blank"}
                     rel="noopener noreferrer"
-                    className="mt-7 inline-flex items-center gap-2 rounded-xl bg-brand px-7 py-3 text-[15px] font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-brand-hover"
+                    className="mt-7 inline-flex items-center gap-2 rounded-xl bg-brand px-7 py-3 text-[15px] font-semibold text-white shadow-md shadow-brand/20 hover:bg-brand-hover"
                   >
                     {t("lessonView.openLinkBtn")} <ExternalLink className="h-4 w-4" />
                   </a>
@@ -622,7 +627,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                 <div className="py-2">
                   <InfoRow icon={Globe} label={t("lessonView.infoDomain")} value={host} />
                   <InfoRow icon={ExternalLink} label={t("lessonView.infoOpenMode")} value={displayLabel} />
-                  <InfoRow icon={CalendarDays} label={t("lessonView.infoUpdated")} value={formatDate(lesson.updatedAt) || "—"} />
+                  <InfoRow icon={CalendarDays} label={t("lessonView.infoUpdated")} value={formatDate(lesson.updatedAt)} />
                 </div>
               </Card>
               {descriptionCard}

@@ -1,4 +1,5 @@
 import type { SubmissionStatus } from './assignment';
+import type { PageMeta } from './pagination';
 
 export interface SubmissionStudentDto {
   id: string;
@@ -98,13 +99,44 @@ export interface SubmissionSummaryDto {
   notSubmitted: number;
   late: number;
   graded: number;
+  /** Đã nộp, chưa có điểm */
+  ungraded: number;
 }
 
-/** GET /courses/:courseId/assignments/:assignmentId/submissions (giáo viên) */
+/** Bộ lọc bảng bài nộp của giáo viên (lọc ở máy chủ — NC-A2) */
+export type SubmissionListFilter = 'all' | 'submitted' | 'ungraded' | 'graded' | 'late' | 'missing';
+
+export interface SubmissionListQuery {
+  page?: number;
+  /** ≤ 100, mặc định 20 */
+  limit?: number;
+  filter?: SubmissionListFilter;
+  /** Tên / email học viên */
+  search?: string;
+}
+
+/** Kết quả việc nền tạo gói .zip bài nộp (`POST …/submissions/export` → job.result) */
+export interface SubmissionExportResult {
+  fileName: string;
+  downloadUrl: string;
+  expiresAt: string;
+  fileCount: number;
+  assignmentId: string;
+  storage?: string;
+}
+
+/** Một dòng bảng bài nộp (giáo viên) */
+export type TeacherSubmissionRow = TeacherSubmissionListResponse['items'][number];
+
+/**
+ * GET /courses/:courseId/assignments/:assignmentId/submissions (giáo viên) — NC-A2: `{ items, meta, summary, window }`.
+ * `summary` tính trên cả lớp, không phụ thuộc trang / bộ lọc.
+ */
 export interface TeacherSubmissionListResponse {
   summary: SubmissionSummaryDto;
   window: SubmissionWindowDto;
-  rows: {
+  meta: PageMeta;
+  items: {
     student: SubmissionStudentDto;
     submission: SubmissionDto | null;
     grade: AssignmentGradeDto | null;

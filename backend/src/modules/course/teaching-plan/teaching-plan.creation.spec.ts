@@ -43,6 +43,8 @@ describe('Teaching plan creation helpers use only the supplied transaction', () 
         aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
         create: create(23n),
         findUnique: vi.fn().mockResolvedValue({ courseId: 2n }),
+        // Lịch đọc đề còn hoạt động bằng findFirst (bỏ qua đề đã xóa mềm)
+        findFirst: vi.fn().mockResolvedValue({ courseId: 2n }),
       },
       gradeItem: { create: create(24n) },
       calendarEvent: { create: create(25n) },

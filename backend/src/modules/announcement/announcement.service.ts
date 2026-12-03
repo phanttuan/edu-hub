@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -29,6 +28,7 @@ import {
 import { buildNotificationEventKey } from '../notification/notification.constants.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { toPaginated, type PageMeta } from '../../common/pagination/pagination.js';
 
 export interface AnnouncementViewer {
   id: bigint;
@@ -37,7 +37,9 @@ export interface AnnouncementViewer {
 
 const includeAuthor = {
   author: { select: { id: true, fullName: true, avatarUrl: true } },
-};
+} satisfies Prisma.AnnouncementInclude;
+
+type AnnouncementWithAuthor = Prisma.AnnouncementGetPayload<{ include: typeof includeAuthor }>;
 
 /** Tiêu đề / nội dung thông báo — cùng kiểu với các loại khác ("Bài tập mới: …", "Đề kiểm tra mới: …") */
 function announcementNotificationContent(a: { title: string; content: string }) {
@@ -58,8 +60,6 @@ function parseCursor(value: string): bigint {
 
 @Injectable()
 export class AnnouncementService {
-  private readonly logger = new Logger(AnnouncementService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     @Optional()
@@ -142,55 +142,52 @@ export class AnnouncementService {
     dto: CreateAnnouncementDto,
   ) {
     await this.requireCourse(viewer, courseId, true);
-    const fields = this.cleanFields(dto);
-    if (!fields.title || !fields.content)
+    const { title, content } = this.cleanFields(dto);
+    if (!title || !content)
       throw new BadRequestException('Tiêu đề và nội dung là bắt buộc');
-    const announcement = await this.prisma.announcement.create({
-      data: {
-        title: fields.title,
-        content: fields.content,
+    // NC-A3 (outbox): bài đăng và việc "phát thông báo cho cả lớp" ghi trong CÙNG giao dịch → không bao giờ có bài
+    // đăng mà học viên không được báo; việc phát chạy ở nền, có thử lại, danh sách học viên lấy lúc phát.
+    return this.prisma.$transaction(async (tx) => {
+      const announcement = await tx.announcement.create({
+        data: {
+          title,
+          content,
+          courseId,
+          authorId: viewer.id,
+          status: AnnouncementStatus.ACTIVE,
+        },
+        include: includeAuthor,
+      });
+      await this.notifications?.notifyCourseStudents(
         courseId,
-        authorId: viewer.id,
-        status: AnnouncementStatus.ACTIVE,
-      },
-      include: includeAuthor,
-    });
-    if (this.notifications) {
-      // Thông báo lớp đã lưu thành công → lỗi khi gửi thông báo không được làm request lỗi theo
-      // (nếu không, giáo viên bấm đăng lại sẽ tạo thông báo lớp trùng)
-      try {
-        const enrollments = await this.prisma.enrollment.findMany({
-          where: { courseId, status: EnrollmentStatus.ACTIVE },
-          select: { studentId: true },
-        });
-        await this.notifications.createMany({
-          recipientIds: enrollments.map(({ studentId }) => studentId),
+        {
           eventKey: buildAnnouncementEventKey(announcement.id),
           type: NotificationType.ANNOUNCEMENT_NEW,
           ...announcementNotificationContent(announcement),
           // CS-37: trỏ tới đúng bài đăng (giao diện mở trang khóa học và cuộn tới bài này)
           targetType: 'ANNOUNCEMENT',
           targetId: announcement.id,
-          courseId,
-        });
-      } catch (err) {
-        this.logger.error(`Không gửi được thông báo cho thông báo lớp #${announcement.id}: ${(err as Error).message}`);
-      }
-    }
-    return announcement;
+        },
+        tx,
+      );
+      return announcement;
+    });
   }
 
   /**
-   * Bảng tin thông báo lớp, phân trang phía máy chủ theo con trỏ (CS-37): mới nhất trước, mỗi trang `limit` bài
-   * (mặc định 10, tối đa 50); `before` = id bài cuối của trang trước. `q` tìm theo tiêu đề / nội dung.
+   * Bảng tin thông báo lớp (CS-37, NC-A2): mới nhất trước, mỗi trang `limit` bài (mặc định 10, tối đa 50),
+   * `q` tìm theo tiêu đề / nội dung. Trả `{ items, meta: { total, page, limit, totalPages, nextCursor } }`;
+   * lật trang bằng `page` hoặc con trỏ `before` = `meta.nextCursor` ("Xem thêm", ổn định khi có bài mới chen vào).
    */
   async findAll(
     viewer: AnnouncementViewer,
     courseId: bigint,
-    query: { before?: string; limit?: number; q?: string } = {},
-  ) {
+    query: { before?: string; page?: number; limit?: number; q?: string } = {},
+  ): Promise<{ items: AnnouncementWithAuthor[]; meta: PageMeta & { nextCursor: string | null } }> {
     await this.requireCourse(viewer, courseId);
     const limit = Math.min(Math.max(Math.trunc(query.limit ?? DEFAULT_PAGE_SIZE), 1), MAX_PAGE_SIZE);
+    const before = query.before ? parseCursor(query.before) : null;
+    const requestedPage = Number.isInteger(query.page) && query.page! >= 1 ? query.page! : 1;
     const q = query.q?.trim().slice(0, 200);
     const where: Prisma.AnnouncementWhereInput = {
       courseId,
@@ -202,21 +199,25 @@ export class AnnouncementService {
         ],
       }),
     };
-    const [rows, total] = await Promise.all([
+    const [rows, total, newer] = await Promise.all([
       this.prisma.announcement.findMany({
-        where: { ...where, ...(query.before && { id: { lt: parseCursor(query.before) } }) },
+        where: before === null ? where : { ...where, id: { lt: before } },
         // id tăng theo thời gian tạo → con trỏ theo id ổn định cả khi nhiều bài cùng thời điểm
         orderBy: [{ id: 'desc' }],
         include: includeAuthor,
+        ...(before === null && { skip: (requestedPage - 1) * limit }),
         take: limit + 1,
       }),
       this.prisma.announcement.count({ where }),
+      // Số bài đứng trước con trỏ → suy ra số trang hiện tại
+      before === null ? Promise.resolve(0) : this.prisma.announcement.count({ where: { ...where, id: { gte: before } } }),
     ]);
-    const items = rows.slice(0, limit);
+    const pageRows = rows.slice(0, limit);
+    const page = before === null ? requestedPage : Math.floor(newer / limit) + 1;
+    const { items, meta } = toPaginated(pageRows, total, { page, limit });
     return {
       items,
-      nextCursor: rows.length > limit ? items[items.length - 1].id.toString() : null,
-      total,
+      meta: { ...meta, nextCursor: rows.length > limit ? pageRows[pageRows.length - 1].id.toString() : null },
     };
   }
 

@@ -118,13 +118,24 @@ describe('QuestionBankService', () => {
           },
         }),
       );
-      expect(result.total).toBe(1);
+      // NC-A2: hợp đồng phân trang chung
+      expect(result.meta).toEqual({ total: 1, page: 1, limit: 50, totalPages: 1 });
       expect(result.items[0]).toMatchObject({
         id: '700',
         setId: '9',
         setName: 'Bộ A',
         usageCount: 2,
       });
+    });
+
+    it('NC-A2: phân trang theo hợp đồng chung, mỗi trang tối đa 100 câu', async () => {
+      prisma.questionBank.findMany.mockResolvedValue([]);
+      prisma.questionBank.count.mockResolvedValue(250);
+
+      const result = await service.findAll(teacherId, undefined, undefined, undefined, false, { page: 2, limit: 500 });
+
+      expect(prisma.questionBank.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 100, take: 100 }));
+      expect(result.meta).toEqual({ total: 250, page: 2, limit: 100, totalPages: 3 });
     });
 
     it('lọc câu chưa phân bộ bằng setId = null', async () => {

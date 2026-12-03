@@ -1,4 +1,5 @@
 import { Prisma } from '../../../generated/prisma/client.js';
+import { ACTIVE } from '../../../common/soft-delete.js';
 import {
   buildFinding,
   hasEnoughEvidence,
@@ -66,8 +67,10 @@ export async function readLearningSnapshot(
       },
     },
   } as const;
+  // NC-A5: bài tập / đề trong thùng rác không tính vào thống kê (giống sổ điểm)
   const visible = {
     courseId,
+    ...ACTIVE,
     status: { in: ['PUBLISHED', 'CLOSED'] as ('PUBLISHED' | 'CLOSED')[] },
     openAt: { lte: now },
   };
@@ -79,13 +82,13 @@ export async function readLearningSnapshot(
     gradeItem,
   } as const;
   const modules = await tx.module.findMany({
-    where: { courseId },
+    where: { courseId, ...ACTIVE },
     orderBy: { orderIndex: 'asc' },
     select: {
       id: true,
       title: true,
       lessons: {
-        where: { status: 'PUBLISHED', type: { not: 'LABEL' } },
+        where: { status: 'PUBLISHED', type: { not: 'LABEL' }, ...ACTIVE },
         orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
         select: {
           id: true,

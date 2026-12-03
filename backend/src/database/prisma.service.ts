@@ -46,6 +46,58 @@ export function buildPoolConfig(connectionString: string, config?: ConfigService
   };
 }
 
+export interface QueryLogSettings {
+  /** DB_LOGGING=true: ghi mọi câu truy vấn */
+  logAll: boolean;
+  /** DB_SLOW_QUERY_MS (mặc định 500, 0 = tắt): truy vấn chạy lâu hơn mức này bị ghi cảnh báo */
+  slowMs: number;
+}
+
+/** Câu SQL ghi vào nhật ký tối đa chừng này ký tự (câu `IN (...)` dài có thể tới hàng chục KB) */
+export const SLOW_QUERY_MAX_CHARS = 500;
+
+export function resolveQueryLogSettings(config?: ConfigService): QueryLogSettings {
+  return {
+    logAll: boolSetting(config, 'DB_LOGGING'),
+    slowMs: intSetting(config, 'DB_SLOW_QUERY_MS', 500, 0, 600_000),
+  };
+}
+
+/** Sự kiện `query` chỉ phát khi khai báo emit=event; cảnh báo / lỗi vẫn in thẳng ra stdout như trước */
+export function buildLogDefinitions(settings: QueryLogSettings): Prisma.LogDefinition[] {
+  const defs: Prisma.LogDefinition[] = [
+    { level: 'warn', emit: 'stdout' },
+    { level: 'error', emit: 'stdout' },
+  ];
+  if (settings.logAll || settings.slowMs > 0) defs.unshift({ level: 'query', emit: 'event' });
+  return defs;
+}
+
+function truncateSql(sql: string): string {
+  const compact = sql.replace(/\s+/g, ' ').trim();
+  return compact.length > SLOW_QUERY_MAX_CHARS ? `${compact.slice(0, SLOW_QUERY_MAX_CHARS)}…` : compact;
+}
+
+/**
+ * Ghi nhận truy vấn chậm (NC-A1). KHÔNG ghi tham số (`event.params`) — có thể chứa email, mật khẩu băm, nội dung bài làm.
+ */
+export function createQueryLogHandler(
+  logger: Pick<Logger, 'warn' | 'log'>,
+  settings: QueryLogSettings,
+): (event: Prisma.QueryEvent) => void {
+  return (event) => {
+    const duration = Number(event.duration) || 0;
+    if (settings.slowMs > 0 && duration >= settings.slowMs) {
+      logger.warn(`Truy vấn chậm ${duration}ms: ${truncateSql(event.query)}`);
+    } else if (settings.logAll) {
+      // Chế độ gỡ lỗi: giữ nguyên câu đầy đủ như log `prisma:query` trước đây
+      logger.log(`${duration}ms: ${event.query}`);
+    }
+  };
+}
+
+type QueryEventSource = { $on(event: 'query', callback: (event: Prisma.QueryEvent) => void): void };
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
@@ -69,21 +121,25 @@ export class PrismaService
       // Kết nối rảnh trong pool bị máy chủ cắt (khởi động lại DB, mạng chập chờn): chỉ ghi log, không làm sập tiến trình
       onPoolError: (err) => new Logger(PrismaService.name).warn(`Kết nối PostgreSQL trong pool bị lỗi: ${err.message}`),
     });
-    // DB_LOGGING=true: in câu truy vấn (chỉ nên bật khi gỡ lỗi); luôn in cảnh báo / lỗi của Prisma
-    const log: Prisma.LogLevel[] = boolSetting(configService, 'DB_LOGGING') ? ['query', 'warn', 'error'] : ['warn', 'error'];
-    super({ adapter, log });
+    // DB_LOGGING=true: in mọi câu truy vấn (chỉ nên bật khi gỡ lỗi); DB_SLOW_QUERY_MS: cảnh báo truy vấn chậm (NC-A1).
+    // Luôn in cảnh báo / lỗi của Prisma.
+    const queryLog = resolveQueryLogSettings(configService);
+    super({ adapter, log: buildLogDefinitions(queryLog) });
+    if (queryLog.logAll || queryLog.slowMs > 0) {
+      (this as unknown as QueryEventSource).$on('query', createQueryLogHandler(new Logger('PrismaQuery'), queryLog));
+    }
     this.logger.log(
-      `Pool PostgreSQL: max=${pool.max} min=${pool.min} connectTimeout=${pool.connectionTimeoutMillis}ms ` +
-        `statementTimeout=${pool.statement_timeout ?? 'tắt'}${pool.statement_timeout ? 'ms' : ''} ssl=${pool.ssl ? 'bật' : 'theo DATABASE_URL'}`,
+      `Cơ sở dữ liệu: ${pool.min}–${pool.max} kết nối, giới hạn mỗi câu lệnh ` +
+        `${pool.statement_timeout ? `${Math.round(Number(pool.statement_timeout) / 1000)} giây` : 'không giới hạn'}${pool.ssl ? ', SSL bật' : ''}`,
     );
   }
 
   async onModuleInit() {
     try {
       await this.$connect();
-      this.logger.log('✅ Kết nối cơ sở dữ liệu PostgreSQL thành công qua Prisma 7 Driver Adapter.');
+      this.logger.log('Đã kết nối cơ sở dữ liệu PostgreSQL');
     } catch (err: any) {
-      this.logger.error(`❌ Lỗi kết nối PostgreSQL: ${err.message}`, err.stack);
+      this.logger.error(`Không kết nối được PostgreSQL: ${err.message}`, err.stack);
       throw err;
     }
   }

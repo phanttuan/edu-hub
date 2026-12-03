@@ -7,7 +7,10 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  type OnModuleInit,
 } from '@nestjs/common';
+import type { JobContext } from '../../../common/jobs/job-queue.js';
+import { AiJobRunner, reportAiProgress, type AiJobEnqueued } from '../../ai/ai-job.helper.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { RedisLockService } from '../../../common/redis/redis-lock.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
@@ -32,8 +35,22 @@ const SOURCE_FILES_TRIED = 3;
 const EXTRACT_TIMEOUT_MS = 15_000;
 /** Số câu đã có gửi kèm cho AI làm danh sách "đừng lặp lại" (giữ đầu vào trong giới hạn của mô-đun AI) */
 const EXISTING_FOR_AI = 20;
+/** NC-D1: loại việc nền sinh câu hỏi trên hàng đợi `ai` */
+export const GENERATE_QUESTIONS_JOB = 'ai.generate-questions';
+type GenerateJobPayload = { userId: string; lessonId: string; count: number; mode: GenerateAiQuestionsDto['mode'] };
 
 type DraftChoice = { content: string; isCorrect: boolean };
+
+/** Câu báo kết quả một lần sinh cho giáo viên */
+export function generationMessage(created: number, discarded: number, partialReason: string | null): string {
+  const head = discarded
+    ? `Đã sinh ${created} câu hỏi chờ duyệt (bỏ ${discarded} câu không hợp lệ hoặc trùng)`
+    : `Đã sinh ${created} câu hỏi chờ duyệt`;
+  if (partialReason === 'QUOTA_EXCEEDED') return `${head}. Bạn đã dùng hết lượt AI hôm nay nên chưa soạn đủ số câu yêu cầu.`;
+  if (partialReason === 'RATE_LIMITED') return `${head}. Bạn đã dùng hết lượt AI trong phút này nên chưa soạn đủ số câu yêu cầu.`;
+  if (partialReason) return `${head}. AI đang bận nên chưa soạn đủ số câu yêu cầu.`;
+  return head;
+}
 
 const DRAFT_SELECT = {
   id: true,
@@ -89,10 +106,10 @@ function formatDraft(row: DraftRow) {
  * chấp nhận (có thể sửa) hoặc bỏ. Chỉ câu được chấp nhận mới vào ngân hàng, kèm giải thích và bài nguồn.
  */
 @Injectable()
-export class AiQuestionService {
+export class AiQuestionService implements OnModuleInit {
   private readonly logger = new Logger(AiQuestionService.name);
-  /** Khóa "giáo viên đang có một lần sinh câu hỏi chạy dở" — dùng chung mọi tiến trình qua Redis (CS-72) */
-  private readonly locks: RedisLockService;
+  /** NC-D1: chạy lần sinh như việc nền; giữ khóa "giáo viên đang có một lần sinh chạy dở" suốt thời gian việc chạy */
+  private readonly aiJobs: AiJobRunner;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -101,8 +118,15 @@ export class AiQuestionService {
     @Inject(CloudinaryService) private readonly cloudinary: CloudinaryService,
     // Tùy chọn để unit test cũ không phải truyền; thiếu thì dùng khóa trong bộ nhớ
     @Optional() @Inject(RedisLockService) locks?: RedisLockService,
+    @Optional() @Inject(AiJobRunner) aiJobs?: AiJobRunner,
   ) {
-    this.locks = locks ?? new RedisLockService();
+    this.aiJobs = aiJobs ?? new AiJobRunner(undefined, locks ?? new RedisLockService());
+  }
+
+  onModuleInit() {
+    this.aiJobs.register<GenerateJobPayload>(GENERATE_QUESTIONS_JOB, (payload, ctx) =>
+      this.generate(BigInt(payload.userId), BigInt(payload.lessonId), { count: payload.count, mode: payload.mode }, ctx),
+    );
   }
 
   /** Bài học phải thuộc khóa học do chính giáo viên này phụ trách (quản trị viên không sinh câu hỏi) */
@@ -139,6 +163,26 @@ export class AiQuestionService {
    * (PDF có lớp văn bản, Word .docx, tệp văn bản) của bài dạng tệp / thư mục.
    */
   private async lessonText(lesson: Awaited<ReturnType<AiQuestionService['ownedLesson']>>): Promise<string> {
+    const source = this.sourcePlan(lesson);
+    if (source.text !== undefined) return source.text;
+    let failure: BadRequestException | undefined;
+    for (const file of source.candidates) {
+      try {
+        return await this.fileText(lesson.id, file);
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+        // Tệp này không dùng được (scan, hỏng, đã gỡ…) → thử tệp kế tiếp; báo lỗi của tệp đầu tiên nếu không tệp nào dùng được
+        failure ??= error;
+      }
+    }
+    throw failure!;
+  }
+
+  /**
+   * Phần kiểm tra nguồn không cần tải tệp: bài dạng trang đủ dài, bài dạng tệp có tệp đọc được và không quá lớn.
+   * Chạy trước khi xếp hàng (NC-D1) để lỗi đầu vào vẫn trả 400 ngay; việc tải / đọc tệp nằm trong việc nền.
+   */
+  private sourcePlan(lesson: Awaited<ReturnType<AiQuestionService['ownedLesson']>>) {
     if (lesson.type === LessonType.PAGE) {
       const text = htmlToPlainText(lesson.content);
       if (text.length < LESSON_MIN_CHARS) {
@@ -146,7 +190,7 @@ export class AiQuestionService {
           `Bài học quá ngắn để sinh câu hỏi (cần ít nhất ${LESSON_MIN_CHARS} ký tự nội dung, hiện có ${text.length}).`,
         );
       }
-      return text;
+      return { text, candidates: [] };
     }
     if (lesson.type !== LessonType.FILE && lesson.type !== LessonType.FOLDER) {
       throw new BadRequestException('Chỉ sinh câu hỏi được từ bài học dạng trang hoặc bài có tệp PDF, Word, văn bản');
@@ -162,18 +206,7 @@ export class AiQuestionService {
     if (!candidates.length) {
       throw new BadRequestException(`Tệp “${readable[0].fileName}” lớn hơn 10 MB nên chưa thể dùng để sinh câu hỏi`);
     }
-
-    let failure: BadRequestException | undefined;
-    for (const file of candidates) {
-      try {
-        return await this.fileText(lesson.id, file);
-      } catch (error) {
-        if (!(error instanceof BadRequestException)) throw error;
-        // Tệp này không dùng được (scan, hỏng, đã gỡ…) → thử tệp kế tiếp; báo lỗi của tệp đầu tiên nếu không tệp nào dùng được
-        failure ??= error;
-      }
-    }
-    throw failure!;
+    return { text: undefined, candidates };
   }
 
   /** Tải và đọc văn bản của một tệp bài học; ném BadRequestException kèm lý do cụ thể nếu tệp không dùng được */
@@ -230,22 +263,45 @@ export class AiQuestionService {
     return text;
   }
 
-  async generate(userId: bigint, lessonId: bigint, dto: GenerateAiQuestionsDto) {
-    // Mỗi giáo viên chỉ chạy một lần sinh tại một thời điểm: bấm liên tiếp không tải / đọc tệp và gọi AI chồng nhau
-    // Khóa trên Redis (CS-72) để hai instance máy chủ cũng không chạy chồng; TTL dài hơn lần sinh lâu nhất
-    return this.locks.withLock(
-      `ai-question-generate:${userId}`,
-      10 * 60_000,
-      () => this.generateOnce(userId, lessonId, dto),
-      () => {
-        throw new ConflictException('Đang sinh câu hỏi cho yêu cầu trước của bạn. Vui lòng chờ hoàn tất.');
+  /**
+   * NC-D1: kiểm tra quyền, nguồn bài học và hạn mức AI rồi xếp lần sinh vào hàng đợi `ai` → `{ jobId }`.
+   * Mỗi giáo viên chỉ có một lần sinh chờ / chạy tại một thời điểm (khóa Redis giữ tới khi việc xong): bấm liên tiếp
+   * không tải / đọc tệp và gọi AI chồng nhau, kể cả khi chạy nhiều máy chủ.
+   */
+  async requestGenerate(userId: bigint, lessonId: bigint, dto: GenerateAiQuestionsDto): Promise<AiJobEnqueued> {
+    const lesson = await this.ownedLesson(userId, lessonId);
+    this.sourcePlan(lesson);
+    const firstBatch = generationBatches(dto.count)[0];
+    // Đầu vào thật (văn bản đọc từ tệp) chỉ có trong việc nền → ở đây chỉ kiểm tra AI đang bật và còn lượt trong ngày
+    await this.ai.preflight(
+      {
+        userId,
+        operation: generateQuestionsOperation(dto.mode, firstBatch),
+        source: { courseId: lesson.module.course.id.toString(), lessonId: lessonId.toString() },
+        input: undefined as never,
       },
+      { validateInput: false },
     );
+    return this.aiJobs.enqueue<GenerateJobPayload>({
+      type: GENERATE_QUESTIONS_JOB,
+      userId,
+      payload: { userId: userId.toString(), lessonId: lessonId.toString(), count: dto.count, mode: dto.mode },
+      lock: {
+        key: `ai-question-generate:${userId}`,
+        mode: 'reject',
+        busyMessage: 'Đang sinh câu hỏi cho yêu cầu trước của bạn. Vui lòng chờ hoàn tất.',
+      },
+    });
   }
 
-  private async generateOnce(userId: bigint, lessonId: bigint, dto: GenerateAiQuestionsDto) {
+  /**
+   * Thân việc nền sinh câu hỏi (chạy trong hàng đợi; kiểm thử gọi trực tiếp). Kiểm tra lại quyền vì dữ liệu có thể
+   * đổi trong lúc việc chờ. Kết quả có đúng hình dạng `data` của phản hồi đồng bộ trước đây.
+   */
+  async generate(userId: bigint, lessonId: bigint, dto: GenerateAiQuestionsDto, ctx?: JobContext) {
     const lesson = await this.ownedLesson(userId, lessonId);
     const text = await this.lessonText(lesson);
+    await reportAiProgress(ctx, 15);
 
     // Tránh lặp lại câu đã có từ chính bài này — kể cả câu giáo viên vừa bỏ (không sinh lại thứ đã bị loại).
     // Câu trong ngân hàng và câu đang chờ duyệt đứng trước khi phải cắt bớt danh sách gửi cho AI.
@@ -275,6 +331,7 @@ export class AiQuestionService {
     // Yêu cầu nhiều câu được chia thành các lượt ≤ 10 câu chạy song song (một lượt lớn không kịp hạn chót của AI).
     // Hai lượt được dặn ưu tiên hai nửa khác nhau của bài để ít hỏi trùng ý; phần trùng còn lại được lọc bên dưới.
     const batches = generationBatches(dto.count);
+    let finished = 0;
     const settled = await Promise.allSettled(
       batches.map((count, index) =>
         this.ai.generateStructured({
@@ -289,18 +346,18 @@ export class AiQuestionService {
             existing: existing.map((content) => content.slice(0, 200)),
             ...(batches.length > 1 ? { focus: index === 0 ? ('FIRST_HALF' as const) : ('SECOND_HALF' as const) } : {}),
           },
-        }),
+        }).finally(() => reportAiProgress(ctx, 15 + (75 * ++finished) / batches.length)),
       ),
     );
     const done = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
     const rejected = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
-    const rateLimited = rejected.find(
-      (reason): reason is AiException => reason instanceof AiException && reason.code === 'AI_RATE_LIMITED',
-    );
+    const limitOf = (code: 'AI_RATE_LIMITED' | 'AI_QUOTA_EXCEEDED') =>
+      rejected.find((reason): reason is AiException => reason instanceof AiException && reason.code === code);
+    const quotaExceeded = limitOf('AI_QUOTA_EXCEEDED');
+    const rateLimited = limitOf('AI_RATE_LIMITED');
     if (!done.length) {
       // Mọi lượt đều lỗi → báo lỗi có ích nhất cho giáo viên (hết lượt dùng AI đứng trước lỗi chung)
-      const reasons = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
-      throw reasons.find((reason) => reason instanceof AiException && reason.code === 'AI_RATE_LIMITED') ?? reasons[0];
+      throw quotaExceeded ?? rateLimited ?? rejected[0];
     }
 
     let discarded = 0;
@@ -335,14 +392,21 @@ export class AiQuestionService {
         }),
       ),
     );
+    const partial = done.length < batches.length;
+    // QUOTA_EXCEEDED (NC-D4): hết lượt AI trong ngày; RATE_LIMITED: hết lượt trong phút
+    const partialReason = partial
+      ? (quotaExceeded ? ('QUOTA_EXCEEDED' as const) : rateLimited ? ('RATE_LIMITED' as const) : ('UNAVAILABLE' as const))
+      : null;
     return {
       drafts: drafts.map(formatDraft),
       requested: dto.count,
       // Câu bị loại: sai cấu trúc (lọc trong thao tác AI) + trùng câu đã có / trùng giữa các lượt
       discarded,
       // Có lượt gọi AI không thành công → giáo viên nhận ít câu hơn số đã yêu cầu; nêu đúng lý do
-      partial: done.length < batches.length,
-      partialReason: done.length < batches.length ? (rateLimited ? ('RATE_LIMITED' as const) : ('UNAVAILABLE' as const)) : null,
+      partial,
+      partialReason,
+      // Câu thông báo trước đây nằm ở `message` của phản hồi đồng bộ — nay đi kèm kết quả việc nền (NC-D1)
+      message: generationMessage(drafts.length, discarded, partialReason),
     };
   }
 

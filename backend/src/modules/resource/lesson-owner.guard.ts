@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../../database/prisma.service.js';
 import { UserRole } from '../../generated/prisma/enums.js';
 import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
+import { ACTIVE } from '../../common/soft-delete.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
 
 /**
@@ -34,7 +35,7 @@ export class LessonOwnerGuard implements CanActivate {
       'Mã bài học',
     );
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       select: { module: { select: { course: { select: { ownerId: true } } } } },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');

@@ -8,17 +8,15 @@ import {
   Camera,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   Lock,
   Mail,
   Pencil,
   RotateCw,
-  ShieldCheck,
   User,
 } from "lucide-react";
-import AppShell from "./AppShell";
-import { Toast } from "./LegacyToast";
+import { useShellPage } from "./AppShell";
+import { toast } from "@/components/ui/Toast";
 import { roleLabelOf } from "./use-shell-profile";
 import { usePageTitle } from "@/lib/use-page-title";
 import { formatDate } from "@/lib/format-date";
@@ -123,13 +121,6 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
   const [show, setShow] = useState({ cur: false, nw: false, cf: false });
   const [pwError, setPwError] = useState("");
 
-  const [toastMsg, setToastMsg] = useState("");
-  const timer = useRef<number | undefined>(undefined);
-  const showToast = (m: string) => {
-    setToastMsg(m);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToastMsg(""), 2500);
-  };
 
   const applyProfile = useCallback((profile: UserProfile) => {
     setUser(profile);
@@ -185,20 +176,20 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
   const pickAvatar = async (f: File | undefined) => {
     if (!f) return;
     if (!AVATAR_TYPES.includes(f.type)) {
-      showToast(t("profile.avatarTypeErr"));
+      toast.error(t("profile.avatarTypeErr"));
       return;
     }
     if (f.size > AVATAR_MAX_BYTES) {
-      showToast(t("profile.avatarSizeErr"));
+      toast.error(t("profile.avatarSizeErr"));
       return;
     }
     setAvatarUploading(true);
     try {
       const updated = await uploadUserAvatar(f);
       applyProfile(updated);
-      showToast(t("profile.avatarSaved"));
+      toast.success(t("profile.avatarSaved"));
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : t("profile.avatarFailed"));
+      toast.fromError(err, t("profile.avatarFailed"));
     } finally {
       setAvatarUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -219,11 +210,11 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
         avatarUrl: avatarUrl.trim() || null,
       });
       applyProfile(updated);
-      showToast(t("profile.savedSuccess"));
+      toast.success(t("profile.savedSuccess"));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("profile.saveFailed");
       setFormError(msg);
-      showToast(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -259,7 +250,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
       setCur("");
       setNw("");
       setCf("");
-      showToast(res.message || t("profile.passwordChanged"));
+      toast.success(res.message || t("profile.passwordChanged"));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("profile.passwordChangeFailed");
       setPwError(msg);
@@ -288,8 +279,11 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
 
   const statusText = user?.status === "ACTIVE" ? t("profile.statusActive") : t("profile.statusLocked");
 
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout của khu vực; trang chỉ khai báo mục đang chọn
+  useShellPage({ activeId: "profile" });
+
   return (
-    <AppShell area={area} activeId="profile" userProfile={user ?? undefined}>
+    <>
       <h1 className="text-[26px] font-extrabold tracking-tight">{t("profile.pageTitle")}</h1>
       <p className="mt-0.5 text-[14px] text-slate-500">{t("profile.pageSubtitle")}</p>
 
@@ -309,9 +303,8 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_330px]">
-        <div className="min-w-0 space-y-4">
-          {!user ? (
+      <div className="mt-4 space-y-4">
+        {!user ? (
             profileLoading ? <ProfileSkeleton ariaLabel={t("profile.loadingAria")} /> : null
           ) : (
             <>
@@ -323,7 +316,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                     </div>
                     {avatarUploading && (
                       <span className="absolute inset-0 grid place-items-center rounded-full bg-white/70">
-                        <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                        <Loader2 className="h-6 w-6 animate-spin text-brand" />
                       </span>
                     )}
                     <button
@@ -332,7 +325,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                       disabled={avatarUploading}
                       aria-label={t("profile.changeAvatar")}
                       title={t("profile.changeAvatar")}
-                      className="absolute -bottom-1 -right-1 z-10 grid h-8 w-8 place-items-center rounded-full bg-brand text-white shadow-md ring-2 ring-white hover:bg-blue-700 transition active:scale-95 cursor-pointer disabled:opacity-60"
+                      className="absolute -bottom-1 -right-1 z-10 grid h-8 w-8 place-items-center rounded-full bg-brand text-white shadow-md ring-2 ring-white hover:bg-brand-hover transition active:scale-95 cursor-pointer disabled:opacity-60"
                     >
                       <Camera className="h-4 w-4" />
                     </button>
@@ -340,7 +333,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2">
                       <b className="text-[19px]">{user.fullName}</b>
-                      <span className="whitespace-nowrap rounded-md bg-blue-100/80 px-2 py-0.5 text-[11.5px] font-medium text-blue-600">
+                      <span className="whitespace-nowrap rounded-md bg-brand-soft/80 px-2 py-0.5 text-[11.5px] font-medium text-brand">
                         {roleLabelOf(user.role)}
                       </span>
                       <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium ${user.status === "ACTIVE" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
@@ -359,9 +352,9 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                   <button
                     onClick={() => {
                       setTab("info");
-                      showToast(t("profile.editBelowHint"));
+                      toast.info(t("profile.editBelowHint"));
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-4 py-2 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 px-4 py-2 text-[13px] font-semibold text-brand hover:bg-brand-soft"
                   >
                     <Pencil className="h-3.5 w-3.5" /> {t("profile.editProfileBtn")}
                   </button>
@@ -382,7 +375,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                     <button
                       key={item.id}
                       onClick={() => setTab(item.id)}
-                      className={`relative flex items-center gap-1.5 px-3.5 pb-3 pt-3.5 text-[13.5px] font-medium ${tab === item.id ? "text-blue-600" : "text-slate-500 hover:text-slate-700"}`}
+                      className={`relative flex items-center gap-1.5 px-3.5 pb-3 pt-3.5 text-[13.5px] font-medium ${tab === item.id ? "text-brand" : "text-slate-500 hover:text-slate-700"}`}
                     >
                       <item.Icon className="h-4 w-4" /> {item.label}
                       {tab === item.id && <span className="absolute inset-x-2 -bottom-px h-[2.5px] rounded-full bg-brand" />}
@@ -394,7 +387,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                   {tab === "info" && (
                     <div>
                       <h2 className="flex items-center gap-2 text-[15.5px] font-bold">
-                        <User className="h-5 w-5 text-blue-600" /> {t("profile.accountInfoTitle")}
+                        <User className="h-5 w-5 text-brand" /> {t("profile.accountInfoTitle")}
                       </h2>
                       <p className="mt-1 text-[13px] text-slate-500">{t("profile.accountInfoDesc")}</p>
 
@@ -403,44 +396,36 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                             <div>
                               <label className="mb-1.5 block text-[13px] text-slate-600">
-                                {t("profile.fullName")} <span className="text-red-500">*</span>
+                                {t("profile.fullName")} <span className="text-danger">*</span>
                               </label>
                               <input
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
-                                className="h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                                className="h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm outline-none focus:border-brand/40 focus:ring-4 focus:ring-brand-soft"
                               />
                             </div>
                             <div>
                               <label className="mb-1.5 block text-[13px] text-slate-600">
-                                {t("profile.loginEmail")} <span className="text-red-500">*</span>
+                                {t("profile.loginEmail")} <span className="text-danger">*</span>
                               </label>
                               <span className="relative block">
                                 <input
                                   value={user.email}
                                   disabled
-                                  className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 pr-10 text-sm text-slate-400 outline-none"
+                                  className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 pr-10 text-sm text-slate-500 outline-none"
                                 />
                                 <Lock className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
                               </span>
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                            <div>
-                              <label className="mb-1.5 block text-[13px] text-slate-600">{t("profile.userId")}</label>
-                              <input
-                                value={`#${user.id}`}
-                                disabled
-                                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-400 outline-none"
-                              />
-                            </div>
+                          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                             <div>
                               <label className="mb-1.5 block text-[13px] text-slate-600">{t("profile.role")}</label>
                               <input
                                 value={roleLabelOf(user.role)}
                                 disabled
-                                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-400 outline-none"
+                                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-500 outline-none"
                               />
                             </div>
                             <div>
@@ -448,7 +433,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                               <input
                                 value={statusText}
                                 disabled
-                                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-400 outline-none"
+                                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-500 outline-none"
                               />
                             </div>
                           </div>
@@ -459,7 +444,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                               value={avatarUrl}
                               onChange={(e) => setAvatarUrl(e.target.value)}
                               placeholder="https://example.com/avatar.jpg"
-                              className="h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                              className="h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm outline-none focus:border-brand/40 focus:ring-4 focus:ring-brand-soft"
                             />
                             <p className="mt-1 text-[11.5px] text-slate-600">{t("profile.avatarUrlHint")}</p>
                           </div>
@@ -476,7 +461,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                             <button
                               onClick={saveInfo}
                               disabled={!dirtyInfo || loading}
-                              className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+                              className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-40"
                             >
                               {loading ? t("common.saving") : t("common.saveChanges")}
                             </button>
@@ -489,7 +474,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                             type="button"
                             onClick={() => fileRef.current?.click()}
                             disabled={avatarUploading}
-                            className="flex w-full flex-col items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-5 transition hover:border-blue-300 hover:bg-blue-50/50 cursor-pointer disabled:cursor-wait disabled:opacity-70"
+                            className="flex w-full flex-col items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-5 transition hover:border-brand/40 hover:bg-brand-soft/50 cursor-pointer disabled:cursor-wait disabled:opacity-70"
                           >
                             <div className="relative h-20 w-20">
                               <div className="h-full w-full overflow-hidden rounded-full bg-slate-200 ring-2 ring-slate-100">
@@ -512,7 +497,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                   {tab === "password" && !isGoogleAccount && (
                     <div className="mx-auto max-w-[520px]">
                       <h2 className="flex items-center gap-2 text-[15.5px] font-bold">
-                        <Lock className="h-5 w-5 text-blue-600" /> {t("profile.tabPassword")}
+                        <Lock className="h-5 w-5 text-brand" /> {t("profile.tabPassword")}
                       </h2>
                       <p className="mt-1 text-[13px] text-slate-500">{t("profile.passwordDesc")}</p>
 
@@ -530,7 +515,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                                 value={val}
                                 onChange={(e) => set(e.target.value)}
                                 placeholder="••••••••"
-                                className="h-11 w-full rounded-lg border border-slate-200 px-3.5 pr-11 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                                className="h-11 w-full rounded-lg border border-slate-200 px-3.5 pr-11 text-sm outline-none focus:border-brand/40 focus:ring-4 focus:ring-brand-soft"
                               />
                               <button
                                 onClick={() => setShow((s) => ({ ...s, [key]: !visible }))}
@@ -559,7 +544,7 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
                           <button
                             onClick={changePassword}
                             disabled={loading}
-                            className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+                            className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-40"
                           >
                             {loading ? t("common.processing") : t("profile.tabPassword")}
                           </button>
@@ -571,83 +556,8 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
               </section>
             </>
           )}
-        </div>
-
-        <div className="min-w-0 space-y-4">
-          <section className="rounded-xl border border-slate-200/70 bg-white p-4">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold">
-              <ShieldCheck className="h-5 w-5 text-blue-600" /> {t("profile.accountInfoTitle")}
-            </h2>
-            {user ? (
-              <dl className="mt-3 space-y-2.5 text-[13px]">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.userId")}</dt>
-                  <dd className="font-semibold text-slate-700">#{user.id}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.role")}</dt>
-                  <dd className="font-semibold text-blue-600">{roleLabelOf(user.role)}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.joinedDate")}</dt>
-                  <dd className="font-medium">{formatDate(user.createdAt, t("common.notUpdated"))}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">{t("profile.status")}</dt>
-                  <dd className={`flex items-center gap-1.5 font-medium ${user.status === "ACTIVE" ? "text-green-600" : "text-red-600"}`}>
-                    <span className={`h-2 w-2 rounded-full ${user.status === "ACTIVE" ? "bg-green-500" : "bg-red-500"}`} />
-                    {statusText}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <div className="mt-3 animate-pulse space-y-2.5">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="flex justify-between gap-3">
-                    <span className="h-3.5 w-24 rounded bg-slate-100" />
-                    <span className="h-3.5 w-28 rounded bg-slate-200" />
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-slate-200/70 bg-white p-4">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold">
-              <KeyRound className="h-5 w-5 text-blue-600" /> {t("profile.securityTitle")}
-            </h2>
-            <ul className="mt-3 space-y-3 text-[13px]">
-              <li className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500">
-                  <KeyRound className="h-4 w-4" />
-                </span>
-                {isGoogleAccount ? (
-                  <span className="flex-1">
-                    <b className="block">{t("profile.googleSignInTitle")}</b>
-                    <span className="text-slate-500">{t("profile.googleNoPasswordDesc")}</span>
-                  </span>
-                ) : (
-                  <>
-                    <span className="flex-1">
-                      <b className="block">{t("profile.passwordLabel")}</b>
-                      <span className="tracking-widest text-slate-400">••••••••</span>
-                    </span>
-                    <button
-                      onClick={() => setTab("password")}
-                      disabled={!user}
-                      className="rounded-lg border border-blue-200 px-3 py-1.5 text-[12px] font-semibold text-blue-600 hover:bg-blue-50 disabled:opacity-40"
-                    >
-                      {t("profile.tabPassword")}
-                    </button>
-                  </>
-                )}
-              </li>
-            </ul>
-          </section>
-        </div>
       </div>
 
-      <Toast message={toastMsg} />
-    </AppShell>
+    </>
   );
 }

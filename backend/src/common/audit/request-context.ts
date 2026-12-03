@@ -11,7 +11,10 @@ export interface RequestContext {
 
 const storage = new AsyncLocalStorage<RequestContext>();
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CONTEXT_KEY = Symbol('requestContext');
+type RequestWithContext = Request & { [CONTEXT_KEY]?: RequestContext };
+
+const UUID_RE =/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Ngữ cảnh của yêu cầu đang chạy; null khi gọi ngoài một yêu cầu HTTP (tác vụ định kỳ, kiểm thử) */
 export function currentRequestContext(): RequestContext | null {
@@ -23,6 +26,15 @@ export function currentRequestContext(): RequestContext | null {
  * trả lại mã qua header `x-request-id` để đối chiếu log với nhật ký hệ thống.
  */
 export function requestContextMiddleware(req: Request, res: Response, next: NextFunction): void {
+  // main.ts gắn middleware này sớm nhất (nhật ký HTTP dùng chung mã yêu cầu — NC-A6), AuditModule gắn lại sau
+  // các bộ đọc body. Lần sau dùng lại đúng ngữ cảnh đã gán: bộ đọc body gọi tiếp qua sự kiện của luồng mạng
+  // nên AsyncLocalStorage có thể đã mất ngữ cảnh → khôi phục thay vì sinh mã mới.
+  const existing = (req as RequestWithContext)[CONTEXT_KEY];
+  if (existing) {
+    if (storage.getStore() === existing) return next();
+    storage.run(existing, () => next());
+    return;
+  }
   const incoming = req.header('x-request-id');
   const requestId = incoming && UUID_RE.test(incoming) ? incoming : randomUUID();
   const userAgent = req.header('user-agent');
@@ -31,6 +43,7 @@ export function requestContextMiddleware(req: Request, res: Response, next: Next
     ipAddress: (req.ip || req.socket?.remoteAddress || '').slice(0, 64) || null,
     userAgent: userAgent ? userAgent.slice(0, 500) : null,
   };
+  (req as RequestWithContext)[CONTEXT_KEY] = context;
   res.setHeader('x-request-id', requestId);
   storage.run(context, () => next());
 }

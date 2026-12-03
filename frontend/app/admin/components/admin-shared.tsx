@@ -64,6 +64,9 @@ const AUDIT_ACTION_KEYS = [
   "ASSIGNMENT_DELETED",
   "ASSIGNMENT_REOPENED",
   "QUIZ_DELETED",
+  // Thùng rác (NC-A5)
+  "CONTENT_RESTORED",
+  "CONTENT_PURGED",
   "QUIZ_UNPUBLISHED",
   "QUIZ_REGRADED",
   "QUIZ_ATTEMPT_DELETED",
@@ -161,9 +164,9 @@ export function ClassStatusBadge({ status }: { status: BackendCourseStatus }) {
 }
 
 export const adminInputClass =
-  "rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 disabled:opacity-50";
+  "rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand/50 focus:ring-4 focus:ring-brand-soft disabled:opacity-50";
 export const adminButtonClass =
-  "rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-40";
+  "rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-brand/30 hover:bg-brand-soft hover:text-brand focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40";
 
 export function AdminPageHeader({
   kind,
@@ -196,30 +199,30 @@ export function AdminPageHeader({
   const Icon = config.icon;
 
   return (
-    <section className="relative mb-6 overflow-hidden rounded-[24px] bg-slate-950 px-6 py-7 text-white shadow-lg shadow-indigo-950/10 sm:px-8 sm:py-8">
+    <section className="relative mb-6 overflow-hidden rounded-[24px] bg-slate-950 px-6 py-7 text-white shadow-lg shadow-slate-950/10 sm:px-8 sm:py-8">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-10 -top-28 h-80 w-80 rounded-full border-[50px] border-indigo-500/15"
+        className="pointer-events-none absolute -right-10 -top-28 h-80 w-80 rounded-full border-[50px] border-brand/15"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 right-0 h-52 w-96 bg-gradient-to-tl from-indigo-600/40 to-transparent"
+        className="pointer-events-none absolute bottom-0 right-0 h-52 w-96 bg-gradient-to-tl from-brand/40 to-transparent"
       />
       <div className="relative flex flex-wrap items-center justify-between gap-6">
         <div>
-          <p className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-indigo-300">
+          <p className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-brand-soft">
             <ShieldCheck className="h-3.5 w-3.5" /> {t("admin.spaceBadge")}
           </p>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             {config.title}
-            <span className="text-indigo-400">.</span>
+            <span className="text-brand-soft">.</span>
           </h1>
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-400">
             {config.description}
           </p>
         </div>
         <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-5 py-4 backdrop-blur-sm">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-indigo-400/15 text-indigo-300">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand/20 text-brand-soft">
             <Icon className="h-5 w-5" />
           </span>
           <div>

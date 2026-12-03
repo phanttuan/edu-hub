@@ -12,20 +12,22 @@ function unwrap<T>(res: { data: T } | T): T {
     : (res as T);
 }
 
-/** Bảng tin thông báo lớp, phân trang theo con trỏ phía máy chủ (CS-37) */
+/** Bảng tin thông báo lớp `{ items, meta }` (NC-A2) — lật trang bằng `page` hoặc con trỏ `before` = `meta.nextCursor` */
 export async function fetchCourseAnnouncements(
   courseId: string,
-  params: { before?: string | null; limit?: number; q?: string } = {},
+  params: { before?: string | null; page?: number; limit?: number; q?: string } = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<AnnouncementPage> {
   const query = new URLSearchParams();
   if (params.before) query.set("before", params.before);
+  else if (params.page && params.page > 1) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
   if (params.q?.trim()) query.set("q", params.q.trim());
   const qs = query.toString();
   return unwrap(
     await apiFetch<{ data: AnnouncementPage }>(
       `/courses/${courseId}/announcements${qs ? `?${qs}` : ""}`,
-      { skipAuthRedirect: true },
+      { skipAuthRedirect: true, signal: options.signal },
     ),
   );
 }

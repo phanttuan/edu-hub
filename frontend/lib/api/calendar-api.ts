@@ -33,7 +33,7 @@ export async function fetchCalendarEvents(params?: {
   scope?: CalendarEventScope;
   itemType?: CalendarItemType;
   courseId?: string;
-}): Promise<CalendarEventDto[]> {
+}, options: { signal?: AbortSignal } = {}): Promise<CalendarEventDto[]> {
   const qs = new URLSearchParams();
   if (params?.from) qs.set('from', params.from);
   if (params?.to) qs.set('to', params.to);
@@ -44,7 +44,8 @@ export async function fetchCalendarEvents(params?: {
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   const res = await apiFetch<ApiEnvelope<CalendarEventDto[]>>(
     `/calendar-events${suffix}`,
-    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL },
+    // Có `signal` (gọi từ useQuery) → http-client bỏ qua bộ đệm riêng, TanStack Query lo việc đệm
+    { skipAuthRedirect: true, cacheTtl: API_CACHE_TTL, signal: options.signal },
   );
   return unwrap(res);
 }

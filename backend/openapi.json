@@ -1,0 +1,7317 @@
+{
+  "components": {
+    "schemas": {
+      "AcceptAiQuestionDto": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/CreateQuestionChoiceDto"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          },
+          "content": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "defaultScore": {
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "explanation": {
+            "description": "Giải thích vì sao đáp án đúng (không bắt buộc)",
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "objectiveId": {
+            "description": "Mục tiêu học tập mà câu hỏi đo lường (không bắt buộc)",
+            "pattern": "^[1-9]\\d{0,17}$",
+            "type": "string"
+          },
+          "questionType": {
+            "enum": [
+              "SINGLE",
+              "MULTIPLE"
+            ],
+            "type": "string"
+          },
+          "setId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "questionType",
+          "choices"
+        ],
+        "type": "object"
+      },
+      "AcknowledgeExposureDto": {
+        "properties": {
+          "acknowledgeAnswerExposure": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "AddQuizQuestionDto": {
+        "properties": {
+          "maxScore": {
+            "description": "Không truyền → dùng QuestionBank.defaultScore",
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "questionId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId"
+        ],
+        "type": "object"
+      },
+      "AdminCourseStatusDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ARCHIVED",
+              "ACTIVE",
+              "CLOSED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AdminCreateUserDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "fullName": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "ADMIN",
+              "TEACHER",
+              "STUDENT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "fullName",
+          "role"
+        ],
+        "type": "object"
+      },
+      "AdminReasonDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AdminUserRoleDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "ADMIN",
+              "TEACHER",
+              "STUDENT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AdminUserStatusDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "LOCKED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ApproveLearningSkillDto": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "AttemptAnswerInputDto": {
+        "properties": {
+          "attemptQuestionId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "choiceIds": {
+            "description": "Mảng rỗng = bỏ chọn (chưa trả lời)",
+            "items": {
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "attemptQuestionId",
+          "choiceIds"
+        ],
+        "type": "object"
+      },
+      "ChangePasswordDto": {
+        "properties": {
+          "currentPassword": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "newPassword": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "ContentVisibilityDto": {
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "module",
+              "assignment",
+              "quiz"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "CreateAnnouncementDto": {
+        "properties": {
+          "content": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "type": "object"
+      },
+      "CreateAssignmentDto": {
+        "properties": {
+          "allowFileSubmission": {
+            "description": "Cho phép học viên đính kèm tệp",
+            "type": "boolean"
+          },
+          "allowLateSubmission": {
+            "description": "Cho phép học viên nộp sau hạn (bài nộp được đánh dấu \"Nộp trễ\")",
+            "type": "boolean"
+          },
+          "allowTextSubmission": {
+            "description": "Cho phép học viên trả lời bằng trình soạn thảo (bài làm văn bản)",
+            "type": "boolean"
+          },
+          "cutoffAt": {
+            "description": "CS-04: hạn chót nhận bài trễ (cut-off). Trống = nhận bài trễ tới khi giáo viên đóng.\nPhải ≥ dueAt; chỉ có ý nghĩa khi allowLateSubmission = true.",
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string"
+          },
+          "manualGradeRelease": {
+            "description": "CS-05: công bố điểm thủ công — học viên chỉ thấy điểm khi giáo viên bấm \"Công bố điểm\"",
+            "type": "boolean"
+          },
+          "maxScore": {
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "moduleId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "openAt": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleId",
+          "title",
+          "maxScore",
+          "openAt",
+          "dueAt"
+        ],
+        "type": "object"
+      },
+      "CreateCalendarEventDto": {
+        "properties": {
+          "courseId": {
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "durationMinutes": {
+            "maximum": 10080,
+            "minimum": 1,
+            "type": "number"
+          },
+          "endAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "itemType": {
+            "enum": [
+              "EVENT",
+              "TASK"
+            ],
+            "type": "string"
+          },
+          "linkedId": {
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "linkedType": {
+            "description": "Hoạt động liên quan (chỉ sự kiện khóa học): null hoặc bỏ trống = không gắn",
+            "enum": [
+              "LESSON",
+              "ASSIGNMENT",
+              "QUIZ"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "location": {
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "COURSE",
+              "PERSONAL"
+            ],
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "tagCourseId": {
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "withoutDuration": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "scope",
+          "startAt"
+        ],
+        "type": "object"
+      },
+      "CreateCourseDto": {
+        "properties": {
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateLearningFollowUpDto": {
+        "properties": {
+          "action": {
+            "maxLength": 1000,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "revision",
+          "action"
+        ],
+        "type": "object"
+      },
+      "CreateLessonDto": {
+        "properties": {
+          "content": {
+            "description": "Nội dung HTML của PAGE / LABEL",
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 50000,
+            "type": "string"
+          },
+          "externalUrl": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LessonSettingsDto"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PUBLISHED"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "Bắt buộc với mọi loại trừ LABEL (tự sinh từ nội dung) — kiểm tra trong service",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "PAGE",
+              "FILE",
+              "FOLDER",
+              "URL",
+              "LABEL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "CreateModuleDto": {
+        "properties": {
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "CreateQuestionChoiceDto": {
+        "properties": {
+          "content": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "isCorrect": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content",
+          "isCorrect"
+        ],
+        "type": "object"
+      },
+      "CreateQuestionDto": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/CreateQuestionChoiceDto"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          },
+          "content": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "defaultScore": {
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "explanation": {
+            "description": "Giải thích vì sao đáp án đúng (không bắt buộc)",
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "objectiveId": {
+            "description": "Mục tiêu học tập mà câu hỏi đo lường (không bắt buộc)",
+            "pattern": "^[1-9]\\d{0,17}$",
+            "type": "string"
+          },
+          "questionType": {
+            "enum": [
+              "SINGLE",
+              "MULTIPLE"
+            ],
+            "type": "string"
+          },
+          "setId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "questionType",
+          "choices"
+        ],
+        "type": "object"
+      },
+      "CreateQuestionSetDto": {
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateQuizDto": {
+        "properties": {
+          "allowResponseReview": {
+            "description": "Cho học viên xem lại các lựa chọn mình đã chọn (không kèm đáp án đúng) sau khi nộp (CS-14). Mặc định true.",
+            "type": "boolean"
+          },
+          "answerReview": {
+            "description": "Thời điểm cho học viên xem đáp án đúng (CS-14): không bao giờ / sau lượt cuối của học viên / sau khi đề đóng.\nMặc định NEVER.",
+            "enum": [
+              "NEVER",
+              "AFTER_LAST_ATTEMPT",
+              "AFTER_CLOSE"
+            ],
+            "type": "string"
+          },
+          "attemptGrading": {
+            "description": "Cách tính điểm vào sổ khi làm nhiều lượt (mặc định HIGHEST)",
+            "enum": [
+              "HIGHEST",
+              "LATEST",
+              "AVERAGE"
+            ],
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "number"
+          },
+          "instructions": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "maxAttempts": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "number"
+          },
+          "moduleId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "openAt": {
+            "type": "string"
+          },
+          "scoringEnabled": {
+            "type": "boolean"
+          },
+          "shuffleChoices": {
+            "type": "boolean"
+          },
+          "shuffleQuestions": {
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleId",
+          "title",
+          "openAt",
+          "dueAt"
+        ],
+        "type": "object"
+      },
+      "DeleteGradeDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ForgotPasswordDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "GenerateAiQuestionsDto": {
+        "properties": {
+          "count": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "SINGLE",
+              "MULTIPLE",
+              "MIXED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "GoogleLoginDto": {
+        "properties": {
+          "idToken": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "idToken"
+        ],
+        "type": "object"
+      },
+      "GoogleRegisterDto": {
+        "properties": {
+          "idToken": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "role": {
+            "default": "STUDENT",
+            "enum": [
+              "TEACHER",
+              "STUDENT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "idToken",
+          "role"
+        ],
+        "type": "object"
+      },
+      "GradeSubmissionDto": {
+        "properties": {
+          "expectedSubmittedAt": {
+            "description": "CS-09: thời điểm nộp (submittedAt) của bài nộp giáo viên đang xem. Học viên đã nộp lại sau đó\n→ 409 \"bài nộp vừa thay đổi, hãy tải lại\". Không gửi → không kiểm tra (tương thích ngược).",
+            "type": "string"
+          },
+          "feedback": {
+            "description": "Nhận xét (HTML từ trình soạn thảo — được làm sạch trước khi lưu)",
+            "maxLength": 50000,
+            "type": "string"
+          },
+          "score": {
+            "description": "Điểm trong khoảng 0..maxScore của bài tập (kiểm tra ở service)",
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "score"
+        ],
+        "type": "object"
+      },
+      "JoinCourseDto": {
+        "properties": {
+          "courseCode": {
+            "maxLength": 12,
+            "minLength": 6,
+            "pattern": "^[A-Z0-9]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "courseCode"
+        ],
+        "type": "object"
+      },
+      "LearningObjectiveItemDto": {
+        "properties": {
+          "aiRequestId": {
+            "description": "Mã lần gọi AI đã gợi ý mục tiêu này (bỏ trống nếu giáo viên tự viết)",
+            "pattern": "^[1-9]\\d{0,17}$",
+            "type": "string"
+          },
+          "bloomLevel": {
+            "enum": [
+              "REMEMBER",
+              "UNDERSTAND",
+              "APPLY",
+              "ANALYZE",
+              "EVALUATE",
+              "CREATE"
+            ],
+            "type": "string"
+          },
+          "content": {
+            "maxLength": 300,
+            "minLength": 10,
+            "type": "string"
+          },
+          "id": {
+            "description": "Mã mục tiêu đang có (bỏ trống với mục tiêu mới) — giữ mã để liên kết câu hỏi ↔ mục tiêu không bị mất",
+            "pattern": "^[1-9]\\d{0,17}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "bloomLevel"
+        ],
+        "type": "object"
+      },
+      "LessonSettingsDto": {
+        "properties": {
+          "display": {
+            "enum": [
+              "AUTO",
+              "EMBED",
+              "DOWNLOAD",
+              "OPEN",
+              "NEW_WINDOW"
+            ],
+            "type": "string"
+          },
+          "folderDisplay": {
+            "description": "FOLDER: hiển thị trên trang riêng hay ngay trên trang khóa học",
+            "enum": [
+              "PAGE",
+              "INLINE"
+            ],
+            "type": "string"
+          },
+          "showDescription": {
+            "description": "Hiển thị mô tả trên trang khóa học",
+            "type": "boolean"
+          },
+          "showSize": {
+            "description": "FILE: hiển thị kích thước / loại tệp",
+            "type": "boolean"
+          },
+          "showType": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "LinkLearningQuizDto": {
+        "properties": {
+          "quizId": {
+            "pattern": "^[1-9]\\d{0,18}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quizId"
+        ],
+        "type": "object"
+      },
+      "LoginDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "rememberMe": {
+            "description": "Ghi nhớ đăng nhập (mặc định: có). `false` → cookie phiên, đóng trình duyệt là phải đăng nhập lại.\nChuỗi \"true\"/\"false\" (form) được đổi đúng thay vì để implicit conversion biến \"false\" thành true.",
+            "type": "boolean"
+          },
+          "turnstileToken": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "type": "object"
+      },
+      "LogoutDto": {
+        "properties": {
+          "allDevices": {
+            "default": false,
+            "description": "Đăng xuất khỏi tất cả các thiết bị đang đăng nhập của tài khoản này\n- false (mặc định): Chỉ thu hồi phiên đăng nhập hiện tại trên thiết bị này\n- true: Thu hồi toàn bộ phiên đăng nhập trên mọi thiết bị",
+            "type": "boolean"
+          },
+          "refreshToken": {
+            "description": "Tùy chọn truyền Refresh Token thủ công (dành cho Mobile App / Third-party Client không dùng HttpOnly Cookie)",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RegisterDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          },
+          "fullName": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "role": {
+            "default": "STUDENT",
+            "enum": [
+              "TEACHER",
+              "STUDENT"
+            ],
+            "type": "string"
+          },
+          "turnstileToken": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "fullName",
+          "email",
+          "password",
+          "role"
+        ],
+        "type": "object"
+      },
+      "RegradeQuestionDto": {
+        "properties": {
+          "correctChoiceIds": {
+            "description": "Bắt buộc với CHANGE_ANSWER: mã các lựa chọn đúng mới (theo bản chụp câu hỏi của đề)",
+            "items": {
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "mode": {
+            "description": "CHANGE_ANSWER: đổi đáp án đúng · CREDIT_ALL: cho điểm tất cả · DROP: loại câu (điểm tối đa = 0)",
+            "enum": [
+              "CHANGE_ANSWER",
+              "CREDIT_ALL",
+              "DROP"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Ghi chú lý do (ghi vào lịch sử điểm và nhật ký)",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "ReorderDto": {
+        "properties": {
+          "itemIds": {
+            "items": {
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "itemIds"
+        ],
+        "type": "object"
+      },
+      "ReorderItemDto": {
+        "properties": {
+          "id": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "LESSON",
+              "ASSIGNMENT",
+              "QUIZ"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "ReorderItemsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReorderItemDto"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ReplaceQuizQuestionItemDto": {
+        "properties": {
+          "maxScore": {
+            "description": "Không truyền → dùng QuestionBank.defaultScore",
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "orderIndex": {
+            "description": "Không truyền → theo thứ tự trong mảng",
+            "minimum": 1,
+            "type": "number"
+          },
+          "questionId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId"
+        ],
+        "type": "object"
+      },
+      "ReplaceQuizQuestionsDto": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ReplaceQuizQuestionItemDto"
+            },
+            "maxItems": 500,
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "type": "object"
+      },
+      "ResendOtpDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "ResetPasswordDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          },
+          "newPassword": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "otp": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "otp",
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "SaveAnswersDto": {
+        "properties": {
+          "answeredAt": {
+            "description": "Thời điểm học viên chọn đáp án (ISO, đã bù lệch giờ máy chủ) — máy chủ chỉ dùng để từ chối đáp án chọn sau hạn",
+            "type": "string"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptAnswerInputDto"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "type": "object"
+      },
+      "SaveLearningObjectivesDto": {
+        "properties": {
+          "objectives": {
+            "items": {
+              "$ref": "#/components/schemas/LearningObjectiveItemDto"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "objectives"
+        ],
+        "type": "object"
+      },
+      "SignUploadDto": {
+        "properties": {
+          "fileName": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "fileSize": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "mimeType": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "lesson-file",
+              "submission-file",
+              "teaching-plan-source",
+              "content-image"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose",
+          "fileName",
+          "mimeType",
+          "fileSize"
+        ],
+        "type": "object"
+      },
+      "ToggleProgressDto": {
+        "properties": {
+          "isCompleted": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateAnnouncementDto": {
+        "properties": {
+          "content": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateAssignmentDto": {
+        "properties": {
+          "allowFileSubmission": {
+            "type": "boolean"
+          },
+          "allowLateSubmission": {
+            "type": "boolean"
+          },
+          "allowTextSubmission": {
+            "type": "boolean"
+          },
+          "cutoffAt": {
+            "description": "CS-04: hạn chót nhận bài trễ (cut-off). null = bỏ hạn chót (nhận bài trễ tới khi đóng).\nPhải ≥ dueAt; chỉ có ý nghĩa khi allowLateSubmission = true.",
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string"
+          },
+          "manualGradeRelease": {
+            "description": "CS-05: công bố điểm thủ công — học viên chỉ thấy điểm khi giáo viên bấm \"Công bố điểm\"",
+            "type": "boolean"
+          },
+          "maxScore": {
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "moduleId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "openAt": {
+            "type": "string"
+          },
+          "rescale": {
+            "description": "CS-02: khi đổi thang điểm mà đã có điểm — true: quy đổi điểm cũ theo tỉ lệ (ghi lịch sử);\nfalse/không gửi: chặn (409) để giáo viên chọn rõ ràng.",
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateCalendarEventDto": {
+        "properties": {
+          "courseId": {
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "durationMinutes": {
+            "maximum": 10080,
+            "minimum": 1,
+            "type": "number"
+          },
+          "endAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "isCompleted": {
+            "type": "boolean"
+          },
+          "itemType": {
+            "enum": [
+              "EVENT",
+              "TASK"
+            ],
+            "type": "string"
+          },
+          "linkedId": {
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "linkedType": {
+            "description": "Hoạt động liên quan: không gửi → giữ nguyên; null → bỏ liên kết",
+            "enum": [
+              "LESSON",
+              "ASSIGNMENT",
+              "QUIZ"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "location": {
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "COURSE",
+              "PERSONAL"
+            ],
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "tagCourseId": {
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "withoutDuration": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateCourseDto": {
+        "properties": {
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "joinEnabled": {
+            "description": "CS-21: nhận học viên mới bằng mã khóa học (tách khỏi trạng thái \"Đã kết thúc\")",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateCourseStatusDto": {
+        "properties": {
+          "status": {
+            "enum": [
+              "ARCHIVED",
+              "ACTIVE",
+              "CLOSED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "UpdateGradeConfigDto": {
+        "properties": {
+          "aggregation": {
+            "description": "CS-07: cách gộp đầu điểm trong nhóm — MEAN_OF_PERCENT (trung bình tỉ lệ) | TOTAL_POINTS (theo tổng điểm)",
+            "enum": [
+              "MEAN_OF_PERCENT",
+              "TOTAL_POINTS"
+            ],
+            "type": "string"
+          },
+          "assignmentWeight": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "missingAsZero": {
+            "description": "CS-01: hoạt động đã quá hạn / đã đóng mà chưa có điểm tính là 0 trong điểm chính thức",
+            "type": "boolean"
+          },
+          "quizWeight": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "assignmentWeight",
+          "quizWeight"
+        ],
+        "type": "object"
+      },
+      "UpdateGradeDto": {
+        "properties": {
+          "feedback": {
+            "description": "Không gửi → giữ nhận xét cũ; null hoặc chuỗi rỗng → xóa nhận xét",
+            "maxLength": 50000,
+            "nullable": true,
+            "type": "string"
+          },
+          "reason": {
+            "description": "Lý do sửa điểm — lưu vào lịch sử điểm để tra cứu",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "score": {
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "score"
+        ],
+        "type": "object"
+      },
+      "UpdateLessonDto": {
+        "properties": {
+          "content": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 50000,
+            "type": "string"
+          },
+          "externalUrl": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "moduleId": {
+            "description": "Chuyển bài học sang chủ đề khác trong cùng khóa học (kéo thả trên trang khóa học)",
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LessonSettingsDto"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PUBLISHED"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateModuleDto": {
+        "properties": {
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "UpdateNotificationDto": {
+        "properties": {
+          "read": {
+            "description": "true: đánh dấu đã đọc, false: đánh dấu chưa đọc.\nLấy giá trị gốc trong body: ValidationPipe bật enableImplicitConversion sẽ ép mọi chuỗi\n(kể cả \"false\") thành true, nên chỉ nhận đúng kiểu boolean của JSON.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "read"
+        ],
+        "type": "object"
+      },
+      "UpdateProfileDto": {
+        "properties": {
+          "avatarUrl": {
+            "format": "uri",
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
+          "fullName": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "fullName"
+        ],
+        "type": "object"
+      },
+      "UpdateQuestionDto": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/CreateQuestionChoiceDto"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          },
+          "content": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "defaultScore": {
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "explanation": {
+            "description": "Giải thích vì sao đáp án đúng (không bắt buộc)",
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "objectiveId": {
+            "description": "Mục tiêu học tập mà câu hỏi đo lường — null = bỏ gắn (không bắt buộc)",
+            "nullable": true,
+            "pattern": "^[1-9]\\d{0,17}$",
+            "type": "string"
+          },
+          "questionType": {
+            "enum": [
+              "SINGLE",
+              "MULTIPLE"
+            ],
+            "type": "string"
+          },
+          "setId": {
+            "description": "null = chuyển câu hỏi về \"Chưa phân bộ\"",
+            "nullable": true,
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateQuestionSetDto": {
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "UpdateQuizDto": {
+        "properties": {
+          "acknowledgeAnswerExposure": {
+            "description": "CS-12: xác nhận vẫn tăng lượt / gia hạn dù đã có học viên được xem đáp án\n(thiếu xác nhận → 409 kèm mã ANSWERS_EXPOSED).",
+            "type": "boolean"
+          },
+          "allowResponseReview": {
+            "description": "Cho học viên xem lại các lựa chọn mình đã chọn sau khi nộp (CS-14)",
+            "type": "boolean"
+          },
+          "answerReview": {
+            "description": "Thời điểm cho học viên xem đáp án đúng (CS-14)",
+            "enum": [
+              "NEVER",
+              "AFTER_LAST_ATTEMPT",
+              "AFTER_CLOSE"
+            ],
+            "type": "string"
+          },
+          "attemptGrading": {
+            "description": "Cách tính điểm vào sổ khi làm nhiều lượt — đổi được cả sau khi xuất bản (điểm được tính lại)",
+            "enum": [
+              "HIGHEST",
+              "LATEST",
+              "AVERAGE"
+            ],
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "number"
+          },
+          "instructions": {
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "maxAttempts": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "number"
+          },
+          "moduleId": {
+            "pattern": "^[1-9]\\d*$",
+            "type": "string"
+          },
+          "openAt": {
+            "type": "string"
+          },
+          "scoringEnabled": {
+            "type": "boolean"
+          },
+          "shuffleChoices": {
+            "type": "boolean"
+          },
+          "shuffleQuestions": {
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateQuizQuestionDto": {
+        "properties": {
+          "maxScore": {
+            "maximum": 1000,
+            "minimum": 0.01,
+            "type": "number"
+          }
+        },
+        "required": [
+          "maxScore"
+        ],
+        "type": "object"
+      },
+      "UpsertAssignmentOverrideDto": {
+        "properties": {
+          "cutoffAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "dueAt": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpsertQuizOverrideDto": {
+        "properties": {
+          "acknowledgeAnswerExposure": {
+            "description": "CS-12: xác nhận vẫn cấp dù học viên đã được xem đáp án",
+            "type": "boolean"
+          },
+          "dueAt": {
+            "description": "Hạn đóng riêng (ISO 8601); null / bỏ trống = dùng hạn của đề",
+            "nullable": true,
+            "type": "string"
+          },
+          "extraAttempts": {
+            "description": "Số lượt làm thêm ngoài số lượt của đề",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "number"
+          },
+          "extraMinutes": {
+            "description": "Số phút làm bài thêm (cộng vào thời lượng của mỗi lượt)",
+            "maximum": 1440,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpsertSubmissionDto": {
+        "properties": {
+          "content": {
+            "description": "Bài làm văn bản (HTML từ trình soạn thảo) — bị từ chối nếu bài tập không cho phép",
+            "maxLength": 200000,
+            "type": "string"
+          },
+          "removeFile": {
+            "description": "true → gỡ tệp đã đính kèm trước đó (khi không gửi tệp mới).\nĐọc giá trị gốc từ `obj` vì enableImplicitConversion biến chuỗi \"false\" thành true.",
+            "type": "boolean"
+          },
+          "uploadId": {
+            "description": "NC-A8: mã tệp đã tải thẳng lên kho lưu trữ (`POST /uploads/sign` với purpose `submission-file`).\nGửi thay cho field `file` — không gửi cả hai.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "VerifyOtpDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string"
+          },
+          "otp": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "otp"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "cookie": {
+        "in": "cookie",
+        "name": "auth_token",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "contact": {},
+    "description": "API của hệ thống quản lý học tập EduHub: khóa học, chủ đề, học liệu, bài tập, đề kiểm tra, sổ điểm, lịch, thông báo và các tính năng AI hỗ trợ giáo viên.\n\n- Xác thực: header `Authorization: Bearer <access token>` hoặc cookie HttpOnly `auth_token` (trình duyệt tự gửi sau khi đăng nhập).\n- Mọi phản hồi thành công được bọc dạng `{ success, data, ... }`; lỗi có dạng `{ success: false, message, errors }`.\n- Danh sách lớn trả `{ items, meta: { total, page, limit, totalPages } }`.\n- Lược đồ chủ yếu mô tả dữ liệu gửi lên (DTO); phần lớn phản hồi chưa có lớp DTO nên chưa được mô tả chi tiết.",
+    "title": "EduHub API",
+    "version": "1.0"
+  },
+  "openapi": "3.0.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "AppController_getHello",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "App"
+        ]
+      }
+    },
+    "/api/v1/admin/audit-logs": {
+      "get": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_findAuditLogs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entityType",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "schema": {
+              "maxLength": 19,
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entityId",
+            "required": false,
+            "schema": {
+              "maxLength": 19,
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/courses": {
+      "get": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_findCourses",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ARCHIVED",
+                "ACTIVE",
+                "CLOSED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{courseId}": {
+      "get": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_findCourse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{courseId}/status": {
+      "patch": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_changeCourseStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCourseStatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_findUsers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ADMIN",
+                "TEACHER",
+                "STUDENT"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "LOCKED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_createUser",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreateUserDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Mời / tạo người dùng — mật khẩu tạm gửi qua email, bắt đổi ở lần đăng nhập đầu (CS-48)",
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{userId}": {
+      "get": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_findUser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/logout": {
+      "post": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_forceLogout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReasonDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/reset-password": {
+      "post": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_forcePasswordReset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReasonDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/role": {
+      "patch": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_changeUserRole",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserRoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/status": {
+      "patch": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_changeUserStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserStatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/ai-questions": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AiQuestionController_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PENDING",
+                "ACCEPTED",
+                "REJECTED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "AiQuestion"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/ai-questions/{id}/accept": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AiQuestionController_accept",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptAiQuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "AiQuestion"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/ai-questions/{id}/reject": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AiQuestionController_reject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "AiQuestion"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/ai/quota": {
+      "get": {
+        "operationId": "AiController_getQuota",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "NC-D4: số lượt AI còn lại hôm nay của người dùng hiện tại (limit/remaining = null: không giới hạn)",
+        "tags": [
+          "Ai"
+        ]
+      }
+    },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "operationId": "AuthController_forgotPassword",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Quên mật khẩu — gửi mã OTP đặt lại (luôn trả cùng thông báo, không lộ email nào có tài khoản)\nGiới hạn Rate Limit: 3 lần / phút (chống spam email)",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google/login": {
+      "post": {
+        "operationId": "AuthController_googleLogin",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Đăng nhập bằng Google OAuth",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google/register": {
+      "post": {
+        "operationId": "AuthController_googleRegister",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleRegisterDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Đăng ký tài khoản bằng Google OAuth",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "AuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Đăng nhập tài khoản\nGiới hạn Rate Limit: 5 lần / phút theo nguồn gửi; thêm bộ đếm sai theo email (10 lần → khóa tạm, CS-42)",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "AuthController_logout",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoutDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Đăng xuất hệ thống (Thu hồi phiên, vô hiệu hóa Refresh Token & xóa sạch HttpOnly Cookie)\n- Hỗ trợ đăng xuất thiết bị hiện tại (mặc định)\n- Hỗ trợ đăng xuất toàn bộ thiết bị qua body { allDevices: true } — chỉ khi token còn hiệu lực (CS-49)\n- Nhận diện token linh hoạt từ HttpOnly Cookie, Authorization Header hoặc Request Body",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "AuthController_refresh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Làm mới Access Token thông qua HttpOnly Refresh Token",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "AuthController_register",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "BƯỚC 1: Đăng ký tài khoản (Gửi OTP qua email)\nGiới hạn Rate Limit: 5 lần / phút",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/resend-otp": {
+      "post": {
+        "operationId": "AuthController_resendOtp",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendOtpDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Gửi lại mã OTP\nGiới hạn Rate Limit: 3 lần / phút",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "operationId": "AuthController_resetPassword",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "Đặt lại mật khẩu bằng mã OTP; thu hồi mọi phiên đăng nhập cũ\nGiới hạn Rate Limit: 10 lần / phút (mỗi mã còn giới hạn 5 lần nhập sai)",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/verify-otp": {
+      "post": {
+        "operationId": "AuthController_verifyOtp",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOtpDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "summary": "BƯỚC 2: Xác thực mã OTP và kích hoạt tài khoản\nGiới hạn Rate Limit: 10 lần / phút",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/calendar-events": {
+      "get": {
+        "operationId": "CalendarController_listEvents",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "enum": [
+                "COURSE",
+                "PERSONAL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "itemType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "EVENT",
+                "TASK"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "required": false,
+            "schema": {
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Calendar"
+        ]
+      },
+      "post": {
+        "operationId": "CalendarController_createEvent",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCalendarEventDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar-events/linkable-activities": {
+      "get": {
+        "operationId": "CalendarController_listLinkableActivities",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Giáo viên chủ khóa học: hoạt động (bài học / bài tập / đề kiểm tra) có thể gắn vào sự kiện khóa học",
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar-events/{eventId}": {
+      "delete": {
+        "operationId": "CalendarController_deleteEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Calendar"
+        ]
+      },
+      "get": {
+        "operationId": "CalendarController_getEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chi tiết một sự kiện — dùng khi mở từ thông báo",
+        "tags": [
+          "Calendar"
+        ]
+      },
+      "patch": {
+        "operationId": "CalendarController_updateEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCalendarEventDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/courses": {
+      "get": {
+        "operationId": "CourseController_listCourses",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Xem danh sách môn học theo vai trò\n- Giáo viên: xem các môn mình phụ trách\n- Học viên: xem các môn mình đang tham gia (ACTIVE)\n- Quản trị viên: xem tất cả các môn",
+        "tags": [
+          "Course"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "CourseController_createCourse",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCourseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Tạo môn học mới (chỉ dành cho Giảng viên / Giáo viên)",
+        "tags": [
+          "Course"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/join": {
+      "post": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "CourseController_joinCourse",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinCourseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Tham gia môn học bằng mã mời (Học viên)\nGiới hạn Rate Limit 10 lần / phút để chống brute-force quét mã.",
+        "tags": [
+          "Course"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "CourseController_deleteCourse",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xóa khóa học tạo nhầm — chỉ khi chưa có dữ liệu học tập (CS-22, CS-63)",
+        "tags": [
+          "Course"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "get": {
+        "operationId": "CourseController_getCourseDetail",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Lấy chi tiết môn học",
+        "tags": [
+          "Course"
+        ]
+      },
+      "patch": {
+        "operationId": "CourseController_updateCourse",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCourseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chỉnh sửa thông tin môn học (Tên, mô tả)\nChỉ Giáo viên sở hữu môn học mới có quyền thực hiện.",
+        "tags": [
+          "Course"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/announcements": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, STUDENT, ADMIN.",
+        "operationId": "AnnouncementController_list",
+        "parameters": [
+          {
+            "description": "Lấy các bài có id nhỏ hơn giá trị này (id bài cuối của trang trước)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "pattern": "^[1-9]\\d{0,18}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Phân trang theo số trang (NC-A2), bắt đầu từ 1; bỏ qua khi có `before`",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Tìm theo tiêu đề / nội dung",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Announcement"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "STUDENT",
+          "ADMIN"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AnnouncementController_create",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAnnouncementDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Announcement"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/announcements/{announcementId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AnnouncementController_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "announcementId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Announcement"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "get": {
+        "description": "Vai trò được phép: TEACHER, STUDENT, ADMIN.",
+        "operationId": "AnnouncementController_findOne",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "announcementId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Một bài đăng — đích của liên kết trong thông báo (CS-37)",
+        "tags": [
+          "Announcement"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "STUDENT",
+          "ADMIN"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AnnouncementController_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "announcementId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAnnouncementDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Announcement"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments": {
+      "get": {
+        "operationId": "AssignmentController_listAssignments",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "moduleId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Danh sách bài tập trong khóa học",
+        "tags": [
+          "Assignment"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_createAssignment",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAssignmentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Tạo bài tập mới (DRAFT) kèm GradeItem (chỉ Giáo viên sở hữu khóa học)",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_deleteAssignment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-03: xóa bài tập chưa có bài nộp / điểm (đã có dữ liệu → 409, hãy đóng bài tập)",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "get": {
+        "operationId": "AssignmentController_getAssignmentDetail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chi tiết một bài tập trong khóa học",
+        "tags": [
+          "Assignment"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_updateAssignment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAssignmentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Cập nhật bài tập khi còn ở trạng thái DRAFT (chỉ Giáo viên sở hữu khóa học)",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/close": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_closeAssignment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Đóng bài tập PUBLISHED -> CLOSED (chỉ Giáo viên sở hữu khóa học)",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/overrides": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_listOverrides",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-15: danh sách hạn riêng theo học viên",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/overrides/{studentId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_deleteOverride",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-15: bỏ hạn riêng — học viên quay về hạn chung",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_upsertOverride",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertAssignmentOverrideDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-15: đặt / sửa hạn nộp riêng cho một học viên",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/publish": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_publishAssignment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xuất bản bài tập DRAFT -> PUBLISHED (chỉ Giáo viên sở hữu khóa học)",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/release-grades": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_releaseGrades",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-05: công bố điểm của bài tập bật công bố thủ công — mỗi học viên nhận một thông báo",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/reopen": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AssignmentController_reopenAssignment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-03: mở lại bài tập đã đóng CLOSED -> PUBLISHED (chỉ Giáo viên sở hữu khóa học)",
+        "tags": [
+          "Assignment"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/submission": {
+      "delete": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "SubmissionController_removeSubmission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Loại bỏ bài nộp — trở về trạng thái chưa nộp",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      },
+      "get": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "SubmissionController_getMySubmission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Bài nộp của chính học viên (kèm cửa sổ nộp + quy tắc tệp)",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      },
+      "put": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "SubmissionController_upsertSubmission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertSubmissionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Nộp bài / chỉnh sửa bài nộp — multipart: `content` (HTML), `file` (1 tệp), `removeFile`,\nhoặc `uploadId` (NC-A8: tệp đã tải thẳng lên kho lưu trữ, thay cho `file`)",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/submissions": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "SubmissionController_listSubmissions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "submitted",
+                "ungraded",
+                "graded",
+                "late",
+                "missing"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tìm theo họ tên hoặc email học viên",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Bảng bài nộp theo học viên (giáo viên phụ trách / admin) — NC-A2: `{ items, meta, summary, window }`,\nquery `page`, `limit` (≤ 100), `filter` (all | submitted | ungraded | graded | late | missing), `search`",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/submissions/export": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "SubmissionController_exportSubmissions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "NC-A3: tạo gói .zip toàn bộ bài nộp chạy nền (giáo viên phụ trách / admin) → 202 `{ jobId }`.\nTheo dõi tiến độ qua `GET /jobs/:id` hoặc sự kiện `job:update`; xong thì tải tại `result.downloadUrl`.\nKhai báo trước :submissionId.",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/submissions/export/{jobId}": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "SubmissionController_downloadSubmissionsExport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Tải gói .zip đã tạo — chỉ người tạo việc hoặc quản trị viên, trong 24 giờ",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/submissions/{submissionId}": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "SubmissionController_getSubmission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "submissionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chi tiết một bài nộp (giáo viên phụ trách / admin)",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/assignments/{assignmentId}/submissions/{submissionId}/grade": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "SubmissionController_ungradeSubmission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "submissionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Bỏ chấm — xóa điểm, bài nộp trở về trạng thái đã nộp",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "SubmissionController_gradeSubmission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "submissionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GradeSubmissionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chấm điểm / chấm lại bài nộp (chỉ giáo viên phụ trách — admin chỉ xem)",
+        "tags": [
+          "Submission"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/code/regenerate": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "CourseController_regenerateCourseCode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Đổi mã khóa học (CS-22): mã cũ hết hiệu lực ngay, học viên đang học không bị ảnh hưởng",
+        "tags": [
+          "Course"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/content": {
+      "get": {
+        "operationId": "LearningContentController_getCourseContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/content-attachments": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "ResourceUploadController_uploadContentAttachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Tải tệp đính kèm chèn trong trình soạn thảo (PDF, Word, Excel, ZIP...) — multipart field `file`",
+        "tags": [
+          "ResourceUpload"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/content-attachments/download": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN, STUDENT.",
+        "operationId": "ResourceUploadController_downloadContentAttachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fileName",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Tải / xem tệp đính kèm nội dung — kiểm tra quyền và cấp signed URL 10 phút (CH-67)",
+        "tags": [
+          "ResourceUpload"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN",
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/content-images": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "ResourceUploadController_uploadContentImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Ảnh chèn trong trình soạn thảo — multipart field `file`, hoặc JSON `{ uploadId }` cho ảnh đã tải thẳng lên kho\nlưu trữ (purpose `content-image`, NC-A8)",
+        "tags": [
+          "ResourceUpload"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/content/{id}/visibility": {
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningContentController_setVisibility",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentVisibilityDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/grade-config": {
+      "get": {
+        "operationId": "GradebookController_getGradeConfig",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lấy cấu hình trọng số điểm hiện tại của khóa học.",
+        "tags": [
+          "Gradebook"
+        ]
+      },
+      "put": {
+        "operationId": "GradebookController_updateGradeConfig",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGradeConfigDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Cập nhật cấu hình trọng số điểm (validate assignmentWeight + quizWeight = 100%).",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/gradebook": {
+      "get": {
+        "operationId": "GradebookController_getGradebook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Giáo viên chủ khóa học xem ma trận Sổ điểm (học viên × đầu điểm + điểm tổng kết).\nIDOR hoặc người dùng không phải giáo viên chủ khóa học trả về 404 Not Found.",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/gradebook/export": {
+      "get": {
+        "operationId": "GradebookController_exportGradebook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xuất toàn bộ sổ điểm khóa học ra CSV (mặc định) hoặc Excel (?format=xlsx) — giáo viên chủ khóa học.\nTrả về tệp tải xuống, bỏ qua TransformInterceptor vì ghi thẳng vào response.",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/gradebook/items/{gradeItemId}/fill-missing-zero": {
+      "post": {
+        "operationId": "GradebookController_fillMissingWithZero",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gradeItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CS-01: cho 0 mọi học viên chưa nộp / chưa làm của một cột (hoạt động đã quá hạn hoặc đã đóng)",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/gradebook/items/{gradeItemId}/students/{studentId}": {
+      "delete": {
+        "operationId": "GradebookController_deleteGrade",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gradeItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteGradeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xóa điểm một ô — giáo viên chủ khóa học. Lịch sử điểm được giữ (ghi thêm dòng \"đã xóa\").\nĐề kiểm tra: bỏ điểm ghi đè → hệ thống tính lại điểm tự động từ các lượt làm.",
+        "tags": [
+          "Gradebook"
+        ]
+      },
+      "patch": {
+        "operationId": "GradebookController_updateGrade",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gradeItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGradeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Sửa / nhập điểm thủ công một ô trong sổ điểm — giáo viên chủ khóa học.\nUpsert Grade theo (đầu điểm, học viên) + ghi GradeHistory trong cùng transaction.",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/gradebook/items/{gradeItemId}/students/{studentId}/history": {
+      "get": {
+        "operationId": "GradebookController_getGradeHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gradeItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lịch sử thay đổi điểm của một ô — giáo viên chủ khóa học",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/gradebook/me": {
+      "get": {
+        "operationId": "GradebookController_getMyGrades",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Học viên xem điểm của chính mình trong khóa học (chỉ Enrollment ACTIVE; IDOR → 404)",
+        "tags": [
+          "Gradebook"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis/follow-ups": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_create",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLearningFollowUpDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis/follow-ups/{id}/quiz": {
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkLearningQuizDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis/interpret": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_interpret",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "NC-D1: xếp phần diễn giải AI vào hàng đợi `ai` → 202 `{ jobId }`; `job.result` có đúng hình dạng `data` của\nphản hồi đồng bộ trước đây (như `GET /learning-analysis`, kèm `interpretation` khi đã có).",
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis/questions/{id}/skill": {
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveLearningSkillDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis/questions/{id}/suggest-skill": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_suggest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "NC-D1: 202 `{ jobId }`; `job.result` = `{ name }` như phản hồi đồng bộ trước đây",
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/learning-analysis/skills": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningAnalysisController_catalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/leave": {
+      "post": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "CourseController_leaveCourse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Học viên tự rời khóa học (CS-22) — bài nộp, điểm được giữ; tham gia lại được bằng mã nếu khóa còn nhận",
+        "tags": [
+          "Course"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/members": {
+      "get": {
+        "operationId": "CourseController_getCourseMembers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "REMOVED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tìm theo họ tên (chủ khóa học / quản trị viên tìm được cả theo email)",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Danh sách thành viên khóa học, phân trang (NC-A2): `?page&limit&search&status=ACTIVE|REMOVED`\n→ `{ owner, items, meta, removedCount? }`",
+        "tags": [
+          "Course"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/members/{userId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "CourseController_removeMember",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Gỡ học viên khỏi khóa học\nChỉ Giáo viên sở hữu môn học mới có quyền thực hiện.",
+        "tags": [
+          "Course"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/members/{userId}/restore": {
+      "post": {
+        "operationId": "CourseController_restoreMember",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Khôi phục học viên đã bị gỡ (học viên bị gỡ không tự tham gia lại bằng mã mời được).\nChỉ giáo viên chủ khóa học (quản trị viên chỉ có quyền xem trong khóa học nên không gọi được).",
+        "tags": [
+          "Course"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/modules": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_createModule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/modules/reorder": {
+      "patch": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_reorderModules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "courseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/modules/{moduleId}/objectives": {
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningObjectiveController_save",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "moduleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLearningObjectivesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningObjective"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/modules/{moduleId}/objectives/suggest": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningObjectiveController_suggest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "moduleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "Gợi ý mục tiêu bằng AI chạy nền (NC-D1): 202 `{ jobId }`; kết quả `{ suggestions, requestId }` nhận qua\nsự kiện `job:update` hoặc GET /jobs/:id",
+        "tags": [
+          "LearningObjective"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes": {
+      "get": {
+        "operationId": "QuizController_listQuizzes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "moduleId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Danh sách đề kiểm tra trong khóa học",
+        "tags": [
+          "Quiz"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_createQuiz",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuizDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Tạo đề kiểm tra DRAFT (kèm GradeItem nếu bật chấm điểm)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_deleteQuiz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xóa đề kiểm tra: đề nháp, hoặc đề chưa có lượt làm / điểm nào (CS-13)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "get": {
+        "operationId": "QuizController_getQuizDetail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chi tiết đề kiểm tra (học viên không nhận mảng câu hỏi/đáp án)",
+        "tags": [
+          "Quiz"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_updateQuiz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuizDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Cập nhật cấu hình đề; hỗ trợ đổi moduleId khi kéo-thả sang chủ đề khác",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/analysis": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "ItemAnalysisController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "ItemAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/analysis/advice": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "ItemAnalysisController_advise",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "AI diễn giải các câu đã bị đánh dấu bất thường thành lời khuyên — giáo viên tự quyết định có sửa đề hay không.\nNC-D1: chạy nền trong hàng đợi `ai` → 202 `{ jobId }`; kết quả `{ items, createdAt, stale }` nằm ở `result` của việc\n(`GET /jobs/:id` hoặc sự kiện `job:update`).",
+        "tags": [
+          "ItemAnalysis"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/attempts": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "QuizAttemptController_listAttempts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "attempted",
+                "inProgress",
+                "missing"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tìm theo họ tên hoặc email học viên",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Bảng lượt làm bài theo học viên (giáo viên phụ trách / admin) — NC-A2: `{ items, meta, summary, … }`,\nquery `page`, `limit` (≤ 100), `filter` (all | attempted | inProgress | missing), `search`",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "QuizAttemptController_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Bắt đầu lượt mới (hoặc trả lại lượt đang dở)",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/attempts/me": {
+      "get": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "QuizAttemptController_myAttempts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Các lượt của chính học viên + cửa sổ làm bài (khai báo trước :attemptId)",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizAttemptController_deleteAttempt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeExposureDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Hủy một lượt làm (giáo viên) — trả lại lượt cho học viên, ghi nhật ký, tính lại điểm sổ (CS-15)",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "get": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "QuizAttemptController_getAttempt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lượt đang làm (tiếp tục) hoặc kết quả nếu đã nộp",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/answers": {
+      "patch": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "QuizAttemptController_saveAnswers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAnswersDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lưu nháp đáp án. CS-16: hạn mức riêng rộng hơn hạn mức chung 60 yêu cầu/phút — giao diện tự lưu sau mỗi lần\nđổi lựa chọn và thử lại khi mạng chập chờn, học viên không được bị 429 giữa bài.",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/result": {
+      "get": {
+        "description": "Vai trò được phép: STUDENT, TEACHER, ADMIN.",
+        "operationId": "QuizAttemptController_result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Kết quả một lượt — chủ lượt, hoặc giáo viên phụ trách / admin",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "STUDENT",
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/submit": {
+      "post": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "QuizAttemptController_submit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Nộp bài — chốt lượt và chấm tự động các đáp án đã lưu nháp (không nhận đáp án trong body)",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/close": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_closeQuiz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Đóng đề PUBLISHED → CLOSED",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/overrides": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "QuizAttemptController_listOverrides",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Ngoại lệ theo học viên của đề (CS-15)",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/overrides/{studentId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizAttemptController_removeOverride",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeExposureDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizAttemptController_upsertOverride",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertQuizOverrideDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/publish": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_publishQuiz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xuất bản đề DRAFT → PUBLISHED (chốt tổng điểm vào sổ điểm)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/questions": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_addQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddQuizQuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Thêm câu hỏi từ ngân hàng của giáo viên (chống IDOR)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "put": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_replaceQuestions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceQuizQuestionsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Thay toàn bộ danh sách câu hỏi của đề trong một transaction (chỉ DRAFT)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/questions/{quizQuestionId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_removeQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "quizQuestionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Xóa câu hỏi khỏi đề (chỉ DRAFT)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_updateQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "quizQuestionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuizQuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Sửa điểm của câu hỏi trong đề (chỉ DRAFT)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/questions/{quizQuestionId}/regrade": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizAttemptController_regrade",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "quizQuestionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegradeQuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chấm lại một câu hỏi của đề đã có lượt làm (CS-11)",
+        "tags": [
+          "QuizAttempt"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/reopen": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_reopenQuiz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeExposureDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Mở lại đề CLOSED → PUBLISHED (chỉ khi chưa có lượt nào bị chốt do đóng đề).\nBody tùy chọn `{ acknowledgeAnswerExposure: true }` khi máy chủ cảnh báo đã có học viên xem đáp án (CS-12).",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/quizzes/{quizId}/unpublish": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuizController_unpublishQuiz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quizId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Gỡ công bố PUBLISHED → DRAFT khi chưa có lượt làm nào (CS-13)",
+        "tags": [
+          "Quiz"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/status": {
+      "patch": {
+        "operationId": "CourseController_updateCourseStatus",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCourseStatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Chuyển trạng thái môn học (Đóng, Lưu trữ, Mở lại)\nChỉ Giáo viên sở hữu môn học mới có quyền thực hiện.",
+        "tags": [
+          "Course"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/teaching-plan": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "TeachingPlanController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "TeachingPlan"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/teaching-plan/apply": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "TeachingPlanController_apply",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "TeachingPlan"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/teaching-plan/files": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "TeachingPlanController_deleteFile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "TeachingPlan"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/teaching-plan/items/{clientKey}/files": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "TeachingPlanController_stageFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clientKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "TeachingPlan"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/teaching-plan/suggest": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "TeachingPlanController_suggest",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "NC-D1: xếp gợi ý vào hàng đợi `ai` → 202 `{ jobId }`; `job.result` = `{ input, proposal, requestId, proposalToken }`\n(đúng `data` của phản hồi đồng bộ trước đây). Lỗi đầu vào / quyền / AI tắt / hết lượt trả ngay.",
+        "tags": [
+          "TeachingPlan"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/trash": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "CourseTrashController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CourseTrash"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/trash/{type}/{id}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "CourseTrashController_purge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CourseTrash"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/courses/{courseId}/trash/{type}/{id}/restore": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "CourseTrashController_restore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CourseTrash"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/dashboard/me": {
+      "get": {
+        "operationId": "DashboardController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dashboard/me/grades": {
+      "get": {
+        "operationId": "DashboardController_myGrades",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Học viên: điểm số của mọi khóa học đang tham gia (CS-55)",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dashboard/me/grading": {
+      "get": {
+        "operationId": "DashboardController_myGrading",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Giáo viên: hàng bài nộp chờ chấm của mọi khóa học đang phụ trách (CS-55)",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dashboard/me/todo": {
+      "get": {
+        "operationId": "DashboardController_myTodo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Học viên: việc cần làm và thiếu bài của mọi khóa học (CS-55)",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "delete": {
+        "operationId": "JobsController_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Hủy việc đang chờ / đang chạy; việc đang chạy tự dừng ở lần kiểm tra `isCancelled` kế tiếp",
+        "tags": [
+          "Jobs"
+        ]
+      },
+      "get": {
+        "operationId": "JobsController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/lessons/{lessonId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_deleteLesson",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      },
+      "get": {
+        "operationId": "LearningContentController_getLessonDetail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_updateLesson",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLessonDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/lessons/{lessonId}/ai-questions": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "AiQuestionController_generate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateAiQuestionsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "NC-D1: xếp lần sinh vào hàng đợi `ai` → 202 `{ jobId }`. Lỗi quyền / nguồn bài học / AI tắt / hết lượt trả ngay;\nkết quả (`job.result`) có hình dạng `data` của phản hồi đồng bộ trước đây, kèm `message`.",
+        "tags": [
+          "AiQuestion"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/lessons/{lessonId}/file-content": {
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "LearningContentController_saveFileContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/lessons/{lessonId}/progress": {
+      "post": {
+        "operationId": "LearningContentController_toggleProgress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleProgressDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ]
+      }
+    },
+    "/api/v1/lessons/{lessonId}/resources": {
+      "get": {
+        "operationId": "LessonResourceController_getLessonResources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lấy danh sách tài liệu của bài học (đã lọc theo quyền học viên / giáo viên)",
+        "tags": [
+          "LessonResource"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "ResourceUploadController_uploadLessonFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lessonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Tải tệp lên bài học FILE / FOLDER — multipart field `files`, hoặc JSON `{ uploadIds: string[] }` cho tệp đã\ntải thẳng lên kho lưu trữ qua `POST /uploads/sign` (NC-A8)",
+        "tags": [
+          "ResourceUpload"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/me/course-progress": {
+      "get": {
+        "description": "Vai trò được phép: STUDENT.",
+        "operationId": "LearningContentController_getMyCourseProgress",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Tiến độ tổng hợp các lớp học viên đang học (một request cho cả danh sách)",
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "STUDENT"
+        ]
+      }
+    },
+    "/api/v1/modules/{moduleId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_deleteModule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "moduleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_updateModule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "moduleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/modules/{moduleId}/items/reorder": {
+      "patch": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_reorderModuleItems",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "moduleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderItemsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Sắp xếp xen kẽ bài học + bài tập + đề kiểm tra trong chủ đề (kéo thả trên trang khóa học) — API sắp xếp duy nhất (CS-25)",
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/modules/{moduleId}/lessons": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "LearningContentController_createLesson",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "moduleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLessonDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "LearningContent"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "NotificationController_list",
+        "parameters": [
+          {
+            "description": "all: tất cả, unread: chỉ chưa đọc",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unread"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ASSIGNMENT_NEW",
+                "QUIZ_NEW",
+                "GRADE_POSTED",
+                "ANNOUNCEMENT_NEW",
+                "SYSTEM_ALERT",
+                "LESSON_NEW",
+                "EVENT_NEW",
+                "ACTIVITY_UPDATED",
+                "EVENT_CANCELLED",
+                "SUBMISSION_NEW",
+                "ENROLLMENT_NEW",
+                "ENROLLMENT_UPDATED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "required": false,
+            "schema": {
+              "pattern": "^[1-9]\\d{0,18}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Phân trang theo con trỏ (\"Tải thêm\"): lấy các thông báo có id nhỏ hơn giá trị này (`meta.nextCursor`)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "pattern": "^[1-9]\\d{0,18}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Phân trang theo số trang (NC-A2), bắt đầu từ 1; bỏ qua khi có `before`",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Danh sách (mới nhất trước), lọc theo trạng thái / loại / khóa học.\nTrả `{ items, meta: { total, page, limit, totalPages, nextCursor }, unreadCount }`; lật trang bằng `page`\nhoặc con trỏ `before` (= `meta.nextCursor`).",
+        "tags": [
+          "Notification"
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "patch": {
+        "operationId": "NotificationController_markAllRead",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notification"
+        ]
+      }
+    },
+    "/api/v1/notifications/summary": {
+      "get": {
+        "operationId": "NotificationController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notification"
+        ]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "operationId": "NotificationController_unreadCount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notification"
+        ]
+      }
+    },
+    "/api/v1/notifications/{id}": {
+      "delete": {
+        "operationId": "NotificationController_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notification"
+        ]
+      },
+      "patch": {
+        "operationId": "NotificationController_setRead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotificationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notification"
+        ]
+      }
+    },
+    "/api/v1/question-bank": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_listQuestions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "questionType",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "setId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unfiled",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_createQuestion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/question-bank/objectives": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_listObjectives",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Mục tiêu học tập của các khóa đang dạy — để gắn câu hỏi với mục tiêu (khai báo trước ':id')",
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/question-bank/sets": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_listSets",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_createSet",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuestionSetDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/question-bank/sets/{setId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_removeSet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "setId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_updateSet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "setId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuestionSetDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/question-bank/{id}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_removeQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Ẩn câu hỏi; `?force=true` khi giáo viên đã xác nhận câu đang nằm trong đề nháp (CS-18)",
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_getQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      },
+      "patch": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_updateQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/question-bank/{id}/restore": {
+      "post": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_restoreQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Khôi phục câu hỏi đã ẩn (CS-18)",
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/question-bank/{id}/versions": {
+      "get": {
+        "description": "Vai trò được phép: TEACHER.",
+        "operationId": "QuestionBankController_listVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lịch sử phiên bản của câu hỏi (CS-18)",
+        "tags": [
+          "QuestionBank"
+        ],
+        "x-roles": [
+          "TEACHER"
+        ]
+      }
+    },
+    "/api/v1/resources/{resourceId}": {
+      "delete": {
+        "description": "Vai trò được phép: TEACHER, ADMIN.",
+        "operationId": "ResourceUploadController_deleteResource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "ResourceUpload"
+        ],
+        "x-roles": [
+          "TEACHER",
+          "ADMIN"
+        ]
+      }
+    },
+    "/api/v1/resources/{resourceId}/download": {
+      "get": {
+        "operationId": "ResourceController_getDownloadUrl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Lấy signed URL tải tài liệu (download) có flag fl_attachment — thời hạn 10 phút",
+        "tags": [
+          "Resource"
+        ]
+      }
+    },
+    "/api/v1/resources/{resourceId}/preview": {
+      "get": {
+        "operationId": "ResourceController_getPreviewUrl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Lấy signed URL xem tài liệu trực tiếp (preview) — thời hạn 10 phút",
+        "tags": [
+          "Resource"
+        ]
+      }
+    },
+    "/api/v1/uploads/sign": {
+      "post": {
+        "operationId": "UploadsController_sign",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUploadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "Uploads"
+        ]
+      }
+    },
+    "/api/v1/users/me": {
+      "get": {
+        "operationId": "UserController_getProfile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "User"
+        ]
+      },
+      "patch": {
+        "operationId": "UserController_updateProfile",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "User"
+        ]
+      }
+    },
+    "/api/v1/users/me/avatar": {
+      "post": {
+        "operationId": "UserController_updateAvatar",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Tải ảnh đại diện — multipart field `file` (PNG / JPEG / WEBP, tối đa 2MB) → Cloudinary",
+        "tags": [
+          "User"
+        ]
+      }
+    },
+    "/api/v1/users/me/change-password": {
+      "post": {
+        "operationId": "UserController_changePassword",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "User"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    },
+    {
+      "cookie": []
+    }
+  ],
+  "servers": [],
+  "tags": []
+}

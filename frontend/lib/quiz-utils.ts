@@ -58,14 +58,8 @@ export const ATTEMPT_STATUS_LABEL: Record<AttemptStatus, { label: string; tone: 
   GRADED: statusEntry("quiz.statusGraded", "info"),
 };
 
-export function formatCountdown(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
+/** NC-C6: đã gộp vào lib/format-date.ts — giữ tên cũ cho nơi gọi hiện có */
+export { formatCountdown } from "./format-date";
 
 export function formatMinutes(minutes?: number | null): string {
   if (!minutes) return translate("common.unlimited");

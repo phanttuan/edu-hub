@@ -1,44 +1,9 @@
 import {
-  AI_RESPONSE_MAX_BYTES, AiProviderError,
+  AiProviderError,
   type AiProvider, type AiProviderRequest, type AiProviderResponse, type AiUsage,
 } from './ai-provider.interface.js';
 import { Logger } from '@nestjs/common';
-
-function object(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function tokenCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : undefined;
-}
-
-function retryAfter(value: string | null): number | undefined {
-  if (!value) return undefined;
-  if (/^\d+(\.\d+)?$/.test(value)) return Number(value) * 1000;
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new AiProviderError('invalid_output');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > AI_RESPONSE_MAX_BYTES) {
-        await reader.cancel();
-        throw new AiProviderError('invalid_output');
-      }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new AiProviderError('invalid_output'); }
-}
+import { object, readJson, retryAfter, tokenCount } from './provider-http.js';
 
 /** Lý do dừng nghĩa là nội dung bị chặn (an toàn, danh sách cấm, dữ liệu cá nhân, trích nguyên văn có bản quyền) */
 const BLOCKED_FINISH_REASONS = new Set(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);

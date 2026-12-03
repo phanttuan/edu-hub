@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Ellipsis, Mail, MailOpen, Trash2 } from "lucide-react";
-import { toast } from "@/app/components/common/Toast";
+import { toast } from "@/components/ui/Toast";
 import { startNavigationProgress } from "@/app/components/common/NavigationProgress";
 import {
   formatFullTime,
   formatRelativeTime,
+  isNotificationTargetGone,
   NOTIFICATION_TYPE_META,
   notificationHref,
 } from "@/lib/notifications/notification-meta";
@@ -27,10 +28,8 @@ export function useOpenNotification(audience: NotificationAudience) {
     (item: NotificationItem) => {
       if (!item.isRead) void markNotificationRead(item, true).catch(() => undefined);
       const href = notificationHref(item, audience);
-      if (!href) {
-        toast.info(translate("notificationsCenter.unavailableTitle"), translate("notificationsCenter.unavailableMsg"));
-        return;
-      }
+      // Không có liên kết (mục đã vào thùng rác / thông báo hệ thống) → chỉ đánh dấu đã đọc; dòng đã có chú thích
+      if (!href) return;
       if (new URL(href, window.location.origin).pathname !== window.location.pathname) startNavigationProgress();
       router.push(href);
     },
@@ -150,7 +149,9 @@ export default function NotificationRow({
     }
     setMenuOpen((v) => !v);
   };
-  const unavailable = !notificationHref(item, audience);
+  const unavailable = isNotificationTargetGone(item);
+  const linkable = !!notificationHref(item, audience);
+  const noteId = `notification-${item.id}-gone`;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -178,9 +179,10 @@ export default function NotificationRow({
         onClick={() => onOpen(item)}
         onPointerEnter={() => prefetch(item)}
         onFocus={() => prefetch(item)}
+        aria-describedby={unavailable ? noteId : undefined}
         className={`flex w-full items-start gap-3.5 rounded-xl px-3 py-3.5 pr-12 text-left transition hover:bg-slate-100/80 focus-visible:bg-slate-100 focus-visible:outline-none ${
           item.isRead ? "" : "bg-blue-50/40"
-        }`}
+        } ${linkable ? "" : "cursor-default"}`}
       >
         <NotificationIcon item={item} />
         <span className="min-w-0 flex-1">
@@ -210,12 +212,16 @@ export default function NotificationRow({
                   {item.course.courseCode ?? item.course.name}
                 </span>
               )}
-              {unavailable && <span className="italic text-slate-400">{t("notificationsCenter.unavailableInline")}</span>}
+              {unavailable && (
+                <span id={noteId} className="italic text-slate-500">
+                  {t("notificationsCenter.unavailableInline")}
+                </span>
+              )}
             </span>
             <time
               dateTime={item.createdAt}
               title={formatFullTime(item.createdAt)}
-              className={`shrink-0 whitespace-nowrap ${item.isRead ? "text-slate-400" : "font-semibold text-blue-600"}`}
+              className={`shrink-0 whitespace-nowrap ${item.isRead ? "text-slate-500" : "font-semibold text-blue-600"}`}
             >
               {formatRelativeTime(item.createdAt, now)}
             </time>

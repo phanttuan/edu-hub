@@ -1,10 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { PrismaService } from '../../../database/prisma.service.js';
 import type { AiService } from '../../ai/ai.service.js';
 import { itemAdviceOperation } from './item-advice.operation.js';
-import { analyzeItems, scoreGroups, summarizeScores, type FirstAttempt, type ItemQuestion } from './item-analysis.js';
-import { ItemAnalysisService } from './item-analysis.service.js';
+import {
+  analyzeItems,
+  correctedPointBiserial,
+  pearson,
+  quizReliability,
+  scoreGroups,
+  scoreHistogram,
+  summarizeScores,
+  type FirstAttempt,
+  type ItemQuestion,
+} from './item-analysis.js';
+import { ITEM_ADVICE_JOB, ItemAnalysisService } from './item-analysis.service.js';
+import { AiJobRunner } from '../../ai/ai-job.helper.js';
+import { CacheService } from '../../../common/redis/cache.service.js';
+import { FakeJobQueue } from '../../ai/testing/fake-job-queue.js';
 
 const question = (id: string, orderIndex = 1): ItemQuestion => ({
   quizQuestionId: id,
@@ -135,6 +148,93 @@ describe('analyzeItems', () => {
   });
 });
 
+describe('NC-B18: thống kê đề đầy đủ (số liệu tính tay)', () => {
+  /** Lượt với điểm từng câu cho sẵn; tổng điểm = tổng điểm các câu */
+  const scored = (id: string, scores: Record<string, number>, max = 1): FirstAttempt => ({
+    attemptId: id,
+    totalScore: Object.values(scores).reduce((a, b) => a + b, 0),
+    responses: Object.entries(scores).map(([qid, score]) => ({
+      quizQuestionId: qid,
+      isCorrect: score === max,
+      selectedChoiceIds: [],
+      score,
+    })),
+  });
+  const q = (id: string, maxScore = 1): ItemQuestion => ({ ...question(id), maxScore });
+  // 5 lượt, 2 câu đúng/sai: (1,1) (1,0) (0,1) (0,0) (1,1)
+  const five = [
+    scored('A', { q1: 1, q2: 1 }),
+    scored('B', { q1: 1, q2: 0 }),
+    scored('C', { q1: 0, q2: 1 }),
+    scored('D', { q1: 0, q2: 0 }),
+    scored('E', { q1: 1, q2: 1 }),
+  ];
+
+  it('KR-20: k/(k−1)·(1 − Σpq/σ²) = 2·(1 − 0,48/0,56) = 0,286', () => {
+    // p1 = p2 = 0,6 → Σpq = 0,48; tổng điểm 2,1,1,0,2 → σ² = 0,56
+    expect(quizReliability([q('q1'), q('q2')], five)).toEqual({
+      method: 'KR20',
+      value: 0.286,
+      itemCount: 2,
+      level: 'VERY_LOW',
+      note: expect.stringContaining('rất thấp'),
+    });
+  });
+
+  it('câu có điểm từng phần → Cronbach alpha: 2·(1 − 1,375/2,25) = 0,778', () => {
+    // Câu tối đa 2 điểm: (2,2) (1,0) (0,1) (0,0) → phương sai mỗi câu 0,6875, tổng 4,1,1,0 → 2,25
+    const attempts = [
+      scored('A', { q1: 2, q2: 2 }, 2),
+      scored('B', { q1: 1, q2: 0 }, 2),
+      scored('C', { q1: 0, q2: 1 }, 2),
+      scored('D', { q1: 0, q2: 0 }, 2),
+    ];
+    expect(quizReliability([q('q1', 2), q('q2', 2)], attempts)).toMatchObject({
+      method: 'CRONBACH_ALPHA',
+      value: 0.778,
+      level: 'ACCEPTABLE',
+    });
+  });
+
+  it('độ tin cậy: dưới 2 lượt, dưới 2 câu, mọi lượt cùng tổng điểm → null (không NaN); câu bị loại (0 điểm) không tính', () => {
+    expect(quizReliability([q('q1'), q('q2')], five.slice(0, 1)).value).toBeNull();
+    expect(quizReliability([q('q1'), q('q2', 0)], five)).toMatchObject({ value: null, itemCount: 1 });
+    const same = [scored('A', { q1: 1, q2: 0 }), scored('B', { q1: 0, q2: 1 })];
+    expect(quizReliability([q('q1'), q('q2')], same).value).toBeNull();
+  });
+
+  it('point-biserial hiệu chỉnh (bỏ chính câu đó khỏi tổng): q1 với phần còn lại = q2 → r = 0,2 / 1,2 = 0,167', () => {
+    expect(correctedPointBiserial(q('q1'), five)).toBe(0.167);
+    const [s1] = analyzeItems([q('q1'), q('q2')], five);
+    expect(s1).toMatchObject({ pointBiserial: 0.167, pointBiserialLevel: 'POOR', pointBiserialNote: 'Câu phân biệt kém' });
+  });
+
+  it('point-biserial: tương quan âm → phân biệt ngược; biến không đổi → null', () => {
+    const reverse = [
+      scored('A', { q1: 0, q2: 1, q3: 1 }),
+      scored('B', { q1: 0, q2: 1, q3: 1 }),
+      scored('C', { q1: 1, q2: 0, q3: 0 }),
+      scored('D', { q1: 1, q2: 0, q3: 1 }),
+    ];
+    const [s1] = analyzeItems([q('q1'), q('q2'), q('q3')], reverse);
+    expect(s1.pointBiserialLevel).toBe('NEGATIVE');
+    expect(s1.pointBiserial).toBeLessThan(0);
+    expect(pearson([1, 1, 1], [0, 1, 2])).toBeNull();
+    expect(pearson([1], [1])).toBeNull();
+  });
+
+  it('phân bố điểm: 10 khoảng 10% điểm tối đa, đạt 100% ở khoảng cuối', () => {
+    const bins = scoreHistogram([0, 5, 9.99, 10, 10, 3], 10);
+    expect(bins.map((b) => b.count)).toEqual([1, 0, 0, 1, 0, 1, 0, 0, 0, 3]);
+    expect(bins[3]).toEqual({ fromPercent: 30, toPercent: 40, from: 3, to: 4, count: 1 });
+    expect(scoreHistogram([1, 2], 0)).toEqual([]);
+  });
+
+  it('trung vị và độ lệch chuẩn tổng thể', () => {
+    expect(summarizeScores([2, 1, 1, 0, 2])).toMatchObject({ median: 1, mean: 1.2, stdev: 0.75 });
+  });
+});
+
 describe('itemAdviceOperation', () => {
   const op = itemAdviceOperation(['7', '9']);
 
@@ -194,7 +294,7 @@ describe('ItemAnalysisService', () => {
         findFirst: vi.fn().mockResolvedValue({
           id: 4n,
           title: 'Kiểm tra giữa kỳ',
-          quizQuestions: [{ id: 1n, orderIndex: 1, questionSnapshot: snapshot(1) }],
+          quizQuestions: [{ id: 1n, orderIndex: 1, questionSnapshot: snapshot(1), maxScore: 1 }],
         }),
       },
       quizAttempt: { findMany: vi.fn().mockResolvedValue(attempts) },
@@ -204,7 +304,7 @@ describe('ItemAnalysisService', () => {
         upsert: vi.fn().mockResolvedValue({ createdAt: new Date('2026-11-19T00:00:00Z') }),
       },
     };
-    const ai = { generateStructured: vi.fn() };
+    const ai = { generateStructured: vi.fn(), preflight: vi.fn().mockResolvedValue(undefined) };
     const service = new ItemAnalysisService(prisma as unknown as PrismaService, ai as unknown as AiService);
     return { service, prisma, ai };
   }
@@ -255,7 +355,7 @@ describe('ItemAnalysisService', () => {
 
   it('asks the AI to interpret only the flagged questions and stores the advice', async () => {
     s.ai.generateStructured.mockResolvedValue({ data: [{ questionId: '1', advice: 'Xem lại đáp án của câu hỏi này.' }], requestId: '88' });
-    const result = await s.service.advise(2n, 4n, 9n);
+    const result = await s.service.adviseNow(2n, 4n, 9n);
 
     const call = s.ai.generateStructured.mock.calls[0][0];
     expect(call.source).toEqual({ courseId: '2', quizId: '4' });
@@ -272,22 +372,90 @@ describe('ItemAnalysisService', () => {
 
   it('returns the saved advice without calling the AI again while the numbers have not changed', async () => {
     s.ai.generateStructured.mockResolvedValue({ data: [{ questionId: '1', advice: 'Xem lại đáp án của câu hỏi này.' }], requestId: '88' });
-    await s.service.advise(2n, 4n, 9n);
+    await s.service.adviseNow(2n, 4n, 9n);
     const stored = s.prisma.quizItemAdvice.upsert.mock.calls[0][0].create;
     s.prisma.quizItemAdvice.findUnique.mockResolvedValue({ advice: stored.advice, statsHash: stored.statsHash, createdAt: new Date() });
 
-    await expect(s.service.advise(2n, 4n, 9n)).resolves.toMatchObject({ stale: false, items: [{ questionId: '1' }] });
+    await expect(s.service.adviseNow(2n, 4n, 9n)).resolves.toMatchObject({ stale: false, items: [{ questionId: '1' }] });
     expect(s.ai.generateStructured).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects a second request for the same quiz while the first one is running', async () => {
-    let release!: (value: unknown) => void;
-    s.ai.generateStructured.mockReturnValue(new Promise((resolve) => (release = resolve)));
-    const first = s.service.advise(2n, 4n, 9n);
-    await vi.waitFor(() => expect(s.ai.generateStructured).toHaveBeenCalled());
-    await expect(s.service.advise(2n, 4n, 9n)).rejects.toBeInstanceOf(ConflictException);
-    release({ data: [{ questionId: '1', advice: 'Xem lại đáp án của câu hỏi này.' }], requestId: '89' });
-    await first;
+  describe('NC-D1: xin lời khuyên qua hàng đợi ai (AiJobRunner)', () => {
+    const withQueue = () => {
+      const queue = new FakeJobQueue();
+      // Bộ đệm giữ "việc đang giữ khóa" để lần bấm sau nhận lại đúng việc đó
+      const runner = new AiJobRunner(queue, undefined, new CacheService(null));
+      const service = new ItemAnalysisService(
+        s.prisma as unknown as PrismaService,
+        s.ai as unknown as AiService,
+        runner,
+      );
+      service.onModuleInit();
+      return { service, queue };
+    };
+
+    it('trả { jobId } ngay; AI chỉ được gọi khi việc chạy; kết quả việc giống hệt phản hồi đồng bộ cũ', async () => {
+      const { service, queue } = withQueue();
+      await expect(service.advise(2n, 4n, 9n)).resolves.toEqual({ jobId: '1' });
+      expect(s.ai.preflight).toHaveBeenCalledWith(expect.objectContaining({ userId: 9n }), { validateInput: true });
+      expect(queue.jobs[0].input).toMatchObject({ queue: 'ai', type: ITEM_ADVICE_JOB, maxAttempts: 1, createdBy: 9n });
+      expect(s.ai.generateStructured).not.toHaveBeenCalled();
+
+      s.ai.generateStructured.mockResolvedValue({ data: [{ questionId: '1', advice: 'Xem lại đáp án của câu hỏi này.' }], requestId: '89' });
+      const [job] = await queue.runAll();
+      expect(job.status).toBe('SUCCEEDED');
+      expect(job.result).toEqual({
+        items: [{ questionId: '1', advice: 'Xem lại đáp án của câu hỏi này.' }],
+        createdAt: '2026-11-19T00:00:00.000Z',
+        stale: false,
+      });
+    });
+
+    it('bấm lại khi việc đang chờ → nhận lại đúng mã việc (khóa chống bấm trùng), xong thì xin mới được', async () => {
+      const { service, queue } = withQueue();
+      await service.advise(2n, 4n, 9n);
+      await expect(service.advise(2n, 4n, 9n)).resolves.toEqual({ jobId: '1' });
+      expect(queue.jobs).toHaveLength(1);
+      s.ai.generateStructured.mockResolvedValue({ data: [{ questionId: '1', advice: 'Xem lại đáp án của câu hỏi này.' }], requestId: '89' });
+      await queue.runAll();
+      await expect(service.advise(2n, 4n, 9n)).resolves.toEqual({ jobId: '2' });
+    });
+
+    it('lỗi nghiệp vụ lúc việc chạy → việc thất bại với thông báo tiếng Việt', async () => {
+      const { service, queue } = withQueue();
+      await service.advise(2n, 4n, 9n);
+      s.prisma.course.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+      const [job] = await queue.runAll();
+      expect(job.status).toBe('FAILED');
+      expect(job.error).toBeTruthy();
+      expect(s.ai.generateStructured).not.toHaveBeenCalled();
+    });
+
+    it('chưa đủ dữ liệu → 400 ngay, không xếp việc; chưa có hàng đợi → 503', async () => {
+      s = setup([dbAttempt(1, true)]);
+      const { service, queue } = withQueue();
+      await expect(service.advise(2n, 4n, 9n)).rejects.toBeInstanceOf(BadRequestException);
+      expect(queue.jobs).toHaveLength(0);
+
+      s = setup([dbAttempt(1, true), dbAttempt(2, false), dbAttempt(3, false), dbAttempt(4, false), dbAttempt(5, false)]);
+      await expect(s.service.advise(2n, 4n, 9n)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  it('NC-B18: trả độ tin cậy, phân bố điểm và tương quan điểm–câu cùng số liệu cũ', async () => {
+    const result = await s.service.get(2n, 4n);
+    // Một câu duy nhất → chưa tính được độ tin cậy (cần ít nhất 2 câu)
+    expect(result.reliability).toEqual({ method: 'KR20', value: null, itemCount: 1, level: null, note: null });
+    expect(result.scoreDistribution).toHaveLength(10);
+    expect(result.scoreDistribution[0]).toMatchObject({ fromPercent: 0, count: 4 });
+    expect(result.scoreDistribution[9]).toMatchObject({ toPercent: 100, count: 1 });
+    // Phần còn lại sau khi bỏ câu duy nhất luôn bằng 0 → không có tương quan (null, không NaN)
+    expect(result.questions[0]).toMatchObject({ pointBiserial: null, pointBiserialLevel: null, pointBiserialNote: null });
+  });
+
+  it('NC-A5: đề trong thùng rác bị ẩn', async () => {
+    await s.service.get(2n, 4n);
+    expect(s.prisma.quiz.findFirst.mock.calls[0][0].where).toEqual({ id: 4n, courseId: 2n, deletedAt: null });
   });
 
   it('does not count or send questions that are only too easy', async () => {

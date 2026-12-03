@@ -370,7 +370,9 @@ export function GoogleAuthButton({
 
       {showRoleModal && mounted && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+          {/* Nền mờ chỉ để bấm chuột ra ngoài; bàn phím đóng bằng nút trong hộp thoại */}
           <div
+            aria-hidden="true"
             className="absolute inset-0"
             onClick={() => !isProcessing && setShowRoleModal(false)}
           />
@@ -396,7 +398,7 @@ export function GoogleAuthButton({
                     className="w-16 h-16 rounded-full border-2 border-white shadow-md mx-auto object-cover"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xl mx-auto shadow-md border-2 border-white">
+                  <div className="w-16 h-16 rounded-full bg-brand-soft text-brand flex items-center justify-center font-bold text-xl mx-auto shadow-md border-2 border-white">
                     {pendingProfile?.name ? pendingProfile.name.charAt(0).toUpperCase() : "G"}
                   </div>
                 )}
@@ -445,14 +447,14 @@ export function GoogleAuthButton({
                 aria-pressed={selectedRole === "TEACHER"}
                 className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                   selectedRole === "TEACHER"
-                    ? "border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-600/20"
+                    ? "border-brand bg-brand-soft/70 shadow-sm ring-2 ring-brand/20"
                     : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/60"
                 }`}
               >
                 <div
                   className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                     selectedRole === "TEACHER"
-                      ? "bg-brand text-white shadow-md shadow-blue-600/30"
+                      ? "bg-brand text-white shadow-md shadow-brand/30"
                       : "bg-slate-100 text-slate-600"
                   }`}
                 >
@@ -462,7 +464,7 @@ export function GoogleAuthButton({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">{t("roles.TEACHER")}</span>
                     {selectedRole === "TEACHER" && (
-                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t("googleAuth.teacherDesc")}</p>
@@ -475,14 +477,14 @@ export function GoogleAuthButton({
                 aria-pressed={selectedRole === "STUDENT"}
                 className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                   selectedRole === "STUDENT"
-                    ? "border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-600/20"
+                    ? "border-brand bg-brand-soft/70 shadow-sm ring-2 ring-brand/20"
                     : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/60"
                 }`}
               >
                 <div
                   className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                     selectedRole === "STUDENT"
-                      ? "bg-brand text-white shadow-md shadow-blue-600/30"
+                      ? "bg-brand text-white shadow-md shadow-brand/30"
                       : "bg-slate-100 text-slate-600"
                   }`}
                 >
@@ -492,7 +494,7 @@ export function GoogleAuthButton({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-900">{t("roles.STUDENT")}</span>
                     {selectedRole === "STUDENT" && (
-                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t("googleAuth.studentDesc")}</p>
@@ -517,17 +519,17 @@ export function GoogleAuthButton({
                     }}
                     aria-invalid={termsError}
                     aria-describedby={termsError ? "google-terms-error" : undefined}
-                    className={`mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded text-blue-600 focus:ring-blue-500 ${
+                    className={`mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded text-brand focus:ring-brand ${
                       termsError ? "border-rose-400" : "border-slate-300"
                     }`}
                   />
                   <span className="text-left text-[12.5px] leading-relaxed text-slate-600 sm:text-[13px]">
                     {t("googleAuth.agreePrefix")}
-                    <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">
+                    <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
                       {t("footer.terms")}
                     </a>
                     {t("googleAuth.and")}
-                    <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">
+                    <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
                       {t("footer.privacy")}
                     </a>
                     .
@@ -557,7 +559,7 @@ export function GoogleAuthButton({
                   type="button"
                   onClick={handleConfirmRegister}
                   disabled={isProcessing}
-                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-blue-600/25 hover:shadow-lg hover:shadow-blue-600/30 active:scale-[0.98] disabled:opacity-60"
+                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-brand/25 hover:shadow-lg hover:shadow-brand/30 active:scale-[0.98] disabled:opacity-60"
                 >
                   {isProcessing ? (
                     <>
@@ -580,13 +582,15 @@ export function GoogleAuthButton({
 
       {showConfigModal && mounted && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+          {/* Nền mờ chỉ để bấm chuột ra ngoài; bàn phím đóng bằng nút trong hộp thoại */}
           <div
+            aria-hidden="true"
             className="absolute inset-0"
             onClick={() => setShowConfigModal(false)}
           />
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative z-10 space-y-4">
             <div className="flex items-start justify-between">
-              <div className="flex items-center gap-2 text-blue-600">
+              <div className="flex items-center gap-2 text-brand">
                 <Sparkles className="w-5 h-5 shrink-0" />
                 <h3 className="font-bold text-slate-900 text-base">{t("googleAuth.configTitle")}</h3>
               </div>
@@ -605,13 +609,13 @@ export function GoogleAuthButton({
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs font-mono space-y-2 text-slate-700">
               <div>
                 <div className="text-slate-500 font-sans font-medium mb-1">1. frontend/.env.local:</div>
-                <div className="text-blue-700 select-all bg-white p-1.5 rounded border border-slate-200">
+                <div className="text-brand-hover select-all bg-white p-1.5 rounded border border-slate-200">
                   NEXT_PUBLIC_GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com
                 </div>
               </div>
               <div>
                 <div className="text-slate-500 font-sans font-medium mb-1">2. backend/.env:</div>
-                <div className="text-blue-700 select-all bg-white p-1.5 rounded border border-slate-200">
+                <div className="text-brand-hover select-all bg-white p-1.5 rounded border border-slate-200">
                   GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com
                 </div>
               </div>
@@ -621,7 +625,7 @@ export function GoogleAuthButton({
               <button
                 type="button"
                 onClick={() => setShowConfigModal(false)}
-                className="px-4 py-2 bg-brand hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all"
+                className="px-4 py-2 bg-brand hover:bg-brand-hover text-white rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all"
               >
                 {t("common.understood")}
               </button>

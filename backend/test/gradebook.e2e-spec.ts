@@ -5,6 +5,8 @@ import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { AppModule } from '../src/app.module.js';
+import { JobQueue } from '../src/common/jobs/job-queue.js';
+import { NotifyJobType } from '../src/modules/notification/notification.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { QuizGradeSyncService } from '../src/modules/quiz-attempt/quiz-grade-sync.service.js';
 import {
@@ -207,7 +209,7 @@ describe('Gradebook (E2E)', () => {
     expect(mine.status).toBe(200);
     expect(mine.body.data).toMatchObject({ gradeScore: '3.50', gradeOverridden: true });
     const list = await request(server).get(quizPath).set(auth(teacher));
-    const listRow = list.body.data.rows.find((x: { student: { id: string } }) => x.student.id === student.id.toString());
+    const listRow = list.body.data.items.find((x: { student: { id: string } }) => x.student.id === student.id.toString());
     expect(listRow).toMatchObject({ gradeScore: '3.50', gradeOverridden: true, bestScore: '4.00' });
   });
 
@@ -318,7 +320,7 @@ describe('Gradebook (E2E)', () => {
     expect(late.status).toBe(409);
 
     const list = await request(server).get(`/courses/${courseId}/assignments/${asgId}/submissions`).set(auth(teacher));
-    const row = list.body.data.rows.find((r: { student: { id: string } }) => r.student.id === student2.id.toString());
+    const row = list.body.data.items.find((r: { student: { id: string } }) => r.student.id === student2.id.toString());
     expect(row).toMatchObject({ submission: null, grade: { score: '8.00' } });
     expect(list.body.data.summary.graded).toBeGreaterThanOrEqual(1);
 
@@ -342,8 +344,13 @@ describe('Gradebook (E2E)', () => {
       data: { courseId, category: GradeCategory.ASSIGNMENT, assignmentId: asg.id, maxScore: new Prisma.Decimal(10) },
     })).id;
     const asgUrl = `/courses/${courseId}/assignments/${asg.id}`;
-    const gradeNotifications = () =>
-      prisma.notification.count({ where: { recipientId: student.id, type: 'GRADE_POSTED', targetId: asg.id } });
+    // Thông báo phát qua hàng đợi notify (BE-COMMS) → chạy việc đang chờ trước khi đếm
+    const gradeNotifications = async () => {
+      await (app.get(JobQueue) as unknown as { drain: (o: { types: string[] }) => Promise<number> }).drain({
+        types: Object.values(NotifyJobType),
+      });
+      return prisma.notification.count({ where: { recipientId: student.id, type: 'GRADE_POSTED', targetId: asg.id } });
+    };
 
     expect((await request(server).patch(cell(itemId, student.id)).set(auth(teacher)).send({ score: 7, feedback: 'Khá' })).status).toBe(200);
     expect((await request(server).patch(cell(itemId, student.id)).set(auth(teacher)).send({ score: 7.5 })).status).toBe(200);
