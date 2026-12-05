@@ -41,7 +41,8 @@ echo
 # ----- Tên miền -----
 DOMAIN="$(ask 'Tên miền gốc (không có https://)' 'eduhubs.app')"
 [[ "$DOMAIN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "Tên miền không hợp lệ: $DOMAIN"
-APP_URL="https://app.$DOMAIN"
+# Giao diện ở tên miền chính (www cũng được phép), API ở api.<tên-miền>
+APP_URL="https://$DOMAIN"
 API_ORIGIN="https://api.$DOMAIN"
 
 # ----- Cơ sở dữ liệu -----
@@ -101,7 +102,7 @@ cat > "$BE/.env" <<EOF
 NODE_ENV=production
 PORT=5000
 API_PREFIX=api/v1
-CORS_ORIGINS=$APP_URL
+CORS_ORIGINS=$APP_URL,https://www.$DOMAIN
 TRUST_PROXY=true
 COOKIE_DOMAIN=.$DOMAIN
 SWAGGER_ENABLED=false
