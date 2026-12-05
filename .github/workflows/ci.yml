@@ -331,23 +331,32 @@ jobs:
     timeout-minutes: 40
 
     steps:
+      # Xác thực: ưu tiên khóa SSH (DEPLOY_SSH_KEY); máy chủ chỉ nhận mật khẩu (vd. gateway SSH của nhà cung cấp
+      # VPS container) thì dùng DEPLOY_PASSWORD qua sshpass. Vân tay máy chủ luôn được kiểm tra (DEPLOY_KNOWN_HOSTS).
       - name: Configure SSH
         id: ssh
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
-            echo "::notice title=Bỏ qua triển khai::Chưa cấu hình secrets DEPLOY_HOST / DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS (xem DEPLOYMENT.md, mục CD)."
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ] || { [ -z "$DEPLOY_SSH_KEY" ] && [ -z "$DEPLOY_PASSWORD" ]; }; then
+            echo "::notice title=Bỏ qua triển khai::Chưa cấu hình secrets DEPLOY_HOST, DEPLOY_KNOWN_HOSTS và DEPLOY_SSH_KEY hoặc DEPLOY_PASSWORD (xem DEPLOYMENT.md, mục 11)."
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          if [ -n "$DEPLOY_SSH_KEY" ]; then
+            printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            echo "auth=key" >> "$GITHUB_OUTPUT"
+          else
+            sudo apt-get install -y -qq sshpass > /dev/null
+            echo "auth=password" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to server
         if: steps.ssh.outputs.ready == 'true'
@@ -355,13 +364,20 @@ jobs:
           SSH_HOST: ${{ secrets.DEPLOY_HOST }}
           SSH_PORT: ${{ secrets.DEPLOY_PORT }}
           SSH_USER: ${{ secrets.DEPLOY_USER }}
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+          AUTH: ${{ steps.ssh.outputs.auth }}
           APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/eduhub' }}
           BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
         run: |
-          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" \
-            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
-            "${SSH_USER:-root}@${SSH_HOST}" \
+          opts=(-p "${SSH_PORT:-22}" -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
+          if [ "$AUTH" = "key" ]; then
+            runner=(ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${opts[@]}")
+          else
+            # sshpass -e đọc mật khẩu từ biến môi trường SSHPASS (không lộ trên dòng lệnh)
+            runner=(sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no "${opts[@]}")
+          fi
+          "${runner[@]}" "${SSH_USER:-root}@${SSH_HOST}" \
             "set -e; cd '${APP_DIR}'; git fetch --quiet origin '${BRANCH}'; git checkout --quiet -B '${BRANCH}' '${SHA}'; bash scripts/deploy/deploy.sh"
 
       - name: Smoke test

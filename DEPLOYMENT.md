@@ -344,7 +344,8 @@ và **chỉ làm phần cần thiết**:
    | Secret | `DEPLOY_HOST` | hostname SSH, vd. `us4.nodaroo.fun` |
    | Secret | `DEPLOY_PORT` | cổng SSH |
    | Secret | `DEPLOY_USER` | `root` |
-   | Secret | `DEPLOY_SSH_KEY` | khóa bí mật ở bước 2 |
+   | Secret | `DEPLOY_SSH_KEY` | khóa bí mật ở bước 2 (ưu tiên) |
+   | Secret | `DEPLOY_PASSWORD` | mật khẩu SSH — chỉ dùng khi máy chủ không nhận khóa (vd. gateway SSH của VPS container); bỏ trống `DEPLOY_SSH_KEY` |
    | Secret | `DEPLOY_KNOWN_HOSTS` | kết quả bước 3 |
    | Variable (tùy chọn) | `DEPLOY_BRANCH` | nhánh triển khai, mặc định `test/hosting` |
    | Variable (tùy chọn) | `DEPLOY_APP_DIR` | thư mục mã nguồn, mặc định `/opt/eduhub` |
