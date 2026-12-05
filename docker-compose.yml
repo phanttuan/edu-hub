@@ -91,6 +91,9 @@ services:
         NEXT_PUBLIC_SOCKET_URL: ${PUBLIC_SOCKET_URL:-}
         NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
+    environment:
+      # HTML render phía máy chủ theo giờ Việt Nam, khớp trình duyệt người dùng (máy chủ có thể ở nước ngoài)
+      TZ: Asia/Ho_Chi_Minh
     depends_on:
       backend:
         condition: service_healthy

@@ -14,6 +14,7 @@ import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import { invalidateUserStateCache } from '../../common/guards/jwt-auth.guard.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import { TokenRevocationService } from '../../common/redis/token-revocation.service.js';
+import { startOfAppDay } from '../../common/constants/time-zone.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { AccountNoticeService } from '../mail/account-notice.service.js';
 import {
@@ -48,8 +49,7 @@ const EMAIL_TX_OPTIONS = { timeout: 20_000, maxWait: 5_000 };
 /** Từ khóa tìm người dùng dài từ bấy nhiêu ký tự thì xếp theo độ giống (pg_trgm cần ≥ 3 ký tự mới có trigram đầy đủ) */
 const SIMILARITY_MIN_LENGTH = 3;
 
-/** Ngày dạng YYYY-MM-DD (bộ lọc chọn ngày) → tính trọn ngày đó cho mốc "đến" */
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 24 * 60 * 60_000;
 
 @Injectable()
 export class AdminService {
@@ -75,9 +75,12 @@ export class AdminService {
       page = 1,
       limit = 20,
     } = query;
-    const start = from ? new Date(from) : undefined;
-    // "Đến ngày 09/11" phải gồm cả ngày 09/11 → < 00:00 ngày 10/11
-    const endExclusive = to && DATE_ONLY.test(to) ? new Date(new Date(to).getTime() + 24 * 60 * 60_000) : undefined;
+    // Ngày dạng YYYY-MM-DD (bộ lọc chọn ngày) hiểu theo giờ Việt Nam, không theo UTC hay giờ máy chủ.
+    // "Đến ngày 09/11" phải gồm cả ngày 09/11 → < 00:00 ngày 10/11 giờ Việt Nam
+    const fromDay = from ? startOfAppDay(from) : null;
+    const toDay = to ? startOfAppDay(to) : null;
+    const start = from ? (fromDay ?? new Date(from)) : undefined;
+    const endExclusive = toDay ? new Date(toDay.getTime() + DAY_MS) : undefined;
     const end = to && !endExclusive ? new Date(to) : undefined;
     if (start && (end ?? endExclusive) && start > (end ?? endExclusive)!)
       throw new BadRequestException(

@@ -22,6 +22,10 @@ describe('buildPoolConfig (CS-61)', () => {
     });
   });
 
+  it('always pins the session time zone to UTC, whatever the database server is configured with', () => {
+    expect(buildPoolConfig(URL, config({}))).toMatchObject({ options: '-c TimeZone=UTC' });
+  });
+
   it('uses safe defaults, ignores invalid values and never lets min exceed max', () => {
     const pool = buildPoolConfig(URL, config({ DB_POOL_MAX: 3, DB_POOL_MIN: 10, DB_STATEMENT_TIMEOUT_MS: 'abc' }));
     expect(pool).toMatchObject({ max: 3, min: 3, statement_timeout: 30_000, connectionTimeoutMillis: 10_000 });

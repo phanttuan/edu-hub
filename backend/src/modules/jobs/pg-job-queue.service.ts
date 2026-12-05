@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { Cron } from '@nestjs/schedule';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { JobStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -532,7 +533,7 @@ export class PgJobQueueService extends JobQueue implements OnApplicationBootstra
   }
 
   /** Dọn việc đã kết thúc quá JOB_RETENTION_DAYS — mỗi ngày, chỉ một instance chạy mỗi lượt */
-  @Cron('41 4 * * *', { waitForCompletion: true })
+  @Cron('41 4 * * *', { waitForCompletion: true, timeZone: APP_TIME_ZONE }) // giờ Việt Nam, không theo giờ máy chủ
   async purgeFinishedJobs(): Promise<number> {
     const run = () => this.deleteFinished();
     try {

@@ -35,6 +35,7 @@ import { nextModuleItemOrder } from './utils/module-order.js';
 import { assertCourseStatusWritable } from '../../common/utils/course-writable.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import { Cron } from '@nestjs/schedule';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 import { RedisLockService } from '../../common/redis/redis-lock.service.js';
 import { ACTIVE, trashedOrderIndex } from '../../common/soft-delete.js';
 import { FileUploads } from '../../common/files/file-uploads.js';
@@ -492,7 +493,7 @@ export class LearningContentService {
    * Dọn ảnh nội dung mồ côi (CS-29): ảnh chèn vào trình soạn thảo rồi hủy soạn / xóa khỏi nội dung mà không
    * bài nào dùng. Chạy hằng ngày, chỉ xét ảnh tải lên quá 24 giờ (bài đang soạn dở chưa lưu vẫn an toàn).
    */
-  @Cron('30 3 * * *', { waitForCompletion: true })
+  @Cron('30 3 * * *', { waitForCompletion: true, timeZone: APP_TIME_ZONE }) // giờ Việt Nam, không theo giờ máy chủ
   async cleanupOrphanContentImages() {
     // NC-A4: nhiều máy chủ cùng lịch → chỉ một máy chạy mỗi lượt (không cấu hình khóa thì chạy thẳng)
     if (this.locks) {

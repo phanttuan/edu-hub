@@ -17,7 +17,8 @@ const apps = [
     instances: 1,
     max_memory_restart: '1G',
     kill_timeout: 30000, // chờ việc nền đang chạy kết thúc (worker dừng êm tối đa 25 giây)
-    env: { NODE_ENV: 'production' },
+    // Giờ máy chủ không ảnh hưởng nghiệp vụ (mọi mốc ngày/giờ quy đổi rõ theo giờ Việt Nam) — cố định UTC cho giống CI
+    env: { NODE_ENV: 'production', TZ: 'UTC' },
   },
   {
     name: 'eduhub-frontend',
@@ -26,7 +27,8 @@ const apps = [
     exec_mode: 'cluster', // 2 tiến trình → pm2 reload lần lượt, không gián đoạn khi triển khai
     instances: 2,
     max_memory_restart: '512M',
-    env: { NODE_ENV: 'production', PORT: '3000', HOSTNAME: '127.0.0.1', NEXT_TELEMETRY_DISABLED: '1' },
+    // HTML render phía máy chủ (VPS ở nước ngoài) theo giờ Việt Nam, khớp trình duyệt người dùng → không lệch ngày / lỗi hydration
+    env: { NODE_ENV: 'production', PORT: '3000', HOSTNAME: '127.0.0.1', NEXT_TELEMETRY_DISABLED: '1', TZ: 'Asia/Ho_Chi_Minh' },
   },
 ];
 

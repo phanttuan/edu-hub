@@ -145,7 +145,7 @@ if (( FE_BUILD )); then
     npm ci --no-audit --no-fund
   fi
   log "Frontend: build"
-  NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 npm run build
+  NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 TZ=Asia/Ho_Chi_Minh npm run build
   [[ -f .next/standalone/server.js ]] || die "Không thấy .next/standalone/server.js (next.config cần output: 'standalone')"
   STAGE="$RUN_DIR/frontend.next"
   rm -rf "$STAGE" && mkdir -p "$STAGE/.next"

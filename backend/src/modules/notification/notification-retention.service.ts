@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { RedisLockService } from '../../common/redis/redis-lock.service.js';
@@ -29,7 +30,7 @@ export class NotificationRetentionService {
     @Optional() private readonly locks?: RedisLockService,
   ) {}
 
-  @Cron('40 3 * * *', { waitForCompletion: true })
+  @Cron('40 3 * * *', { waitForCompletion: true, timeZone: APP_TIME_ZONE }) // giờ Việt Nam, không theo giờ máy chủ
   async scheduled(): Promise<void> {
     if (!this.locks) {
       await this.run();

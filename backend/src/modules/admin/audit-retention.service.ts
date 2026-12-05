@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service.js';
 import { RedisLockService } from '../../common/redis/redis-lock.service.js';
@@ -36,7 +37,7 @@ export class AuditRetentionService {
     return days;
   }
 
-  @Cron('50 3 * * *', { waitForCompletion: true })
+  @Cron('50 3 * * *', { waitForCompletion: true, timeZone: APP_TIME_ZONE }) // giờ Việt Nam, không theo giờ máy chủ
   async scheduled(): Promise<void> {
     if (!this.locks) {
       await this.run();

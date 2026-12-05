@@ -4,9 +4,8 @@ import type { Redis } from 'ioredis';
 import { AI_CONFIG, type AiConfig } from '../../config/ai.config.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { DEFAULT_REDIS_KEY_PREFIX, REDIS_CLIENT } from '../../common/redis/redis.constants.js';
+import { APP_UTC_OFFSET_MS as VN_OFFSET_MS } from '../../common/constants/time-zone.js';
 
-/** Giờ Việt Nam cố định UTC+7 (không có giờ mùa hè) — hạn mức làm mới lúc 00:00 giờ Việt Nam */
-const VN_OFFSET_MS = 7 * 60 * 60_000;
 /** Vai trò người dùng ít thay đổi: nhớ tạm để mỗi lượt gọi AI không phải đọc lại bảng users */
 const ROLE_CACHE_MS = 60_000;
 

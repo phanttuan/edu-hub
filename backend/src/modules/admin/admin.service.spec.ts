@@ -380,10 +380,10 @@ describe('Admin audit log reads', () => {
       expect.objectContaining({ where }),
     );
   });
-  it('accepts a single date bound', async () => {
+  it('accepts a single date bound (a YYYY-MM-DD day starts at 00:00 Vietnam time)', async () => {
     await service.findAuditLogs({ from: '2026-11-01', page: 1, limit: 20 });
     expect(db.auditLog.count).toHaveBeenCalledWith({
-      where: { occurredAt: { gte: new Date('2026-11-01') } },
+      where: { occurredAt: { gte: new Date('2026-10-31T17:00:00Z') } },
     });
   });
   it('returns empty out-of-range pages with accurate total', async () => {
@@ -488,12 +488,13 @@ describe('AdminService — mời, đổi vai trò, buộc đặt lại / đăng 
     expect(notices.sendTemporaryPassword).toHaveBeenCalledWith(expect.anything(), expect.any(String), 'RESET', expect.anything());
   });
 
-  it('nhật ký: lọc "đến ngày" dạng YYYY-MM-DD gồm trọn ngày, ô tìm kiếm theo người thực hiện / IP', async () => {
+  it('nhật ký: lọc "đến ngày" dạng YYYY-MM-DD gồm trọn ngày (giờ Việt Nam), ô tìm kiếm theo người thực hiện / IP', async () => {
     const db: any = { auditLog: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) } };
     const service = new AdminService(db, {} as any, new AuditLogService(db));
     await service.findAuditLogs({ to: '2026-11-09', search: 'an', page: 1, limit: 20 });
     const where = db.auditLog.count.mock.calls[0][0].where;
-    expect(where.occurredAt).toEqual({ lt: new Date('2026-11-10') });
+    // hết ngày 09/11 giờ Việt Nam = 00:00 ngày 10/11 (UTC+7) = 17:00 UTC ngày 09/11
+    expect(where.occurredAt).toEqual({ lt: new Date('2026-11-09T17:00:00Z') });
     expect(where.OR).toHaveLength(3);
   });
 });
