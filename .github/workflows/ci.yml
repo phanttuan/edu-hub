@@ -381,7 +381,8 @@ jobs:
           # Cả khối { … } được đọc hết trước khi chạy và nhận stdin từ /dev/null nên lệnh con (npm…) không "ăn" mất script.
           # Gateway có thể trả mã thoát không đáng tin → xác nhận thành công bằng dấu __DEPLOY_OK__ ở cuối.
           set +e
-          "${runner[@]}" -T "${SSH_USER:-root}@${SSH_HOST}" 'bash -s' <<EOF 2>&1 | tee deploy.out
+          # -tt: gateway Nodaroo chỉ chạy khi có PTY (không có thì in "No PTY requested." rồi thoát).
+          "${runner[@]}" -tt "${SSH_USER:-root}@${SSH_HOST}" 'bash -s' <<EOF 2>&1 | tee deploy.out
           {
             exec 2>&1
             set -e
@@ -392,6 +393,7 @@ jobs:
             bash scripts/deploy/deploy.sh
             echo "__DEPLOY_""OK__"   # tách chuỗi: nếu gateway có in lại script thì dấu cũng không khớp nhầm
           } < /dev/null
+          exit
           EOF
           if ! grep -q '__DEPLOY_OK__' deploy.out; then
             echo "::error title=Triển khai thất bại::Máy chủ không hoàn tất deploy.sh — xem log phía trên."
