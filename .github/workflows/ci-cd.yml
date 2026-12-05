@@ -6,6 +6,12 @@ on:
   push:
     branches: [main, develop, test/hosting]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      full_deploy:
+        description: "Chạy deploy.sh --full (build lại toàn bộ, vd. sau khi sửa .env trên VPS)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -321,7 +327,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     needs: [backend-check, frontend-check, dependency-audit, e2e-playwright]
-    if: github.event_name == 'push' && github.ref_name == (vars.DEPLOY_BRANCH || 'test/hosting')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == (vars.DEPLOY_BRANCH || 'test/hosting')
     environment:
       name: production
       url: https://eduhubs.app
@@ -369,6 +375,7 @@ jobs:
           APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/eduhub' }}
           BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
+          FULL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.full_deploy }}
         run: |
           opts=(-p "${SSH_PORT:-22}" -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
           if [ "$AUTH" = "key" ]; then
@@ -382,7 +389,11 @@ jobs:
           # Cách này cũng chạy được với sshd thông thường.
           # Mã thoát qua gateway không đáng tin → đọc dấu __DEPLOY_RC=<mã> do máy chủ in ra. Chuỗi trong lệnh được
           # tách ("__DEPLOY_""RC") nên phần terminal in lại lệnh vừa gõ không khớp nhầm.
-          remote="echo '==> Máy chủ: cập nhật mã nguồn tới ${SHA:0:7} (${BRANCH})' && cd '${APP_DIR}' && git fetch --quiet origin '${BRANCH}' && git checkout --quiet -B '${BRANCH}' '${SHA}' && bash scripts/deploy/deploy.sh < /dev/null; echo \"__DEPLOY_\"\"RC=\$?\"; exit"
+          deploy_flag=""
+          if [ "$FULL_DEPLOY" = "true" ]; then
+            deploy_flag=" --full"
+          fi
+          remote="echo '==> Máy chủ: cập nhật mã nguồn tới ${SHA:0:7} (${BRANCH})' && cd '${APP_DIR}' && git fetch --quiet origin '${BRANCH}' && git checkout --quiet -B '${BRANCH}' '${SHA}' && bash scripts/deploy/deploy.sh${deploy_flag} < /dev/null; echo \"__DEPLOY_\"\"RC=\$?\"; exit"
 
           set +e
           trap '' PIPE                    # phiên bị ngắt sớm thì vẫn tới được bước báo lỗi bên dưới
@@ -405,7 +416,18 @@ jobs:
         if: steps.ssh.outputs.ready == 'true'
         run: |
           for url in https://api.eduhubs.app/ready https://eduhubs.app/; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$url" || true)
-            echo "$url -> $code"
-            [ "$code" = "200" ] || { echo "::error::$url trả về $code"; exit 1; }
+            ok=0
+            for attempt in $(seq 1 6); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$url" || true)
+              echo "$url (lần $attempt/6) -> $code"
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::$url trả về $code sau 6 lần thử"
+              exit 1
+            fi
           done
