@@ -247,7 +247,7 @@ function RegisterFormContent() {
                 <h1 className="text-2xl sm:text-[26px] font-bold text-slate-900 tracking-tight leading-snug">
                   {t("register.roleStepHeading")}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                <p className="text-xs sm:text-sm text-slate-500 mt-1 text-balance">
                   {t("register.roleStepSubtitle")}
                 </p>
               </div>

@@ -146,7 +146,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
             />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
+          <nav className="hidden lg:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
             {navLinks.map((item) => (
               <Link
                 key={item.href}
@@ -160,7 +160,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
             ))}
           </nav>
 
-          <div className="hidden md:flex items-center gap-2.5 z-10">
+          <div className="hidden lg:flex items-center gap-2.5 z-10">
             <LanguageSwitch solid={solid} />
 
             {shouldShowUser ? (
@@ -293,7 +293,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
             )}
           </div>
 
-          <div className="flex md:hidden items-center gap-2 z-10">
+          <div className="flex lg:hidden items-center gap-2 z-10">
             <LanguageSwitch solid={solid} />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -309,7 +309,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
       </div>
 
       {mobileMenuOpen && (
-        <div className="relative md:hidden bg-white px-4 pt-2 pb-6 space-y-3 shadow-[0_16px_40px_rgba(2,6,23,0.12)]">
+        <div className="relative lg:hidden bg-white px-4 pt-2 pb-6 space-y-3 shadow-[0_16px_40px_rgba(2,6,23,0.12)]">
           <nav className="flex flex-col space-y-1">
             {navLinks.map((item) => (
               <Link

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { logoutUser } from "@/lib/auth";
 import { LanguageSwitch, useI18n } from "@/lib/i18n";
 import type { UserProfile } from "@/lib/types/user";
+import { useMediaQuery } from "@/app/components/common/use-media-query";
 
 export default function AdminTopbar({
   searchQuery,
@@ -24,6 +25,9 @@ export default function AdminTopbar({
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const resolvedPlaceholder = placeholder || t("common.filterInPage");
+  // Màn hẹp (< 640px): ô tìm kiếm chỉ còn ~140px → gợi ý ngắn để không bị cắt giữa chữ; tên truy cập giữ nguyên
+  const narrow = useMediaQuery("(max-width: 639px)", false);
+  const visiblePlaceholder = narrow ? `${t("common.search")}…` : resolvedPlaceholder;
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -64,7 +68,7 @@ export default function AdminTopbar({
               onChange={(e) => onSearchChange(e.target.value)}
               aria-label={t("common.search")}
               maxLength={255}
-              placeholder={resolvedPlaceholder}
+              placeholder={visiblePlaceholder}
               className="h-11 w-full rounded-xl border border-slate-200/60 bg-slate-50 pl-11 pr-4 text-[14px] text-slate-700 outline-none transition placeholder:text-slate-500 focus:border-brand/40 focus:bg-white focus:ring-4 focus:ring-brand-soft"
             />
           </div>

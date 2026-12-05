@@ -94,7 +94,7 @@ export default function Page() {
         }
         busy={list.isFetching}
         toolbar={
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center">
             <AdminSelect
               variant="toolbar"
               label={t("admin.common.roleLabel")}
@@ -147,41 +147,46 @@ export default function Page() {
                   <p className="text-sm text-slate-500">{t("admin.common.noResultsHint")}</p>
                 </div>
               ) : (
-                <div className={`overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
+                <div className={`relative overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
                   <table className="admin-table w-full text-left text-sm">
                     <thead>
                       <tr>
                         <th scope="col">{t("admin.users.userCol")}</th>
-                        <th scope="col">{t("admin.common.roleLabel")}</th>
-                        <th scope="col">{t("admin.common.statusLabel")}</th>
-                        <th scope="col" className="text-right">{t("admin.common.actionsCol")}</th>
+                        <th scope="col" className="hidden text-center sm:table-cell">{t("admin.common.roleLabel")}</th>
+                        <th scope="col" className="hidden text-center sm:table-cell">{t("admin.common.statusLabel")}</th>
+                        <th scope="col" className="w-px text-center">{t("admin.common.actionsCol")}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {result.items.map((item) => (
                         <tr key={item.id} className="transition-colors hover:bg-slate-50/70">
-                          <td>
-                            <div className="flex items-center gap-3">
+                          <td className="max-w-0 sm:max-w-none">
+                            <div className="flex min-w-0 items-center gap-3">
                               <Image
                                 src={item.avatarUrl || "/images/teacher.webp"}
                                 alt=""
                                 width={36}
                                 height={36}
-                                className="rounded-full"
+                                className="h-9 w-9 shrink-0 rounded-full object-cover"
                               />
-                              <div>
-                                <span className="font-semibold">{item.fullName}</span>
-                                <p className="text-[13px] text-slate-500">{item.email}</p>
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-slate-800">{item.fullName}</p>
+                                <p className="truncate text-[13px] text-slate-500">{item.email}</p>
+                                {/* Màn hẹp: cột vai trò / trạng thái ẩn → hiện ngay dưới email */}
+                                <div className="mt-1.5 flex flex-wrap gap-1.5 sm:hidden">
+                                  <RoleBadge role={item.role} />
+                                  <StatusBadge status={item.status} />
+                                </div>
                               </div>
                             </div>
                           </td>
-                          <td>
+                          <td className="hidden text-center sm:table-cell">
                             <RoleBadge role={item.role} />
                           </td>
-                          <td>
+                          <td className="hidden text-center sm:table-cell">
                             <StatusBadge status={item.status} />
                           </td>
-                          <td className="text-right">
+                          <td className="w-px whitespace-nowrap text-center">
                             <Button
                               variant="secondary"
                               size="sm"
@@ -202,9 +207,11 @@ export default function Page() {
                   </table>
                 </div>
               )}
-              <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-                <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
-              </div>
+              {result.items.length > 0 && (
+                <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+                  <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
+                </div>
+              )}
             </>
           )
         )}

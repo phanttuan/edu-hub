@@ -49,19 +49,22 @@ export function StatTile({
 }) {
   const body = (
     <>
-      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${TONE_BOX[tone]}`}>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl sm:h-11 sm:w-11 ${TONE_BOX[tone]}`}>
         <Icon className="h-5 w-5" aria-hidden />
       </span>
-      <span className="min-w-0">
+      {/* Giá trị luôn nằm cùng một hàng ở mọi thẻ — dòng phụ (hint) chỉ kéo dài phía dưới, không đẩy lệch số/nhãn */}
+      <span className="min-w-0 sm:pt-0.5">
         <span className="block text-[24px] font-extrabold leading-none tabular-nums text-slate-900">
           {loading ? <span className="inline-block h-6 w-10 animate-pulse rounded bg-slate-200 align-middle" /> : value}
         </span>
-        <span className="mt-1.5 block text-[13px] leading-snug text-slate-500">{label}</span>
-        {hint && !loading && <span className="mt-0.5 block text-[11.5px] font-medium text-slate-600">{hint}</span>}
+        <span className="mt-1.5 block text-pretty text-[13px] leading-snug text-slate-500">{label}</span>
+        {hint && !loading && <span className="mt-1 block text-pretty text-[12px] leading-snug text-slate-500">{hint}</span>}
       </span>
     </>
   );
-  const box = "flex items-center gap-3.5 rounded-2xl border border-slate-200/70 bg-white p-4";
+  // Điện thoại (2 cột hẹp): biểu tượng nằm trên số để nhãn có đủ chiều ngang, không bị gãy 2–3 dòng
+  const box =
+    "flex h-full flex-col items-start gap-3 rounded-2xl border border-slate-200/70 bg-white p-4 sm:flex-row sm:gap-3.5";
   return href ? (
     <Link
       href={href}
@@ -291,7 +294,7 @@ export function EventsCard({
               subtitle={
                 <>
                   {eventTimeLabel(ev.startAt, now)}
-                  {ev.course ? ` · ${ev.course.courseCode}` : ev.scope === "PERSONAL" ? ` · ${t("dashboard.personalTag")}` : ""}
+                  {ev.course ? ` · ${ev.course.courseCode ?? ev.course.name}` : ev.scope === "PERSONAL" ? ` · ${t("dashboard.personalTag")}` : ""}
                 </>
               }
             />

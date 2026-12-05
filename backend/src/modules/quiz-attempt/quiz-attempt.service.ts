@@ -285,6 +285,7 @@ export class QuizAttemptService {
     return {
       id: attempt.id.toString(),
       quizId: attempt.quizId.toString(),
+      quizTitle: quiz.title,
       attemptNumber: attempt.attemptNumber,
       status: attempt.status,
       startedAt: attempt.startedAt,
@@ -332,6 +333,8 @@ export class QuizAttemptService {
     return {
       id: attempt.id.toString(),
       quizId: attempt.quizId.toString(),
+      // Tên đề cho banner / đường dẫn của trang kết quả
+      quizTitle: quiz.title,
       studentId: attempt.studentId.toString(),
       attemptNumber: attempt.attemptNumber,
       status: attempt.status,

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, ListChecks, Loader2, Lock, Play, Timer, UserCog } from "lucide-react";
-import { formatDateTime } from "@/lib/format-date";
+import { CheckCircle2, CheckSquare, Clock, Eye, ListChecks, Loader2, Lock, Play, Timer, UserCog } from "lucide-react";
+import { formatDateAndTime } from "@/lib/format-date";
 import { formatScore } from "@/lib/format-number";
 import { useI18n, type TranslateFn } from "@/lib/i18n";
 import { ATTEMPT_BLOCK_TEXT, ATTEMPT_STATUS_LABEL, attemptDuration, formatCountdown, formatMinutes, scoreToneClass } from "@/lib/quiz-utils";
@@ -31,6 +31,9 @@ function Countdown({ deadlineAt, offsetMs }: { deadlineAt: string; offsetMs: num
   const remain = new Date(deadlineAt).getTime() - now;
   return <span className="font-mono tabular-nums">{formatCountdown(remain)}</span>;
 }
+
+/** Biểu tượng trạng thái lượt làm — cùng bộ biểu tượng với bảng của giáo viên và trạng thái bài tập */
+const ATTEMPT_STATUS_ICON = { IN_PROGRESS: Clock, SUBMITTED: CheckSquare, GRADED: CheckCircle2 } as const;
 
 const primaryBtn =
   "inline-flex items-center gap-2 rounded-xl bg-brand px-6 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-soft disabled:opacity-60";
@@ -62,16 +65,17 @@ export default function QuizStudentAttempts({
 
   const renderAttemptRow = (a: AttemptSummaryDto) => {
     const st = ATTEMPT_STATUS_LABEL[a.status];
+    const StatusIcon = ATTEMPT_STATUS_ICON[a.status];
     return (
       <tr key={a.id} className="align-middle">
         <td className="px-5 py-3 text-center font-semibold text-slate-800">{a.attemptNumber}</td>
         <td className="px-3 py-3 text-center">
           <Badge tone={st.tone} fixed>
-            {st.label}
+            <StatusIcon className="h-3.5 w-3.5" aria-hidden /> {st.label}
           </Badge>
         </td>
-        <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums text-slate-700">{formatDateTime(a.startedAt)}</td>
-        <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums text-slate-700">{a.submittedAt ? formatDateTime(a.submittedAt) : "—"}</td>
+        <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums text-slate-700">{formatDateAndTime(a.startedAt)}</td>
+        <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums text-slate-700">{a.submittedAt ? formatDateAndTime(a.submittedAt) : "—"}</td>
         <td className="px-3 py-3 text-center text-slate-700">{attemptDuration(a)}</td>
         <td className={`px-3 py-3 text-center font-bold ${scoreToneClass(a.totalScore, quiz.totalMaxScore)}`}>
           {a.totalScore !== null ? `${formatScore(a.totalScore)}/${formatScore(quiz.totalMaxScore)}` : "—"}
@@ -138,7 +142,7 @@ export default function QuizStudentAttempts({
           {quiz.durationMinutes
             ? t("quizView.perAttemptSuffix", { duration: formatMinutes(quiz.durationMinutes + (mine.override?.extraMinutes ?? 0)) })
             : ""}
-          {window.isPastDue ? "" : t("quizView.dueInlineSuffix", { date: formatDateTime(window.dueAt ?? quiz.dueAt) })}
+          {window.isPastDue ? "" : t("quizView.dueInlineSuffix", { date: formatDateAndTime(window.dueAt ?? quiz.dueAt) })}
         </p>
       </div>
     );
@@ -180,7 +184,7 @@ export default function QuizStudentAttempts({
             {[
               mine.override.extraAttempts ? t("quizView.extraAttemptsItem", { count: mine.override.extraAttempts }) : null,
               mine.override.extraMinutes ? t("quizView.extraMinutesItem", { minutes: mine.override.extraMinutes }) : null,
-              mine.override.dueAt ? t("quizView.personalDueItem", { date: formatDateTime(mine.override.dueAt) }) : null,
+              mine.override.dueAt ? t("quizView.personalDueItem", { date: formatDateAndTime(mine.override.dueAt) }) : null,
             ]
               .filter(Boolean)
               .join(" · ")}

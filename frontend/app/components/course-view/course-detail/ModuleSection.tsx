@@ -117,6 +117,8 @@ export default function ModuleSection({
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div className="flex flex-1 items-start gap-3">
           {canDragModule && moduleHandle}
+          {/* Chủ đề "Chung" không kéo được: chừa chỗ tay nắm để mũi tên / tên thẳng cột với các chủ đề khác khi đang chỉnh sửa */}
+          {teacherEditing && m.isDefault && !isSearching && <span aria-hidden className="mt-0.5 h-6 w-6 shrink-0" />}
           <button
             type="button"
             onClick={onToggle}
@@ -150,7 +152,10 @@ export default function ModuleSection({
                 <span className="sr-only sm:hidden">{t("courseDetail.addActivityOrResource")}</span>
               </Link>
             )}
-            {!m.isDefault && (
+            {m.isDefault ? (
+              // Không có menu chủ đề: chừa đúng bề rộng nút ⋮ để "Thêm nội dung" thẳng cột với các chủ đề khác
+              <span aria-hidden className="h-8 w-8 shrink-0" />
+            ) : (
               <KebabMenu
                 label={t("courseDetail.topicActionsAria")}
                 items={[

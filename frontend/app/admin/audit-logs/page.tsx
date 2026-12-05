@@ -10,9 +10,11 @@ import {
   ScrollText,
   Search,
 } from "lucide-react";
+import { DateTimeInput } from "@/components/ui";
 import AdminSelect from "../components/AdminSelect";
 import AdminDrawer from "../components/AdminDrawer";
 import {
+  AdminDetailList,
   AdminListCard,
   AdminPageHeader,
   adminToolbarInputClass,
@@ -29,6 +31,7 @@ import { queryKeys } from "@/lib/query/keys";
 import type { AdminAuditLog } from "@/lib/types/admin";
 import { translate, useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
+import { formatDate } from "@/lib/format-date";
 import { useShellPage } from "@/app/components/common/AppShell";
 
 const actionLabels = auditActionLabels;
@@ -86,6 +89,14 @@ function describeUserAgent(ua: string | null): string {
             ? "Linux"
             : "";
   return os ? `${browser} · ${os}` : browser;
+}
+
+/** "HH:mm:ss" — nhật ký cần tới giây để đối chiếu các sự kiện liền nhau */
+function clockWithSeconds(iso: string) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? "—"
+    : [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
 function textField(data: unknown, key: string) {
@@ -294,22 +305,20 @@ function AuditLogs() {
             <div className="flex flex-wrap items-center gap-3">
               <label className={`${dateFieldClass} w-full sm:w-60`}>
                 <span className="whitespace-nowrap text-slate-500">{t("admin.logs.fromDate")}</span>
-                <input
-                  type="date"
+                <DateTimeInput
                   className="min-w-0 flex-1 bg-transparent text-slate-700 outline-none"
                   value={draft.from}
                   max={draft.to || undefined}
-                  onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+                  onChange={(from) => setDraft({ ...draft, from })}
                 />
               </label>
               <label className={`${dateFieldClass} w-full sm:w-60`}>
                 <span className="whitespace-nowrap text-slate-500">{t("admin.logs.toDate")}</span>
-                <input
-                  type="date"
+                <DateTimeInput
                   className="min-w-0 flex-1 bg-transparent text-slate-700 outline-none"
                   value={draft.to}
                   min={draft.from || undefined}
-                  onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+                  onChange={(to) => setDraft({ ...draft, to })}
                 />
               </label>
               <input
@@ -388,17 +397,17 @@ function AuditLogs() {
                 </p>
               </div>
             ) : (
-              <div className={`overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
+              <div className={`relative overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
                 <table className="admin-table w-full text-left text-sm">
                   <thead>
                     <tr>
-                      <th scope="col">{t("admin.logs.timeCol")}</th>
+                      <th scope="col" className="text-center">{t("admin.logs.timeCol")}</th>
                       <th scope="col">{t("admin.logs.actorCol")}</th>
-                      <th scope="col">{t("admin.logs.actionLabel")}</th>
-                      <th scope="col">{t("admin.logs.entityLabel")}</th>
+                      <th scope="col" className="text-center">{t("admin.logs.actionLabel")}</th>
+                      <th scope="col" className="text-center">{t("admin.logs.entityLabel")}</th>
                       <th scope="col">{t("admin.logs.detailCol")}</th>
-                      <th scope="col">{t("admin.logs.sourceCol")}</th>
-                      <th scope="col">
+                      <th scope="col" className="text-center">{t("admin.logs.sourceCol")}</th>
+                      <th scope="col" className="text-center">
                         <span className="sr-only">{t("admin.logs.viewFullSr")}</span>
                       </th>
                     </tr>
@@ -409,25 +418,26 @@ function AuditLogs() {
                         key={entry.id}
                         className="transition-colors hover:bg-slate-50/70"
                       >
-                        <td className="min-w-40 text-xs text-slate-500">
-                          {new Date(entry.occurredAt).toLocaleString(intlLocale)}
+                        <td className="whitespace-nowrap text-center text-xs">
+                          <p className="font-semibold tabular-nums text-slate-700">{clockWithSeconds(entry.occurredAt)}</p>
+                          <p className="mt-1 tabular-nums text-slate-500">{formatDate(entry.occurredAt)}</p>
                         </td>
                         <td>
                           <p className="whitespace-nowrap font-semibold">
                             {entry.actor?.fullName || t("admin.overview.systemActor")}
                           </p>
                           {entry.actor && (
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="mt-1 whitespace-nowrap text-xs text-slate-500">
                               {entry.actor.email}
                             </p>
                           )}
                         </td>
-                        <td>
-                          <span className="inline-block rounded-lg bg-brand-soft px-2.5 py-1.5 text-xs font-medium text-brand">
+                        <td className="text-center">
+                          <span className="inline-block whitespace-nowrap rounded-lg bg-brand-soft px-2.5 py-1.5 text-xs font-medium text-brand">
                             {actionLabels[entry.action] ?? entry.action}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap text-xs">
+                        <td className="whitespace-nowrap text-center text-xs">
                           {entityLabels[entry.entityType] ?? entry.entityType}
                           <p className="mt-1 font-mono text-slate-500">
                             #{entry.entityId}
@@ -438,11 +448,11 @@ function AuditLogs() {
                             <AuditDetails entry={entry} />
                           </div>
                         </td>
-                        <td className="whitespace-nowrap text-xs text-slate-500">
+                        <td className="whitespace-nowrap text-center text-xs text-slate-500">
                           <p className="font-mono">{entry.ipAddress || "—"}</p>
                           <p className="mt-1">{describeUserAgent(entry.userAgent)}</p>
                         </td>
-                        <td>
+                        <td className="text-center">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -459,9 +469,11 @@ function AuditLogs() {
                 </table>
               </div>
             )}
-            <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-              <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
-            </div>
+            {result.items.length > 0 && (
+              <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+                <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
+              </div>
+            )}
           </>
         )}
       </AdminListCard>
@@ -472,66 +484,44 @@ function AuditLogs() {
           busy={false}
           onClose={() => setSelected(null)}
         >
-          <div className="rounded-2xl border border-brand/20 bg-brand-soft/60 p-5">
-            <p className="mb-2 text-xs text-brand">
-              {new Date(selected.occurredAt).toLocaleString(intlLocale)}
+          <div className="rounded-2xl border border-brand/20 bg-gradient-to-br from-brand-soft via-white to-white p-5">
+            <p className="mb-2 text-xs font-semibold tabular-nums text-brand">
+              {clockWithSeconds(selected.occurredAt)}, {formatDate(selected.occurredAt)}
             </p>
-            <h3 className="text-lg font-bold">
+            <h3 className="break-words text-xl font-bold tracking-tight text-slate-900">
               {actionLabels[selected.action] ?? selected.action}
             </h3>
-            <p className="mt-2 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-slate-500">
               {entityLabels[selected.entityType] ?? selected.entityType} #{selected.entityId}
             </p>
           </div>
-          <div className="space-y-1 rounded-xl border border-slate-200 p-4 text-sm">
-            <p className="font-semibold">
+          <div className="rounded-xl border border-slate-200 p-4 text-sm">
+            <p className="mb-1 text-xs text-slate-500">{t("admin.logs.actorCol")}</p>
+            <p className="font-semibold text-slate-800">
               {selected.actor?.fullName || t("admin.overview.systemActor")}
             </p>
             {selected.actor && (
-              <>
-                <p className="break-words text-slate-500">
-                  {selected.actor.email}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {t("admin.logs.actorIdLine", { id: selected.actor.id })}
-                </p>
-              </>
+              <p className="break-words text-xs text-slate-500">
+                {selected.actor.email} · {t("admin.logs.actorIdLine", { id: selected.actor.id })}
+              </p>
             )}
           </div>
-          <div className="rounded-xl bg-slate-50 p-4 text-sm">
+          <div className="space-y-1 rounded-xl bg-slate-50 p-4 text-sm">
             <AuditDetails entry={selected} />
           </div>
-          <dl className="space-y-3 text-xs text-slate-500">
-            <div>
-              <dt>{t("admin.logs.logIdLabel")}</dt>
-              <dd className="mt-1 break-all font-mono text-slate-700">
-                {selected.id}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("admin.logs.requestIdLabel")}</dt>
-              <dd className="mt-1 break-all font-mono text-slate-700">
-                {selected.requestId || "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("admin.logs.ipLabel")}</dt>
-              <dd className="mt-1 break-all font-mono text-slate-700">
-                {selected.ipAddress || "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("admin.logs.browserLabel")}</dt>
-              <dd className="mt-1 break-words text-slate-700">
-                {describeUserAgent(selected.userAgent)}
-                {selected.userAgent && (
-                  <span className="mt-1 block break-all font-mono text-[11px] text-slate-500">
-                    {selected.userAgent}
-                  </span>
-                )}
-              </dd>
-            </div>
-          </dl>
+          <AdminDetailList
+            items={[
+              { label: t("admin.logs.logIdLabel"), value: selected.id, mono: true },
+              { label: t("admin.logs.requestIdLabel"), value: selected.requestId || "—", mono: true },
+              { label: t("admin.logs.ipLabel"), value: selected.ipAddress || "—", mono: true },
+              { label: t("admin.logs.browserLabel"), value: describeUserAgent(selected.userAgent) },
+            ]}
+          />
+          {selected.userAgent && (
+            <p className="break-all rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-500">
+              {selected.userAgent}
+            </p>
+          )}
         </AdminDrawer>
       )}
     </>

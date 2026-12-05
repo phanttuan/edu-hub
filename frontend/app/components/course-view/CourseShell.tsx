@@ -389,7 +389,7 @@ export default function CourseShell({
                     className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] font-medium text-slate-700 transition hover:bg-slate-100 hover:text-brand"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{item.labelKey ? t(item.labelKey) : item.label}</span>
                   </Link>
                 </li>
               );

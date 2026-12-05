@@ -19,6 +19,8 @@ export type AppArea = "teacher" | "student" | "admin";
 export interface AppNavItem {
   id: string;
   label: string;
+  /** Khi render, dùng `t(labelKey)` của useI18n() — `label` đọc ngôn ngữ toàn cục, trên server luôn là tiếng Việt */
+  labelKey?: TranslationKey;
   href: string;
   icon: LucideIcon;
 }
@@ -28,6 +30,7 @@ function navItem(id: string, labelKey: TranslationKey, icon: LucideIcon, href: s
     id,
     icon,
     href,
+    labelKey,
     get label() {
       return translate(labelKey);
     },

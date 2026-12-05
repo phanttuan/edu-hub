@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { Button, Dialog } from "@/components/ui";
+import { Button, DateTimeInput, Dialog } from "@/components/ui";
 import { UploadProgress } from "@/components/ui/UploadProgress";
 import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { LESSON_TYPE_META } from "@/lib/lesson-types";
@@ -190,14 +190,14 @@ export default function PlanItemEditor({
                 <label key={field} className="text-sm font-medium">
                   {field === "openAt" ? t("teachingPlan.openAtField") : t("teachingPlan.dueAtField")}
                   <RequiredMark />
-                  <input
+                  <DateTimeInput
                     className={planControl}
                     type="datetime-local"
                     required
                     value={localPlanTime(item[field])}
-                    onChange={(e) =>
+                    onChange={(value) =>
                       onChange({
-                        [field]: e.target.value ? `${e.target.value}:00+07:00` : undefined,
+                        [field]: value ? `${value}:00+07:00` : undefined,
                       })
                     }
                   />

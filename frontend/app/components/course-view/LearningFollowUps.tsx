@@ -65,10 +65,10 @@ function FollowUpMembers({
         <thead className="bg-slate-50 text-xs font-semibold text-slate-700">
           <tr>
             <th scope="col" className="px-3 py-2.5">{t("learningAnalysis.colStudent")}</th>
-            <th scope="col" className="px-3 py-2.5">{baselineLabel}</th>
-            <th scope="col" className="px-3 py-2.5">{t("learningAnalysis.colRetest")}</th>
-            {!submission && <th scope="col" className="px-3 py-2.5">{t("learningAnalysis.colDelta")}</th>}
-            <th scope="col" className="px-3 py-2.5">{t("learningAnalysis.colFollowStatus")}</th>
+            <th scope="col" className="px-3 py-2.5 text-center">{baselineLabel}</th>
+            <th scope="col" className="px-3 py-2.5 text-center">{t("learningAnalysis.colRetest")}</th>
+            {!submission && <th scope="col" className="px-3 py-2.5 text-center">{t("learningAnalysis.colDelta")}</th>}
+            <th scope="col" className="px-3 py-2.5 text-center">{t("learningAnalysis.colFollowStatus")}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -78,16 +78,16 @@ function FollowUpMembers({
             return (
               <tr key={member.id}>
                 <th scope="row" className="px-3 py-2.5 font-medium text-slate-900">{member.name}</th>
-                <td className="px-3 py-2.5 tabular-nums text-slate-700">{submission ? t("learningAnalysis.statusMissing") : percent.format(member.value)}</td>
-                <td className="px-3 py-2.5 font-medium tabular-nums text-slate-900">
+                <td className="px-3 py-2.5 text-center tabular-nums text-slate-700">{submission ? t("learningAnalysis.statusMissing") : percent.format(member.value)}</td>
+                <td className="px-3 py-2.5 text-center font-medium tabular-nums text-slate-900">
                   {member.result === null ? "—" : submission ? t("learningAnalysis.doneSubmission") : percent.format(member.result)}
                 </td>
                 {!submission && (
-                  <td className={`px-3 py-2.5 tabular-nums ${delta !== null && delta > 0 ? "text-emerald-800" : "text-slate-600"}`}>
+                  <td className={`px-3 py-2.5 text-center tabular-nums ${delta !== null && delta > 0 ? "text-emerald-800" : "text-slate-600"}`}>
                     {delta === null ? "—" : t("learningAnalysis.pctPointsDelta", { sign: "", val: points.format(delta) })}
                   </td>
                 )}
-                <td className="px-3 py-2.5">
+                <td className="px-3 py-2.5 text-center">
                   <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${status?.tone ?? "bg-slate-100 text-slate-600"}`}>
                     {status?.label ?? t("learningAnalysis.unlinkedQuiz")}
                   </span>

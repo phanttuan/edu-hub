@@ -79,7 +79,7 @@ export default function TeacherDashboardPage() {
   const visibleCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return courses.slice(0, COURSE_PREVIEW);
-    return courses.filter((c) => `${c.name} ${c.courseCode}`.toLowerCase().includes(q));
+    return courses.filter((c) => `${c.name} ${c.courseCode ?? ""}`.toLowerCase().includes(q));
   }, [search, courses]);
 
   const stats = data?.stats;
@@ -155,7 +155,7 @@ export default function TeacherDashboardPage() {
                   title={item.title}
                   subtitle={
                     <>
-                      {item.course.courseCode} · {t("dashboard.teacher.oldestSubmittedPrefix", { date: dateLabel(item.oldestSubmittedAt) })}
+                      {item.course.courseCode ?? item.course.name} · {t("dashboard.teacher.oldestSubmittedPrefix", { date: dateLabel(item.oldestSubmittedAt) })}
                     </>
                   }
                   trailing={<Badge tone="rose">{t("dashboard.teacher.pendingBadge", { count: item.pending })}</Badge>}
@@ -192,7 +192,7 @@ export default function TeacherDashboardPage() {
                   title={item.title}
                   subtitle={
                     <>
-                      {item.kind === "LESSON" ? t("dashboard.teacher.lessonKind") : activityKindLabel(item.kind)} · {item.course.courseCode} ·{" "}
+                      {item.kind === "LESSON" ? t("dashboard.teacher.lessonKind") : activityKindLabel(item.kind)} · {item.course.courseCode ?? item.course.name} ·{" "}
                       {t("dashboard.teacher.lastEditedPrefix", { date: dateLabel(item.updatedAt) })}
                     </>
                   }

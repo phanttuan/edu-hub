@@ -232,7 +232,7 @@ export default function WorkflowSection() {
                     </h4>
 
                     {/* Step Description */}
-                    <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 leading-snug max-w-[135px] mx-auto">
+                    <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 leading-snug max-w-[150px] mx-auto text-balance">
                       {t(item.descKey)}
                     </p>
                   </div>

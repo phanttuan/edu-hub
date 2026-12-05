@@ -97,10 +97,10 @@ export default function LegalDocument({
             {t("legal.common.badge")}
             <span className="h-px w-8 bg-sky-300/70" aria-hidden />
           </p>
-          <h1 className="mt-4 max-w-[980px] text-[34px] font-extrabold leading-[1.15] tracking-tight drop-shadow-[0_2px_16px_rgba(0,0,0,0.5)] sm:text-[46px] xl:text-[54px]">
+          <h1 className="mt-4 max-w-[980px] text-[34px] font-extrabold leading-[1.15] tracking-tight text-balance drop-shadow-[0_2px_16px_rgba(0,0,0,0.5)] sm:text-[46px] xl:text-[54px]">
             {title}
           </h1>
-          <div className="mt-5 max-w-[780px] text-[16px] leading-[1.75] text-slate-200 sm:text-[18px]">{intro}</div>
+          <div className="mt-5 max-w-[780px] text-[16px] leading-[1.75] text-slate-200 text-pretty sm:text-balance sm:text-[18px]">{intro}</div>
 
           {/* Chuyển qua lại giữa hai văn bản */}
           <nav

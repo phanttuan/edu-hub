@@ -7,7 +7,7 @@ import type { ModuleDto } from "@/lib/types/learning-content";
 import { ATTEMPT_GRADING_OPTIONS } from "@/lib/quiz-utils";
 import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
-import { cn } from "@/components/ui";
+import { cn, DateTimeInput } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { Checkbox, Field, Fieldset } from "../form-controls";
 import { ANSWER_REVIEW_MODES, dateInputClass, inputClass, selectClass } from "./editor-shared";
@@ -92,10 +92,10 @@ export default function QuizConfigTab({
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.openTimeLabel")}</span>
-              <input
+              <DateTimeInput
                 type="datetime-local"
                 value={core.openAt}
-                onChange={(e) => edit(core.setOpenAt, "openAt")(e.target.value)}
+                onChange={edit(core.setOpenAt, "openAt")}
                 disabled={locked}
                 className={dateInputClass(!!errors.openAt)}
               />
@@ -103,10 +103,10 @@ export default function QuizConfigTab({
             </label>
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.quizCloseLabel")}</span>
-              <input
+              <DateTimeInput
                 type="datetime-local"
                 value={core.dueAt}
-                onChange={(e) => edit(core.setDueAt, "dueAt")(e.target.value)}
+                onChange={edit(core.setDueAt, "dueAt")}
                 disabled={locked}
                 className={dateInputClass(!!errors.dueAt)}
               />

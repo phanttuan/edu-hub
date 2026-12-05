@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DateTimeInput } from "@/components/ui";
 import { StatTile } from "../shared";
 import { useI18n } from "@/lib/i18n";
 import type { PlanItemCounts } from "./plan-model";
@@ -59,11 +60,10 @@ export default function PlanOverview({
           <div className="grid gap-3 sm:grid-cols-4">
             <label className="text-sm font-medium">
               {t("teachingPlan.firstModuleDate")}
-              <input
+              <DateTimeInput
                 className={planControl}
-                type="date"
                 value={schedule.startDate}
-                onChange={(e) => setSchedule((s) => ({ ...s, startDate: e.target.value }))}
+                onChange={(startDate) => setSchedule((s) => ({ ...s, startDate }))}
               />
             </label>
             <label className="text-sm font-medium">

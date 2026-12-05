@@ -27,9 +27,9 @@ export default function GreetingHeader({
         <h1 className="text-[24px] font-extrabold tracking-tight sm:text-[28px]">
           {name ? t("greeting.helloName", { name }) : t("greeting.hello")} <span aria-hidden>👋</span>
         </h1>
-        <p className="mt-1 text-[14px] text-slate-600">{subtitle}</p>
+        <p className="mt-1 text-pretty text-[14px] text-slate-600">{subtitle}</p>
       </div>
-      <div className="flex items-center gap-3 rounded-xl border border-slate-200/70 bg-white px-4 py-3">
+      <div className="flex w-full items-center gap-3 rounded-xl border border-slate-200/70 bg-white px-4 py-3 sm:w-auto">
         <span className="grid h-10 w-10 place-items-center rounded-lg bg-brand-soft text-brand">
           <CalendarDays className="h-5 w-5" />
         </span>

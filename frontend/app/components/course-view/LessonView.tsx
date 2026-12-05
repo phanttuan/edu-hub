@@ -340,7 +340,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
       case "PAGE": {
         const showPageAside = role === "TEACHER" || (page && page.headings.length > 0);
         return (
-          <div className={showPageAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
+          <div className={showPageAside ? "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" : "space-y-5"}>
             <article className="rounded-2xl border border-slate-200/90 bg-white px-6 py-8 shadow-xs sm:px-8 lg:px-10 lg:py-10">
               {lesson.description && (
                 <div className="mb-8 rounded-xl border-l-4 border-brand bg-brand-soft/60 px-5 py-4">
@@ -400,7 +400,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         const showType = settings.showType !== false;
         const showFileAside = role === "TEACHER" || !!descriptionCard;
         return (
-          <div className={showFileAside ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "space-y-5"}>
+          <div className={showFileAside ? "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "space-y-5"}>
             <Card className="overflow-hidden">
               {embed ? (
                 <>
@@ -531,10 +531,10 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                     <thead className="bg-slate-50 text-[12px] font-semibold uppercase tracking-wide text-slate-500">
                       <tr>
                         <th className="px-5 py-3">{t("lessonView.colFileName")}</th>
-                        <th className="px-4 py-3">{t("lessonView.colFormat")}</th>
-                        <th className="px-4 py-3">{t("lessonView.colSize")}</th>
-                        <th className="px-4 py-3">{t("lessonView.colUploadDate")}</th>
-                        <th className="px-5 py-3 text-right">{t("lessonView.colActions")}</th>
+                        <th className="px-4 py-3 text-center">{t("lessonView.colFormat")}</th>
+                        <th className="px-4 py-3 text-center">{t("lessonView.colSize")}</th>
+                        <th className="px-4 py-3 text-center">{t("lessonView.colUploadDate")}</th>
+                        <th className="px-5 py-3 text-center">{t("lessonView.colActions")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -549,11 +549,11 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
                               <span className="break-all">{r.fileName}</span>
                             </button>
                           </td>
-                          <td className="px-4 py-3 text-[13px] text-slate-600">{fileTypeLabel(r.fileName, r.mimeType)}</td>
-                          <td className="px-4 py-3 text-[13px] text-slate-600">{formatFileSize(r.fileSizeBytes)}</td>
-                          <td className="px-4 py-3 text-[13px] text-slate-600">{formatDate(r.createdAt, "")}</td>
+                          <td className="px-4 py-3 text-center text-[13px] text-slate-600">{fileTypeLabel(r.fileName, r.mimeType)}</td>
+                          <td className="px-4 py-3 text-center text-[13px] text-slate-600">{formatFileSize(r.fileSizeBytes)}</td>
+                          <td className="px-4 py-3 text-center text-[13px] text-slate-600">{formatDate(r.createdAt, "")}</td>
                           <td className="px-5 py-3">
-                            <div className="flex justify-end gap-1">
+                            <div className="flex justify-center gap-1">
                               <button
                                 onClick={() => setPreview(r)}
                                 title={t("lessonView.viewTitle")}
@@ -584,7 +584,7 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         const sameTab = display === "OPEN";
         const displayLabel = DISPLAY_OPTIONS.URL.find((o) => o.value === display)?.label ?? t("lessonView.autoFallback");
         return (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-5">
               <Card>
                 <div className="flex flex-col items-center px-6 py-14 text-center">

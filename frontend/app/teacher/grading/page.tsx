@@ -29,19 +29,22 @@ function GradingRow({ item }: { item: GradingQueueItem }) {
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
         <ActivityIcon kind="ASSIGNMENT" />
-        <Link href={assignmentHref} className="min-w-0 flex-1 hover:text-brand">
-          <span className="block truncate text-[14px] font-semibold text-slate-800" title={item.title}>
-            {item.title}
+        {/* Màn hẹp: tiêu đề / thông tin được xuống dòng thay vì bị cắt cụt, nhãn số bài nằm dưới */}
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+          <Link href={assignmentHref} className="min-w-0 flex-1 hover:text-brand">
+            <span className="block text-[14px] font-semibold text-slate-800 sm:truncate" title={item.title}>
+              {item.title}
+            </span>
+            <span className="block text-[12.5px] text-slate-500 sm:truncate">
+              {item.course.courseCode} · {item.course.name} · {t("gradingQueue.duePrefix", { time: dateTimeLabel(item.dueAt) })} ·{" "}
+              {t("gradingQueue.oldestWaitPrefix", { date: dateLabel(item.oldestSubmittedAt) })}
+            </span>
+          </Link>
+          <span className="flex shrink-0 flex-wrap gap-1.5 sm:justify-end">
+            {item.late > 0 && <Badge tone="amber">{t("gradingQueue.lateBadge", { count: item.late })}</Badge>}
+            <Badge tone="rose">{t("gradingQueue.pendingBadge", { count: item.pending })}</Badge>
           </span>
-          <span className="block truncate text-[12.5px] text-slate-500">
-            {item.course.courseCode} · {item.course.name} · {t("gradingQueue.duePrefix", { time: dateTimeLabel(item.dueAt) })} ·{" "}
-            {t("gradingQueue.oldestWaitPrefix", { date: dateLabel(item.oldestSubmittedAt) })}
-          </span>
-        </Link>
-        <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
-          {item.late > 0 && <Badge tone="amber">{t("gradingQueue.lateBadge", { count: item.late })}</Badge>}
-          <Badge tone="rose">{t("gradingQueue.pendingBadge", { count: item.pending })}</Badge>
-        </span>
+        </div>
       </div>
       {open && (
         <ul className="mb-2 ml-11 divide-y divide-slate-100 rounded-xl border border-slate-100">
@@ -49,9 +52,9 @@ function GradingRow({ item }: { item: GradingQueueItem }) {
             <li key={s.id}>
               <Link
                 href={`${assignmentHref}/submissions/${s.id}`}
-                className="flex items-center justify-between gap-3 px-3 py-2 text-[13px] hover:bg-slate-50"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-[13px] hover:bg-slate-50"
               >
-                <span className="truncate font-medium text-slate-700">{s.student.fullName}</span>
+                <span className="min-w-0 truncate font-medium text-slate-700">{s.student.fullName}</span>
                 <span className="flex shrink-0 items-center gap-2 text-[12px] text-slate-500">
                   {t("gradingQueue.submittedPrefix", { time: dateTimeLabel(s.submittedAt) })}
                   {s.isLate && <Badge tone="amber">{t("gradingQueue.lateShort")}</Badge>}
@@ -109,12 +112,12 @@ export default function TeacherGradingPage() {
           </p>
         </div>
         {courses.length > 1 && (
-          <label className="flex items-center gap-2 text-[13px] text-slate-600">
-            {t("dashboard.courseFilterLabel")}
+          <label className="flex w-full items-center gap-2 text-[13px] text-slate-600 sm:w-auto">
+            <span className="shrink-0 whitespace-nowrap">{t("dashboard.courseFilterLabel")}</span>
             <select
               value={courseFilter}
               onChange={(e) => setCourseFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px]"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] sm:max-w-[360px]"
             >
               <option value="ALL">{t("dashboard.allCoursesOption")}</option>
               {courses.map(([id, label]) => (

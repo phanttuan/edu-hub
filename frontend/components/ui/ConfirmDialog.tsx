@@ -74,7 +74,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     // Nhớ phần tử đang focus để trả lại khi đóng hộp (vd. nút "Xóa điểm" trong popup sửa điểm)
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Thao tác nguy hiểm: focus nút Hủy để Enter vô tình không xóa dữ liệu
-    (options.tone === "danger" ? cancelRef : confirmRef).current?.focus();
+    // Mở bằng chuột thì không hiện vòng focus (trông như nút đã được chọn sẵn); mở bằng bàn phím vẫn hiện như cũ
+    const keyboardOpened = opener?.matches(":focus-visible") ?? false;
+    (options.tone === "danger" ? cancelRef : confirmRef).current?.focus({ focusVisible: keyboardOpened } as FocusOptions);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();

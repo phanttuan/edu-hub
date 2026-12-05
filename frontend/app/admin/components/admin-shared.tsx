@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { AdminUser } from "@/lib/types/admin";
 import type { BackendCourseStatus } from "@/lib/types/course";
 import { translate, useI18n, type TranslationKey } from "@/lib/i18n";
+import { formatTimeAndDate } from "@/lib/format-date";
 
 export const roleLabels: Record<AdminUser["role"], string> = {
   get ADMIN() {
@@ -152,14 +153,51 @@ export function ClassStatusBadge({ status }: { status: BackendCourseStatus }) {
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold ring-1 ring-inset ${
         status === "ACTIVE"
           ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-          : "bg-slate-100 text-slate-600 ring-slate-200"
+          : status === "CLOSED"
+            ? "bg-amber-50 text-amber-700 ring-amber-200"
+            : "bg-slate-100 text-slate-600 ring-slate-200"
       }`}
     >
       <span
-        className={`h-1.5 w-1.5 rounded-full ${status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-400"}`}
+        className={`h-1.5 w-1.5 rounded-full ${
+          status === "ACTIVE" ? "bg-emerald-500" : status === "CLOSED" ? "bg-amber-500" : "bg-slate-400"
+        }`}
       />
       {courseStatusLabels[status]}
     </span>
+  );
+}
+
+/** Nhãn ô nhập trong biểu mẫu ngăn kéo — cùng kiểu cho ô nhập, ô chọn và vùng nhập lý do */
+export const adminFieldLabelClass = "mb-1.5 block text-sm font-medium text-slate-700";
+
+/** Thời điểm hiển thị trong khu quản trị: "HH:mm, dd/MM/yyyy" — giống dòng thời gian trên trang tổng quan */
+export function adminDateTime(value: string | null | undefined) {
+  return formatTimeAndDate(value);
+}
+
+/**
+ * Danh sách thông tin dạng "nhãn — giá trị" trong ngăn kéo chi tiết (ngày tạo, mã bản ghi, địa chỉ IP…),
+ * mỗi dòng một cặp, phân cách bằng đường kẻ mảnh — dùng chung cho chi tiết người dùng / khóa học / nhật ký.
+ */
+export function AdminDetailList({
+  items,
+}: {
+  items: { label: string; value: ReactNode; mono?: boolean }[];
+}) {
+  return (
+    <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-4 text-sm">
+      {items.map((item) => (
+        <div key={item.label} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-baseline sm:gap-4">
+          <dt className="shrink-0 text-slate-500 sm:w-32">{item.label}</dt>
+          <dd
+            className={`min-w-0 flex-1 break-words text-slate-800 sm:text-right ${item.mono ? "break-all font-mono text-[13px]" : ""}`}
+          >
+            {item.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

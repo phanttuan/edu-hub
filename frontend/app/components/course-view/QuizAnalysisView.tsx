@@ -192,7 +192,7 @@ export default function QuizAnalysisView({ courseId, quizId }: { courseId: strin
             )}
 
             {(data.reliability || (data.scoreDistribution && data.scoreDistribution.length > 0)) && (
-              <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                 {data.reliability && <ReliabilityCard reliability={data.reliability} />}
                 {data.scoreDistribution && data.scoreDistribution.length > 0 && (
                   <div className={data.reliability ? "" : "lg:col-span-2"}>

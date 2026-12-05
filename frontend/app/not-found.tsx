@@ -30,7 +30,7 @@ export default function NotFound() {
         <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-slate-900">
           <T k="errors.notFoundTitle" />
         </h1>
-        <p className="mt-2 text-[14px] leading-relaxed text-slate-500">
+        <p className="mt-2 text-[14px] leading-relaxed text-slate-500 text-balance">
           <T k="errors.notFoundDesc" />
         </p>
         <Link

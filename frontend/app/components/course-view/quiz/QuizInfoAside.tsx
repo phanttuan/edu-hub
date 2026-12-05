@@ -1,13 +1,16 @@
 "use client";
 
 import { Award, CalendarClock, CalendarDays, Eye, Info, ListChecks, Repeat, Shuffle, Timer, Wrench } from "lucide-react";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { formatScore } from "@/lib/format-number";
 import { useI18n } from "@/lib/i18n";
 import { ATTEMPT_GRADING_LABEL, formatMinutes } from "@/lib/quiz-utils";
 import { ANSWER_REVIEW_LABEL, type QuizDto, type QuizQuestionDto } from "@/lib/types/quiz";
 import type { CourseRole } from "../CourseShell";
 import { Card, InfoRow } from "../shared";
+
+/** Viết hoa chữ đầu giá trị ghép từ các từ thường ("câu hỏi và đáp án" → "Câu hỏi và đáp án") */
+const capitalizeFirst = (s: string, locale: string) => (s ? s.charAt(0).toLocaleUpperCase(locale) + s.slice(1) : s);
 
 /** Cột phải trang đề: thông tin đề + (giáo viên) danh sách câu hỏi kèm nút chấm lại */
 export default function QuizInfoAside({
@@ -26,8 +29,8 @@ export default function QuizInfoAside({
     <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
       <Card title={t("quizView.quizInfoCard")} icon={Info}>
         <div className="py-2">
-          <InfoRow icon={CalendarDays} label={t("quizView.infoOpenAt")} value={formatDateTime(quiz.openAt)} />
-          <InfoRow icon={CalendarClock} label={t("quizView.infoCloseAt")} value={formatDateTime(quiz.dueAt)} />
+          <InfoRow icon={CalendarDays} label={t("quizView.infoOpenAt")} value={formatDateAndTime(quiz.openAt)} />
+          <InfoRow icon={CalendarClock} label={t("quizView.infoCloseAt")} value={formatDateAndTime(quiz.dueAt)} />
           <InfoRow icon={Timer} label={t("quizView.infoDuration")} value={formatMinutes(quiz.durationMinutes)} />
           <InfoRow icon={Repeat} label={t("quizView.infoAttempts")} value={t("quizView.attemptsUnit", { count: quiz.maxAttempts })} />
           {quiz.maxAttempts > 1 && <InfoRow icon={Award} label={t("quizView.infoGrading")} value={ATTEMPT_GRADING_LABEL[quiz.attemptGrading]} />}
@@ -42,9 +45,12 @@ export default function QuizInfoAside({
               label={t("quizView.infoShuffle")}
               value={
                 quiz.shuffleQuestions || quiz.shuffleChoices
-                  ? [quiz.shuffleQuestions && t("quizView.shuffleQuestionsWord"), quiz.shuffleChoices && t("quizView.shuffleChoicesWord")]
-                      .filter(Boolean)
-                      .join(t("quizView.andJoiner"))
+                  ? capitalizeFirst(
+                      [quiz.shuffleQuestions && t("quizView.shuffleQuestionsWord"), quiz.shuffleChoices && t("quizView.shuffleChoicesWord")]
+                        .filter(Boolean)
+                        .join(t("quizView.andJoiner")),
+                      locale,
+                    )
                   : t("quizView.noWord")
               }
             />

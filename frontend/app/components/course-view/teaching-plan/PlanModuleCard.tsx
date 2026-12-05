@@ -158,10 +158,10 @@ export default function PlanModuleCard({
         <table className="w-full text-left text-sm max-md:block md:min-w-[680px]">
           <thead className="bg-slate-50 text-xs uppercase text-muted max-md:hidden">
             <tr>
-              <th className="p-3">{t("teachingPlan.colKind")}</th>
+              <th className="p-3 text-center">{t("teachingPlan.colKind")}</th>
               <th className="p-3">{t("teachingPlan.colContent")}</th>
-              <th className="p-3">{t("teachingPlan.colStatusSchedule")}</th>
-              {!applied && <th className="p-3">{t("teachingPlan.colActions")}</th>}
+              <th className="p-3 text-center">{t("teachingPlan.colStatusSchedule")}</th>
+              {!applied && <th className="p-3 text-center">{t("teachingPlan.colActions")}</th>}
             </tr>
           </thead>
           <tbody className="max-md:block">

@@ -28,6 +28,18 @@ interface Filters {
   courseId: string | null;
 }
 
+// Khóa học không có mã (phía học viên): hiện chữ cái đầu thay vì lặp lại tên bị cắt cụt ngay cạnh tên đầy đủ
+function courseInitials(name: string): string {
+  const initials = name
+    .split(/\s+/)
+    .filter((w) => /^[\p{L}\p{N}]/u.test(w))
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 5)
+    .toUpperCase();
+  return initials || name;
+}
+
 export default function NotificationCenter({
   audience,
   searchQuery = "",
@@ -184,7 +196,8 @@ export default function NotificationCenter({
           </div>
 
           {typeFilters.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5" aria-label={t("notificationsCenter.typeFilterAria")}>
+            // Giới hạn bề ngang để 7 nút lọc chia 2 hàng cân (4 + 3) thay vì 6 + 1 nút trơ trọi
+            <div className="mx-auto flex max-w-[540px] flex-wrap justify-center gap-1.5" aria-label={t("notificationsCenter.typeFilterAria")}>
               <button
                 type="button"
                 onClick={() => setFilter({ type: null })}
@@ -368,7 +381,7 @@ export default function NotificationCenter({
                         className="block h-9 w-[88px] shrink-0 truncate rounded-lg bg-blue-50 px-1.5 text-center text-[11px] font-bold leading-9 tracking-tight text-blue-700"
                         title={c.course.courseCode ?? c.course.name}
                       >
-                        {c.course.courseCode ?? c.course.name}
+                        {c.course.courseCode ?? courseInitials(c.course.name)}
                       </span>
                       <span className="min-w-0 flex-1">
                         <b className="block truncate text-[13px] text-slate-800">{c.course.name}</b>

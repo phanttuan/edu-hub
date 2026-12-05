@@ -70,7 +70,7 @@ export function RowShell({
       ref={ref}
       draggable={draggable}
       className={cn(
-        "group flex items-start gap-3 rounded-lg px-4 py-3.5 transition hover:bg-slate-50/80",
+        "group flex items-start gap-2.5 rounded-lg px-3 py-3.5 transition hover:bg-slate-50/80 sm:gap-3 sm:px-4",
         // Mục ẩn / nháp: nền nhạt + viền nét đứt (outline, không đổi kích thước) thay cho làm mờ chữ — chữ giữ tương phản ≥ 4.5:1 (NC-C8)
         hidden && "bg-slate-50/60 outline-1 -outline-offset-1 outline-dashed outline-slate-300",
         lifted && "bg-brand-soft/60 ring-2 ring-brand/40",
@@ -84,8 +84,14 @@ export function RowShell({
 /** Nhãn "Ẩn với học viên" / "Bản nháp" cho giáo viên */
 export function HiddenPill({ label }: { label: string }) {
   return (
-    <span className="inline-flex select-none items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600">
-      <EyeOff className="h-3.5 w-3.5" aria-hidden /> {label}
+    // Điện thoại: chỉ hiện biểu tượng (chữ vẫn có cho trình đọc màn hình + tooltip) để tiêu đề bên cạnh không bị ép
+    // thành cột hẹp mỗi dòng một chữ; từ sm trở lên hiện đủ chữ
+    <span
+      title={label}
+      className="inline-flex shrink-0 select-none items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 p-1.5 text-[11.5px] font-semibold text-slate-600 sm:px-2.5 sm:py-1"
+    >
+      <EyeOff className="h-3.5 w-3.5" aria-hidden />
+      <span className="sr-only sm:not-sr-only">{label}</span>
     </span>
   );
 }
@@ -97,6 +103,29 @@ export function StatePill({ tone, label }: { tone: SubmissionStateTone; label: s
     <span className={`inline-flex select-none items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold ${SUBMISSION_BADGE[tone]}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden />
       {label}
+    </span>
+  );
+}
+
+/**
+ * Dòng thông tin phụ dưới tiêu đề (hạn nộp · điểm · số câu…): mỗi mục mang dấu "·" trong ô đệm bên trái,
+ * ô đệm của mục đứng đầu mỗi dòng rơi vào vùng bị cắt → khi xuống dòng không còn dấu chấm trơ trọi ở cuối / đầu dòng.
+ */
+export function MetaLine({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-0.5 overflow-hidden">
+      <div className="-ml-5 flex flex-wrap items-center gap-y-1 text-[12px] text-slate-600">{children}</div>
+    </div>
+  );
+}
+
+export function MetaItem({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center", className)}>
+      <span aria-hidden className="w-5 shrink-0 text-center text-slate-400">
+        ·
+      </span>
+      {children}
     </span>
   );
 }

@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { KeyRound, LoaderCircle, LogOut, UserPlus } from "lucide-react";
 import AdminSelect from "../../components/AdminSelect";
-import { adminButtonClass, adminInputClass, roleLabels, userStatusLabels } from "../../components/admin-shared";
+import {
+  adminButtonClass,
+  adminFieldLabelClass,
+  adminInputClass,
+  roleLabels,
+  userStatusLabels,
+} from "../../components/admin-shared";
 import {
   changeAdminUserRole,
   changeAdminUserStatus,
@@ -73,29 +79,33 @@ export function InviteForm({
       <p className="text-sm leading-relaxed text-slate-600">
         {t("admin.users.inviteIntro")}
       </p>
-      <label className="block text-sm font-medium text-slate-700" htmlFor="invite-email">
-        {t("login.emailLabel")}
-      </label>
-      <input
-        id="invite-email"
-        type="email"
-        className={`${adminInputClass} w-full`}
-        value={email}
-        maxLength={255}
-        disabled={pending}
-        onChange={(e) => setEmail(e.target.value)}
-      />
-      <label className="block text-sm font-medium text-slate-700" htmlFor="invite-name">
-        {t("profile.fullName")}
-      </label>
-      <input
-        id="invite-name"
-        className={`${adminInputClass} w-full`}
-        value={fullName}
-        maxLength={100}
-        disabled={pending}
-        onChange={(e) => setFullName(e.target.value)}
-      />
+      <div>
+        <label className={adminFieldLabelClass} htmlFor="invite-email">
+          {t("login.emailLabel")}
+        </label>
+        <input
+          id="invite-email"
+          type="email"
+          className={`${adminInputClass} w-full`}
+          value={email}
+          maxLength={255}
+          disabled={pending}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className={adminFieldLabelClass} htmlFor="invite-name">
+          {t("profile.fullName")}
+        </label>
+        <input
+          id="invite-name"
+          className={`${adminInputClass} w-full`}
+          value={fullName}
+          maxLength={100}
+          disabled={pending}
+          onChange={(e) => setFullName(e.target.value)}
+        />
+      </div>
       <AdminSelect
         label={t("admin.common.roleLabel")}
         value={role}
@@ -172,17 +182,19 @@ export function RoleForm({ detail, onReload, onSuccess, onError, onPendingChange
         onChange={(value) => setRole(value as AdminUser["role"])}
         options={availableRoles.map((value) => ({ value, label: roleLabels[value] }))}
       />
-      <label className="block text-sm" htmlFor="role-reason">
-        {t("admin.common.reasonRequiredLabel")}
-      </label>
-      <textarea
-        id="role-reason"
-        className={`${adminInputClass} min-h-20 w-full resize-y`}
-        value={reason}
-        maxLength={1000}
-        disabled={pending}
-        onChange={(e) => setReason(e.target.value)}
-      />
+      <div>
+        <label className={adminFieldLabelClass} htmlFor="role-reason">
+          {t("admin.common.reasonRequiredLabel")}
+        </label>
+        <textarea
+          id="role-reason"
+          className={`${adminInputClass} min-h-20 w-full resize-y`}
+          value={reason}
+          maxLength={1000}
+          disabled={pending}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}
@@ -251,17 +263,19 @@ export function SessionActions({ detail, onReload, onSuccess, onError, onPending
   return (
     <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
       <p className="text-sm font-bold text-slate-900">{t("admin.users.sessionTitle")}</p>
-      <label className="block text-sm" htmlFor="session-reason">
-        {t("admin.users.sessionReasonLabel")}
-      </label>
-      <textarea
-        id="session-reason"
-        className={`${adminInputClass} min-h-20 w-full resize-y`}
-        value={reason}
-        maxLength={1000}
-        disabled={pending}
-        onChange={(e) => setReason(e.target.value)}
-      />
+      <div>
+        <label className={adminFieldLabelClass} htmlFor="session-reason">
+          {t("admin.users.sessionReasonLabel")}
+        </label>
+        <textarea
+          id="session-reason"
+          className={`${adminInputClass} min-h-20 w-full resize-y`}
+          value={reason}
+          maxLength={1000}
+          disabled={pending}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}
@@ -326,8 +340,9 @@ export function StatusForm({
               title: t("admin.common.confirmStatusTitle"),
               message: (
                 <>
-                  <strong>{detail.fullName}</strong> ({detail.email}) → {userStatusLabels[status]}.<br />
-                  {t("admin.common.reasonPrefix", { reason: reason.trim() })}
+                  <strong className="whitespace-nowrap">{detail.fullName}</strong> → {userStatusLabels[status]}
+                  <span className="block break-all text-[13px] text-slate-500">{detail.email}</span>
+                  <span className="mt-2 block">{t("admin.common.reasonPrefix", { reason: reason.trim() })}</span>
                 </>
               ),
               confirmText: t("common.confirm"),
@@ -362,20 +377,22 @@ export function StatusForm({
           options={[{ value: status, label: userStatusLabels[status] }]}
         />
       </div>
-      <label className="block text-sm" htmlFor="admin-reason">
-        {status === "LOCKED" ? t("admin.users.lockReasonNotice") : t("admin.common.reasonRequiredLabel")}
-      </label>
-      <textarea
-        id="admin-reason"
-        className={`${adminInputClass} min-h-28 w-full resize-y`}
-        placeholder={t("admin.common.reasonPlaceholder")}
-        value={reason}
-        maxLength={500}
-        required
-        disabled={pending}
-        aria-describedby={error ? "status-error" : undefined}
-        onChange={(e) => setReason(e.target.value)}
-      />
+      <div>
+        <label className={adminFieldLabelClass} htmlFor="admin-reason">
+          {status === "LOCKED" ? t("admin.users.lockReasonNotice") : t("admin.common.reasonRequiredLabel")}
+        </label>
+        <textarea
+          id="admin-reason"
+          className={`${adminInputClass} min-h-28 w-full resize-y`}
+          placeholder={t("admin.common.reasonPlaceholder")}
+          value={reason}
+          maxLength={500}
+          required
+          disabled={pending}
+          aria-describedby={error ? "status-error" : undefined}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
       {error && (
         <p id="status-error" role="alert" className="text-sm text-red-700">
           {error}

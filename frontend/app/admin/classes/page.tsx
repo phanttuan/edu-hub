@@ -7,11 +7,14 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import AdminDrawer from "../components/AdminDrawer";
 import AdminSelect from "../components/AdminSelect";
 import {
+  AdminDetailList,
   AdminListCard,
   AdminPageHeader,
   ClassStatusBadge,
-  courseStatusLabels,
+  adminDateTime,
+  adminFieldLabelClass,
   adminInputClass,
+  courseStatusLabels,
 } from "../components/admin-shared";
 import { useDebouncedValue, usePageForFilters } from "../components/use-debounced-value";
 import { fetchAdminCourses, fetchAdminCourse, changeAdminCourseStatus } from "@/lib/api/admin-api";
@@ -83,7 +86,7 @@ export default function Page() {
         }
         busy={list.isFetching}
         toolbar={
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center">
             <AdminSelect
               variant="toolbar"
               label={t("admin.common.statusLabel")}
@@ -126,33 +129,41 @@ export default function Page() {
                   <p className="text-sm text-slate-500">{t("admin.common.noResultsHint")}</p>
                 </div>
               ) : (
-                <div className={`overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
+                <div className={`relative overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
                   <table className="admin-table w-full text-left text-sm">
                     <thead>
                       <tr>
                         <th scope="col">{t("admin.classes.courseCol")}</th>
-                        <th scope="col">{t("admin.classes.teacherStudentsCol")}</th>
-                        <th scope="col">{t("admin.common.statusLabel")}</th>
-                        <th scope="col" className="text-right">{t("admin.common.actionsCol")}</th>
+                        <th scope="col" className="hidden text-center sm:table-cell">{t("admin.classes.teacherStudentsCol")}</th>
+                        <th scope="col" className="hidden text-center sm:table-cell">{t("admin.common.statusLabel")}</th>
+                        <th scope="col" className="w-px text-center">{t("admin.common.actionsCol")}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {result.items.map((item) => (
                         <tr key={item.id} className="transition-colors hover:bg-slate-50/70">
-                          <td>
-                            <span className="font-semibold">{item.name}</span>
+                          <td className="max-w-0 sm:max-w-none">
+                            <p className="truncate font-semibold text-slate-800 sm:whitespace-normal">{item.name}</p>
                             <p className="text-[13px] text-slate-500">{item.courseCode}</p>
+                            {/* Màn hẹp: cột giáo viên / trạng thái ẩn → hiện ngay dưới mã khóa học */}
+                            <div className="mt-1.5 space-y-1.5 sm:hidden">
+                              <p className="truncate text-[13px] text-slate-500">
+                                {item.owner?.fullName} ·{" "}
+                                {t("admin.classes.studentCount", { count: item._count?.enrollments ?? 0 })}
+                              </p>
+                              <ClassStatusBadge status={item.status} />
+                            </div>
                           </td>
-                          <td>
-                            {item.owner?.fullName}
+                          <td className="hidden text-center sm:table-cell">
+                            <p className="text-slate-700">{item.owner?.fullName}</p>
                             <p className="text-[13px] text-slate-500">
                               {t("admin.classes.studentCount", { count: item._count?.enrollments ?? 0 })}
                             </p>
                           </td>
-                          <td>
+                          <td className="hidden text-center sm:table-cell">
                             <ClassStatusBadge status={item.status} />
                           </td>
-                          <td className="text-right">
+                          <td className="w-px whitespace-nowrap text-center">
                             <Button
                               variant="secondary"
                               size="sm"
@@ -173,9 +184,11 @@ export default function Page() {
                   </table>
                 </div>
               )}
-              <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-                <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
-              </div>
+              {result.items.length > 0 && (
+                <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+                  <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
+                </div>
+              )}
             </>
           )
         )}
@@ -200,31 +213,39 @@ export default function Page() {
           ) : detail ? (
             <>
               <div className="rounded-2xl border border-brand/20 bg-gradient-to-br from-brand-soft via-white to-white p-5">
-                <span className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-brand text-white shadow-lg shadow-brand/20">
-                  <BookOpen className="h-7 w-7" />
-                </span>
-                <p className="mb-1 font-mono text-xs font-semibold tracking-wider text-brand">{detail.courseCode}</p>
-                <h3 className="break-words text-xl font-bold tracking-tight">{detail.name}</h3>
+                <div className="flex items-center gap-4">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-brand text-white shadow-lg shadow-brand/20">
+                    <BookOpen className="h-7 w-7" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="mb-1 font-mono text-xs font-semibold tracking-wider text-brand">{detail.courseCode}</p>
+                    <h3 className="break-words text-xl font-bold tracking-tight text-slate-900">{detail.name}</h3>
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <ClassStatusBadge status={detail.status} />
+                </div>
               </div>
-              <p className="whitespace-pre-wrap break-words">{detail.description || t("admin.classes.noDescription")}</p>
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-600">
+                {detail.description || t("admin.classes.noDescription")}
+              </p>
               <div className="grid gap-3 rounded-xl border border-slate-200 p-4 text-sm">
                 <div>
                   <p className="mb-1 text-xs text-slate-500">{t("admin.classes.ownerLabel")}</p>
-                  <p className="font-semibold">{detail.owner?.fullName}</p>
+                  <p className="font-semibold text-slate-800">{detail.owner?.fullName}</p>
                   <p className="break-words text-xs text-slate-500">{detail.owner?.email}</p>
                 </div>
-                <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
+                <div className="flex items-center gap-2 border-t border-slate-100 pt-3 text-slate-600">
                   <Users className="h-4 w-4 text-brand" />
-                  <strong>{detail._count?.enrollments ?? 0}</strong> {t("admin.classes.enrolledCount")}
+                  <strong className="text-slate-900">{detail._count?.enrollments ?? 0}</strong> {t("admin.classes.enrolledCount")}
                 </div>
               </div>
-              <ClassStatusBadge status={detail.status} />
-              <p className="text-sm text-slate-500">
-                {t("admin.common.createdAt", { date: new Date(detail.createdAt).toLocaleString(intlLocale) })}
-              </p>
-              <p className="text-sm text-slate-500">
-                {t("admin.common.updatedAt", { date: new Date(detail.updatedAt).toLocaleString(intlLocale) })}
-              </p>
+              <AdminDetailList
+                items={[
+                  { label: t("admin.common.createdLabel"), value: adminDateTime(detail.createdAt) },
+                  { label: t("admin.common.updatedLabel"), value: adminDateTime(detail.updatedAt) },
+                ]}
+              />
               <Link
                 href={`/teacher/content/courses/${detail.id}`}
                 className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-brand/30 bg-brand-soft px-4 py-2.5 text-sm font-semibold text-brand transition hover:border-brand/40 hover:bg-brand/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -298,9 +319,8 @@ function StatusForm({
               title: t("admin.common.confirmStatusTitle"),
               message: (
                 <>
-                  <strong>{detail.name}</strong> → {courseStatusLabels[status]}.
-                  <br />
-                  {t("admin.common.reasonPrefix", { reason: reason.trim() })}
+                  <strong>{detail.name}</strong> → {courseStatusLabels[status]}
+                  <span className="mt-2 block">{t("admin.common.reasonPrefix", { reason: reason.trim() })}</span>
                 </>
               ),
               confirmText: t("common.confirm"),
@@ -335,20 +355,22 @@ function StatusForm({
           options={allowedStatuses.map((value) => ({ value, label: courseStatusLabels[value] }))}
         />
       </div>
-      <label className="block text-sm" htmlFor="admin-reason">
-        {t("admin.common.reasonRequiredLabel")}
-      </label>
-      <textarea
-        id="admin-reason"
-        className={`${adminInputClass} min-h-28 w-full resize-y`}
-        placeholder={t("admin.common.reasonPlaceholder")}
-        value={reason}
-        maxLength={1000}
-        required
-        disabled={pending}
-        aria-describedby={error ? "status-error" : undefined}
-        onChange={(e) => setReason(e.target.value)}
-      />
+      <div>
+        <label className={adminFieldLabelClass} htmlFor="admin-reason">
+          {t("admin.common.reasonRequiredLabel")}
+        </label>
+        <textarea
+          id="admin-reason"
+          className={`${adminInputClass} min-h-28 w-full resize-y`}
+          placeholder={t("admin.common.reasonPlaceholder")}
+          value={reason}
+          maxLength={1000}
+          required
+          disabled={pending}
+          aria-describedby={error ? "status-error" : undefined}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
       {error && (
         <p id="status-error" role="alert" className="text-sm text-red-700">
           {error}

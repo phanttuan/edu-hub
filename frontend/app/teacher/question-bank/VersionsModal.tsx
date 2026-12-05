@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import QuestionContent from "@/components/content/QuestionContent";
 import { Dialog, Spinner } from "@/components/ui";
 import { fetchQuestionVersions } from "@/lib/api/quiz-api";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { useI18n } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/keys";
 import type { QuestionBankQuestionDto } from "@/lib/types/quiz";
@@ -36,7 +36,7 @@ export default function VersionsModal({ question, onClose }: { question: Questio
                 <span className={`rounded-full px-2 py-0.5 ${v.status === "ACTIVE" ? "bg-success-soft text-success" : "bg-slate-100 text-muted"}`}>
                   {v.status === "ACTIVE" ? t("questionBank.statusActive") : t("questionBank.statusReplacedHidden")}
                 </span>
-                <span className="text-muted">{formatDateTime(v.createdAt)}</span>
+                <span className="text-muted">{formatDateAndTime(v.createdAt)}</span>
                 {v.usageCount > 0 && <span className="text-muted">{t("questionBank.versionUsageSuffix", { count: v.usageCount })}</span>}
               </div>
               <QuestionContent content={v.content} className="text-[13.5px] font-semibold text-slate-900" />

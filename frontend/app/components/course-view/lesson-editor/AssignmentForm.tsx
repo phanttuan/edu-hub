@@ -3,6 +3,7 @@
 import { useId } from "react";
 import type { ModuleDto } from "@/lib/types/learning-content";
 import RichTextEditor from "@/components/editor/LazyRichTextEditor";
+import { DateTimeInput } from "@/components/ui";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
 import { useI18n } from "@/lib/i18n";
 import { Checkbox, Field, Fieldset } from "../form-controls";
@@ -107,20 +108,20 @@ export default function AssignmentForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.openTimeLabel")}</span>
-              <input
+              <DateTimeInput
                 type="datetime-local"
                 value={core.openAt}
-                onChange={(e) => edit(core.setOpenAt, "openAt")(e.target.value)}
+                onChange={edit(core.setOpenAt, "openAt")}
                 className={dateInputClass(!!errors.openAt)}
               />
               <span className="mt-1.5 block text-[12.5px] text-slate-600">{t("lessonEditor.openTimeHint")}</span>
             </label>
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.dueTimeLabel")}</span>
-              <input
+              <DateTimeInput
                 type="datetime-local"
                 value={core.dueAt}
-                onChange={(e) => edit(core.setDueAt, "dueAt")(e.target.value)}
+                onChange={edit(core.setDueAt, "dueAt")}
                 className={dateInputClass(!!errors.dueAt)}
               />
               <span className="mt-1.5 block text-[12.5px] text-slate-600">{t("lessonEditor.dueTimeHint")}</span>
@@ -158,11 +159,11 @@ export default function AssignmentForm({
           {assignment.allowLateSubmission && (
             <label className="mt-3 block max-w-sm">
               <span className="text-[13px] font-medium text-slate-600">{t("lessonEditor.cutoffLabel")}</span>
-              <input
+              <DateTimeInput
                 type="datetime-local"
                 value={assignment.cutoffAt}
                 min={core.dueAt || undefined}
-                onChange={(e) => edit(assignment.setCutoffAt, "cutoffAt")(e.target.value)}
+                onChange={edit(assignment.setCutoffAt, "cutoffAt")}
                 className={dateInputClass(!!errors.cutoffAt)}
               />
               <span className={`mt-1.5 block text-[12.5px] ${errors.cutoffAt ? "text-red-600" : "text-slate-600"}`}>

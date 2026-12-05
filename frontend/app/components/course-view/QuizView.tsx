@@ -6,7 +6,7 @@ import { ArrowLeft, Award, BarChart3, CheckSquare, FileText, Loader2, Pencil, Tr
 import type { MyQuizAttemptsResponse, QuizDto, QuizQuestionDto, TeacherAttemptRowDto } from "@/lib/types/quiz";
 import { deleteQuiz, fetchMyQuizAttempts, fetchQuizDetail, formatQuizApiError, startQuizAttempt, unpublishQuiz } from "@/lib/api/quiz-api";
 import { isForbiddenError } from "@/lib/api/http-client";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { formatScore } from "@/lib/format-number";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import { ATTEMPT_GRADING_LABEL, formatMinutes } from "@/lib/quiz-utils";
@@ -123,7 +123,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
                 <br />
                 <span className="font-semibold text-amber-700">
                   {t("quizView.startCutShortWarn", {
-                    due: formatDateTime(dueAt),
+                    due: formatDateAndTime(dueAt),
                     remaining: describeRemaining(effectiveMs, t),
                   })}
                 </span>
@@ -212,7 +212,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
   const heroStats = (): HeroStat[] => {
     if (!quiz) return [];
     const stats: HeroStat[] = [
-      { dot: "amber", label: t("quizView.statDue", { date: formatDateTime(quiz.dueAt) }) },
+      { dot: "amber", label: t("quizView.statDue", { date: formatDateAndTime(quiz.dueAt) }) },
       { dot: "violet", label: t("quizView.statQuestionsPoints", { count: quiz.questionCount, score: formatScore(quiz.totalMaxScore) }) },
       { dot: "sky", label: quiz.durationMinutes ? formatMinutes(quiz.durationMinutes) : t("quizView.statNoTimeLimit") },
       {
@@ -334,7 +334,7 @@ export default function QuizView({ courseId, quizId, role, backHref }: QuizViewP
             <Loader2 className="h-6 w-6 animate-spin text-brand" aria-hidden />
           </div>
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-5">
               <Card title={t("quizView.instructionsCard")} icon={FileText}>
                 {quiz.instructions ? (

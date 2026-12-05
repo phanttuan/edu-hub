@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/quiz-api";
 import { isForbiddenError } from "@/lib/api/http-client";
 import { formatCountdown } from "@/lib/quiz-utils";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { formatScore } from "@/lib/format-number";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import { toast } from "@/components/ui/Toast";
@@ -429,7 +429,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
     ? [
         { dot: "sky", label: t("quizRunner.statAttempt", { num: attempt.attemptNumber }) },
         { dot: "violet", label: t("quizRunner.statQuestions", { total }) },
-        { dot: "amber", label: t("quizRunner.statDeadline", { date: formatDateTime(attempt.deadlineAt) }) },
+        { dot: "amber", label: t("quizRunner.statDeadline", { date: formatDateAndTime(attempt.deadlineAt) }) },
         { dot: urgent ? "rose" : "emerald", label: t("quizRunner.statRemaining", { time: formatCountdown(remainMs) }) },
       ]
     : [];
@@ -464,7 +464,7 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
             icon: CheckSquare,
             primary: course?.name ?? t("quizRunner.fallbackCourse"),
             primaryHref: coursePath,
-            secondary: t("quizRunner.fallbackQuiz"),
+            secondary: attempt?.quizTitle || t("quizRunner.fallbackQuiz"),
             secondaryHref: quizPath,
           }}
           onNavigate={(href) => void confirmLeave().then((ok) => ok && router.push(href))}

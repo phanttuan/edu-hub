@@ -84,17 +84,23 @@ export default function CalendarDayList({
                     <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${style.dot}`} />
                   )}
                   <span
-                    className={`w-[104px] shrink-0 text-[12.5px] tabular-nums ${part === "single" ? "text-slate-500" : "font-semibold text-slate-700"}`}
+                    className={`hidden w-[104px] shrink-0 text-[12.5px] tabular-nums sm:block ${part === "single" ? "text-slate-500" : "font-semibold text-slate-700"}`}
                   >
                     {occurrenceTimeLabel(occ)}
                   </span>
                   <button type="button" onClick={() => actions.openDetail(evt)} className="min-w-0 flex-1 text-left">
+                    {/* Điện thoại: giờ lên dòng đầu để tiêu đề có đủ chỗ, không bị cột giờ 104px chèn ép */}
+                    <span
+                      className={`block text-[12px] tabular-nums sm:hidden ${part === "single" ? "text-slate-500" : "font-semibold text-slate-700"}`}
+                    >
+                      {occurrenceTimeLabel(occ)}
+                    </span>
                     <span
                       className={`block truncate text-[13.5px] font-semibold hover:text-brand ${evt.isCompleted ? "text-slate-500 line-through" : "text-slate-800"}`}
                     >
                       {displayTitle(evt)}
                     </span>
-                    <span className="flex items-center gap-2 truncate text-[12px] text-slate-500">
+                    <span className="flex items-center gap-1 truncate text-[12px] text-slate-500">
                       {actions.kindLabel(kind)}
                       {evt.course && <span>· {evt.course.courseCode ?? evt.course.name}</span>}
                       {!evt.course && evt.tagCourse && <span>· {evt.tagCourse.courseCode ?? evt.tagCourse.name}</span>}

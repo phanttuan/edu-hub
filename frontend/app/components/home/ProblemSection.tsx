@@ -35,7 +35,7 @@ export default function ProblemSection() {
 
             {/* Description */}
             <ScrollReveal variant="fade-up" delay={240} duration={1000}>
-              <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed text-justify max-w-[395px] min-[1440px]:max-w-[410px]!">
+              <p className="text-slate-600 text-[15px] sm:text-base leading-relaxed text-pretty sm:text-justify max-w-[395px] min-[1440px]:max-w-[410px]!">
                 {t("home.problem.description")}
               </p>
             </ScrollReveal>
@@ -59,7 +59,8 @@ export default function ProblemSection() {
             <ScrollReveal variant="zoom-in" delay={150} duration={1100} className="w-full flex justify-center lg:justify-end">
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-end gap-5 sm:gap-6 pb-12 sm:pb-14 min-[1440px]:w-full! min-[1440px]:justify-between! min-[1440px]:gap-0!">
                 {/* 1. Mạng lưới các ứng dụng */}
-                <div className="relative w-[410px] h-[245px] shrink-0 min-[1440px]:[zoom:1.1]!">
+                {/* Màn hẹp (< 450px): thu nhỏ khối 410px để icon hai đầu không bị cắt mép */}
+                <div className="relative w-[410px] h-[245px] shrink-0 max-[449px]:[zoom:0.84] min-[1440px]:[zoom:1.1]!">
                   <div className="absolute -top-4 sm:-top-5 left-22 sm:left-24 select-none pointer-events-none z-10">
                     <p className="font-handwriting font-bold text-blue-600 text-[19px] sm:text-[21px] leading-[1.18] -rotate-[4deg] tracking-wide whitespace-nowrap">
                       {t("home.problem.doodleLeftLine1")}

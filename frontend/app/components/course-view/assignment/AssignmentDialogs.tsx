@@ -7,7 +7,7 @@ import { deleteAssignmentOverride, saveAssignmentOverride } from "@/lib/api/assi
 import { updateCourseGrade } from "@/lib/api/gradebook-api";
 import { formatDateTime, formatScore } from "@/lib/assignment-utils";
 import { toast } from "@/components/ui/Toast";
-import { Button, Dialog } from "@/components/ui";
+import { Button, DateTimeInput, Dialog } from "@/components/ui";
 import RichContent from "@/components/content/RichContent";
 import { translate, useI18n } from "@/lib/i18n";
 
@@ -17,7 +17,7 @@ export type RowStudent = { id: string; fullName: string };
 
 const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand-soft";
 
-/** Giá trị cho `<input type="datetime-local">` theo giờ máy */
+/** Giá trị cho ô ngày giờ (`YYYY-MM-DDTHH:mm`) theo giờ máy */
 function toLocalInput(iso?: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -228,18 +228,18 @@ export function OverrideDialog({
           <label htmlFor={`${ids}-due`} className="mb-1 block font-semibold text-slate-700">
             {t("assignmentView.personalDueField")}
           </label>
-          <input id={`${ids}-due`} type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className={inputCls} />
+          <DateTimeInput id={`${ids}-due`} type="datetime-local" value={dueAt} onChange={setDueAt} className={inputCls} />
         </div>
         {assignment.allowLateSubmission && (
           <div>
             <label htmlFor={`${ids}-cutoff`} className="mb-1 block font-semibold text-slate-700">
               {t("assignmentView.personalCutoffField")}
             </label>
-            <input
+            <DateTimeInput
               id={`${ids}-cutoff`}
               type="datetime-local"
               value={cutoffAt}
-              onChange={(e) => setCutoffAt(e.target.value)}
+              onChange={setCutoffAt}
               className={inputCls}
             />
           </div>

@@ -38,9 +38,11 @@ export default function LearningTopicBreakdown({ snapshot }: { snapshot: Learnin
   };
 
   return (
-      <details className={`${panel} p-5 sm:p-6`}>
-        <summary className="cursor-pointer font-bold text-slate-950">
-          <Layers size={19} className="mx-2 inline text-brand" aria-hidden="true" /> {t("learningAnalysis.byTopicSummary")}
+      <details className={`group/topics ${panel} p-5`}>
+        {/* Cùng kiểu tiêu đề thu gọn với khối "Nhóm đang theo dõi": biểu tượng + tên bên trái, mũi tên bên phải */}
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-bold text-slate-950 [&::-webkit-details-marker]:hidden">
+          <Layers size={18} className="shrink-0 text-brand" aria-hidden="true" /> {t("learningAnalysis.byTopicSummary")}
+          <ChevronDown size={18} className="ml-auto shrink-0 text-slate-500 group-open/topics:rotate-180" aria-hidden="true" />
         </summary>
         <div className="mt-4 space-y-2.5">
           {snapshot.modules.map((module) => (

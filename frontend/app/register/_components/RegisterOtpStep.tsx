@@ -154,7 +154,8 @@ export default function RegisterOtpStep({
         <h2 className="text-2xl font-bold tracking-tight text-slate-900">{t("register.verifyHeading")}</h2>
         <p className="mx-auto max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">
           {t("register.verifyDescPrefix")}
-          <strong className="break-all text-slate-900">{email}</strong>
+          {/* Email xuống dòng riêng, chỉ ngắt giữa chữ khi quá dài (break-all cũ làm rớt "m" của ".com") */}
+          <strong className="block break-words text-slate-900">{email}</strong>
         </p>
       </div>
 
@@ -237,7 +238,7 @@ export default function RegisterOtpStep({
         )}
       </div>
 
-      <p className="pt-1 text-center text-[11px] leading-relaxed text-slate-500">{t("register.spamHint")}</p>
+      <p className="pt-1 text-center text-[11px] leading-relaxed text-slate-500 text-balance">{t("register.spamHint")}</p>
     </div>
   );
 }

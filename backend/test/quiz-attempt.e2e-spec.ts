@@ -159,6 +159,7 @@ describe('Quiz Attempt (E2E)', () => {
     expect(started.status).toBe(201);
     const attempt = started.body.data;
     expect(attempt.status).toBe('IN_PROGRESS');
+    expect(attempt.quizTitle).toBe('Quiz E2E');
     expect(attempt.questions).toHaveLength(3);
     expect(JSON.stringify(attempt.questions)).not.toContain('isCorrect');
     expect(new Date(attempt.deadlineAt).getTime() - new Date(attempt.startedAt).getTime()).toBe(30 * 60_000);
@@ -213,7 +214,7 @@ describe('Quiz Attempt (E2E)', () => {
       .set(auth(student))
       .send({ answers: [pick(q1, 'B'), pick(q2, 'A'), pick(q3, 'B')] });
     expect(r1.status).toBe(200);
-    expect(r1.body.data).toMatchObject({ status: 'GRADED', totalScore: '3.00', totalMaxScore: '4.00', correctCount: 2, answersRevealed: false });
+    expect(r1.body.data).toMatchObject({ status: 'GRADED', totalScore: '3.00', totalMaxScore: '4.00', correctCount: 2, answersRevealed: false, quizTitle: 'Quiz E2E' });
     // Giáo viên không cho xem đáp án → sinh viên chỉ nhận điểm, không nhận chi tiết câu hỏi / lựa chọn
     expect(r1.body.data.questions).toEqual([]);
     expect(JSON.stringify(r1.body.data)).not.toContain('correctChoiceIds');
@@ -409,6 +410,7 @@ describe('Quiz Attempt (E2E)', () => {
     const { attempt, result } = await takeAttempt(quizId, student, { Q1: ['A'], Q2: ['A'], Q3: ['B'] });
     expect(result.status).toBe(200);
     expect(result.body.data).toMatchObject({ answersRevealed: false, answersPending: true, responsesVisible: true, totalScore: '2.00' });
+    expect(result.body.data.quizTitle).toBe('Quiz E2E');
     expect(result.body.data.questions).toHaveLength(3);
     expect(result.body.data.questions[0].isCorrect).toBeNull();
     expect(JSON.stringify(result.body.data)).not.toContain('correctChoiceIds');

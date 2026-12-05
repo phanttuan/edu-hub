@@ -28,13 +28,14 @@ export function EditModeSwitch({ on, onToggle }: { on: boolean; onToggle: () => 
       aria-label={label}
       title={label}
       className={cn(
-        "group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 sm:gap-2.5 sm:px-3.5",
+        "group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-1.5 py-1.5 text-[13px] font-semibold transition-all duration-200 sm:gap-2.5 sm:px-3.5",
         on
           ? "border border-brand/40 bg-brand-soft text-brand shadow-xs hover:bg-brand-soft/80"
           : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50",
       )}
     >
-      <Pencil className={cn("h-3.5 w-3.5", on ? "text-brand" : "text-slate-500")} aria-hidden />
+      {/* Màn hẹp chỉ giữ công tắc (thanh trên cùng đã chật) — tên truy cập vẫn nằm ở aria-label */}
+      <Pencil className={cn("hidden h-3.5 w-3.5 sm:block", on ? "text-brand" : "text-slate-500")} aria-hidden />
       <span className="hidden select-none sm:inline">{on ? t("courseDetail.editingOnLabel") : t("courseDetail.editingOffLabel")}</span>
       <span
         aria-hidden
@@ -128,7 +129,8 @@ export default function CourseHeader({
       {isCourseOwner || (role === "STUDENT" && !isArchived) ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {isCourseOwner && <TeachingPlanLink courseId={course.id} />}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Màn hẹp: nút xuống dòng thì canh trái cùng nút kế hoạch, không lệch sang phải so le */}
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             {isCourseOwner && course.status === "ACTIVE" && (
               <button
                 type="button"

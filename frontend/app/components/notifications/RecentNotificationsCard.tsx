@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { ArrowRight, BellOff } from "lucide-react";
+import { BellOff } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import {
   formatRelativeTime,
@@ -36,8 +36,8 @@ export default function RecentNotificationsCard({
   }, []);
 
   return (
-    <section className="rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5">
-      <div className="mb-3 flex items-center justify-between gap-2">
+    <section className="flex flex-col rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight text-slate-900">
           {title ?? t("notificationsCenter.recentCardTitle")}
           {unreadCount > 0 && (
@@ -48,9 +48,9 @@ export default function RecentNotificationsCard({
         </h2>
         <Link
           href={notificationsPageHref(audience)}
-          className="flex items-center gap-1 text-[13px] font-medium text-blue-600 hover:text-blue-700"
+          className="shrink-0 text-[13px] font-semibold text-blue-600 hover:text-blue-700"
         >
-          {t("dashboard.viewAll")} <ArrowRight className="h-3.5 w-3.5" />
+          {t("dashboard.viewAll")} <span aria-hidden>→</span>
         </Link>
       </div>
 
@@ -67,9 +67,12 @@ export default function RecentNotificationsCard({
           ))}
         </ul>
       ) : items.length === 0 ? (
-        <div className="flex items-center gap-3 rounded-lg bg-slate-50 px-3 py-4 text-[13px] text-slate-500">
-          <BellOff className="h-5 w-5 shrink-0 text-slate-400" />
-          {t("notificationsCenter.recentEmpty")}
+        // Cùng kiểu trạng thái rỗng với các ô khác của trang tổng quan; căn giữa theo chiều cao ô bên cạnh
+        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
+          <span className="grid h-11 w-11 place-items-center rounded-full bg-slate-100 text-slate-400">
+            <BellOff className="h-5 w-5" aria-hidden />
+          </span>
+          <p className="mt-1 text-[13.5px] font-semibold text-slate-700">{t("notificationsCenter.recentEmpty")}</p>
         </div>
       ) : (
         <ul className="-mx-2 space-y-0.5">

@@ -97,8 +97,8 @@ export function GradebookGrid({
   const renderItemHeader = (item: GradebookItemDto) => {
     const href = item.category === "ASSIGNMENT" ? `${coursePath}/assignments/${item.sourceId}` : `${coursePath}/quizzes/${item.sourceId}`;
     return (
-      <th key={item.id} scope="col" className="min-w-[140px] border-r border-line bg-slate-50 px-3 py-2.5 text-right">
-        <Link href={href} className="line-clamp-1 font-semibold text-brand hover:underline" title={item.title}>
+      <th key={item.id} scope="col" className="min-w-[140px] border-r border-line bg-slate-50 px-3 py-2.5 text-center">
+        <Link href={href} className="line-clamp-2 text-balance font-semibold text-brand hover:underline" title={item.title}>
           {item.title}
         </Link>
         {item.gradesHidden && (
@@ -111,7 +111,7 @@ export function GradebookGrid({
             type="button"
             onClick={() => onFillMissing(item)}
             disabled={fillingItemId !== null}
-            className="mt-0.5 block w-full text-right text-[11px] font-semibold text-danger hover:underline disabled:opacity-60"
+            className="mt-0.5 block w-full text-center text-[11px] font-semibold text-danger hover:underline disabled:opacity-60"
             title={t("gradebook.fillZeroColTitle")}
           >
             {fillingItemId === item.id ? t("gradebook.fillingZero") : t("gradebook.fillZeroBtn")}
@@ -186,7 +186,7 @@ export function GradebookGrid({
         onKeyDown={isEditing ? undefined : (e) => quick.onKeyDown(e, pos)}
         onClick={() => quick.onCellClick(pos)}
         className={cn(
-          "group/cell border-r border-slate-100 px-2 py-2 text-right tabular-nums outline-none",
+          "group/cell border-r border-slate-100 px-2 py-2 text-center tabular-nums outline-none",
           canEdit && "cursor-text",
           "focus-visible:bg-brand-soft focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)]",
           st?.state === "error" && "bg-danger-soft shadow-[inset_0_0_0_2px_var(--color-danger)]",
@@ -209,12 +209,12 @@ export function GradebookGrid({
               if (quick.editing?.selectAll) el.select();
               else el.setSelectionRange(el.value.length, el.value.length);
             }}
-            className="h-9 w-full min-w-[96px] rounded-lg border border-brand bg-white px-2.5 text-right text-[13.5px] font-semibold text-slate-900 shadow-[0_0_0_3px_var(--color-brand-soft)] outline-none"
+            className="h-9 w-full min-w-[96px] rounded-lg border border-brand bg-white px-2.5 text-center text-[13.5px] font-semibold text-slate-900 shadow-[0_0_0_3px_var(--color-brand-soft)] outline-none"
           />
         ) : (
           <span
             className={cn(
-              "inline-flex min-w-[112px] items-center justify-end gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5",
+              "inline-flex min-w-[112px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5",
               canEdit && (cell ? "border border-line bg-white group-hover/cell:border-brand" : "border border-dashed border-slate-300 bg-slate-50/60 group-hover/cell:border-brand"),
             )}
           >
@@ -247,7 +247,7 @@ export function GradebookGrid({
   };
 
   const avgCell = (value: string | null, cls: string) => (
-    <td className={cn("border-r border-line px-3 py-3 text-right font-bold tabular-nums", cls)}>
+    <td className={cn("border-r border-line px-3 py-3 text-center font-bold tabular-nums", cls)}>
       {value ? <span className={scoreToneClass(value)}>{value}</span> : <span className="font-normal text-slate-500">-</span>}
     </td>
   );
@@ -286,7 +286,7 @@ export function GradebookGrid({
                 </span>
               </th>
             )}
-            <th scope="col" className={cn(stickyRight, "bg-brand-soft px-4 py-2.5 text-right text-brand")}>
+            <th scope="col" className={cn(stickyRight, "bg-brand-soft px-4 py-2.5 text-center text-brand")}>
               {t("gradebook.colFinal")}
             </th>
           </tr>
@@ -300,7 +300,7 @@ export function GradebookGrid({
             {showAssignments && (
               <>
                 {assignments.map(renderItemHeader)}
-                <th scope="col" className="min-w-[130px] border-r border-line bg-pink-50/60 px-3 py-2.5 text-right font-bold text-pink-800">
+                <th scope="col" className="min-w-[130px] border-r border-line bg-pink-50/60 px-3 py-2.5 text-center font-bold text-pink-800">
                   <span className="block">{t("gradebook.avgAssignments")}</span>
                   <span className="mt-0.5 block text-[11px] font-normal text-pink-700">
                     {t("gradebook.scale10Weight", { weight: groupWeight(data.config, "ASSIGNMENT", hasBoth) })}
@@ -311,7 +311,7 @@ export function GradebookGrid({
             {showQuizzes && (
               <>
                 {quizzes.map(renderItemHeader)}
-                <th scope="col" className="min-w-[130px] border-r border-line bg-violet-50/60 px-3 py-2.5 text-right font-bold text-violet-800">
+                <th scope="col" className="min-w-[130px] border-r border-line bg-violet-50/60 px-3 py-2.5 text-center font-bold text-violet-800">
                   <span className="block">{t("gradebook.avgQuizzes")}</span>
                   <span className="mt-0.5 block text-[11px] font-normal text-violet-700">
                     {t("gradebook.scale10Weight", { weight: groupWeight(data.config, "QUIZ", hasBoth) })}
@@ -319,7 +319,7 @@ export function GradebookGrid({
                 </th>
               </>
             )}
-            <th scope="col" className={cn(stickyRight, "min-w-[130px] bg-brand-soft px-4 py-2.5 text-right font-bold text-brand sm:min-w-[155px]")}>
+            <th scope="col" className={cn(stickyRight, "min-w-[130px] bg-brand-soft px-4 py-2.5 text-center font-bold text-brand sm:min-w-[155px]")}>
               <span className="block">{t("gradebook.finalScoreHeader")}</span>
               <span className="mt-0.5 block text-[11px] font-normal text-slate-600">
                 {data.config.missingAsZero ? t("gradebook.officialScale10") : t("gradebook.scale10")}
@@ -381,7 +381,7 @@ export function GradebookGrid({
                         {avgCell(row.quizAvg, "bg-violet-50/20")}
                       </>
                     )}
-                    <td className={cn(stickyRight, "bg-white px-4 py-3 text-right tabular-nums")}>
+                    <td className={cn(stickyRight, "bg-white px-4 py-3 text-center tabular-nums")}>
                       {row.finalScore ? (
                         <span className="inline-flex flex-col items-end">
                           <span className={cn("rounded-md px-2 py-0.5 text-[13px] font-bold", finalBadgeClass(row.finalScore))}>{row.finalScore}</span>
@@ -414,30 +414,30 @@ export function GradebookGrid({
 
         <tfoot className="sticky bottom-0 z-20">
           <tr aria-rowindex={rows.length + HEADER_ROWS + 1} className="bg-slate-50 font-bold text-slate-800">
-            <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-r border-t border-line bg-slate-50 px-4 py-3 text-right text-[13px]">
+            <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-r border-t border-line bg-slate-50 px-4 py-3 text-left text-[13px]">
               {t("gradebook.classAverageRow")}
             </th>
             {showAssignments && (
               <>
                 {assignments.map((item) => (
-                  <td key={item.id} className="border-r border-line bg-slate-50 px-3 py-3 text-right tabular-nums">
+                  <td key={item.id} className="border-r border-line bg-slate-50 px-3 py-3 text-center tabular-nums">
                     {data.averages.items[item.id] ?? "-"}
                   </td>
                 ))}
-                <td className="border-r border-line bg-pink-50 px-3 py-3 text-right tabular-nums text-pink-800">{data.averages.assignmentAvg ?? "-"}</td>
+                <td className="border-r border-line bg-pink-50 px-3 py-3 text-center tabular-nums text-pink-800">{data.averages.assignmentAvg ?? "-"}</td>
               </>
             )}
             {showQuizzes && (
               <>
                 {quizzes.map((item) => (
-                  <td key={item.id} className="border-r border-line bg-slate-50 px-3 py-3 text-right tabular-nums">
+                  <td key={item.id} className="border-r border-line bg-slate-50 px-3 py-3 text-center tabular-nums">
                     {data.averages.items[item.id] ?? "-"}
                   </td>
                 ))}
-                <td className="border-r border-line bg-violet-50 px-3 py-3 text-right tabular-nums text-violet-800">{data.averages.quizAvg ?? "-"}</td>
+                <td className="border-r border-line bg-violet-50 px-3 py-3 text-center tabular-nums text-violet-800">{data.averages.quizAvg ?? "-"}</td>
               </>
             )}
-            <td className={cn(stickyRight, "bg-brand-soft px-4 py-3 text-right tabular-nums text-brand")}>{data.averages.finalScore ?? "-"}</td>
+            <td className={cn(stickyRight, "bg-brand-soft px-4 py-3 text-center tabular-nums text-brand")}>{data.averages.finalScore ?? "-"}</td>
           </tr>
         </tfoot>
       </table>

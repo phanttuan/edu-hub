@@ -53,8 +53,8 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
             </span>
           )}
         </td>
-        <td className="border-r border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">{w ? weightPct(w.weight) : <span className="text-slate-500">-</span>}</td>
-        <td className="border-r border-slate-100 px-3 py-3 text-right tabular-nums">
+        <td className="border-r border-slate-100 px-3 py-3 text-center tabular-nums text-slate-600">{w ? weightPct(w.weight) : <span className="text-slate-500">-</span>}</td>
+        <td className="border-r border-slate-100 px-3 py-3 text-center tabular-nums">
           {item.grade ? (
             <>
               <span className={cn("font-semibold", scoreToneClass(item.grade.scoreOn10))}>{item.grade.score}</span>
@@ -74,12 +74,12 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
             <StatusChip icon={Clock}>{t("studentGradesView.ungradedBadge")}</StatusChip>
           )}
         </td>
-        <td className="border-r border-slate-100 px-3 py-3 text-right font-semibold tabular-nums">
+        <td className="border-r border-slate-100 px-3 py-3 text-center font-semibold tabular-nums">
           {item.grade ? <span className={scoreToneClass(item.grade.scoreOn10)}>{item.grade.scoreOn10}</span> : <span className="font-normal text-slate-500">-</span>}
         </td>
         {showClassAvg && (
           <td
-            className="border-r border-slate-100 px-3 py-3 text-right tabular-nums text-slate-500"
+            className="border-r border-slate-100 px-3 py-3 text-center tabular-nums text-slate-500"
             title={
               item.classAverage
                 ? t("studentGradesView.classAvgTitle", { avg: item.classAverage, max: item.maxScore })
@@ -119,10 +119,10 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
         <thead>
           <tr className="border-b border-line bg-slate-50 text-[12px] font-semibold text-slate-600">
             <th scope="col" className="min-w-[300px] border-r border-line px-4 py-3">{t("studentGradesView.colItem")}</th>
-            <th scope="col" className="border-r border-line px-3 py-3 text-right">{t("studentGradesView.colWeight")}</th>
-            <th scope="col" className="border-r border-line px-3 py-3 text-right">{t("studentGradesView.colScore")}</th>
-            <th scope="col" className="border-r border-line px-3 py-3 text-right">{t("studentGradesView.colScale10")}</th>
-            {showClassAvg && <th scope="col" className="border-r border-line px-3 py-3 text-right">{t("studentGradesView.colClassAvg")}</th>}
+            <th scope="col" className="border-r border-line px-3 py-3 text-center">{t("studentGradesView.colWeight")}</th>
+            <th scope="col" className="border-r border-line px-3 py-3 text-center">{t("studentGradesView.colScore")}</th>
+            <th scope="col" className="border-r border-line px-3 py-3 text-center">{t("studentGradesView.colScale10")}</th>
+            {showClassAvg && <th scope="col" className="border-r border-line px-3 py-3 text-center">{t("studentGradesView.colClassAvg")}</th>}
             <th scope="col" className="px-3 py-3 text-center">{t("studentGradesView.colDetail")}</th>
           </tr>
         </thead>
@@ -154,14 +154,14 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
                   </button>
                 </td>
                 <td
-                  className="border-r border-line px-3 py-2.5 text-right tabular-nums"
+                  className="border-r border-line px-3 py-2.5 text-center tabular-nums"
                   title={Number(g.weight) !== g.eff ? t("studentGradesView.configuredNormalizedTitle", { weight: weightPct(Number(g.weight)) }) : undefined}
                 >
                   {weightPct(g.eff)}
                 </td>
                 <td className="border-r border-line px-3 py-2.5" />
-                <td className="border-r border-line px-3 py-2.5 text-right tabular-nums">{g.avg ?? <span className="font-normal">-</span>}</td>
-                {showClassAvg && <td className="border-r border-line px-3 py-2.5 text-right font-semibold tabular-nums">{g.classAvg ?? "-"}</td>}
+                <td className="border-r border-line px-3 py-2.5 text-center tabular-nums">{g.avg ?? <span className="font-normal">-</span>}</td>
+                {showClassAvg && <td className="border-r border-line px-3 py-2.5 text-center font-semibold tabular-nums">{g.classAvg ?? "-"}</td>}
                 <td className="px-3 py-2.5 text-center text-[11.5px] font-medium">
                   {isCollapsed ? t("studentGradesView.expand") : t("studentGradesView.collapse")}
                 </td>
@@ -177,10 +177,10 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
                 <Award className="h-4 w-4" aria-hidden /> {t("studentGradesView.courseFinalRow")}
               </span>
             </th>
-            <td className="border-r border-line px-3 py-3 text-right tabular-nums">{summary.finalScore ? "100%" : "-"}</td>
+            <td className="border-r border-line px-3 py-3 text-center tabular-nums">{summary.finalScore ? "100%" : "-"}</td>
             <td className="border-r border-line px-3 py-3" />
-            <td className="border-r border-line px-3 py-3 text-right text-[14px] tabular-nums">{summary.finalScore ?? "-"}</td>
-            {showClassAvg && <td className="border-r border-line px-3 py-3 text-right font-semibold tabular-nums text-slate-600">{classAverages.finalScore ?? "-"}</td>}
+            <td className="border-r border-line px-3 py-3 text-center text-[14px] tabular-nums">{summary.finalScore ?? "-"}</td>
+            {showClassAvg && <td className="border-r border-line px-3 py-3 text-center font-semibold tabular-nums text-slate-600">{classAverages.finalScore ?? "-"}</td>}
             <td />
           </tr>
         </tfoot>

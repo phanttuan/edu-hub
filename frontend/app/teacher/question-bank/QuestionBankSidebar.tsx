@@ -77,7 +77,8 @@ export default function QuestionBankSidebar({
                 </span>
                 <CountBadge active={active} count={set.questionCount} />
               </button>
-              <div className="flex shrink-0 items-center pr-1 opacity-100 transition focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+              {/* Màn rộng: nút sửa / xóa chỉ chiếm chỗ khi rê chuột hoặc Tab tới bộ → tên bộ không bị cắt sớm, số đếm thẳng cột với các mục lọc khác */}
+              <div className="flex shrink-0 items-center pr-1 sm:hidden sm:group-focus-within:flex sm:group-hover:flex">
                 <button
                   type="button"
                   onClick={() => onRenameSet(set)}
