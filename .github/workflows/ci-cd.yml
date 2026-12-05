@@ -1,4 +1,4 @@
-name: ci
+name: CI/CD
 
 # CS-65: chạy trên cả main và develop, và trên mọi pull request (không chỉ PR vào develop).
 # test/hosting: nhánh đang triển khai lên VPS — job deploy cuối tệp chạy sau khi mọi kiểm tra đạt.
@@ -377,26 +377,27 @@ jobs:
             # sshpass -e đọc mật khẩu từ biến môi trường SSHPASS (không lộ trên dòng lệnh)
             runner=(sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no "${opts[@]}")
           fi
-          # Gửi lệnh qua stdin thay vì tham số: một số gateway SSH (vd. Nodaroo) bỏ qua lệnh exec và chỉ mở shell.
-          # Cả khối { … } được đọc hết trước khi chạy và nhận stdin từ /dev/null nên lệnh con (npm…) không "ăn" mất script.
-          # Gateway có thể trả mã thoát không đáng tin → xác nhận thành công bằng dấu __DEPLOY_OK__ ở cuối.
+          # Gateway SSH của Nodaroo: bỏ qua lệnh exec, chỉ mở shell khi có PTY (-tt), và đóng phiên NGAY khi stdin
+          # hết dữ liệu. Vì vậy: gõ một dòng lệnh vào shell qua FIFO và giữ FIFO mở cho tới khi máy chủ tự `exit`.
+          # Cách này cũng chạy được với sshd thông thường.
+          # Mã thoát qua gateway không đáng tin → đọc dấu __DEPLOY_RC=<mã> do máy chủ in ra. Chuỗi trong lệnh được
+          # tách ("__DEPLOY_""RC") nên phần terminal in lại lệnh vừa gõ không khớp nhầm.
+          remote="echo '==> Máy chủ: cập nhật mã nguồn tới ${SHA:0:7} (${BRANCH})' && cd '${APP_DIR}' && git fetch --quiet origin '${BRANCH}' && git checkout --quiet -B '${BRANCH}' '${SHA}' && bash scripts/deploy/deploy.sh < /dev/null; echo \"__DEPLOY_\"\"RC=\$?\"; exit"
+
           set +e
-          # -tt: gateway Nodaroo chỉ chạy khi có PTY (không có thì in "No PTY requested." rồi thoát).
-          "${runner[@]}" -tt "${SSH_USER:-root}@${SSH_HOST}" 'bash -s' <<EOF 2>&1 | tee deploy.out
-          {
-            exec 2>&1
-            set -e
-            echo "==> Máy chủ: cập nhật mã nguồn tới ${SHA:0:7} (${BRANCH})"
-            cd '${APP_DIR}'
-            git fetch origin '${BRANCH}'
-            git checkout --quiet -B '${BRANCH}' '${SHA}'
-            bash scripts/deploy/deploy.sh
-            echo "__DEPLOY_""OK__"   # tách chuỗi: nếu gateway có in lại script thì dấu cũng không khớp nhầm
-          } < /dev/null
-          exit
-          EOF
-          if ! grep -q '__DEPLOY_OK__' deploy.out; then
-            echo "::error title=Triển khai thất bại::Máy chủ không hoàn tất deploy.sh — xem log phía trên."
+          trap '' PIPE                    # phiên bị ngắt sớm thì vẫn tới được bước báo lỗi bên dưới
+          rm -f deploy.in && mkfifo deploy.in
+          "${runner[@]}" -tt "${SSH_USER:-root}@${SSH_HOST}" < deploy.in 2>&1 | tr -d '\r' | tee deploy.out &
+          session=$!
+          exec 3> deploy.in               # giữ stdin của phiên SSH mở
+          sleep 3                         # chờ shell phía máy chủ sẵn sàng (dữ liệu gõ sớm vẫn được PTY giữ lại)
+          printf '%s\n' "$remote" >&3
+          wait "$session"
+          exec 3>&-
+
+          rc="$(grep -o '__DEPLOY_RC=[0-9]*' deploy.out | tail -n1 | cut -d= -f2)"
+          if [ "$rc" != "0" ]; then
+            echo "::error title=Triển khai thất bại::Máy chủ trả mã ${rc:-không rõ (phiên SSH bị ngắt)} — xem log phía trên."
             exit 1
           fi
 

@@ -134,7 +134,7 @@ phần lớn response chưa có lớp DTO nên chưa có kiểu chi tiết.
 
 ## CI
 
-`.github/workflows/ci.yml` chạy khi push lên `main` / `develop` và trên mọi pull request:
+`.github/workflows/ci-cd.yml` chạy khi push lên `main` / `develop` và trên mọi pull request:
 
 - **backend-check** — dựng service PostgreSQL 16 với cơ sở dữ liệu `classroom_hub_test`, `prisma migrate deploy`,
   lint, `tsc --noEmit`, `npm run test:cov` (có ngưỡng độ phủ, báo cáo tải lên dạng artifact), `npm run test:e2e`

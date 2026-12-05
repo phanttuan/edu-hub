@@ -10,7 +10,7 @@ mục tiêu học tập, sinh câu hỏi, phân tích đề, tình hình học t
 | `frontend/` | Giao diện Next.js 16 (App Router, React) |
 | `docs/` | Tài liệu rà soát và đề xuất nâng cấp |
 | `scripts/` | Script dùng chung (tự đồng bộ phụ thuộc khi `package-lock.json` đổi) |
-| `.github/` | CI (`workflows/ci.yml`), Dependabot |
+| `.github/` | CI/CD (`workflows/ci-cd.yml`), Dependabot |
 | `.githooks/` | Kiểm tra trước khi commit (lint + kiểu trên phần thay đổi) |
 | `docker-compose.yml`, `*/Dockerfile` | Chạy toàn hệ thống bằng Docker — xem [DEPLOYMENT.md](DEPLOYMENT.md) |
 
@@ -70,7 +70,7 @@ Kiểu dữ liệu API sinh tự động: `npm run openapi:export` (backend) r�
 
 ## CI
 
-Mỗi push lên `main` / `develop` và mỗi pull request chạy (`.github/workflows/ci.yml`):
+Mỗi push lên `main` / `develop` và mỗi pull request chạy (`.github/workflows/ci-cd.yml`):
 
 - **backend-check** — lint, kiểm tra kiểu, unit / integration kèm ngưỡng độ phủ, e2e (gồm ma trận quyền) trên
   PostgreSQL 16, kiểm tra `openapi.json` khớp mã nguồn, build.
