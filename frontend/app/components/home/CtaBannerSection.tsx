@@ -5,10 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 export default function CtaBannerSection() {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
 
   return (
     <section
@@ -51,7 +52,7 @@ export default function CtaBannerSection() {
             <ScrollReveal variant="fade-up" delay={240} duration={800}>
               <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-4">
                 <Link
-                  href="/register"
+                  href={lh("/register")}
                   className="inline-flex items-center gap-2 px-6 sm:px-7 py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all hover:translate-y-[-1px] group"
                 >
                   <span>{t("home.cta.registerBtn")}</span>
@@ -59,7 +60,7 @@ export default function CtaBannerSection() {
                 </Link>
 
                 <Link
-                  href="/login"
+                  href={lh("/login")}
                   className="inline-flex items-center gap-2 px-6 sm:px-7 py-3 rounded-xl bg-white/95 hover:bg-white text-blue-600 font-semibold text-sm sm:text-base border border-blue-200/90 shadow-xs transition-all hover:translate-y-[-1px]"
                 >
                   <span>{t("home.cta.loginBtn")}</span>

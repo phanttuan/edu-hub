@@ -1,8 +1,4 @@
 {
-  "meta": {
-    "title": "EduHub | Blended Learning Platform",
-    "description": "Organize courses, learning materials, assignments, quizzes, and grades in one unified platform."
-  },
   "common": {
     "appName": "EduHub",
     "save": "Save",
@@ -3994,5 +3990,28 @@
     "unlimited": "Unlimited AI requests",
     "exhausted": "No AI requests left today — resets at {time}",
     "tooltip": "AI requests reset at 00:00 every day (Vietnam time)"
+  },
+  "seo": {
+    "tagline": "Online teaching and learning platform",
+    "home": {
+      "title": "EduHub | Online Teaching and Learning Platform",
+      "description": "EduHub helps teachers run courses, learning materials, assignments, quizzes and gradebooks, while students learn, submit work and track results in one place."
+    },
+    "login": {
+      "title": "Sign in",
+      "description": "Sign in to EduHub to open your courses, complete assignments and quizzes, and check your grades. Sign in quickly with email or your Google account."
+    },
+    "register": {
+      "title": "Create an account",
+      "description": "Create an EduHub account with email or Google to join courses, get learning materials, submit assignments, take quizzes and keep track of your results."
+    },
+    "terms": {
+      "title": "Terms of Use",
+      "description": "EduHub Terms of Use: the rights and responsibilities of teachers, students and administrators, and the rules for accounts, content, assignments and grades."
+    },
+    "privacy": {
+      "title": "Personal Data Protection Policy",
+      "description": "How EduHub collects, uses and protects the personal data of teachers and students, how long it is kept, your rights, and how to send a data request."
+    }
   }
 }

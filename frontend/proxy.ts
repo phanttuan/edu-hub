@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { AUTH_COOKIE_NAME } from './lib/auth/auth-constants';
+import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, LOCALE_HEADER, LOCALE_QUERY, isLocale, type Locale } from './lib/i18n/locale';
 
 /**
  * URL backend dùng cho lời gọi server-side từ Next proxy (có thể khác URL public khi chạy trong Docker).
@@ -192,7 +193,31 @@ function roleHomePath(role: ValidRole): string {
   return '/student';
 }
 
+/**
+ * Trang công khai có URL riêng cho tiếng Anh (`?lang=en`, phục vụ SEO). Ngôn ngữ trên URL được chuyển thành header
+ * cho layout gốc (Server Component không đọc được query) và ghi vào cookie để các trang người dùng mở tiếp theo
+ * vẫn giữ ngôn ngữ đó. Header gửi từ phía trình duyệt luôn bị xóa trước, không thể giả mạo.
+ */
+function localeFromUrl(request: NextRequest): Locale | null {
+  const value = request.nextUrl.searchParams.get(LOCALE_QUERY);
+  return isLocale(value) ? value : null;
+}
+
 export async function proxy(request: NextRequest) {
+  const urlLocale = localeFromUrl(request);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete(LOCALE_HEADER);
+  if (urlLocale) requestHeaders.set(LOCALE_HEADER, urlLocale);
+  const next = () => NextResponse.next({ request: { headers: requestHeaders } });
+
+  const response = await route(request, next);
+  if (urlLocale && request.cookies.get(LOCALE_COOKIE)?.value !== urlLocale) {
+    response.cookies.set(LOCALE_COOKIE, urlLocale, { path: '/', maxAge: LOCALE_COOKIE_MAX_AGE, sameSite: 'lax' });
+  }
+  return response;
+}
+
+async function route(request: NextRequest, next: () => NextResponse): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
 
   // Bỏ qua các file static, hình ảnh, API nội bộ, và trang công khai
@@ -204,7 +229,7 @@ export async function proxy(request: NextRequest) {
     pathname === '/' ||
     pathname === '/forbidden'
   ) {
-    return NextResponse.next();
+    return next();
   }
 
   // Cookie phiên nằm ở tên miền khác → proxy không thể biết đã đăng nhập hay chưa; chặn ở đây sẽ gây vòng lặp /login
@@ -215,7 +240,7 @@ export async function proxy(request: NextRequest) {
         '[proxy] Cookie phiên không đọc được ở tên miền giao diện (API khác tên miền, chưa đặt COOKIE_DOMAIN chung) — bỏ qua bước chặn theo vai trò ở proxy.',
       );
     }
-    return NextResponse.next();
+    return next();
   }
 
   let activeAccessToken = getAccessToken(request);
@@ -230,7 +255,7 @@ export async function proxy(request: NextRequest) {
     if (role) {
       return NextResponse.redirect(new URL(roleHomePath(role), request.url));
     }
-    return NextResponse.next();
+    return next();
   }
 
   // Kiểm tra route theo role
@@ -243,7 +268,7 @@ export async function proxy(request: NextRequest) {
     if (!role && hasRefreshToken) {
       if (isPrefetchRequest(request)) {
         // Prefetch: không refresh (tránh xoay vòng token song song), để điều hướng thật xử lý
-        return NextResponse.next();
+        return next();
       }
 
       const refreshed = await refreshSessionAtProxy(request);
@@ -263,7 +288,7 @@ export async function proxy(request: NextRequest) {
       if (!role) {
         // Không xác định được (backend không phản hồi / lỗi tạm thời): cho qua,
         // http-client phía client sẽ tự refresh khi gặp 401 và backend vẫn là nơi chặn quyền thật
-        return NextResponse.next();
+        return next();
       }
     }
 
@@ -296,11 +321,15 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  return applySetCookies(NextResponse.next(), setCookies);
+  return applySetCookies(next(), setCookies);
 }
 
 export const config = {
   matcher: [
+    // Trang công khai: chỉ để nhận `?lang=` (xem localeFromUrl)
+    '/',
+    '/terms',
+    '/privacy',
     '/admin/:path*',
     '/teacher/:path*',
     '/student/:path*',

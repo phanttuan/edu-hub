@@ -18,15 +18,14 @@ import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
 import TurnstileWidget, { isTurnstileEnabled } from "../components/common/TurnstileWidget";
-import { useI18n } from "@/lib/i18n";
-import { usePageTitle } from "@/lib/use-page-title";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 function LoginFormContent() {
   const { t } = useI18n();
-  usePageTitle(t("login.pageTitle"));
+  const lh = useLocalizedHref();
   const searchParams = useSearchParams();
 
   const [email, setEmail] = useState(() => searchParams.get("email") || "");
@@ -196,7 +195,7 @@ function LoginFormContent() {
         <div className="w-full max-w-[530px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-7 sm:px-11 sm:py-8 transition-all duration-300">
           <div className="text-center mb-4 sm:mb-5">
             <div className="flex justify-center mb-2">
-              <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("login.homeLinkTitle")}>
+              <Link href={lh("/")} className="inline-block transition-transform hover:scale-105 duration-200" title={t("login.homeLinkTitle")}>
                 <Image
                   src="/images/logo.webp"
                   alt={t("common.appName")}
@@ -354,7 +353,7 @@ function LoginFormContent() {
           <div className="mt-3.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
             {t("login.noAccount")}{" "}
             <Link
-              href="/register"
+              href={lh("/register")}
               className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
             >
               {t("login.registerNow")}

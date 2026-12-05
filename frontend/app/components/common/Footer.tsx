@@ -3,10 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import FooterLogo from "./FooterLogo";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 export default function Footer() {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
 
   return (
     <footer className="bg-[#0B1528] border-t border-blue-900/40 pt-16 pb-12 text-slate-300">
@@ -22,16 +23,16 @@ export default function Footer() {
             <h4 className="text-sm font-bold text-white uppercase tracking-wider mb-4">{t("footer.product")}</h4>
             <ul className="space-y-2.5 text-sm">
               <li>
-                <Link href="#overview" className="hover:text-white transition-colors">{t("nav.overview")}</Link>
+                <Link href={lh("/#overview")} className="hover:text-white transition-colors">{t("nav.overview")}</Link>
               </li>
               <li>
-                <Link href="#how-it-works" className="hover:text-white transition-colors">{t("nav.workflow")}</Link>
+                <Link href={lh("/#how-it-works")} className="hover:text-white transition-colors">{t("nav.workflow")}</Link>
               </li>
               <li>
-                <Link href="#features" className="hover:text-white transition-colors">{t("nav.features")}</Link>
+                <Link href={lh("/#features")} className="hover:text-white transition-colors">{t("nav.features")}</Link>
               </li>
               <li>
-                <Link href="#roles" className="hover:text-white transition-colors">{t("nav.roles")}</Link>
+                <Link href={lh("/#roles")} className="hover:text-white transition-colors">{t("nav.roles")}</Link>
               </li>
             </ul>
           </div>
@@ -40,10 +41,10 @@ export default function Footer() {
             <h4 className="text-sm font-bold text-white uppercase tracking-wider mb-4">{t("footer.account")}</h4>
             <ul className="space-y-2.5 text-sm">
               <li>
-                <Link href="/login" className="hover:text-white transition-colors">{t("nav.login")}</Link>
+                <Link href={lh("/login")} className="hover:text-white transition-colors">{t("nav.login")}</Link>
               </li>
               <li>
-                <Link href="/register" className="hover:text-white transition-colors">{t("nav.createAccount")}</Link>
+                <Link href={lh("/register")} className="hover:text-white transition-colors">{t("nav.createAccount")}</Link>
               </li>
             </ul>
           </div>
@@ -52,16 +53,16 @@ export default function Footer() {
             <h4 className="text-sm font-bold text-white uppercase tracking-wider mb-4">{t("footer.legal")}</h4>
             <ul className="space-y-2.5 text-sm">
               <li>
-                <Link href="/terms" className="hover:text-white transition-colors">{t("footer.terms")}</Link>
+                <Link href={lh("/terms")} className="hover:text-white transition-colors">{t("footer.terms")}</Link>
               </li>
               <li>
-                <Link href="/privacy" className="hover:text-white transition-colors">{t("footer.privacy")}</Link>
+                <Link href={lh("/privacy")} className="hover:text-white transition-colors">{t("footer.privacy")}</Link>
               </li>
               <li>
-                <Link href="/privacy#quyen" className="hover:text-white transition-colors">{t("footer.userRights")}</Link>
+                <Link href={lh("/privacy#quyen")} className="hover:text-white transition-colors">{t("footer.userRights")}</Link>
               </li>
               <li>
-                <Link href="/privacy#lien-he" className="hover:text-white transition-colors">{t("footer.support")}</Link>
+                <Link href={lh("/privacy#lien-he")} className="hover:text-white transition-colors">{t("footer.support")}</Link>
               </li>
             </ul>
           </div>

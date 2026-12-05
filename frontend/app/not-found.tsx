@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Compass } from "lucide-react";
 import { LanguageSwitch } from "@/lib/i18n";
-import vi from "@/lib/i18n/vi.json";
+import { dictionaryOf, getRequestLocale } from "@/lib/i18n/server";
 import { PageTitle, T } from "./components/common/I18nText";
 
-export const metadata: Metadata = {
-  title: `${vi.errors.notFoundTitle} | ${vi.common.appName}`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = dictionaryOf(await getRequestLocale());
+  // Next tự gắn <meta name="robots" content="noindex"> cho trang 404 — không khai báo lại để khỏi trùng thẻ
+  return { title: dict.errors.notFoundTitle, robots: null };
+}
 
 /**
  * NC-C5: trang 404 là Server Component (Next gửi not-found gốc kèm MỌI trang — càng ít mã máy khách càng tốt);

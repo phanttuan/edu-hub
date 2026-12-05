@@ -13,7 +13,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { logoutUser } from "@/lib/auth";
-import { LanguageSwitch, useI18n } from "@/lib/i18n";
+import { LanguageSwitch, useI18n, useLocalizedHref } from "@/lib/i18n";
 import { handleLogoClick } from "@/lib/smooth-scroll";
 
 interface CurrentUser {
@@ -26,6 +26,7 @@ interface CurrentUser {
 
 export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } = {}) {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
   const pathname = usePathname();
   const isAuthRoute =
     pathname === "/login" || pathname === "/register" || pathname === "/logout";
@@ -39,10 +40,10 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
   const shouldShowUser = !isAuthRoute && !!currentUser;
 
   const navLinks = [
-    { label: t("nav.overview"), href: "/#overview" },
-    { label: t("nav.workflow"), href: "/#how-it-works" },
-    { label: t("nav.features"), href: "/#features" },
-    { label: t("nav.roles"), href: "/#roles" },
+    { label: t("nav.overview"), href: lh("/#overview") },
+    { label: t("nav.workflow"), href: lh("/#how-it-works") },
+    { label: t("nav.features"), href: lh("/#features") },
+    { label: t("nav.roles"), href: lh("/#roles") },
   ];
 
   useEffect(() => {
@@ -129,7 +130,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
       <div className="relative max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="relative flex items-center justify-between h-16">
           <Link
-            href="/"
+            href={lh("/")}
             onClick={(e) => handleLogoClick(e, pathname)}
             className="flex items-center shrink-0 z-10"
             aria-label={t("common.backHome")}
@@ -270,7 +271,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
               <>
                 {pathname !== "/login" && (
                   <Link
-                    href="/login"
+                    href={lh("/login")}
                     className={`px-5 py-2 text-sm font-semibold rounded-full transition-colors duration-500 ${
                       solid
                         ? "text-slate-700 bg-white hover:bg-slate-50 border border-slate-200"
@@ -283,7 +284,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
 
                 {pathname !== "/register" && (
                   <Link
-                    href="/register"
+                    href={lh("/register")}
                     className="px-5 py-2 text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-full transition-colors duration-500 shadow-md shadow-brand/30"
                   >
                     {t("nav.register")}
@@ -382,7 +383,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
               <>
                 {pathname !== "/login" && (
                   <Link
-                    href="/login"
+                    href={lh("/login")}
                     onClick={() => setMobileMenuOpen(false)}
                     className="w-full text-center py-2.5 text-sm font-semibold text-slate-700 border border-slate-200 rounded-full"
                   >
@@ -391,7 +392,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
                 )}
                 {pathname !== "/register" && (
                   <Link
-                    href="/register"
+                    href={lh("/register")}
                     onClick={() => setMobileMenuOpen(false)}
                     className="w-full text-center py-2.5 text-sm font-semibold text-white bg-brand rounded-full shadow-sm shadow-brand/30"
                   >

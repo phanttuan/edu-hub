@@ -3,11 +3,9 @@
 import { Cookie, ShieldCheck, UserCheck } from "lucide-react";
 import LegalDocument, { ContactLine, type LegalHighlight, type LegalSection } from "../components/legal/LegalDocument";
 import { useI18n } from "@/lib/i18n";
-import { usePageTitle } from "@/lib/use-page-title";
 
 export default function PrivacyContent() {
   const { t } = useI18n();
-  usePageTitle(t("legal.privacy.title"));
 
   const highlights: LegalHighlight[] = [
     { icon: ShieldCheck, title: t("legal.privacy.h1Title"), text: t("legal.privacy.h1Text") },

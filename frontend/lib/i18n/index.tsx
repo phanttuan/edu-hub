@@ -1,9 +1,19 @@
 "use client";
 
 import React, { createContext, use, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import vi from "./vi.json";
 import en from "./en.json";
-import { DEFAULT_LOCALE, LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale, type Locale } from "./locale";
+import {
+  DEFAULT_LOCALE,
+  LOCALE_COOKIE,
+  LOCALE_COOKIE_MAX_AGE,
+  LOCALE_QUERY,
+  isLocale,
+  isPublicSeoPath,
+  localizedPath,
+  type Locale,
+} from "./locale";
 
 export type { Locale } from "./locale";
 
@@ -209,6 +219,15 @@ export function useI18n(): I18nContextValue {
   };
 }
 
+/**
+ * Đường dẫn tới trang công khai theo ngôn ngữ đang hiện: trên trang tiếng Anh, `/terms` → `/terms?lang=en`
+ * (Google đi theo liên kết sẽ gặp đúng bản tiếng Anh). Đường dẫn khác giữ nguyên.
+ */
+export function useLocalizedHref(): (href: string) => string {
+  const { locale } = useI18n();
+  return useCallback((href: string) => localizedPath(href, locale), [locale]);
+}
+
 export function LanguageSwitch({
   solid = true,
   className = "",
@@ -218,6 +237,20 @@ export function LanguageSwitch({
   className?: string;
 }) {
   const { locale, setLocale: updateLocale, t } = useI18n();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const choose = (code: Locale) => {
+    updateLocale(code);
+    // Trang công khai: mỗi ngôn ngữ một URL (`?lang=en`) → đổi URL theo, server render lại tiêu đề / mô tả / hreflang
+    // đúng ngôn ngữ. Giữ nguyên tham số khác (vd. callbackUrl ở trang đăng nhập) và vị trí cuộn.
+    if (isPublicSeoPath(pathname)) {
+      const url = new URL(window.location.href);
+      if (code === DEFAULT_LOCALE) url.searchParams.delete(LOCALE_QUERY);
+      else url.searchParams.set(LOCALE_QUERY, code);
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
+  };
 
   return (
     <div
@@ -235,7 +268,7 @@ export function LanguageSwitch({
           <button
             key={code}
             type="button"
-            onClick={() => updateLocale(code)}
+            onClick={() => choose(code)}
             aria-pressed={active}
             title={code === "en" ? t("common.switchToEnglish") : t("common.switchToVietnamese")}
             className={`cursor-pointer rounded-full px-2.5 py-1 uppercase leading-none transition-all ${

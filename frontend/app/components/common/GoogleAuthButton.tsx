@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "@/app/components/common/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 import {
   Sparkles,
   X,
@@ -89,6 +89,7 @@ export function GoogleAuthButton({
   className = "",
 }: GoogleAuthButtonProps) {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
   const [mounted, setMounted] = useState(false);
   const [, setScriptLoaded] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
@@ -525,11 +526,11 @@ export function GoogleAuthButton({
                   />
                   <span className="text-left text-[12.5px] leading-relaxed text-slate-600 sm:text-[13px]">
                     {t("googleAuth.agreePrefix")}
-                    <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                    <a href={lh("/terms")} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
                       {t("footer.terms")}
                     </a>
                     {t("googleAuth.and")}
-                    <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                    <a href={lh("/privacy")} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
                       {t("footer.privacy")}
                     </a>
                     .

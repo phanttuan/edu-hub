@@ -18,8 +18,7 @@ import Navbar from "../components/common/Navbar";
 import { toast } from "@/components/ui/Toast";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import TurnstileWidget, { isTurnstileEnabled } from "../components/common/TurnstileWidget";
-import { useI18n } from "@/lib/i18n";
-import { usePageTitle } from "@/lib/use-page-title";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 import styles from "./register.module.css";
 import PasswordStrength from "./_components/PasswordStrength";
 import RegisterField from "./_components/RegisterField";
@@ -33,7 +32,7 @@ const API_BASE_URL =
 
 function RegisterFormContent() {
   const { t } = useI18n();
-  usePageTitle(t("register.pageTitle"));
+  const lh = useLocalizedHref();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -233,7 +232,7 @@ function RegisterFormContent() {
             <div>
               <div className="text-center">
                 <div className="flex justify-center mb-2">
-                  <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
+                  <Link href={lh("/")} className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
                     <Image
                       src="/images/logo.webp"
                       alt={t("common.appName")}
@@ -286,7 +285,7 @@ function RegisterFormContent() {
               <div className="mt-6 pt-4 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
                 {t("register.haveAccount")}{" "}
                 <Link
-                  href="/login"
+                  href={lh("/login")}
                   className="font-semibold text-brand hover:text-brand-hover hover:underline"
                 >
                   {t("register.loginLink")}
@@ -326,7 +325,7 @@ function RegisterFormContent() {
 
               <div className={`text-center mb-4 ${styles.formHeader}`}>
                 <div className={`flex justify-center mb-1.5 ${styles.cardLogo}`}>
-                  <Link href="/" className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
+                  <Link href={lh("/")} className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
                     <Image
                       src="/images/logo.webp"
                       alt={t("common.appName")}
@@ -450,11 +449,11 @@ function RegisterFormContent() {
                       }`}
                     >
                       {fieldErrors.acceptTerms ? t("register.termsErrorPrefix") : t("register.termsNormalPrefix")}
-                      <Link href="/terms" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">
+                      <Link href={lh("/terms")} target="_blank" rel="noopener" className="font-medium text-brand hover:underline">
                         {t("legal.common.termsLabel")}
                       </Link>
                       {t("register.termsAnd")}
-                      <Link href="/privacy" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">
+                      <Link href={lh("/privacy")} target="_blank" rel="noopener" className="font-medium text-brand hover:underline">
                         {t("legal.common.privacyLabel")}
                       </Link>
                       .
@@ -514,7 +513,7 @@ function RegisterFormContent() {
               <div className={`mt-2.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500 ${styles.signIn}`}>
                 {t("register.haveAccount")}{" "}
                 <Link
-                  href="/login"
+                  href={lh("/login")}
                   className="font-semibold text-brand hover:text-brand-hover hover:underline"
                 >
                   {t("register.loginLink")}

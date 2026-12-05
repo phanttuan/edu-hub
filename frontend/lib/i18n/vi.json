@@ -1,8 +1,4 @@
 {
-  "meta": {
-    "title": "EduHub | Nền tảng dạy và học trực tuyến",
-    "description": "Tổ chức khóa học, học liệu, bài tập, kiểm tra và theo dõi kết quả học tập trên một nền tảng thống nhất."
-  },
   "common": {
     "appName": "EduHub",
     "save": "Lưu",
@@ -3994,5 +3990,28 @@
     "unlimited": "Không giới hạn lượt AI",
     "exhausted": "Đã hết lượt AI hôm nay — làm mới lúc {time}",
     "tooltip": "Lượt dùng AI được làm mới lúc 00:00 mỗi ngày (giờ Việt Nam)"
+  },
+  "seo": {
+    "tagline": "Nền tảng dạy và học trực tuyến",
+    "home": {
+      "title": "EduHub | Nền tảng dạy và học trực tuyến",
+      "description": "EduHub giúp giáo viên tổ chức khóa học, học liệu, bài tập, đề kiểm tra và sổ điểm; học viên học tập, nộp bài và theo dõi kết quả trên một nền tảng."
+    },
+    "login": {
+      "title": "Đăng nhập",
+      "description": "Đăng nhập EduHub để vào khóa học, làm bài tập, bài kiểm tra và xem điểm. Đăng nhập nhanh bằng email hoặc tài khoản Google."
+    },
+    "register": {
+      "title": "Đăng ký tài khoản",
+      "description": "Tạo tài khoản EduHub bằng email hoặc tài khoản Google để tham gia khóa học, nhận học liệu, nộp bài tập, làm bài kiểm tra và theo dõi kết quả."
+    },
+    "terms": {
+      "title": "Điều khoản sử dụng",
+      "description": "Điều khoản sử dụng EduHub: quyền và trách nhiệm của giáo viên, học viên và quản trị viên, quy định về tài khoản, nội dung, bài tập, kiểm tra và điểm số."
+    },
+    "privacy": {
+      "title": "Chính sách bảo vệ dữ liệu cá nhân",
+      "description": "EduHub thu thập, sử dụng và bảo vệ dữ liệu cá nhân của giáo viên và học viên như thế nào, thời hạn lưu trữ, quyền của bạn và cách gửi yêu cầu."
+    }
   }
 }
