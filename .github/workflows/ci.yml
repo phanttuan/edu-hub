@@ -1,18 +1,20 @@
 name: ci
 
-# CS-65: chạy trên cả main và develop, và trên mọi pull request (không chỉ PR vào develop)
+# CS-65: chạy trên cả main và develop, và trên mọi pull request (không chỉ PR vào develop).
+# test/hosting: nhánh đang triển khai lên VPS — job deploy cuối tệp chạy sau khi mọi kiểm tra đạt.
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, test/hosting]
   pull_request:
 
 permissions:
   contents: read
 
-# Đẩy commit mới lên cùng nhánh / PR thì hủy lượt chạy cũ
+# PR: đẩy commit mới thì hủy lượt chạy cũ. Push lên nhánh: xếp hàng, không hủy — tránh cắt ngang job deploy
+# đang chạy trên máy chủ.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend-check:
@@ -311,3 +313,62 @@ jobs:
             ${{ runner.temp }}/frontend.log
           retention-days: 14
           if-no-files-found: ignore
+
+  # CD: triển khai lên VPS chạy PM2 sau khi MỌI kiểm tra đạt, chỉ với push lên nhánh triển khai
+  # (biến repo DEPLOY_BRANCH, mặc định test/hosting). Máy chủ checkout đúng commit vừa kiểm thử rồi chạy
+  # scripts/deploy/deploy.sh — script chỉ build phần thay đổi và tự quay lại bản trước nếu bản mới không khỏe.
+  # Secrets cần có: DEPLOY_HOST, DEPLOY_PORT, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [backend-check, frontend-check, dependency-audit, e2e-playwright]
+    if: github.event_name == 'push' && github.ref_name == (vars.DEPLOY_BRANCH || 'test/hosting')
+    environment:
+      name: production
+      url: https://eduhubs.app
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    timeout-minutes: 40
+
+    steps:
+      - name: Configure SSH
+        id: ssh
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::notice title=Bỏ qua triển khai::Chưa cấu hình secrets DEPLOY_HOST / DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS (xem DEPLOYMENT.md, mục CD)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy to server
+        if: steps.ssh.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_PORT: ${{ secrets.DEPLOY_PORT }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/eduhub' }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
+            "${SSH_USER:-root}@${SSH_HOST}" \
+            "set -e; cd '${APP_DIR}'; git fetch --quiet origin '${BRANCH}'; git checkout --quiet -B '${BRANCH}' '${SHA}'; bash scripts/deploy/deploy.sh"
+
+      - name: Smoke test
+        if: steps.ssh.outputs.ready == 'true'
+        run: |
+          for url in https://api.eduhubs.app/ready https://eduhubs.app/; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$url" || true)
+            echo "$url -> $code"
+            [ "$code" = "200" ] || { echo "::error::$url trả về $code"; exit 1; }
+          done

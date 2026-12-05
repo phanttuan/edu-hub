@@ -72,3 +72,6 @@ skills-lock.json
 
 # Chứng chỉ CA của PostgreSQL ngoài (tải từ nhà cung cấp, không commit)
 db-ca.pem
+
+# Bản build tạm của scripts/deploy/deploy.sh (tráo vào dist khi build xong)
+.release/

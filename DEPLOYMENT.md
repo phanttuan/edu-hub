@@ -16,6 +16,7 @@ sao lưu / khôi phục cơ sở dữ liệu, giám sát và mở rộng nhiều
 8. [Mở rộng nhiều instance](#8-mở-rộng-nhiều-instance)
 9. [Tài liệu API (OpenAPI)](#9-tài-liệu-api-openapi)
 10. [Danh sách kiểm tra trước khi mở cho người dùng](#10-danh-sách-kiểm-tra-trước-khi-mở-cho-người-dùng)
+11. [Triển khai liên tục lên VPS chạy PM2](#11-triển-khai-liên-tục-lên-vps-chạy-pm2)
 
 ---
 
@@ -289,3 +290,75 @@ Cảnh báo nên đặt (gợi ý):
 - [ ] Tài khoản quản trị tạo bằng `npm run admin:create` (đổi mật khẩu ở lần đăng nhập đầu); không có dữ liệu seed.
 - [ ] Khóa AI (nếu bật) thuộc project Free Tier không bật billing.
 - [ ] Giao diện Swagger tắt (hoặc đặt sau xác thực của proxy) ở production.
+
+---
+
+## 11. Triển khai liên tục lên VPS chạy PM2
+
+Dành cho máy chủ **không chạy được Docker** (VPS dạng container, không systemd). Ứng dụng chạy bằng PM2,
+cơ sở dữ liệu dùng PostgreSQL ngoài (vd. Aiven), người dùng vào qua Cloudflare Tunnel.
+
+### Luồng
+
+```
+push lên nhánh triển khai ─► CI (backend, frontend, audit, Playwright) ─► job deploy
+                                                                         │ SSH
+                                                                         ▼
+                 git checkout đúng commit vừa kiểm thử ─► scripts/deploy/deploy.sh
+```
+
+`scripts/deploy/deploy.sh` so commit mới với commit triển khai thành công lần trước (`/opt/eduhub-run/DEPLOYED_SHA`)
+và **chỉ làm phần cần thiết**:
+
+| Thay đổi | Việc làm |
+|---|---|
+| `backend/package*.json` | `npm ci` + build backend |
+| `backend/prisma/**` | `prisma generate` + `prisma migrate deploy` |
+| `backend/**` khác | build backend |
+| `frontend/package*.json` | `npm ci` + build frontend |
+| `frontend/**` khác | build frontend (standalone) |
+| `scripts/deploy/**` | áp lại cấu hình PM2 (`scripts/deploy/ecosystem.config.cjs`) |
+| Chỉ spec / e2e / `*.md` / Dockerfile | không làm gì |
+
+- Build vào thư mục tạm (`backend/.release/dist`, `/opt/eduhub-run/frontend.next`) rồi mới tráo vào chỗ đang chạy.
+- Frontend chạy 2 tiến trình (cluster), `pm2 reload` lần lượt nên không gián đoạn. Backend chạy 1 tiến trình
+  (Socket.IO cần phiên dính) nên khởi động lại mất vài giây.
+- Sau khi khởi động lại: kiểm tra `/ready` và trang chủ; lỗi thì tự quay lại bản trước và CI báo thất bại.
+  Migration đã áp **không** được hoàn tác — viết migration tương thích ngược (thêm cột trước, xóa sau).
+- Nhật ký từng lượt: `/opt/eduhub-run/logs/deploy-*.log` (giữ 20 lượt gần nhất).
+
+### Thiết lập một lần
+
+1. Trên máy chủ, cấu hình môi trường: `bash backend/scripts/setup-production-env.sh`.
+2. Tạo khóa SSH riêng cho CI và cho phép đăng nhập bằng khóa đó:
+   ```bash
+   ssh-keygen -t ed25519 -C github-deploy -f ~/.ssh/github_deploy -N ""
+   cat ~/.ssh/github_deploy.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+   cat ~/.ssh/github_deploy        # nội dung khóa bí mật → secret DEPLOY_SSH_KEY
+   ```
+3. Lấy dấu vân tay máy chủ (chạy ở máy cá nhân): `ssh-keyscan -p <cổng> <host>` → secret `DEPLOY_KNOWN_HOSTS`.
+4. GitHub → **Settings → Secrets and variables → Actions** (cần quyền admin repo):
+
+   | Loại | Tên | Giá trị |
+   |---|---|---|
+   | Secret | `DEPLOY_HOST` | hostname SSH, vd. `us4.nodaroo.fun` |
+   | Secret | `DEPLOY_PORT` | cổng SSH |
+   | Secret | `DEPLOY_USER` | `root` |
+   | Secret | `DEPLOY_SSH_KEY` | khóa bí mật ở bước 2 |
+   | Secret | `DEPLOY_KNOWN_HOSTS` | kết quả bước 3 |
+   | Variable (tùy chọn) | `DEPLOY_BRANCH` | nhánh triển khai, mặc định `test/hosting` |
+   | Variable (tùy chọn) | `DEPLOY_APP_DIR` | thư mục mã nguồn, mặc định `/opt/eduhub` |
+
+   Chưa có secrets thì job deploy tự bỏ qua kèm thông báo.
+5. Lượt đầu chạy tay trên máy chủ để chuyển sang cấu hình PM2 mới:
+   `cd /opt/eduhub && bash scripts/deploy/deploy.sh --full`.
+
+### Vận hành
+
+| Việc | Lệnh trên máy chủ |
+|---|---|
+| Triển khai lại toàn bộ | `cd /opt/eduhub && bash scripts/deploy/deploy.sh --full` |
+| Đổi `backend/.env` | `pm2 restart eduhub-backend --update-env` |
+| Đổi `frontend/.env.production.local` | `bash scripts/deploy/deploy.sh --full` (giá trị nhúng lúc build) |
+| Sau khi máy chủ khởi động lại | `service redis-server start && pm2 resurrect` |
+| Xem nhật ký triển khai gần nhất | `ls -t /opt/eduhub-run/logs/ \| head -1` |

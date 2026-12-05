@@ -151,7 +151,7 @@ function AreaFrame({ area, page, onSearch, children }: { area: AppArea; page: Pa
       );
     }
     return (
-      <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_right,_#eef2ff_0%,_#f8fafc_45%,_#f8fafc_100%)] text-slate-900">
+      <div className="min-h-screen bg-app text-slate-900">
         <AppSidebar
           area="admin"
           mobileOpen={sidebarOpen}
@@ -159,14 +159,8 @@ function AreaFrame({ area, page, onSearch, children }: { area: AppArea; page: Pa
           activeId={activeId}
           collapsed={collapsed}
           onToggleCollapse={toggleCollapse}
-          footer={
-            <div className="mx-4 mb-5 rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t("common.appName")}</p>
-              <p className="mt-1 text-xs text-slate-600">{t("nav.systemAdmin")}</p>
-            </div>
-          }
         />
-        <div className={`flex min-h-screen flex-col transition-all duration-300 ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
+        <div className={`flex min-h-screen flex-col transition-all duration-300 ease-in-out ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
           <AdminTopbar
             profile={admin.profile}
             searchQuery={page?.searchValue ?? ""}
@@ -174,7 +168,9 @@ function AreaFrame({ area, page, onSearch, children }: { area: AppArea; page: Pa
             onMenu={openSidebar}
             placeholder={page?.searchPlaceholder}
           />
-          <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-8 sm:py-8">{children}</main>
+          <main className={`mx-auto w-full flex-1 px-4 py-5 transition-[max-width] duration-300 ease-in-out sm:px-6 ${collapsed ? "max-w-[1520px]" : "max-w-[1280px]"}`}>
+            {children}
+          </main>
         </div>
       </div>
     );

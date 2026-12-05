@@ -1,6 +1,6 @@
 "use client";
 
-import { GraduationCap, ScrollText, ShieldCheck, Users } from "lucide-react";
+import type { ReactNode } from "react";
 import type { AdminUser } from "@/lib/types/admin";
 import type { BackendCourseStatus } from "@/lib/types/course";
 import { translate, useI18n, type TranslationKey } from "@/lib/i18n";
@@ -168,73 +168,68 @@ export const adminInputClass =
 export const adminButtonClass =
   "rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-brand/30 hover:bg-brand-soft hover:text-brand focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40";
 
+/** Ô nhập / ô chọn gọn trong hàng bộ lọc của thẻ danh sách — cùng chiều cao, bo góc với trang khu giáo viên */
+export const adminToolbarInputClass =
+  "h-10 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/20 disabled:opacity-50";
+
+/** Tiêu đề trang khu quản trị — cùng kiểu tiêu đề sáng của khu giáo viên; nút thao tác chính đặt ở `actions` */
 export function AdminPageHeader({
   kind,
-  total,
+  actions,
 }: {
   kind: "users" | "classes" | "audit-logs";
-  total?: number;
+  actions?: ReactNode;
 }) {
-  const { t, intlLocale } = useI18n();
+  const { t } = useI18n();
   const config = {
-    users: {
-      title: t("admin.header.usersTitle"),
-      description: t("admin.header.usersDesc"),
-      entity: t("admin.header.usersEntity"),
-      icon: Users,
-    },
-    classes: {
-      title: t("admin.header.classesTitle"),
-      description: t("admin.header.classesDesc"),
-      entity: t("admin.header.classesEntity"),
-      icon: GraduationCap,
-    },
-    "audit-logs": {
-      title: t("admin.header.logsTitle"),
-      description: t("admin.header.logsDesc"),
-      entity: t("admin.header.logsEntity"),
-      icon: ScrollText,
-    },
+    users: { title: t("admin.header.usersTitle"), description: t("admin.header.usersDesc") },
+    classes: { title: t("admin.header.classesTitle"), description: t("admin.header.classesDesc") },
+    "audit-logs": { title: t("admin.header.logsTitle"), description: t("admin.header.logsDesc") },
   }[kind];
-  const Icon = config.icon;
 
   return (
-    <section className="relative mb-6 overflow-hidden rounded-[24px] bg-slate-950 px-6 py-7 text-white shadow-lg shadow-slate-950/10 sm:px-8 sm:py-8">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-10 -top-28 h-80 w-80 rounded-full border-[50px] border-brand/15"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 right-0 h-52 w-96 bg-gradient-to-tl from-brand/40 to-transparent"
-      />
-      <div className="relative flex flex-wrap items-center justify-between gap-6">
-        <div>
-          <p className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-brand-soft">
-            <ShieldCheck className="h-3.5 w-3.5" /> {t("admin.spaceBadge")}
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            {config.title}
-            <span className="text-brand-soft">.</span>
-          </h1>
-          <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-400">
-            {config.description}
-          </p>
-        </div>
-        <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-5 py-4 backdrop-blur-sm">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand/20 text-brand-soft">
-            <Icon className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-3xl font-bold tabular-nums tracking-tight">
-              {total === undefined ? "—" : total.toLocaleString(intlLocale)}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              {t("admin.matchedSuffix", { entity: config.entity })}
-            </p>
-          </div>
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 className="text-[26px] font-black tracking-tight text-slate-900">{config.title}</h1>
+        <p className="mt-0.5 text-[14px] text-slate-500">{config.description}</p>
       </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+/**
+ * Thẻ danh sách khu quản trị: hàng đầu gồm tên thẻ + tổng số khớp bộ lọc (bên phải), hàng bộ lọc gọn bên dưới,
+ * rồi tới bảng / phân trang (`children`, tràn sát mép thẻ).
+ */
+export function AdminListCard({
+  title,
+  totalText,
+  toolbar,
+  busy,
+  children,
+}: {
+  title: string;
+  /** Dòng tổng số đã dịch (vd. "Có 36 người dùng"); chưa có dữ liệu → không hiện */
+  totalText?: string;
+  toolbar?: ReactNode;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="mt-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs"
+      aria-label={title}
+      aria-busy={busy}
+    >
+      <div className="border-b border-slate-100 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[16px] font-bold text-slate-800">{title}</h2>
+          {totalText && <p className="text-[12px] font-semibold text-slate-600">{totalText}</p>}
+        </div>
+        {toolbar && <div className="mt-3">{toolbar}</div>}
+      </div>
+      {children}
     </section>
   );
 }

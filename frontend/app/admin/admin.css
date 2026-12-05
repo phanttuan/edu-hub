@@ -1,17 +1,19 @@
+/* Bảng khu quản trị — cùng mật độ / kiểu tiêu đề với các bảng khác của ứng dụng */
 .admin-table th {
-  padding: 15px 20px;
-  background: #f8fafc;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
+  background: rgb(248 250 252 / 0.6);
   color: var(--color-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .admin-table td {
-  padding: 18px 20px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
 }
-.admin-table tbody tr:last-child {
+.admin-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .admin-drawer {

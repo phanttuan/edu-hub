@@ -8,13 +8,14 @@ import {
   LoaderCircle,
   RotateCcw,
   ScrollText,
+  Search,
 } from "lucide-react";
 import AdminSelect from "../components/AdminSelect";
 import AdminDrawer from "../components/AdminDrawer";
 import {
+  AdminListCard,
   AdminPageHeader,
-  adminButtonClass,
-  adminInputClass,
+  adminToolbarInputClass,
   auditActionLabels,
   auditEntityLabels,
   courseStatusLabels,
@@ -22,6 +23,7 @@ import {
   userStatusLabels,
 } from "../components/admin-shared";
 import { fetchAuditLogs } from "@/lib/api/admin-api";
+import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { queryKeys } from "@/lib/query/keys";
 import type { AdminAuditLog } from "@/lib/types/admin";
@@ -32,6 +34,10 @@ import { useShellPage } from "@/app/components/common/AppShell";
 const actionLabels = auditActionLabels;
 const entityLabels = auditEntityLabels;
 const auditRoleLabels: Record<string, string> = roleLabels;
+
+/** Ô ngày có nhãn hiển thị ngay trong ô (cùng chiều cao 40px với các ô lọc khác) */
+const dateFieldClass =
+  "flex h-10 min-w-0 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-[13px] transition hover:border-slate-400 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20";
 
 type Filters = {
   search: string;
@@ -203,156 +209,163 @@ function AuditLogs() {
 
   return (
     <>
-      <AdminPageHeader kind="audit-logs" total={result?.meta.total} />
-      <form
-        className="mb-5 flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200/70 bg-white/90 p-4 shadow-sm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (draft.from && draft.to && draft.from > draft.to) {
-            setFilterError(t("admin.logs.dateOrderErr"));
-            return;
-          }
-          if ([draft.actorId, draft.entityId].some((v) => v.trim() && !/^\d+$/.test(v.trim()))) {
-            setFilterError(t("admin.logs.numericIdErr"));
-            return;
-          }
-          setFilterError("");
-          setPage(1);
-          setFilters({ ...draft });
-        }}
+      <AdminPageHeader kind="audit-logs" />
+      <AdminListCard
+        title={t("admin.logs.historyTitle")}
+        totalText={
+          result ? t("admin.header.logsCount", { count: result.meta.total.toLocaleString(intlLocale) }) : undefined
+        }
+        busy={list.isFetching}
+        toolbar={
+          <form
+            className="space-y-3"
+            aria-label={t("admin.logs.filterAria")}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (draft.from && draft.to && draft.from > draft.to) {
+                setFilterError(t("admin.logs.dateOrderErr"));
+                return;
+              }
+              if ([draft.actorId, draft.entityId].some((v) => v.trim() && !/^\d+$/.test(v.trim()))) {
+                setFilterError(t("admin.logs.numericIdErr"));
+                return;
+              }
+              setFilterError("");
+              setPage(1);
+              setFilters({ ...draft });
+            }}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="relative sm:col-span-2 lg:col-span-5">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="search"
+                  aria-label={t("admin.logs.searchLabel")}
+                  className={`${adminToolbarInputClass} w-full pl-9`}
+                  maxLength={255}
+                  placeholder={t("admin.logs.searchPlaceholder")}
+                  value={draft.search}
+                  onChange={(e) => setDraft({ ...draft, search: e.target.value })}
+                />
+              </div>
+              <AdminSelect
+                variant="toolbar"
+                className="min-w-0 lg:col-span-3"
+                label={t("admin.logs.actionLabel")}
+                value={draft.action}
+                onChange={(action) => setDraft({ ...draft, action })}
+                options={[
+                  { value: "", label: t("admin.logs.allActions") },
+                  ...Object.keys(actionLabels).map((value) => ({
+                    value,
+                    label: actionLabels[value],
+                  })),
+                ]}
+              />
+              <AdminSelect
+                variant="toolbar"
+                className="min-w-0 lg:col-span-2"
+                label={t("admin.logs.entityLabel")}
+                value={draft.entityType}
+                onChange={(entityType) => setDraft({ ...draft, entityType })}
+                options={[
+                  { value: "", label: t("admin.logs.allEntities") },
+                  ...Object.keys(entityLabels).map((value) => ({
+                    value,
+                    label: entityLabels[value],
+                  })),
+                ]}
+              />
+              <AdminSelect
+                variant="toolbar"
+                className="min-w-0 lg:col-span-2"
+                label={t("admin.common.rowsLabel")}
+                value={String(draft.limit)}
+                onChange={(limit) => setDraft({ ...draft, limit: Number(limit) })}
+                options={[10, 20, 50].map((value) => ({
+                  value: String(value),
+                  label: t("admin.common.rowsPerPage", { count: value }),
+                }))}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className={`${dateFieldClass} w-full sm:w-60`}>
+                <span className="whitespace-nowrap text-slate-500">{t("admin.logs.fromDate")}</span>
+                <input
+                  type="date"
+                  className="min-w-0 flex-1 bg-transparent text-slate-700 outline-none"
+                  value={draft.from}
+                  max={draft.to || undefined}
+                  onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+                />
+              </label>
+              <label className={`${dateFieldClass} w-full sm:w-60`}>
+                <span className="whitespace-nowrap text-slate-500">{t("admin.logs.toDate")}</span>
+                <input
+                  type="date"
+                  className="min-w-0 flex-1 bg-transparent text-slate-700 outline-none"
+                  value={draft.to}
+                  min={draft.from || undefined}
+                  onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+                />
+              </label>
+              <input
+                aria-label={t("admin.logs.entityIdLabel")}
+                title={t("admin.logs.entityIdLabel")}
+                className={`${adminToolbarInputClass} min-w-[150px] flex-1`}
+                inputMode="numeric"
+                pattern="[0-9]+"
+                maxLength={19}
+                placeholder={t("admin.logs.entityIdLabel")}
+                value={draft.entityId}
+                onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
+              />
+              <input
+                aria-label={t("admin.logs.actorIdLabel")}
+                title={t("admin.logs.actorIdLabel")}
+                className={`${adminToolbarInputClass} min-w-[150px] flex-1`}
+                inputMode="numeric"
+                pattern="[0-9]+"
+                maxLength={19}
+                placeholder={t("admin.logs.actorIdLabel")}
+                value={draft.actorId}
+                onChange={(e) => setDraft({ ...draft, actorId: e.target.value })}
+              />
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  icon={RotateCcw}
+                  onClick={() => {
+                    setDraft(emptyFilters);
+                    setFilters({ ...emptyFilters });
+                    setPage(1);
+                    setFilterError("");
+                  }}
+                >
+                  {t("admin.logs.clearFilterBtn")}
+                </Button>
+                <Button type="submit" icon={Filter}>
+                  {t("admin.logs.filterBtn")}
+                </Button>
+              </div>
+            </div>
+            {filterError && (
+              <p role="alert" className="text-sm text-red-700">
+                {filterError}
+              </p>
+            )}
+          </form>
+        }
       >
-        <label className="min-w-56 flex-[2] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {t("admin.logs.searchLabel")}
-          <input
-            className={`${adminInputClass} mt-2 w-full font-normal normal-case tracking-normal`}
-            maxLength={255}
-            placeholder={t("admin.logs.searchPlaceholder")}
-            value={draft.search}
-            onChange={(e) => setDraft({ ...draft, search: e.target.value })}
-          />
-        </label>
-        <AdminSelect
-          label={t("admin.logs.actionLabel")}
-          value={draft.action}
-          onChange={(action) => setDraft({ ...draft, action })}
-          options={[
-            { value: "", label: t("admin.logs.allActions") },
-            ...Object.keys(actionLabels).map((value) => ({
-              value,
-              label: actionLabels[value],
-            })),
-          ]}
-        />
-        <AdminSelect
-          label={t("admin.logs.entityLabel")}
-          value={draft.entityType}
-          onChange={(entityType) => setDraft({ ...draft, entityType })}
-          options={[
-            { value: "", label: t("admin.logs.allEntities") },
-            ...Object.keys(entityLabels).map((value) => ({
-              value,
-              label: entityLabels[value],
-            })),
-          ]}
-        />
-        <label className="min-w-36 flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {t("admin.logs.entityIdLabel")}
-          <input
-            className={`${adminInputClass} mt-2 w-full font-normal normal-case tracking-normal`}
-            inputMode="numeric"
-            pattern="[0-9]+"
-            maxLength={19}
-            placeholder={t("admin.logs.entityIdPlaceholder")}
-            value={draft.entityId}
-            onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
-          />
-        </label>
-        <label className="min-w-36 flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {t("admin.logs.actorIdLabel")}
-          <input
-            className={`${adminInputClass} mt-2 w-full font-normal normal-case tracking-normal`}
-            inputMode="numeric"
-            pattern="[0-9]+"
-            maxLength={19}
-            placeholder={t("admin.logs.actorIdPlaceholder")}
-            value={draft.actorId}
-            onChange={(e) => setDraft({ ...draft, actorId: e.target.value })}
-          />
-        </label>
-        <label className="min-w-36 flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {t("admin.logs.fromDate")}
-          <input
-            type="date"
-            className={`${adminInputClass} mt-2 w-full font-normal tracking-normal`}
-            value={draft.from}
-            max={draft.to || undefined}
-            onChange={(e) => setDraft({ ...draft, from: e.target.value })}
-          />
-        </label>
-        <label className="min-w-36 flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {t("admin.logs.toDate")}
-          <input
-            type="date"
-            className={`${adminInputClass} mt-2 w-full font-normal tracking-normal`}
-            value={draft.to}
-            min={draft.from || undefined}
-            onChange={(e) => setDraft({ ...draft, to: e.target.value })}
-          />
-        </label>
-        <AdminSelect
-          label={t("admin.common.rowsLabel")}
-          value={String(draft.limit)}
-          onChange={(limit) => setDraft({ ...draft, limit: Number(limit) })}
-          options={[10, 20, 50].map((value) => ({
-            value: String(value),
-            label: t("admin.common.rowsPerPage", { count: value }),
-          }))}
-        />
-        <button
-          type="submit"
-          className="flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-        >
-          <Filter className="h-4 w-4" />
-          {t("admin.logs.filterBtn")}
-        </button>
-        <button
-          type="button"
-          className={`${adminButtonClass} flex min-h-11 items-center gap-2`}
-          onClick={() => {
-            setDraft(emptyFilters);
-            setFilters({ ...emptyFilters });
-            setPage(1);
-            setFilterError("");
-          }}
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          {t("admin.logs.clearFilterBtn")}
-        </button>
-        {filterError && (
-          <p role="alert" className="w-full text-sm text-red-700">
-            {filterError}
-          </p>
-        )}
-      </form>
-      <section
-        className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm"
-        aria-label={t("admin.logs.sectionAria")}
-      >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-            <ScrollText className="h-4 w-4 text-brand" />
-            {t("admin.logs.historyTitle")}
-          </h2>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">
-            {t("admin.logs.readOnlyBadge")}
-          </span>
-        </div>
         {error ? (
           <div role="alert" className="space-y-3 p-6 text-sm text-red-700">
             <p>{error}</p>
-            <button type="button" className={adminButtonClass} onClick={reload}>
+            <Button variant="secondary" size="sm" onClick={reload}>
               {t("common.retry")}
-            </button>
+            </Button>
           </div>
         ) : !result ? (
           <div
@@ -379,13 +392,13 @@ function AuditLogs() {
                 <table className="admin-table w-full text-left text-sm">
                   <thead>
                     <tr>
-                      <th>{t("admin.logs.timeCol")}</th>
-                      <th>{t("admin.logs.actorCol")}</th>
-                      <th>{t("admin.logs.actionLabel")}</th>
-                      <th>{t("admin.logs.entityLabel")}</th>
-                      <th>{t("admin.logs.detailCol")}</th>
-                      <th>{t("admin.logs.sourceCol")}</th>
-                      <th>
+                      <th scope="col">{t("admin.logs.timeCol")}</th>
+                      <th scope="col">{t("admin.logs.actorCol")}</th>
+                      <th scope="col">{t("admin.logs.actionLabel")}</th>
+                      <th scope="col">{t("admin.logs.entityLabel")}</th>
+                      <th scope="col">{t("admin.logs.detailCol")}</th>
+                      <th scope="col">{t("admin.logs.sourceCol")}</th>
+                      <th scope="col">
                         <span className="sr-only">{t("admin.logs.viewFullSr")}</span>
                       </th>
                     </tr>
@@ -394,7 +407,7 @@ function AuditLogs() {
                     {result.items.map((entry) => (
                       <tr
                         key={entry.id}
-                        className="border-b border-slate-100 transition hover:bg-brand-soft/40"
+                        className="transition-colors hover:bg-slate-50/70"
                       >
                         <td className="min-w-40 text-xs text-slate-500">
                           {new Date(entry.occurredAt).toLocaleString(intlLocale)}
@@ -430,14 +443,15 @@ function AuditLogs() {
                           <p className="mt-1">{describeUserAgent(entry.userAgent)}</p>
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold text-brand hover:bg-brand-soft"
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            trailing={<ArrowUpRight className="h-3.5 w-3.5" aria-hidden />}
                             aria-label={t("admin.logs.viewRowAria", { id: entry.id })}
                             onClick={() => setSelected(entry)}
                           >
-                            {t("admin.logs.viewBtn")} <ArrowUpRight className="h-3.5 w-3.5" />
-                          </button>
+                            {t("admin.logs.viewBtn")}
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -445,12 +459,12 @@ function AuditLogs() {
                 </table>
               </div>
             )}
-            <div className="bg-slate-50/70 px-5 py-4 text-xs text-slate-500">
+            <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
               <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
             </div>
           </>
         )}
-      </section>
+      </AdminListCard>
 
       {selected && (
         <AdminDrawer

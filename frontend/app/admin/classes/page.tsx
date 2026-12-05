@@ -7,16 +7,17 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import AdminDrawer from "../components/AdminDrawer";
 import AdminSelect from "../components/AdminSelect";
 import {
+  AdminListCard,
   AdminPageHeader,
   ClassStatusBadge,
   courseStatusLabels,
   adminInputClass,
-  adminButtonClass,
 } from "../components/admin-shared";
 import { useDebouncedValue, usePageForFilters } from "../components/use-debounced-value";
 import { fetchAdminCourses, fetchAdminCourse, changeAdminCourseStatus } from "@/lib/api/admin-api";
 import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { toast } from "@/components/ui/Toast";
 import { useI18n } from "@/lib/i18n";
@@ -71,43 +72,38 @@ export default function Page() {
 
   return (
     <>
-      <AdminPageHeader kind="classes" total={result?.meta.total} />
-      <div className="mb-5 flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200/70 bg-white/90 p-4 shadow-sm shadow-slate-200/30">
-        <AdminSelect
-          label={t("admin.common.statusLabel")}
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "", label: t("admin.common.allStatuses") },
-            ...(["ACTIVE", "CLOSED", "ARCHIVED"] as const).map((value) => ({ value, label: courseStatusLabels[value] })),
-          ]}
-        />
-        <AdminSelect
-          label={t("admin.common.rowsLabel")}
-          value={String(limit)}
-          onChange={(value) => setLimit(Number(value))}
-          options={[10, 20, 50].map((n) => ({ value: String(n), label: t("admin.common.rowsPerPage", { count: n }) }))}
-        />
-      </div>
-      <div role="alert" className="mb-3 text-danger-hover">
+      <AdminPageHeader kind="classes" />
+      <div role="alert" className="mt-4 text-danger-hover empty:mt-0">
         {mutationError}
       </div>
-      <section
-        className="admin-table-card min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-200/30"
-        aria-label={t("admin.classes.listTitle")}
-        aria-busy={list.isFetching}
-      >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="h-2 w-2 rounded-full bg-brand" />
-            <h2 className="text-sm font-bold text-slate-800">{t("admin.classes.listTitle")}</h2>
+      <AdminListCard
+        title={t("admin.classes.listTitle")}
+        totalText={
+          result ? t("admin.header.classesCount", { count: result.meta.total.toLocaleString(intlLocale) }) : undefined
+        }
+        busy={list.isFetching}
+        toolbar={
+          <div className="flex flex-wrap items-center gap-3">
+            <AdminSelect
+              variant="toolbar"
+              label={t("admin.common.statusLabel")}
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: "", label: t("admin.common.allStatuses") },
+                ...(["ACTIVE", "CLOSED", "ARCHIVED"] as const).map((value) => ({ value, label: courseStatusLabels[value] })),
+              ]}
+            />
+            <AdminSelect
+              variant="toolbar"
+              label={t("admin.common.rowsLabel")}
+              value={String(limit)}
+              onChange={(value) => setLimit(Number(value))}
+              options={[10, 20, 50].map((n) => ({ value: String(n), label: t("admin.common.rowsPerPage", { count: n }) }))}
+            />
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
-            {result && !list.isFetching
-              ? t("admin.common.shownCount", { count: result.items.length })
-              : t("admin.common.updating")}
-          </span>
-        </div>
+        }
+      >
         {list.isPending ? (
           <div role="status" className="flex min-h-60 flex-col items-center justify-center gap-3 text-sm text-slate-500">
             <LoaderCircle className="h-7 w-7 animate-spin text-brand" />
@@ -116,9 +112,9 @@ export default function Page() {
         ) : list.isError && !result ? (
           <div role="alert" className="space-y-3 p-6 text-sm text-danger-hover">
             <p>{list.error instanceof Error ? list.error.message : t("admin.common.loadListFailed")}</p>
-            <button type="button" className={adminButtonClass} onClick={() => void list.refetch()}>
+            <Button variant="secondary" size="sm" onClick={() => void list.refetch()}>
               {t("common.retry")}
-            </button>
+            </Button>
           </div>
         ) : (
           result && (
@@ -133,33 +129,34 @@ export default function Page() {
                 <div className={`overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
                   <table className="admin-table w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b text-slate-500">
-                        <th className="p-3">{t("admin.classes.courseCol")}</th>
-                        <th className="p-3">{t("admin.classes.teacherStudentsCol")}</th>
-                        <th className="p-3">{t("admin.common.statusLabel")}</th>
-                        <th className="p-3 text-right">{t("admin.common.actionsCol")}</th>
+                      <tr>
+                        <th scope="col">{t("admin.classes.courseCol")}</th>
+                        <th scope="col">{t("admin.classes.teacherStudentsCol")}</th>
+                        <th scope="col">{t("admin.common.statusLabel")}</th>
+                        <th scope="col" className="text-right">{t("admin.common.actionsCol")}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {result.items.map((item) => (
-                        <tr key={item.id} className="border-b border-slate-100 transition-colors hover:bg-brand-soft/40">
-                          <td className="p-3">
+                        <tr key={item.id} className="transition-colors hover:bg-slate-50/70">
+                          <td>
                             <span className="font-semibold">{item.name}</span>
-                            <p className="text-slate-500">{item.courseCode}</p>
+                            <p className="text-[13px] text-slate-500">{item.courseCode}</p>
                           </td>
-                          <td className="p-3">
+                          <td>
                             {item.owner?.fullName}
-                            <p className="text-slate-500">
+                            <p className="text-[13px] text-slate-500">
                               {t("admin.classes.studentCount", { count: item._count?.enrollments ?? 0 })}
                             </p>
                           </td>
-                          <td className="p-3">
+                          <td>
                             <ClassStatusBadge status={item.status} />
                           </td>
-                          <td className="p-3">
-                            <button
-                              type="button"
-                              className="ml-auto flex items-center gap-1.5 rounded-lg bg-brand-soft px-3 py-2 text-xs font-semibold text-brand transition hover:bg-brand/15 focus-visible:outline-2 focus-visible:outline-brand"
+                          <td className="text-right">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              trailing={<ArrowUpRight className="h-3.5 w-3.5" aria-hidden />}
                               aria-label={t("admin.common.viewDetailAria", { name: item.name })}
                               onClick={() => {
                                 setMutationError("");
@@ -167,8 +164,8 @@ export default function Page() {
                                 else setSelectedId(item.id);
                               }}
                             >
-                              {t("admin.common.detailBtn")} <ArrowUpRight className="h-3.5 w-3.5" />
-                            </button>
+                              {t("admin.common.detailBtn")}
+                            </Button>
                           </td>
                         </tr>
                       ))}
@@ -176,13 +173,13 @@ export default function Page() {
                   </table>
                 </div>
               )}
-              <div className="bg-slate-50/70 px-5 py-4 text-xs text-slate-500">
+              <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
                 <Pagination meta={result.meta} onPageChange={setPage} disabled={list.isFetching} />
               </div>
             </>
           )
         )}
-      </section>
+      </AdminListCard>
 
       {selectedId && (
         <AdminDrawer title={t("admin.classes.detailDrawerTitle")} busy={saving} onClose={() => setSelectedId(null)}>
@@ -196,9 +193,9 @@ export default function Page() {
               <p>
                 {detailQuery.error instanceof Error ? detailQuery.error.message : t("admin.common.loadDetailFailed")}
               </p>
-              <button type="button" className={adminButtonClass} onClick={() => void detailQuery.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void detailQuery.refetch()}>
                 {t("common.retry")}
-              </button>
+              </Button>
             </div>
           ) : detail ? (
             <>
