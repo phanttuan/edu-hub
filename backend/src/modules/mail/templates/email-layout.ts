@@ -9,7 +9,12 @@
  */
 
 export const BRAND_COLOR = '#0f6cbf';
-export const DEFAULT_LOGO_URL = 'https://files.catbox.moe/27b245.png';
+/**
+ * Logo trong email: file tĩnh trên chính tên miền của hệ thống (frontend/public/email/eduhub-logo.png, 320px cho màn
+ * hình 2×, ~8 KB). Không dùng dịch vụ chia sẻ ảnh bên ngoài: Gmail tải ảnh qua máy chủ proxy của Google, các dịch vụ
+ * miễn phí hay chặn / lỗi với proxy đó nên logo bị vỡ. Đổi tên miền → đặt APP_LOGO_URL.
+ */
+export const DEFAULT_LOGO_URL = 'https://eduhubs.app/email/eduhub-logo.png';
 
 const FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 const MONO_STACK = "'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', monospace";

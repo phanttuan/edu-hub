@@ -125,7 +125,7 @@ TURNSTILE_SECRET_KEY='$TURNSTILE_SECRET_KEY'
 # ----- Email -----
 RESEND_API_KEY='$RESEND_API_KEY'
 EMAIL_FROM="$EMAIL_FROM"
-APP_LOGO_URL=https://files.catbox.moe/27b245.png
+APP_LOGO_URL=https://$DOMAIN/email/eduhub-logo.png
 MAIL_PAYLOAD_SECRET=$(rand_hex 32)
 
 # ----- Đăng nhập Google -----

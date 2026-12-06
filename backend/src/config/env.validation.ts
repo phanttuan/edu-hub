@@ -161,7 +161,7 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsOptional()
-  APP_LOGO_URL: string = 'https://files.catbox.moe/27b245.png';
+  APP_LOGO_URL: string = 'https://eduhubs.app/email/eduhub-logo.png';
 
   // --- Cấu hình Google OAuth 2.0 ---
   @IsString()
