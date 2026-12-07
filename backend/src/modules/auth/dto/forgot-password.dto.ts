@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import {
   PASSWORD_MAX_LENGTH,
@@ -13,6 +13,11 @@ export class ForgotPasswordDto {
   @IsEmail({}, { message: 'Email không đúng định dạng.' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   email: string;
+
+  @IsOptional()
+  @IsString({ message: 'Mã xác minh bảo mật không hợp lệ.' })
+  @MaxLength(4096, { message: 'Mã xác minh bảo mật không hợp lệ.' })
+  turnstileToken?: string;
 }
 
 /** Bước 2 quên mật khẩu: nhập OTP + mật khẩu mới */

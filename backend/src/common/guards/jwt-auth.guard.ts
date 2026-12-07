@@ -65,10 +65,12 @@ export function invalidateUserStateCache(userId: string | number | bigint): void
   void CacheService.current?.del(userStateKey(userId.toString()));
 }
 
+const JWT_AUTH_VERIFIED = Symbol('jwt_auth_verified');
+
 /**
  * Xác thực JWT. Đăng ký TOÀN CỤC (APP_GUARD trong AppModule — CS-49): mọi route mặc định yêu cầu đăng nhập,
- * route công khai phải gắn @Public(). Các @UseGuards(JwtAuthGuard) cũ trên từng controller vẫn hoạt động
- * (chạy lại, trạng thái tài khoản đã được đệm) nhưng không còn bắt buộc.
+ * route công khai phải gắn @Public(). Đánh dấu đã xác thực trên request để tránh chạy lặp JWT/Redis/DB hai lần
+ * ở những controller vẫn khai báo tường minh `@UseGuards(JwtAuthGuard)`.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -96,8 +98,11 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const req = context.switchToHttp().getRequest<
-      RequestWithUser & { cookies?: Record<string, string> }
+      RequestWithUser & { cookies?: Record<string, string>; [JWT_AUTH_VERIFIED]?: boolean }
     >();
+    if (req[JWT_AUTH_VERIFIED] && req.user) {
+      return true;
+    }
     const authHeader = req.headers?.authorization;
     let token: string | undefined;
 
@@ -165,6 +170,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     this.assertAdminReadOnly(context, req.user.role, req.method);
+    req[JWT_AUTH_VERIFIED] = true;
     return true;
   }
 

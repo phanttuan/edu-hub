@@ -16,7 +16,6 @@ import Navbar from "../components/common/Navbar";
 import { toast } from "@/components/ui/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
-import { ForgotPasswordModal } from "../components/common/ForgotPasswordModal";
 import TurnstileWidget, { isTurnstileEnabled } from "../components/common/TurnstileWidget";
 import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
@@ -40,7 +39,6 @@ function LoginFormContent() {
     password?: string;
   }>({});
 
-  const [showForgotModal, setShowForgotModal] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
@@ -301,13 +299,12 @@ function LoginFormContent() {
                 />
                 <span className="text-xs sm:text-sm text-slate-600">{t("login.rememberMe")}</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setShowForgotModal(true)}
-                className="text-xs sm:text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+              <Link
+                href={email.trim() ? `${lh("/forgot-password")}?email=${encodeURIComponent(email.trim())}` : lh("/forgot-password")}
+                className="text-xs sm:text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
               >
                 {t("login.forgotPassword")}
-              </button>
+              </Link>
             </div>
 
             <TurnstileWidget
@@ -361,18 +358,6 @@ function LoginFormContent() {
           </div>
         </div>
       </main>
-
-      {showForgotModal && (
-        <ForgotPasswordModal
-          initialEmail={email}
-          onClose={() => setShowForgotModal(false)}
-          onDone={(resetEmail) => {
-            setEmail(resetEmail);
-            setPassword("");
-            setErrorMessage(null);
-          }}
-        />
-      )}
     </div>
   );
 }

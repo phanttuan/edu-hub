@@ -10,7 +10,7 @@ import {
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../database/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
+import { AiRequestStatus, UserRole, UserStatus } from '../../generated/prisma/enums.js';
 import { invalidateUserStateCache } from '../../common/guards/jwt-auth.guard.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import { TokenRevocationService } from '../../common/redis/token-revocation.service.js';
@@ -23,6 +23,7 @@ import {
   roleLabel,
 } from '../auth/password-policy.js';
 import {
+  AdminAiUsageQueryDto,
   AdminAuditLogsQueryDto,
   AdminCreateUserDto,
   AdminUserRoleDto,
@@ -372,7 +373,7 @@ export class AdminService {
         const owned = await tx.course.count({ where: { ownerId: userId } });
         if (owned > 0)
           throw new ConflictException(
-            `Giáo viên đang phụ trách ${owned} khóa học. Hãy chuyển các khóa học cho giáo viên khác trước khi đổi vai trò.`,
+            `Không thể đổi vai trò vì giáo viên này đang sở hữu ${owned} khóa học trong hệ thống.`,
           );
       }
       const result = await tx.user.updateMany({
@@ -462,5 +463,144 @@ export class AdminService {
     await this.endActiveSessions(userId);
     this.logger.log(`Quản trị viên ${actorId} buộc đăng xuất người dùng ${userId} (${revoked} phiên).`);
     return { revokedSessions: revoked };
+  }
+
+  /** Theo dõi sử dụng AI theo khoảng thời gian, tính năng, model và danh sách chi tiết (NC-D2) */
+  async getAiUsage(query: AdminAiUsageQueryDto) {
+    const { days = 30, feature, status, page = 1, limit = 20 } = query;
+    const search = query.search?.trim() || undefined;
+    const since = new Date(Date.now() - days * 24 * 60 * 60_000);
+    const periodWhere: Prisma.AiRequestLogWhereInput = { createdAt: { gte: since } };
+    const listWhere: Prisma.AiRequestLogWhereInput = {
+      ...periodWhere,
+      ...(feature && { feature }),
+      ...(status && { status }),
+      ...(search && {
+        OR: [
+          { model: { contains: search, mode: 'insensitive' } },
+          { resolvedModel: { contains: search, mode: 'insensitive' } },
+          { errorCode: { contains: search, mode: 'insensitive' } },
+          { user: { is: { fullName: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { email: { contains: search, mode: 'insensitive' } } } },
+        ],
+      }),
+    };
+
+    const [totals, statusGroups, featureGroups, featureStatusGroups, modelGroups, listTotal, items] =
+      await Promise.all([
+        this.prisma.aiRequestLog.aggregate({
+          where: periodWhere,
+          _count: { _all: true },
+          _avg: { durationMs: true },
+          _sum: { inputTokens: true, outputTokens: true },
+        }),
+        this.prisma.aiRequestLog.groupBy({
+          by: ['status'],
+          where: periodWhere,
+          _count: { _all: true },
+        }),
+        this.prisma.aiRequestLog.groupBy({
+          by: ['feature'],
+          where: periodWhere,
+          _count: { _all: true },
+          _avg: { durationMs: true },
+          _sum: { inputTokens: true, outputTokens: true },
+        }),
+        this.prisma.aiRequestLog.groupBy({
+          by: ['feature', 'status'],
+          where: periodWhere,
+          _count: { _all: true },
+        }),
+        this.prisma.aiRequestLog.groupBy({
+          by: ['provider', 'model'],
+          where: periodWhere,
+          _count: { _all: true },
+          _avg: { durationMs: true },
+          _sum: { inputTokens: true, outputTokens: true },
+          orderBy: { _count: { model: 'desc' } },
+          take: 10,
+        }),
+        this.prisma.aiRequestLog.count({ where: listWhere }),
+        this.prisma.aiRequestLog.findMany({
+          where: listWhere,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * limit,
+          take: limit,
+          select: {
+            id: true,
+            feature: true,
+            provider: true,
+            model: true,
+            resolvedModel: true,
+            promptVersion: true,
+            status: true,
+            errorCode: true,
+            attemptCount: true,
+            inputTokens: true,
+            outputTokens: true,
+            durationMs: true,
+            createdAt: true,
+            finishedAt: true,
+            user: { select: { id: true, fullName: true, email: true } },
+          },
+        }),
+      ]);
+
+    const statusCount = (s: AiRequestStatus) =>
+      statusGroups.find((g) => g.status === s)?._count._all ?? 0;
+    const total = totals._count._all;
+    const succeeded = statusCount(AiRequestStatus.SUCCESS);
+    const failed = statusCount(AiRequestStatus.FAILED);
+    const rejected = statusCount(AiRequestStatus.REJECTED);
+    const interrupted = statusCount(AiRequestStatus.INTERRUPTED);
+
+    const byFeature = featureGroups
+      .map((g) => {
+        const countByStatus = (s: AiRequestStatus) =>
+          featureStatusGroups.find((fs) => fs.feature === g.feature && fs.status === s)?._count._all ?? 0;
+        return {
+          feature: g.feature,
+          total: g._count._all,
+          succeeded: countByStatus(AiRequestStatus.SUCCESS),
+          failed:
+            countByStatus(AiRequestStatus.FAILED) +
+            countByStatus(AiRequestStatus.REJECTED) +
+            countByStatus(AiRequestStatus.INTERRUPTED),
+          avgDurationMs: g._avg.durationMs ? Math.round(g._avg.durationMs) : 0,
+          inputTokens: g._sum.inputTokens ?? 0,
+          outputTokens: g._sum.outputTokens ?? 0,
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+
+    const byModel = modelGroups.map((g) => ({
+      provider: g.provider,
+      model: g.model,
+      total: g._count._all,
+      avgDurationMs: g._avg.durationMs ? Math.round(g._avg.durationMs) : 0,
+      inputTokens: g._sum.inputTokens ?? 0,
+      outputTokens: g._sum.outputTokens ?? 0,
+    }));
+
+    return {
+      days,
+      summary: {
+        total,
+        succeeded,
+        failed,
+        rejected,
+        interrupted,
+        successRate: total > 0 ? Math.round((succeeded / total) * 1000) / 10 : 0,
+        avgDurationMs: totals._avg.durationMs ? Math.round(totals._avg.durationMs) : 0,
+        totalInputTokens: totals._sum.inputTokens ?? 0,
+        totalOutputTokens: totals._sum.outputTokens ?? 0,
+      },
+      byFeature,
+      byModel,
+      logs: {
+        items,
+        meta: { total: listTotal, page, limit, totalPages: Math.ceil(listTotal / limit) },
+      },
+    };
   }
 }

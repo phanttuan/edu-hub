@@ -314,24 +314,6 @@ export async function fetchQuestionBankPage(
   return unwrap(res);
 }
 
-/**
- * Toàn bộ câu hỏi khớp bộ lọc (hộp chọn câu hỏi của trình soạn đề): tải lần lượt từng trang thay vì
- * một lần cắt cứng 2.000 câu như trước (CS-17).
- */
-export async function fetchQuestionBank(
-  search?: string,
-  questionType?: QuestionTypeKey,
-  filters?: QuestionBankFilters,
-): Promise<QuestionBankQuestionDto[]> {
-  const all: QuestionBankQuestionDto[] = [];
-  for (let page = 1; ; page++) {
-    const chunk = await fetchQuestionBankPage(search, questionType, filters, page, QUESTION_BANK_MAX_LIMIT);
-    all.push(...chunk.items);
-    if (page >= chunk.meta.totalPages || chunk.items.length === 0) break;
-  }
-  return all;
-}
-
 /** Lịch sử phiên bản của câu hỏi (CS-18) */
 export async function fetchQuestionVersions(id: string): Promise<QuestionBankQuestionDto[]> {
   const res = await apiFetch<ApiEnvelope<QuestionBankQuestionDto[]> | QuestionBankQuestionDto[]>(

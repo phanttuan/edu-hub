@@ -9,6 +9,7 @@ import {
   ListTodo,
   NotebookPen,
   ScrollText,
+  Sparkles,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -58,6 +59,7 @@ export const APP_NAV: Record<AppArea, AppNavItem[]> = {
     navItem("home", "nav.overview", Home, "/admin"),
     navItem("users", "nav.users", Users, "/admin/users"),
     navItem("classes", "nav.courses", GraduationCap, "/admin/classes"),
+    navItem("ai-usage", "nav.aiUsage", Sparkles, "/admin/ai-usage"),
     navItem("audit-logs", "nav.auditLogs", ScrollText, "/admin/audit-logs"),
   ],
 };

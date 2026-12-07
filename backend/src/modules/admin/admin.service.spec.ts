@@ -497,4 +497,50 @@ describe('AdminService — mời, đổi vai trò, buộc đặt lại / đăng 
     expect(where.occurredAt).toEqual({ lt: new Date('2026-11-09T17:00:00Z') });
     expect(where.OR).toHaveLength(3);
   });
+
+  it('theo dõi AI: tổng hợp số lượt, tỉ lệ thành công, độ trễ, token theo tính năng và model', async () => {
+    const db: any = {
+      aiRequestLog: {
+        aggregate: vi.fn().mockResolvedValue({
+          _count: { _all: 10 },
+          _avg: { durationMs: 1234.6 },
+          _sum: { inputTokens: 5000, outputTokens: 2000 },
+        }),
+        groupBy: vi
+          .fn()
+          .mockResolvedValueOnce([
+            { status: 'SUCCESS', _count: { _all: 8 } },
+            { status: 'FAILED', _count: { _all: 2 } },
+          ])
+          .mockResolvedValueOnce([
+            { feature: 'AI_3', _count: { _all: 10 }, _avg: { durationMs: 1234.6 }, _sum: { inputTokens: 5000, outputTokens: 2000 } },
+          ])
+          .mockResolvedValueOnce([
+            { feature: 'AI_3', status: 'SUCCESS', _count: { _all: 8 } },
+            { feature: 'AI_3', status: 'FAILED', _count: { _all: 2 } },
+          ])
+          .mockResolvedValueOnce([
+            { provider: 'gemini', model: 'gemini-3.5-flash-lite', _count: { _all: 10 }, _avg: { durationMs: 1234.6 }, _sum: { inputTokens: 5000, outputTokens: 2000 } },
+          ]),
+        count: vi.fn().mockResolvedValue(1),
+        findMany: vi.fn().mockResolvedValue([{ id: 1n, feature: 'AI_3', status: 'SUCCESS' }]),
+      },
+    };
+    const service = new AdminService(db, {} as any, new AuditLogService(db));
+    const res = await service.getAiUsage({ days: 30, page: 1, limit: 20 });
+    expect(res.summary).toEqual({
+      total: 10,
+      succeeded: 8,
+      failed: 2,
+      rejected: 0,
+      interrupted: 0,
+      successRate: 80,
+      avgDurationMs: 1235,
+      totalInputTokens: 5000,
+      totalOutputTokens: 2000,
+    });
+    expect(res.byFeature).toHaveLength(1);
+    expect(res.byModel[0]).toMatchObject({ provider: 'gemini', model: 'gemini-3.5-flash-lite', total: 10 });
+    expect(res.logs.meta).toEqual({ total: 1, page: 1, limit: 20, totalPages: 1 });
+  });
 });

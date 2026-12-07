@@ -31,7 +31,7 @@ const MembersTab = dynamic(() => import("./course-detail/MembersTab"), { loading
 const TrashTab = dynamic(() => import("./course-detail/TrashTab"), { loading: tabFallback });
 const DocumentPreview = dynamic(() => import("@/components/resource/DocumentPreview"), { ssr: false });
 
-const COURSE_TABS = ["course", "members", "grades", "competency", "learning-analysis", "trash"] as const;
+const COURSE_TABS = ["course", "members", "grades", "learning-analysis", "trash"] as const;
 type CourseTab = (typeof COURSE_TABS)[number];
 const isCourseTab = (value: string | null): value is CourseTab => !!value && (COURSE_TABS as readonly string[]).includes(value);
 
@@ -213,7 +213,6 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
     { key: "members", label: t("courseDetail.tabMembers") },
     { key: "grades", label: role === "TEACHER" ? t("courseDetail.tabGradebook") : t("courseDetail.tabGrades") },
     ...(isCourseOwner ? [{ key: "learning-analysis" as const, label: t("courseDetail.tabLearningAnalysis") }] : []),
-    { key: "competency", label: t("courseDetail.tabCompetency") },
     // NC-A5: thùng rác chỉ dành cho chủ khóa học
     ...(isCourseOwner ? [{ key: "trash" as const, label: t("courseDetail.tabTrash") }] : []),
   ];
@@ -314,12 +313,6 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
         </TabPanel>
         <TabPanel idBase={tabsId} tabKey="trash" active={shownTab === "trash"}>
           <TrashTab courseId={courseId} readOnly={isReadOnly} />
-        </TabPanel>
-        <TabPanel idBase={tabsId} tabKey="competency" active={shownTab === "competency"}>
-          <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
-            <h3 className="text-base font-bold text-slate-900">{t("courseDetail.competencyHeading")}</h3>
-            <p className="mt-1 text-xs text-slate-600">{t("courseDetail.competencyDesc")}</p>
-          </div>
         </TabPanel>
       </main>
 

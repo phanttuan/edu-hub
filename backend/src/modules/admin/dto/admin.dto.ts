@@ -14,6 +14,8 @@ import {
   MinLength,
 } from 'class-validator';
 import {
+  AiFeature,
+  AiRequestStatus,
   CourseStatus,
   UserRole,
   UserStatus,
@@ -154,4 +156,20 @@ export class AdminAuditLogsQueryDto extends AdminListQueryDto {
   @Matches(/^\d+$/)
   @MaxLength(19)
   entityId?: string;
+}
+
+export class AdminAiUsageQueryDto extends AdminListQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsIn([7, 30, 90])
+  days: number = 30;
+
+  @IsOptional()
+  @IsEnum(AiFeature)
+  feature?: AiFeature;
+
+  @IsOptional()
+  @IsEnum(AiRequestStatus)
+  status?: AiRequestStatus;
 }

@@ -662,6 +662,10 @@
           "email": {
             "format": "email",
             "type": "string"
+          },
+          "turnstileToken": {
+            "maxLength": 4096,
+            "type": "string"
           }
         },
         "required": [
@@ -1067,6 +1071,10 @@
             "maxLength": 6,
             "minLength": 6,
             "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "turnstileToken": {
+            "maxLength": 4096,
             "type": "string"
           }
         },
@@ -1714,6 +1722,99 @@
         "security": [],
         "tags": [
           "App"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-usage": {
+      "get": {
+        "description": "Vai trò được phép: ADMIN.",
+        "operationId": "AdminController_getAiUsage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": true,
+            "schema": {
+              "default": 30,
+              "enum": [
+                7,
+                30,
+                90
+              ],
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feature",
+            "required": false,
+            "schema": {
+              "enum": [
+                "AI_1",
+                "AI_3",
+                "GV_1",
+                "GV_2"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "FAILED",
+                "REJECTED",
+                "STARTED",
+                "SUCCESS",
+                "INTERRUPTED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "x-roles": [
+          "ADMIN"
         ]
       }
     },

@@ -44,3 +44,18 @@ test("xem nhật ký quản trị và mở một bản ghi", async ({ page }) =>
   await expect(detail).toBeVisible();
   await expect(detail).toContainText(STUDENT.fullName);
 });
+
+test("mở trang giám sát sử dụng AI từ thanh điều hướng", async ({ page }) => {
+  await page.goto("/admin");
+  await page.getByRole("complementary", { name: "Điều hướng chính" }).getByRole("link", { name: "Giám sát AI" }).click();
+  await expect(page).toHaveURL(/\/admin\/ai-usage/);
+  await expect(page.getByRole("heading", { name: "Giám sát sử dụng AI", level: 1 })).toBeVisible();
+  await expect(page.getByText("Tổng lượt gọi AI")).toBeVisible();
+  await expect(page.getByText("Tỉ lệ thành công")).toBeVisible();
+});
+
+test("xem danh sách khóa học quản trị và mở chi tiết", async ({ page }) => {
+  await page.goto("/admin/classes");
+  await expect(page.getByRole("heading", { name: "Quản lý khóa học", level: 1 })).toBeVisible();
+  await expect(page.getByRole("table").getByRole("row").nth(1)).toBeVisible();
+});

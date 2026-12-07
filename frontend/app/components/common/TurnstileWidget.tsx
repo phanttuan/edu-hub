@@ -82,7 +82,7 @@ function loadTurnstileScript(): Promise<TurnstileApi> {
 }
 
 interface TurnstileWidgetProps {
-  action?: "login" | "register";
+  action?: "login" | "register" | "forgot-password";
   resetKey?: number;
   onToken: (token: string | null) => void;
   className?: string;

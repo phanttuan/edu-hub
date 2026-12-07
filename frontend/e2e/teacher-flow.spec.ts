@@ -113,3 +113,20 @@ test("chuyển bài tập vào thùng rác rồi khôi phục", async ({ page })
   await page.getByRole("tab", { name: "Nội dung" }).click();
   await expect(page.getByRole("tabpanel", { name: "Nội dung" }).getByRole("link", { name: TRASH_TITLE })).toBeVisible();
 });
+
+test("mở ngân hàng câu hỏi và tìm kiếm câu hỏi", async ({ page }) => {
+  await page.goto("/teacher/question-bank");
+  await expect(page.getByRole("heading", { name: "Ngân hàng câu hỏi", level: 1 })).toBeVisible();
+  await expect(page.getByText("Hook nào của Next.js dùng để điều hướng trong Client Component?").first()).toBeVisible();
+});
+
+test("tạo khóa học mới từ trang danh sách khóa học", async ({ page }) => {
+  const newCourseName = `E2E Khóa học ${RUN}`;
+  await page.goto("/teacher/content/courses");
+  await page.getByRole("button", { name: /Tạo khóa học/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("textbox").first().fill(newCourseName);
+  await dialog.getByRole("button", { name: /Tạo khóa học|Lưu/ }).click();
+  await expect(page.getByText(newCourseName).first()).toBeVisible();
+});

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { AnswerReviewMode, AttemptGradingMethod, QuestionBankQuestionDto, QuestionSetDto, QuizQuestionDto, QuizStatus } from "@/lib/types/quiz";
 import {
   createQuiz,
-  fetchQuestionBank,
+  fetchQuestionBankPage,
   fetchQuestionSets,
   fetchQuizDetail,
   formatQuizApiError,
@@ -57,11 +57,29 @@ export function useQuizEditor(
   const [chosen, setChosen] = useState<ChosenQuizQuestion[]>([]);
   const [bankQuestions, setBankQuestions] = useState<QuestionBankQuestionDto[]>([]);
   const [bankSets, setBankSets] = useState<QuestionSetDto[]>([]);
+  const [bankSetsLoaded, setBankSetsLoaded] = useState(false);
   const [bankLoading, setBankLoading] = useState(false);
-  const [bankLoaded, setBankLoaded] = useState(false);
-  const [bankSearch, setBankSearch] = useState("");
-  const [bankSetFilter, setBankSetFilter] = useState("all");
+  const [bankSearch, setBankSearchState] = useState("");
+  const [debouncedBankSearch, setDebouncedBankSearch] = useState("");
+  const [bankSetFilter, setBankSetFilterState] = useState("all");
+  const [bankPage, setBankPage] = useState(1);
+  const [bankTotalPages, setBankTotalPages] = useState(1);
+  const [bankTotal, setBankTotal] = useState(0);
   const [loadError, setLoadError] = useState("");
+
+  const setBankSearch = (val: string) => {
+    setBankSearchState(val);
+    setBankPage(1);
+  };
+  const setBankSetFilter = (val: string) => {
+    setBankSetFilterState(val);
+    setBankPage(1);
+  };
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedBankSearch(bankSearch.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [bankSearch]);
 
   const { setModuleId, setTitle, setOpenAt, setDueAt, setVisible, setSubmitError, markDirty } = core;
 
@@ -116,24 +134,51 @@ export function useQuizEditor(
     };
   }, [courseId, quizId, setModuleId, setTitle, setOpenAt, setDueAt, setVisible]);
 
-  // Ngân hàng câu hỏi + bộ câu hỏi: tải một lần khi mở tab Câu hỏi
+  // Danh sách bộ câu hỏi: tải một lần khi mở tab Câu hỏi
   useEffect(() => {
-    if (!enabled || bankLoaded || tab !== "questions") return;
+    if (!enabled || bankSetsLoaded || tab !== "questions") return;
     let active = true;
-    void Promise.resolve().then(() => active && setBankLoading(true));
-    Promise.all([fetchQuestionBank(), fetchQuestionSets()])
-      .then(([questions, sets]) => {
+    fetchQuestionSets()
+      .then((sets) => {
         if (!active) return;
-        setBankQuestions(questions);
         setBankSets(sets);
-        setBankLoaded(true);
+        setBankSetsLoaded(true);
       })
-      .catch((err) => active && setSubmitError(formatQuizApiError(err, translate("lessonEditor.errLoadBank"))))
-      .finally(() => active && setBankLoading(false));
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [enabled, bankLoaded, tab, setSubmitError]);
+  }, [enabled, bankSetsLoaded, tab]);
+
+  // Ngân hàng câu hỏi: phân trang & lọc trực tiếp phía máy chủ (20 câu / trang)
+  useEffect(() => {
+    if (!enabled || tab !== "questions") return;
+    const controller = new AbortController();
+    let active = true;
+    void Promise.resolve().then(() => active && setBankLoading(true));
+    const filters =
+      bankSetFilter === "unfiled"
+        ? { unfiled: true }
+        : bankSetFilter !== "all"
+          ? { setId: bankSetFilter }
+          : undefined;
+    fetchQuestionBankPage(debouncedBankSearch || undefined, undefined, filters, bankPage, 20, controller.signal)
+      .then((res) => {
+        if (!active) return;
+        setBankQuestions(res.items);
+        setBankTotalPages(Math.max(1, res.meta.totalPages));
+        setBankTotal(res.meta.total);
+      })
+      .catch((err) => {
+        if (!active || (err as { name?: string })?.name === "AbortError") return;
+        setSubmitError(formatQuizApiError(err, translate("lessonEditor.errLoadBank")));
+      })
+      .finally(() => active && setBankLoading(false));
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [enabled, tab, debouncedBankSearch, bankSetFilter, bankPage, setSubmitError]);
 
   const locked = enabled && status === "CLOSED";
   const questionsLocked = enabled && status !== null && status !== "DRAFT";
@@ -143,11 +188,7 @@ export function useQuizEditor(
     const score = Number(q.maxScore);
     return sum + (Number.isFinite(score) ? score : 0);
   }, 0);
-  const keyword = bankSearch.trim().toLowerCase();
-  const filteredBank = bankQuestions.filter((question) => {
-    if (bankSetFilter !== "all" && (bankSetFilter === "unfiled" ? question.setId !== null : question.setId !== bankSetFilter)) return false;
-    return !keyword || question.content.toLowerCase().includes(keyword);
-  });
+  const filteredBank = bankQuestions;
 
   const toggleBankQuestion = (question: QuestionBankQuestionDto) => {
     setChosen((prev) => (prev.some((q) => q.questionId === question.id) ? prev.filter((q) => q.questionId !== question.id) : [...prev, fromBankQuestion(question)]));
@@ -333,6 +374,10 @@ export function useQuizEditor(
     setBankSearch,
     bankSetFilter,
     setBankSetFilter,
+    bankPage,
+    setBankPage,
+    bankTotalPages,
+    bankTotal,
     filteredBank,
     scoreTotal,
     locked,
