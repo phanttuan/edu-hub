@@ -67,13 +67,13 @@ test.describe("chưa đăng nhập", () => {
     await expect(page).toHaveURL(/\/forgot-password/);
     await page.getByLabel(/Email/i).fill("khong-hop-le");
     await page.getByRole("button", { name: "Gửi mã", exact: true }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
   });
 
   test("trang đăng ký hiển thị bước chọn vai trò và chuyển sang biểu mẫu thông tin", async ({ page }) => {
     await page.goto("/register");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await page.getByRole("button", { name: /Tiếp tục/ }).click();
+    await page.getByRole("button", { name: /Học viên/ }).click();
     await expect(page.getByLabel(/Họ và tên/i)).toBeVisible();
     await expect(page.getByLabel(/Email/i)).toBeVisible();
   });
