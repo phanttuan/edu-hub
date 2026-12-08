@@ -226,8 +226,8 @@ function RegisterFormContent() {
         <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]" />
       </div>
 
-      <main className={`relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-2.5 sm:py-3 ${step === "form" ? styles.formMain : ""}`}>
-        <div className={`w-full ${step === "role" ? "max-w-[640px]" : "max-w-[700px]"} bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-7 py-6 sm:px-11 sm:py-7 transition-all duration-300 overflow-hidden ${step === "form" ? styles.formCard : ""}`}>
+      <main className={`relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-3 ${step === "form" ? styles.formMain : ""}`}>
+        <div className={`w-full ${step === "role" ? "max-w-[640px] px-7 py-6 sm:px-11 sm:py-7" : "max-w-2xl px-7 py-5 sm:px-10 sm:py-6"} bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 transition-all duration-300 overflow-hidden ${step === "form" ? styles.formCard : ""}`}>
           {step === "role" && (
             <div>
               <div className="text-center">
@@ -296,7 +296,7 @@ function RegisterFormContent() {
 
           {step === "form" && (
             <>
-              <div className="flex items-center justify-between gap-3 mb-3">
+              <div className={`flex items-center justify-between gap-3 mb-1.5 ${styles.roleBar}`}>
                 <button
                   type="button"
                   onClick={() => {
@@ -323,8 +323,8 @@ function RegisterFormContent() {
                 })()}
               </div>
 
-              <div className={`text-center mb-4 ${styles.formHeader}`}>
-                <div className={`flex justify-center mb-1.5 ${styles.cardLogo}`}>
+              <div className={`text-center mb-2.5 ${styles.formHeader}`}>
+                <div className={`flex justify-center mb-1 ${styles.cardLogo}`}>
                   <Link href={lh("/")} className="inline-block transition-transform hover:scale-105 duration-200" title={t("register.homeLinkTitle")}>
                     <Image
                       src="/images/logo.webp"
@@ -332,11 +332,11 @@ function RegisterFormContent() {
                       width={140}
                       height={36}
                       priority
-                      className="h-7.5 sm:h-8 w-auto object-contain"
+                      className="h-7 w-auto object-contain"
                     />
                   </Link>
                 </div>
-                <h1 className="text-2xl sm:text-[25px] font-bold text-slate-900 tracking-tight leading-snug">
+                <h1 className="text-2xl font-bold text-slate-900 tracking-tight leading-snug">
                   {t("register.heading")}
                 </h1>
                 <p className={`text-xs sm:text-sm text-slate-500 mt-0.5 ${styles.intro}`}>
@@ -366,7 +366,7 @@ function RegisterFormContent() {
               )}
 
               <form onSubmit={handleRegisterSubmit} noValidate>
-                <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 ${styles.fields}`}>
+                <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3 ${styles.fields}`}>
                   <RegisterField
                     id="fullname"
                     label={t("register.fullNameLabel")}
@@ -425,9 +425,9 @@ function RegisterFormContent() {
                   />
                 </div>
 
-                <div className={`pt-2.5 ${styles.terms}`}>
+                <div className={`pt-2 ${styles.terms}`}>
                   <label
-                    className={`-mx-2.5 flex items-center gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer select-none ring-1 transition-colors ${
+                    className={`-mx-2.5 flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 cursor-pointer select-none ring-1 transition-colors ${
                       fieldErrors.acceptTerms ? "bg-rose-50 ring-rose-200" : "ring-transparent hover:bg-slate-50"
                     }`}
                   >
@@ -468,13 +468,13 @@ function RegisterFormContent() {
                     setTurnstileToken(token);
                     if (token) setErrorMessage(null);
                   }}
-                  className="mt-2.5"
+                  className={`mt-2 ${styles.turnstile}`}
                 />
 
                 <button
                   type="submit"
                   disabled={isLoading || (isTurnstileEnabled && !turnstileToken)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99]"
+                  className={`w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-[15px] shadow-md shadow-brand/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2.5 active:scale-[0.99] ${styles.submitBtn}`}
                 >
                   {isLoading ? (
                     <>
@@ -487,7 +487,7 @@ function RegisterFormContent() {
                 </button>
               </form>
 
-              <div className={`flex items-center my-3 ${styles.divider}`}>
+              <div className={`flex items-center my-2 ${styles.divider}`}>
                 <div className="flex-1 border-t border-slate-200" />
                 <span className="px-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   {t("register.or")}
@@ -510,7 +510,7 @@ function RegisterFormContent() {
                 />
               </div>
 
-              <div className={`mt-2.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500 ${styles.signIn}`}>
+              <div className={`mt-2 pt-2 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500 ${styles.signIn}`}>
                 {t("register.haveAccount")}{" "}
                 <Link
                   href={lh("/login")}

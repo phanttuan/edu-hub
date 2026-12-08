@@ -139,10 +139,10 @@ function ForgotPasswordContent() {
     : lh("/login");
 
   const inputClass =
-    "w-full px-4 py-3 text-[15px] bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand focus:bg-white transition";
+    "w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand focus:bg-white transition";
 
   return (
-    <div className="min-h-screen flex flex-col relative overflow-x-hidden">
+    <div className="relative min-h-dvh flex flex-col pt-16 overflow-x-hidden selection:bg-brand selection:text-white">
       <Navbar forceSolid={true} />
 
       <div className="fixed inset-0 z-0">
@@ -157,8 +157,8 @@ function ForgotPasswordContent() {
         <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]" />
       </div>
 
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-8">
-        <div className="w-full max-w-[500px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-7 py-7 sm:px-10 sm:py-9">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-4">
+        <div className="w-full max-w-lg bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-7 py-7 sm:px-10 sm:py-8 transition-all duration-300">
           {step === "done" ? (
             <div className="text-center py-2 space-y-5">
               <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 ring-8 ring-emerald-50/60 mx-auto flex items-center justify-center">
@@ -192,11 +192,11 @@ function ForgotPasswordContent() {
               <div className="w-14 h-14 rounded-2xl bg-brand-soft text-brand ring-8 ring-blue-50/60 mx-auto flex items-center justify-center">
                 {step === "email" ? <KeyRound className="w-7 h-7" /> : <MailCheck className="w-7 h-7" />}
               </div>
-              <div className="space-y-2 text-center">
+              <div className="space-y-1.5 text-center">
                 <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
                   {step === "email" ? t("forgotPassword.titleEmail") : t("forgotPassword.titleReset")}
                 </h1>
-                <p className="text-[14.5px] text-slate-500 leading-relaxed max-w-[380px] mx-auto">
+                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[380px] mx-auto">
                   {step === "email" ? (
                     t("forgotPassword.descEmail")
                   ) : (
@@ -210,11 +210,11 @@ function ForgotPasswordContent() {
               </div>
 
               {step === "email" ? (
-                <div className="space-y-3">
-                  <div className="space-y-2">
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
                     <label
                       htmlFor="forgot-email"
-                      className="block text-[12.5px] font-semibold text-slate-700 uppercase tracking-wide"
+                      className="block text-xs font-semibold text-slate-700 uppercase tracking-wide"
                     >
                       {t("forgotPassword.emailLabel")}
                     </label>
@@ -229,16 +229,14 @@ function ForgotPasswordContent() {
                     />
                   </div>
                   {isTurnstileEnabled && (
-                    <div className="pt-1">
-                      <TurnstileWidget
-                        action="forgot-password"
-                        resetKey={turnstileResetKey}
-                        onToken={(token) => {
-                          setTurnstileToken(token);
-                          if (token) setError(null);
-                        }}
-                      />
-                    </div>
+                    <TurnstileWidget
+                      action="forgot-password"
+                      resetKey={turnstileResetKey}
+                      onToken={(token) => {
+                        setTurnstileToken(token);
+                        if (token) setError(null);
+                      }}
+                    />
                   )}
                 </div>
               ) : (
@@ -353,7 +351,7 @@ function ForgotPasswordContent() {
               <button
                 type="submit"
                 disabled={loading || (step === "email" && isTurnstileEnabled && !turnstileToken)}
-                className="w-full py-3 text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-brand/25 hover:bg-brand-hover flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full py-2.5 text-sm sm:text-[15px] font-semibold rounded-xl bg-brand text-white shadow-md shadow-brand/25 hover:bg-brand-hover flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading
                   ? t("common.processing")

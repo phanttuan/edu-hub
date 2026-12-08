@@ -18,6 +18,7 @@ import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "
 import { GoogleAuthButton } from "../components/common/GoogleAuthButton";
 import TurnstileWidget, { isTurnstileEnabled } from "../components/common/TurnstileWidget";
 import { useI18n, useLocalizedHref } from "@/lib/i18n";
+import styles from "./login.module.css";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
@@ -174,7 +175,7 @@ function LoginFormContent() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col pt-16 selection:bg-brand selection:text-white">
+    <div className="relative min-h-dvh flex flex-col pt-16 selection:bg-brand selection:text-white">
       <Navbar forceSolid={true} />
 
       <div className="fixed inset-0 z-0">
@@ -189,10 +190,10 @@ function LoginFormContent() {
         <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]" />
       </div>
 
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-4">
-        <div className="w-full max-w-[530px] bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-8 py-7 sm:px-11 sm:py-8 transition-all duration-300">
-          <div className="text-center mb-4 sm:mb-5">
-            <div className="flex justify-center mb-2">
+      <main className={`relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-3 ${styles.loginMain}`}>
+        <div className={`w-full max-w-lg bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.2)] border border-white/80 px-7 py-6 sm:px-10 sm:py-6 transition-all duration-300 ${styles.loginCard}`}>
+          <div className={`text-center mb-4 ${styles.loginHeader}`}>
+            <div className={`flex justify-center mb-1.5 ${styles.cardLogo}`}>
               <Link href={lh("/")} className="inline-block transition-transform hover:scale-105 duration-200" title={t("login.homeLinkTitle")}>
                 <Image
                   src="/images/logo.webp"
@@ -200,26 +201,26 @@ function LoginFormContent() {
                   width={140}
                   height={36}
                   priority
-                  className="h-8 sm:h-8.5 w-auto object-contain"
+                  className="h-8 w-auto object-contain"
                 />
               </Link>
             </div>
-            <h1 className="text-2xl sm:text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight leading-tight">
               {t("login.heading")}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            <p className={`text-xs sm:text-sm text-slate-500 mt-0.5 ${styles.loginSubtitle}`}>
               {t("login.subtitle")}
             </p>
           </div>
 
           {errorMessage && (
-            <div className="mb-3.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-start gap-2.5 animate-fadeIn">
+            <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-start gap-2.5 animate-fadeIn">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
               <div className="leading-relaxed">{errorMessage}</div>
             </div>
           )}
 
-          <form onSubmit={handleLoginSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleLoginSubmit} noValidate className={`flex flex-col gap-3 ${styles.loginForm}`}>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <label
@@ -241,7 +242,7 @@ function LoginFormContent() {
                   onChange={(e) => handleEmailChange(e.target.value)}
                   placeholder={t("login.emailPlaceholder")}
                   autoComplete="email"
-                  className={`w-full pl-10 pr-4 py-2.5 sm:py-3 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
+                  className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
                     fieldErrors.email
                       ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                       : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
@@ -271,7 +272,7 @@ function LoginFormContent() {
                   onChange={(e) => handlePasswordChange(e.target.value)}
                   placeholder={t("login.passwordPlaceholder")}
                   autoComplete="current-password"
-                  className={`w-full pl-10 pr-10 py-2.5 sm:py-3 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
+                  className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none transition-all placeholder:text-slate-400 text-slate-800 ${
                     fieldErrors.password
                       ? "bg-rose-50/30 border border-rose-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                       : "bg-slate-50/70 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent"
@@ -289,7 +290,7 @@ function LoginFormContent() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-0.5">
+            <div className="flex items-center justify-between">
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -319,7 +320,7 @@ function LoginFormContent() {
             <button
               type="submit"
               disabled={isLoading || (isTurnstileEnabled && !turnstileToken)}
-              className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-2 active:scale-[0.99]"
+              className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-[15px] shadow-md shadow-brand/25 transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99]"
             >
               {isLoading ? (
                 <>
@@ -332,7 +333,7 @@ function LoginFormContent() {
             </button>
           </form>
 
-          <div className="flex items-center my-3.5 sm:my-4">
+          <div className={`flex items-center my-3 ${styles.loginDivider}`}>
             <div className="flex-1 border-t border-slate-200" />
             <span className="px-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider">
               {t("login.or")}
@@ -347,7 +348,7 @@ function LoginFormContent() {
             />
           </div>
 
-          <div className="mt-3.5 pt-2.5 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500">
+          <div className={`mt-3 pt-3 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-500 ${styles.loginFooter}`}>
             {t("login.noAccount")}{" "}
             <Link
               href={lh("/register")}

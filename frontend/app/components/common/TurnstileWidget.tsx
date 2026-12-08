@@ -157,8 +157,11 @@ export default function TurnstileWidget({
   if (!SITE_KEY) return null;
 
   return (
-    <div className={className}>
-      <div ref={containerRef} className="w-full min-h-[65px] flex items-center justify-center" />
+    <div className={`w-full ${className}`.trim()}>
+      <div
+        ref={containerRef}
+        className="block w-full min-h-[65px] leading-none [&>div]:w-full [&_iframe]:w-full"
+      />
       {loadFailed && (
         <p className="mt-1.5 text-center text-xs text-rose-600">
           {t("turnstile.loadFailed")}
