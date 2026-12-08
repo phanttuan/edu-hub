@@ -3,7 +3,7 @@ name: CI/CD
 # CS-65: chạy trên cả main và develop, và trên mọi pull request (không chỉ PR vào develop).
 on:
   push:
-    branches: [main, develop, test/hosting]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
@@ -317,13 +317,13 @@ jobs:
   # CD: build Docker image trên GitHub Actions → đẩy lên GHCR → SSH vào Azure VM chạy Docker Compose
   # (PostgreSQL 16 + Redis 7 + Backend + Frontend + Cloudflare Tunnel).
   # Secrets cần có: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS (tùy chọn: DEPLOY_PORT).
-  # Variables tùy chọn: DEPLOY_BRANCH (mặc định test/hosting), DEPLOY_APP_DIR (mặc định /opt/eduhub),
+  # Variables tùy chọn: DEPLOY_BRANCH (mặc định main), DEPLOY_APP_DIR (mặc định /opt/eduhub),
   # NEXT_PUBLIC_API_URL, NEXT_PUBLIC_SOCKET_URL, NEXT_PUBLIC_GOOGLE_CLIENT_ID, NEXT_PUBLIC_TURNSTILE_SITE_KEY,
   # NEXT_PUBLIC_COOKIE_DOMAIN.
   deploy:
     runs-on: ubuntu-latest
     needs: [backend-check, frontend-check, dependency-audit, e2e-playwright]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == (vars.DEPLOY_BRANCH || 'test/hosting')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == (vars.DEPLOY_BRANCH || 'main')
     permissions:
       contents: read
       packages: write
