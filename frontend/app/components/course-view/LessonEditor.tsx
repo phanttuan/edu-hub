@@ -131,10 +131,12 @@ export default function LessonEditor({ courseId, sectionId, type: typeFromQuery,
     : isEdit
       ? core.title || (isAssignment ? t("lessonEditor.editAssignFallback") : lesson.lesson?.title) || t("lessonEditor.editFallback")
       : t("lessonEditor.addNewPrefix", { label: meta?.label ?? "" });
+  // Tiêu đề tab: sửa → "Chỉnh sửa: <tên mục>" (phân biệt với tab đang xem chính mục đó), thêm mới → như tiêu đề trang
+  const tabTitle = isEdit && core.title ? `${t("lessonEditor.editFallback")}: ${core.title}` : heroTitle;
   const topicStat = { dot: "sky" as const, label: t("lessonEditor.intoTopicStat", { topic: targetModule?.title ?? "—" }) };
 
   return (
-    <CourseShell course={course} role="TEACHER" backHref="/teacher/content/courses" activeModuleId={targetModuleId} activeLessonId={lessonId}>
+    <CourseShell course={course} role="TEACHER" backHref="/teacher/content/courses" activeModuleId={targetModuleId} activeLessonId={lessonId} pageTitle={tabTitle}>
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{

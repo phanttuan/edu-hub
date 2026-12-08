@@ -16,6 +16,7 @@ import {
   restoreQuestionBankQuestion,
 } from "@/lib/api/quiz-api";
 import { useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 import type { QuestionBankQuestionDto, QuestionSetDto, QuestionTypeKey } from "@/lib/types/quiz";
 import { AiGenerateModal, AiReviewList, TargetSetPicker } from "./AiQuestions";
 import QuestionBankSidebar from "./QuestionBankSidebar";
@@ -34,6 +35,7 @@ const errorMessage = (err: unknown, fallback: string) => (err instanceof Error &
  */
 export default function QuestionBankPage() {
   const { t } = useI18n();
+  usePageTitle(t("nav.questionBank"));
   const [selectedKey, setSelectedKey] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"ALL" | QuestionTypeKey>("ALL");

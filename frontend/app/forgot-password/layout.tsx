@@ -4,7 +4,7 @@ import { NOINDEX } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = dictionaryOf(await getRequestLocale());
-  return { title: dict.forgotPassword.titleEmail, robots: NOINDEX };
+  return { title: dict.forgotPassword.titleEmail.replace(/\?$/, ""), robots: NOINDEX };
 }
 
 export default function Layout({ children }: { children: React.ReactNode }) {

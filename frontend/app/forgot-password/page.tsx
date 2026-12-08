@@ -43,7 +43,7 @@ function ForgotPasswordContent() {
   const lh = useLocalizedHref();
   const router = useRouter();
   const searchParams = useSearchParams();
-  usePageTitle(t("forgotPassword.titleEmail"));
+  usePageTitle(t("forgotPassword.titleEmail").replace(/\?$/, ""));
 
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState(() => searchParams.get("email") || "");

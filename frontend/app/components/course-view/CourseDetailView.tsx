@@ -227,6 +227,7 @@ export default function CourseDetailView({ courseId, role, backHref }: CourseDet
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder={t("courseDetail.searchInCoursePlaceholder")}
+      pageTitle={shownTab === "course" ? undefined : String(tabs.find((tab) => tab.key === shownTab)?.label ?? "")}
       activeModuleId={activeNavId || course.modules[0]?.id}
       onModuleClick={scrollToModule}
       onAddTopic={canAddTopic ? openCreateModule : undefined}

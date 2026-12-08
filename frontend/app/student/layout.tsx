@@ -2,12 +2,17 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { SidebarProvider } from "@/lib/context/sidebar-context";
 import { RoleShellLayout } from "@/app/components/common/AppShell";
-import vi from "@/lib/i18n/vi.json";
+import { dictionaryOf, getRequestLocale } from "@/lib/i18n/server";
+import { NOINDEX } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: `${vi.common.appName} | ${vi.dashboard.studentMetaTitle}`,
-  description: vi.dashboard.studentMetaDesc,
-};
+/**
+ * Tiêu đề dự phòng của khu vực (vd. "Giáo viên | EduHub" — layout gốc tự gắn " | EduHub", không ghép thêm ở đây);
+ * từng trang đặt tiêu đề riêng bằng `usePageTitle`. Khu vực cần đăng nhập → không đưa lên Google.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = dictionaryOf(await getRequestLocale());
+  return { title: dict.dashboard.studentMetaTitle, description: dict.dashboard.studentMetaDesc, robots: NOINDEX };
+}
 
 /**
  * NC-C1: khung khu học viên (thanh bên, thanh đầu, chuông thông báo) dựng một lần ở layout → chuyển trang

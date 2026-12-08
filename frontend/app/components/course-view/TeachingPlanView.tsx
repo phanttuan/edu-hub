@@ -374,7 +374,7 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
 
   const shownError = error || loadError;
   return (
-    <CourseShell course={course} courseId={courseId} role="TEACHER" backHref="/teacher/content/courses" beforeNavigate={leave}>
+    <CourseShell course={course} courseId={courseId} role="TEACHER" backHref="/teacher/content/courses" beforeNavigate={leave} pageTitle={plan ? t("teachingPlan.titleApplied") : t("teachingPlan.titlePropose")}>
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-4 sm:px-6 lg:px-8">
         <PlanHeader
           courseName={course?.name}
