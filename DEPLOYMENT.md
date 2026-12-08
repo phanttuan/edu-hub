@@ -344,7 +344,7 @@ push lên nhánh triển khai ─► CI (backend, frontend, audit, Playwright)
    | Secret | `DEPLOY_SSH_KEY` | Khóa bí mật ở bước 4 |
    | Secret | `DEPLOY_KNOWN_HOSTS` | Kết quả bước 5 |
    | Secret (tùy chọn) | `DEPLOY_PORT` | Mặc định `22` |
-   | Variable (tùy chọn) | `DEPLOY_BRANCH` | Nhánh triển khai, mặc định `test/hosting` |
+   | Variable (tùy chọn) | `DEPLOY_BRANCH` | Nhánh triển khai, mặc định `main` |
    | Variable (tùy chọn) | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google OAuth Client ID (nhúng lúc build frontend) |
    | Variable (tùy chọn) | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile Site Key (nhúng lúc build frontend) |
 
