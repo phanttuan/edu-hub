@@ -16,7 +16,7 @@ sao lưu / khôi phục cơ sở dữ liệu, giám sát và mở rộng nhiều
 8. [Mở rộng nhiều instance](#8-mở-rộng-nhiều-instance)
 9. [Tài liệu API (OpenAPI)](#9-tài-liệu-api-openapi)
 10. [Danh sách kiểm tra trước khi mở cho người dùng](#10-danh-sách-kiểm-tra-trước-khi-mở-cho-người-dùng)
-11. [Triển khai liên tục lên VPS chạy PM2](#11-triển-khai-liên-tục-lên-vps-chạy-pm2)
+11. [Triển khai liên tục lên Azure VM bằng Docker Compose + GHCR](#11-triển-khai-liên-tục-lên-azure-vm-bằng-docker-compose--ghcr)
 
 ---
 
@@ -293,73 +293,67 @@ Cảnh báo nên đặt (gợi ý):
 
 ---
 
-## 11. Triển khai liên tục lên VPS chạy PM2
+## 11. Triển khai liên tục lên Azure VM bằng Docker Compose + GHCR
 
-Dành cho máy chủ **không chạy được Docker** (VPS dạng container, không systemd). Ứng dụng chạy bằng PM2,
-cơ sở dữ liệu dùng PostgreSQL ngoài (vd. Aiven), người dùng vào qua Cloudflare Tunnel.
+Dành cho máy ảo Linux (**Azure VM Ubuntu 24.04**, đề xuất `Standard_B2ls_v2` — 2 vCPU, 4 GB RAM, vùng `Southeast Asia`, ổ đĩa Standard SSD 30 GB). Toàn bộ hệ thống (**PostgreSQL 16 + Redis 7 + Backend + Frontend + Cloudflare Tunnel**) chạy bằng [docker-compose.prod.yml](docker-compose.prod.yml); image được build sẵn trên GitHub Actions và đẩy lên **GitHub Container Registry (`ghcr.io`)**, máy chủ chỉ việc `pull` và chạy.
 
 ### Luồng
 
 ```
-push lên nhánh triển khai ─► CI (backend, frontend, audit, Playwright) ─► job deploy
-                                                                         │ SSH
-                                                                         ▼
-                 git checkout đúng commit vừa kiểm thử ─► scripts/deploy/deploy.sh
+push lên nhánh triển khai ─► CI (backend, frontend, audit, Playwright)
+                          ─► build & push image (backend, tools, frontend) lên ghcr.io
+                          ─► SSH vào Azure VM: pull → migrate → docker compose up -d
+                          ─► Smoke test (https://api.eduhubs.app/ready & https://eduhubs.app/)
 ```
 
-`scripts/deploy/deploy.sh` so commit mới với commit triển khai thành công lần trước (`/opt/eduhub-run/DEPLOYED_SHA`)
-và **chỉ làm phần cần thiết**:
+### Thiết lập một lần trên Azure VM
 
-| Thay đổi | Việc làm |
-|---|---|
-| `backend/package*.json` | `npm ci` + build backend |
-| `backend/prisma/**` | `prisma generate` + `prisma migrate deploy` |
-| `backend/**` khác | build backend |
-| `frontend/package*.json` | `npm ci` + build frontend |
-| `frontend/**` khác | build frontend (standalone) |
-| `scripts/deploy/**` | áp lại cấu hình PM2 (`scripts/deploy/ecosystem.config.cjs`) |
-| Chỉ spec / e2e / `*.md` / Dockerfile | không làm gì |
-
-- Build vào thư mục tạm (`backend/.release/dist`, `/opt/eduhub-run/frontend.next`) rồi mới tráo vào chỗ đang chạy.
-- Frontend chạy 2 tiến trình (cluster), `pm2 reload` lần lượt nên không gián đoạn. Backend chạy 1 tiến trình
-  (Socket.IO cần phiên dính) nên khởi động lại mất vài giây.
-- Sau khi khởi động lại: kiểm tra `/ready` và trang chủ; lỗi thì tự quay lại bản trước và CI báo thất bại.
-  Migration đã áp **không** được hoàn tác — viết migration tương thích ngược (thêm cột trước, xóa sau).
-- Nhật ký từng lượt: `/opt/eduhub-run/logs/deploy-*.log` (giữ 20 lượt gần nhất).
-
-### Thiết lập một lần
-
-1. Trên máy chủ, cấu hình môi trường: `bash backend/scripts/setup-production-env.sh`.
-2. Tạo khóa SSH riêng cho CI và cho phép đăng nhập bằng khóa đó:
+1. **Tạo VM trên Azure Portal:**
+   - Image: **Ubuntu Server 24.04 LTS - x64 Gen2**, Region: **Southeast Asia**, Size: **Standard_B2ls_v2**, Disk: **Standard SSD 30 GB**.
+   - Inbound port: chỉ cần mở **SSH (22)** (traffic web đi qua Cloudflare Tunnel).
+2. **SSH vào VM và cài Docker:**
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER
+   # Đăng xuất rồi SSH lại để nhận nhóm docker
+   sudo mkdir -p /opt/eduhub && sudo chown $USER:$USER /opt/eduhub
+   ```
+3. **Tạo 2 tệp cấu hình trong `/opt/eduhub`:**
+   - `/opt/eduhub/.env.prod` (quyền `600`):
+     ```env
+     POSTGRES_USER=eduhub
+     POSTGRES_PASSWORD=<mật-khẩu-postgres-mạnh>
+     POSTGRES_DB=classroom_hub
+     COOKIE_DOMAIN=.eduhubs.app
+     CLOUDFLARED_TOKEN=<token-cloudflare-tunnel>
+     ```
+   - `/opt/eduhub/backend.env` (quyền `600`): sao chép từ `backend/.env.example` và điền các bí mật (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGINS=https://eduhubs.app,https://www.eduhubs.app`, `COOKIE_DOMAIN=.eduhubs.app`, `RESEND_API_KEY`, `CLOUDINARY_*`, `GOOGLE_*`, `TURNSTILE_SECRET_KEY`, `AI_*`). Không cần điền `DATABASE_URL` / `REDIS_URL` vì `docker-compose.prod.yml` tự trỏ vào container `postgres` và `redis` nội bộ.
+4. **Tạo khóa SSH riêng cho GitHub Actions:**
    ```bash
    ssh-keygen -t ed25519 -C github-deploy -f ~/.ssh/github_deploy -N ""
    cat ~/.ssh/github_deploy.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
-   cat ~/.ssh/github_deploy        # nội dung khóa bí mật → secret DEPLOY_SSH_KEY
+   cat ~/.ssh/github_deploy        # dán vào secret DEPLOY_SSH_KEY
    ```
-3. Lấy dấu vân tay máy chủ (chạy ở máy cá nhân): `ssh-keyscan -p <cổng> <host>` → secret `DEPLOY_KNOWN_HOSTS`.
-4. GitHub → **Settings → Secrets and variables → Actions** (cần quyền admin repo):
+5. **Lấy dấu vân tay máy chủ** (chạy từ máy cá nhân): `ssh-keyscan <IP-AZURE-VM>` → dán vào secret `DEPLOY_KNOWN_HOSTS`.
+6. **Cấu hình GitHub → Settings → Secrets and variables → Actions:**
 
    | Loại | Tên | Giá trị |
    |---|---|---|
-   | Secret | `DEPLOY_HOST` | hostname SSH, vd. `us4.nodaroo.fun` |
-   | Secret | `DEPLOY_PORT` | cổng SSH |
-   | Secret | `DEPLOY_USER` | `root` |
-   | Secret | `DEPLOY_SSH_KEY` | khóa bí mật ở bước 2 (ưu tiên) |
-   | Secret | `DEPLOY_PASSWORD` | mật khẩu SSH — chỉ dùng khi máy chủ không nhận khóa (vd. gateway SSH của VPS container); bỏ trống `DEPLOY_SSH_KEY` |
-   | Secret | `DEPLOY_KNOWN_HOSTS` | kết quả bước 3 |
-   | Variable (tùy chọn) | `DEPLOY_BRANCH` | nhánh triển khai, mặc định `test/hosting` |
-   | Variable (tùy chọn) | `DEPLOY_APP_DIR` | thư mục mã nguồn, mặc định `/opt/eduhub` |
+   | Secret | `DEPLOY_HOST` | IP public của Azure VM |
+   | Secret | `DEPLOY_USER` | `azureuser` (hoặc user SSH của VM) |
+   | Secret | `DEPLOY_SSH_KEY` | Khóa bí mật ở bước 4 |
+   | Secret | `DEPLOY_KNOWN_HOSTS` | Kết quả bước 5 |
+   | Secret (tùy chọn) | `DEPLOY_PORT` | Mặc định `22` |
+   | Variable (tùy chọn) | `DEPLOY_BRANCH` | Nhánh triển khai, mặc định `test/hosting` |
+   | Variable (tùy chọn) | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google OAuth Client ID (nhúng lúc build frontend) |
+   | Variable (tùy chọn) | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile Site Key (nhúng lúc build frontend) |
 
-   Chưa có secrets thì job deploy tự bỏ qua kèm thông báo.
-5. Lượt đầu chạy tay trên máy chủ để chuyển sang cấu hình PM2 mới:
-   `cd /opt/eduhub && bash scripts/deploy/deploy.sh --full`.
-
-### Vận hành
-
-| Việc | Lệnh trên máy chủ |
-|---|---|
-| Triển khai lại toàn bộ | `cd /opt/eduhub && bash scripts/deploy/deploy.sh --full` |
-| Đổi `backend/.env` | `pm2 restart eduhub-backend --update-env` |
-| Đổi `frontend/.env.production.local` | `bash scripts/deploy/deploy.sh --full` (giá trị nhúng lúc build) |
-| Sau khi máy chủ khởi động lại | `service redis-server start && pm2 resurrect` |
-| Xem nhật ký triển khai gần nhất | `ls -t /opt/eduhub-run/logs/ \| head -1` |
+7. **Tạo tài khoản quản trị đầu tiên** (sau lượt deploy đầu thành công):
+   ```bash
+   cd /opt/eduhub && set -a && source .deployed-images && set +a
+   docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm migrate npm run admin:create
+   ```
+8. **Đặt lịch sao lưu PostgreSQL hằng ngày** (`crontab -e` trên Azure VM, giữ 7 bản gần nhất):
+   ```cron
+   0 2 * * * mkdir -p /opt/eduhub/backups && docker compose -f /opt/eduhub/docker-compose.prod.yml --env-file /opt/eduhub/.env.prod exec -T postgres pg_dump -U eduhub -d classroom_hub --format=custom --no-owner > /opt/eduhub/backups/eduhub-$(date +\%Y\%m\%d).dump && find /opt/eduhub/backups -name 'eduhub-*.dump' -mtime +7 -delete
+   ```

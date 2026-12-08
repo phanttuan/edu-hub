@@ -1,0 +1,104 @@
+# ==============================================================================
+# EduHub — Production Docker Compose cho Azure VM (PostgreSQL + Redis + Backend
+# + Frontend + Cloudflare Tunnel). Image được build trên GitHub Actions và đẩy
+# lên GHCR (ghcr.io); máy chủ chỉ pull và chạy, không build tại chỗ.
+#
+# Cấu trúc tệp trên máy chủ (/opt/eduhub):
+#   /opt/eduhub/docker-compose.prod.yml   (CI tự động đồng bộ)
+#   /opt/eduhub/.env.prod                 (POSTGRES_PASSWORD, CLOUDFLARED_TOKEN, COOKIE_DOMAIN)
+#   /opt/eduhub/backend.env               (toàn bộ biến môi trường backend — quyền 600)
+# ==============================================================================
+name: eduhub
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  PORT: "5000"
+  API_PREFIX: api/v1
+  DATABASE_URL: postgresql://${POSTGRES_USER:-eduhub}:${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env.prod}@postgres:5432/${POSTGRES_DB:-classroom_hub}?sslmode=disable
+  REDIS_URL: redis://redis:6379
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-eduhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-classroom_hub}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Chạy tường minh một lần trước khi bật backend mới: `docker compose ... run --rm migrate`
+  migrate:
+    image: ${BACKEND_TOOLS_IMAGE:?Thiếu BACKEND_TOOLS_IMAGE}
+    profiles: ["tools"]
+    env_file:
+      - path: ./backend.env
+        required: true
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    image: ${BACKEND_IMAGE:?Thiếu BACKEND_IMAGE}
+    restart: unless-stopped
+    stop_grace_period: 35s
+    env_file:
+      - path: ./backend.env
+        required: true
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5000:5000"
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?Thiếu FRONTEND_IMAGE}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://backend:5000/api/v1
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-.eduhubs.app}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  # Dùng network_mode: host để giữ nguyên route Cloudflare Tunnel (localhost:3000 / localhost:5000)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    network_mode: host
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TOKEN:?Thiếu CLOUDFLARED_TOKEN trong .env.prod}
+    depends_on:
+      frontend:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis-data:
