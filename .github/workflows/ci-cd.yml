@@ -455,9 +455,10 @@ jobs:
           docker pull "$BACKEND_TOOLS_IMAGE"
 
           # Bật DB & Redis trước, chạy migration một lần rồi mới nâng cấp backend/frontend
-          "${COMPOSE[@]}" up -d postgres redis
-          "${COMPOSE[@]}" run --rm migrate
-          "${COMPOSE[@]}" up -d --remove-orphans backend frontend cloudflared
+          # Lưu ý: -T và </dev/null để `docker compose run` không nuốt phần stdin còn lại của `bash -s`
+          "${COMPOSE[@]}" up -d postgres redis < /dev/null
+          "${COMPOSE[@]}" run --rm -T migrate < /dev/null
+          "${COMPOSE[@]}" up -d --remove-orphans backend frontend cloudflared < /dev/null
 
           # Lưu thẻ image hiện tại để dễ rollback nếu cần
           printf 'BACKEND_IMAGE=%s\nBACKEND_TOOLS_IMAGE=%s\nFRONTEND_IMAGE=%s\n' \
