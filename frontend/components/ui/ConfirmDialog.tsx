@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, HelpCircle, Trash2, X, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { lockScroll } from "@/lib/use-scroll-lock";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 
@@ -101,11 +102,10 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       }
     };
     document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlockScroll = lockScroll();
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
+      unlockScroll();
       if (opener && document.contains(opener)) opener.focus();
     };
   }, [options, close]);

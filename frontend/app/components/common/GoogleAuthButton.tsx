@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "@/app/components/common/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
 import { useI18n, useLocalizedHref } from "@/lib/i18n";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import {
   Sparkles,
   X,
@@ -96,6 +97,7 @@ export function GoogleAuthButton({
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [showRoleModal, setShowRoleModal] = useState(false);
+  useScrollLock(showRoleModal || showConfigModal);
   const [selectedRole, setSelectedRole] = useState<"TEACHER" | "STUDENT">(role);
   const [pendingToken, setPendingToken] = useState<string>("");
   const [acceptTerms, setAcceptTerms] = useState(false);

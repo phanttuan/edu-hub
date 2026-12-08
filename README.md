@@ -101,7 +101,7 @@ flowchart LR
 cd backend
 npm install
 cp .env.example .env          # điền DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET (≥ 32 ký tự)...
-npm run start:dev             # tự chạy migrate, sinh Prisma Client và khởi động API
+npm run start:dev             # tự chạy migrate, sinh Prisma Client, nạp dữ liệu kiểm thử nếu CSDL trống rồi khởi động API
 
 # 2. Frontend — http://localhost:3000
 cd frontend
@@ -110,12 +110,23 @@ cp .env.example .env.local    # điền NEXT_PUBLIC_API_URL, NEXT_PUBLIC_GOOGLE_
 npm run dev
 ```
 
-Nạp dữ liệu mẫu (tài khoản & khóa học phát triển):
+#### Dữ liệu kiểm thử (khuyên dùng)
+
+CSDL **trống** (chưa có tài khoản nào) → `npm run start:dev` tự nạp bộ dữ liệu kiểm thử đầy đủ: 12 khóa học (~30 học viên / lớp),
+~150 tài khoản, phủ mọi trạng thái (bài tập đã chấm / chờ chấm / quá hạn / nộp trễ / chưa mở / nháp / ẩn / thùng rác, đề nhiều lượt,
+lượt đang làm dở, hạn riêng, khóa đã kết thúc / lưu trữ, tài khoản bị khóa / phải đổi mật khẩu…). Tắt bằng `SEED_AUTO=false` trong `backend/.env`.
 
 ```bash
 cd backend
-npm run seed
+npm run seed:test         # tạo lại dữ liệu kiểm thử bất cứ lúc nào (chỉ đụng tới 12 khóa kiểm thử + tài khoản @eduhub.test)
+npm run seed:test:excel   # xuất lại file Excel hướng dẫn kiểm thử từ dữ liệu đang có
 ```
+
+Mật khẩu chung `Password123@`. Danh sách tài khoản, khóa học, trạng thái từng bài tập / đề và **59 kịch bản kiểm thử** nằm trong
+`docs/test-data/EduHub-du-lieu-kiem-thu.xlsx` — file tự sinh sau mỗi lần seed trên máy bạn (không đưa lên git).
+Mọi hạn chót tính theo lúc chạy seed → dữ liệu cũ vài ngày thì chạy lại `npm run seed:test`.
+
+Bộ dữ liệu mẫu cũ (vẫn dùng cho kiểm thử Playwright trên CI): `npm run seed`, lớp demo AI: `npm run seed:demo`.
 
 ### Chạy bằng Docker Compose (local)
 

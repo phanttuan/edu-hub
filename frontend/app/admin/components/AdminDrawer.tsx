@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ShieldCheck, X } from "lucide-react";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import { useI18n } from "@/lib/i18n";
 
 export default function AdminDrawer({
@@ -24,13 +25,7 @@ export default function AdminDrawer({
     if (!busy && !document.querySelector('[role="alertdialog"]')) onClose();
   });
 
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  useScrollLock(true);
 
   if (typeof document === "undefined") return null;
   return createPortal(

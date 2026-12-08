@@ -7,6 +7,7 @@ import { useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight, User } from "lucide-react";
 import { useSidebarWidthVar } from "@/lib/context/sidebar-context";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import { useI18n } from "@/lib/i18n";
 import { APP_NAV, PROFILE_HREF, resolveActiveNavId, type AppArea, type AppNavItem } from "./app-nav";
 import { useMediaQuery } from "./use-media-query";
@@ -104,6 +105,7 @@ export default function AppSidebar({
   const asideRef = useRef<HTMLElement>(null);
   const drawerOpen = mobileOpen && !isDesktop;
   useFocusTrap(asideRef, drawerOpen, onClose);
+  useScrollLock(drawerOpen);
 
   // Nhãn dịch qua context (đúng ngôn ngữ cả khi server render), không qua getter toàn cục của APP_NAV
   const items = useMemo<AppNavItem[]>(
