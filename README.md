@@ -16,7 +16,7 @@ mọi kết quả AI tạo ra đều là bản nháp, chỉ được áp dụng 
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
-[**Trang sản phẩm**](https://eduhubs.app) · [**Tài liệu triển khai**](DEPLOYMENT.md) · [**Backend**](backend/README.md) · [**Frontend**](frontend/README.md)
+[**Trang sản phẩm**](https://eduhubs.app) · [**Tài liệu triển khai**](DEPLOYMENT.md) · [**Chất lượng & Nợ kỹ thuật**](QUALITY.md) · [**Backend**](backend/README.md) · [**Frontend**](frontend/README.md)
 
 </div>
 
@@ -179,6 +179,7 @@ classroom-hub/
 ├── scripts/                  # đồng bộ phụ thuộc khi package-lock.json thay đổi
 ├── docker-compose.yml        # chạy đủ hệ thống trên một máy (thử nghiệm / staging)
 ├── docker-compose.prod.yml   # production trên Azure VM
+├── QUALITY.md                # quy ước mã nguồn, phân tích tĩnh, quét secret và nợ kỹ thuật
 └── DEPLOYMENT.md             # hướng dẫn triển khai, biến môi trường, sao lưu, giám sát
 ```
 
@@ -290,6 +291,7 @@ Pipeline [`ci-cd.yml`](.github/workflows/ci-cd.yml) chạy với mọi pull requ
 | **CI** | `backend-check` | Oxlint, `tsc`, kiểm thử kèm ngưỡng độ phủ, e2e trên PostgreSQL 16, kiểm tra `openapi.json` khớp mã nguồn, build |
 |  | `frontend-check` | ESLint, typecheck, Vitest, kiểm tra kiểu API sinh tự động, build, **ngân sách dung lượng JS** theo route |
 |  | `dependency-audit` | `npm audit`, chặn lỗ hổng mức *critical* |
+|  | `secret-scan` | `gitleaks` quét lộ secret trên toàn bộ lịch sử Git, xuất artifact `gitleaks-report.json` |
 |  | `e2e-playwright` | Dựng CSDL, chạy backend + frontend thật, chạy toàn bộ Playwright và kiểm tra trợ năng |
 | **CD** | `deploy` | Build 3 image, đẩy lên **GHCR** (gắn thẻ commit SHA) → SSH vào **Azure VM** → `prisma migrate deploy` → khởi động lần lượt theo healthcheck → **smoke test** `api.eduhubs.app/ready` và `eduhubs.app` |
 
