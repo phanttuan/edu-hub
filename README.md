@@ -15,7 +15,6 @@ mọi kết quả AI tạo ra đều là bản nháp, chỉ được áp dụng 
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [**Trang sản phẩm**](https://eduhubs.app) · [**Tài liệu triển khai**](DEPLOYMENT.md) · [**Backend**](backend/README.md) · [**Frontend**](frontend/README.md)
 
@@ -52,7 +51,6 @@ mọi kết quả AI tạo ra đều là bản nháp, chỉ được áp dụng 
 - [Dữ liệu kiểm thử](#dữ-liệu-kiểm-thử)
 - [Kiểm thử và chất lượng mã nguồn](#kiểm-thử-và-chất-lượng-mã-nguồn)
 - [CI/CD và triển khai](#cicd-và-triển-khai)
-- [Giấy phép](#giấy-phép)
 
 ---
 
@@ -72,7 +70,7 @@ soạn câu hỏi trắc nghiệm, phân tích đề và tình hình học tập
 
 ## Tính năng chính
 
-### 👩‍🏫 Giáo viên
+### Giáo viên
 
 | Nhóm | Chức năng |
 |---|---|
@@ -84,7 +82,7 @@ soạn câu hỏi trắc nghiệm, phân tích đề và tình hình học tập
 | **Sổ điểm** | Trọng số bài tập/đề kiểm tra; tính theo *trung bình phần trăm* hoặc *tổng điểm*; tùy chọn tính bài thiếu là 0; lịch sử sửa điểm; xuất Excel |
 | **Tổ chức lớp** | Lịch giảng dạy tự sinh hạn nộp và sự kiện; thông báo lớp học; hàng chờ *Cần chấm*; tổng quan công việc |
 
-### 🎓 Học viên
+### Học viên
 
 - Tham gia khóa học bằng mã lớp; theo dõi tiến độ hoàn thành theo chủ đề và từng học liệu.
 - Nộp bài tập, xem nhận xét và điểm khi giáo viên công bố.
@@ -92,14 +90,14 @@ soạn câu hỏi trắc nghiệm, phân tích đề và tình hình học tập
   **tự nộp khi hết giờ**; xem kết quả và đáp án theo cấu hình của giáo viên.
 - Trang *Việc cần làm*, *Điểm số*, *Lịch học* và **thông báo thời gian thực**.
 
-### 🛡️ Quản trị viên
+### Quản trị viên
 
 - Quản lý người dùng: tạo tài khoản, đổi vai trò, **khóa/mở khóa kèm lý do**, cấp lại mật khẩu, buộc đăng xuất mọi thiết bị.
 - Giám sát toàn bộ khóa học và đổi trạng thái khóa học.
 - **Nhật ký quản trị (audit log)** cho các thao tác quan trọng.
 - **Giám sát AI**: số lượt gọi, tỉ lệ thành công, độ trễ, lượng token, phân bố theo giáo viên và theo tính năng.
 
-### 🔐 Bảo mật và trải nghiệm
+### Bảo mật và trải nghiệm
 
 - Xác thực JWT (access + refresh token) trong **cookie `HttpOnly`**, refresh token lưu và thu hồi được; tùy chọn *Ghi nhớ đăng nhập*.
 - Đăng nhập bằng **Google**; xác thực **OTP qua email** khi đăng ký và khi quên mật khẩu; chống bot bằng **Cloudflare Turnstile**.
@@ -113,7 +111,7 @@ soạn câu hỏi trắc nghiệm, phân tích đề và tình hình học tập
 
 | Tính năng | Giáo viên nhận được | Cách áp dụng |
 |---|---|---|
-| **Đề xuất cấu trúc khóa học** | Khung chủ đề và hoạt động từ đề cương (nhập tay hoặc tải tệp Word/PDF) | Xem trước, chỉnh sửa, rồi bấm *Áp dụng* |
+| **Đề xuất cấu trúc khóa học** | Khung chủ đề và hoạt động từ thông tin môn học, mục tiêu và đề cương nhập vào | Xem trước, chỉnh sửa, rồi bấm *Áp dụng* |
 | **Gợi ý mục tiêu học tập** | Mục tiêu học tập theo thang Bloom cho từng chủ đề | Giáo viên chọn và lưu |
 | **Sinh câu hỏi trắc nghiệm** | Câu hỏi nháp sinh từ nội dung học liệu | Duyệt từng câu vào ngân hàng hoặc loại bỏ |
 | **Phân tích đề và học tập** | Gợi ý cải thiện từng câu hỏi, diễn giải tình hình lớp theo kỹ năng, đề xuất hoạt động hỗ trợ học viên | Tham khảo, chủ động thực hiện |
@@ -300,10 +298,6 @@ sao lưu PostgreSQL tự động hằng ngày. Chi tiết dựng máy chủ, bi�
 xem tại **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
 ---
-
-## Giấy phép
-
-Phát hành theo giấy phép [MIT](LICENSE) © 2026 Nhóm 02 – EduHub.
 
 <div align="center">
 <sub>Tiểu luận chuyên ngành Công nghệ Phần mềm · Bùi Phúc Nhân (23110278) · Phan Việt Tuấn (23110355)</sub>

@@ -386,7 +386,3 @@ npm test -- src/modules/ai src/config/env.validation.spec.ts src/common/redis/re
 | `openapi:export` | Sinh `openapi.json` |
 | `ai:eval` | Đánh giá chất lượng AI với model thật |
 | `cleanup:content-images` | Dọn ảnh nội dung không còn được dùng trên Cloudinary |
-
-## Giấy phép
-
-MIT — xem [LICENSE](../LICENSE).
