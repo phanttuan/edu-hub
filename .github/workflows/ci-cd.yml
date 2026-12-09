@@ -47,9 +47,9 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -73,7 +73,7 @@ jobs:
 
       - name: Upload coverage report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-coverage
           path: backend/coverage/
@@ -106,9 +106,9 @@ jobs:
         working-directory: frontend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -163,9 +163,9 @@ jobs:
         working-directory: ${{ matrix.package }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -194,7 +194,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -219,7 +219,7 @@ jobs:
 
       - name: Upload gitleaks report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gitleaks-report
           path: gitleaks-report.json
@@ -263,7 +263,7 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Detect Playwright specs
         id: specs
@@ -275,7 +275,7 @@ jobs:
             echo "::notice title=Playwright::Chưa có frontend/e2e/*.spec.ts — bỏ qua kiểm thử giao diện."
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.specs.outputs.present == 'true'
         with:
           node-version: "24"
@@ -340,7 +340,7 @@ jobs:
 
       - name: Upload Playwright report and server logs
         if: ${{ failure() && steps.specs.outputs.present == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -391,7 +391,7 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.ssh.outputs.ready == 'true'
 
       - name: Compute GHCR image names
@@ -403,10 +403,10 @@ jobs:
           echo "backend_tools=ghcr.io/${OWNER}/classroom-hub-backend-tools" >> "$GITHUB_OUTPUT"
           echo "frontend=ghcr.io/${OWNER}/classroom-hub-frontend" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         if: steps.ssh.outputs.ready == 'true'
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: steps.ssh.outputs.ready == 'true'
         with:
           registry: ghcr.io
@@ -415,7 +415,7 @@ jobs:
 
       - name: Build & push backend runtime image
         if: steps.ssh.outputs.ready == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./backend
           target: runtime
@@ -428,7 +428,7 @@ jobs:
 
       - name: Build & push backend tools (migrate) image
         if: steps.ssh.outputs.ready == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./backend
           target: tools
@@ -441,7 +441,7 @@ jobs:
 
       - name: Build & push frontend image
         if: steps.ssh.outputs.ready == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           target: runtime
