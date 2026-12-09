@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { AdminWritable } from '../decorators/admin-writable.decorator.js';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { UserRole } from '../../generated/prisma/enums.js';
+import { JwtAuthGuard, invalidateUserStateCache, PASSWORD_CHANGE_REQUIRED_CODE } from './jwt-auth.guard.js';
+import { AllowPendingPasswordChange } from '../decorators/password-change.decorator.js';
+import { UserRole, UserStatus } from '../../generated/prisma/enums.js';
+import type { PrismaService } from '../../database/prisma.service.js';
 
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
@@ -213,5 +217,155 @@ describe('JwtAuthGuard', () => {
     expect(result).toBe(true);
     expect(req.user.id).toBe('60');
   });
+
+  describe('XT-3: kiểm tra trạng thái tài khoản trong DB (có cache)', () => {
+    let prisma: { user: { findUnique: ReturnType<typeof vi.fn> } };
+
+    const validPayload = (sub: string) => ({
+      sub,
+      email: 'db_user@eduhub.vn',
+      role: UserRole.STUDENT,
+    });
+
+    beforeEach(() => {
+      prisma = { user: { findUnique: vi.fn() } };
+      guard = new JwtAuthGuard(
+        jwtService as unknown as JwtService,
+        configService as unknown as ConfigService,
+        undefined,
+        prisma as unknown as PrismaService,
+      );
+    });
+
+    it('should reject when the user no longer exists in DB', async () => {
+      invalidateUserStateCache('700');
+      jwtService.verifyAsync.mockResolvedValue(validPayload('700'));
+      prisma.user.findUnique.mockResolvedValue(null);
+      const context = createMockContext({ headers: { authorization: 'Bearer t' } });
+
+      await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: BigInt(700) },
+        select: { role: true, status: true, mustChangePassword: true },
+      });
+    });
+
+    it('should reject LOCKED accounts even when the token is still valid', async () => {
+      invalidateUserStateCache('701');
+      jwtService.verifyAsync.mockResolvedValue(validPayload('701'));
+      prisma.user.findUnique.mockResolvedValue({ role: UserRole.STUDENT, status: UserStatus.LOCKED });
+      const context = createMockContext({ headers: { authorization: 'Bearer t' } });
+
+      await expect(guard.canActivate(context)).rejects.toThrow(/bị khóa/);
+    });
+
+    it('should use DB role, cache the lookup, and re-query after invalidation', async () => {
+      invalidateUserStateCache('702');
+      jwtService.verifyAsync.mockResolvedValue(validPayload('702'));
+      prisma.user.findUnique.mockResolvedValue({ role: UserRole.TEACHER, status: UserStatus.ACTIVE });
+
+      const req1: any = { headers: { authorization: 'Bearer t' } };
+      await guard.canActivate(createMockContext(req1));
+      expect(req1.user.role).toBe(UserRole.TEACHER);
+
+      const req2: any = { headers: { authorization: 'Bearer t' } };
+      await guard.canActivate(createMockContext(req2));
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+
+      invalidateUserStateCache('702');
+      prisma.user.findUnique.mockResolvedValue({ role: UserRole.TEACHER, status: UserStatus.LOCKED });
+      await expect(guard.canActivate(createMockContext({ headers: { authorization: 'Bearer t' } }))).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+    });
+  });
 });
 
+
+describe('JwtAuthGuard — quản trị viên chỉ được xem', () => {
+  const ADMIN_PAYLOAD = { sub: '1', email: 'admin@test.local', role: UserRole.ADMIN };
+
+  class CourseLikeController {
+    write() {}
+  }
+  @AdminWritable()
+  class AdminPanelController {
+    write() {}
+  }
+
+  const run = async (method: string, controller: new () => { write(): void }, role: UserRole = UserRole.ADMIN) => {
+    const guard = new JwtAuthGuard(
+      { verifyAsync: vi.fn().mockResolvedValue({ ...ADMIN_PAYLOAD, role }) } as unknown as JwtService,
+      { get: vi.fn().mockReturnValue('test-jwt-secret') } as unknown as ConfigService,
+      new Reflector(),
+    );
+    const req = { method, headers: { authorization: 'Bearer token' } };
+    const context = {
+      switchToHttp: () => ({ getRequest: () => req }),
+      getHandler: () => controller.prototype.write,
+      getClass: () => controller,
+    } as unknown as ExecutionContext;
+    return guard.canActivate(context);
+  };
+
+  it('admin được xem (GET) ở mọi route', async () => {
+    await expect(run('GET', CourseLikeController)).resolves.toBe(true);
+  });
+
+  it('admin bị chặn thao tác ghi ở route khóa học (POST / PATCH / PUT / DELETE)', async () => {
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+      await expect(run(method, CourseLikeController)).rejects.toThrow(ForbiddenException);
+    }
+  });
+
+  it('admin vẫn ghi được ở controller @AdminWritable (trang quản trị, hồ sơ, thông báo)', async () => {
+    await expect(run('PATCH', AdminPanelController)).resolves.toBe(true);
+  });
+
+  it('giáo viên không bị ảnh hưởng', async () => {
+    await expect(run('POST', CourseLikeController, UserRole.TEACHER)).resolves.toBe(true);
+  });
+});
+
+describe('JwtAuthGuard — buộc đổi mật khẩu (CS-41/CS-48)', () => {
+  class AppController {
+    other() {}
+    @AllowPendingPasswordChange()
+    changePassword() {}
+  }
+
+  const run = async (handler: () => void, mustChangePassword: boolean) => {
+    const prisma = {
+      user: { findUnique: vi.fn().mockResolvedValue({ role: UserRole.TEACHER, status: UserStatus.ACTIVE, mustChangePassword }) },
+    };
+    const guard = new JwtAuthGuard(
+      { verifyAsync: vi.fn().mockResolvedValue({ sub: '901', email: 't@test.local', role: UserRole.TEACHER }) } as unknown as JwtService,
+      { get: vi.fn().mockReturnValue('test-jwt-secret') } as unknown as ConfigService,
+      new Reflector(),
+      prisma as never,
+    );
+    invalidateUserStateCache('901');
+    const req = { method: 'GET', headers: { authorization: 'Bearer token' } };
+    const context = {
+      getType: () => 'http',
+      switchToHttp: () => ({ getRequest: () => req }),
+      getHandler: () => handler,
+      getClass: () => AppController,
+    } as unknown as ExecutionContext;
+    return guard.canActivate(context);
+  };
+
+  it('chặn route thường bằng 403 PASSWORD_CHANGE_REQUIRED, cho phép route đổi mật khẩu', async () => {
+    const err = await run(AppController.prototype.other, true).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenException);
+    expect(err.getResponse().errors.code).toBe(PASSWORD_CHANGE_REQUIRED_CODE);
+    await expect(run(AppController.prototype.changePassword, true)).resolves.toBe(true);
+    await expect(run(AppController.prototype.other, false)).resolves.toBe(true);
+  });
+
+  it('bỏ qua ngữ cảnh không phải HTTP (gateway WebSocket)', async () => {
+    const guard = new JwtAuthGuard({} as JwtService, {} as ConfigService, new Reflector());
+    await expect(guard.canActivate({ getType: () => 'ws' } as unknown as ExecutionContext)).resolves.toBe(true);
+  });
+});

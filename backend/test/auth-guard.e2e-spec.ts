@@ -13,6 +13,8 @@ import request from 'supertest';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../src/common/guards/roles.guard.js';
 import { Roles } from '../src/common/decorators/roles.decorator.js';
+import { Public } from '../src/common/decorators/public.decorator.js';
+import { APP_GUARD } from '@nestjs/core';
 import { UserRole } from '../src/generated/prisma/enums.js';
 import type { RequestWithUser } from '../src/common/interfaces/request-with-user.interface.js';
 
@@ -20,13 +22,14 @@ const TEST_SECRET = 'super-secret-test-jwt-key-minimum-32-chars';
 
 @Controller('test-protected')
 class TestProtectedController {
+  @Public()
   @Get('public')
   getPublic() {
     return { status: 'public_ok' };
   }
 
+  // Không gắn guard ở route: guard toàn cục (CS-49) vẫn bắt buộc đăng nhập
   @Get('profile')
-  @UseGuards(JwtAuthGuard)
   getProfile(@Req() req: RequestWithUser) {
     return { status: 'authenticated', user: req.user };
   }
@@ -63,7 +66,13 @@ describe('Auth & Roles Guards Integration (E2E)', () => {
         }),
       ],
       controllers: [TestProtectedController],
-      providers: [JwtAuthGuard, RolesGuard],
+      // Giống AppModule: JwtAuthGuard + RolesGuard đăng ký toàn cục (CS-49)
+      providers: [
+        JwtAuthGuard,
+        RolesGuard,
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: RolesGuard },
+      ],
     }).compile();
 
     app = moduleFixture.createNestApplication();

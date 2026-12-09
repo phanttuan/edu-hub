@@ -1,102 +1,86 @@
-/**
- * Contracts cho Admin (Trang chủ / Quản lý người dùng / Giám sát lớp học).
- * Mock data nằm ở `lib/mock/admin.ts`. Sau này thay bằng API thật
- * thì chỉ cần giữ đúng contract này.
- */
-
-export interface AdminProfile {
-  id: string;
-  fullName: string;
-  role: string;
-  avatarUrl: string;
+import type { UserProfile } from "./user";
+export interface AdminUser extends UserProfile {
+  updatedAt: string;
+  /** Lý do khóa (hiển thị cho người dùng ở màn đăng nhập) */
+  lockReason?: string | null;
+  mustChangePassword?: boolean;
+}
+export interface AdminPage<T> {
+  items: T[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
 }
 
-export type AdminUserRole = "student" | "teacher";
-export type AdminUserStatus = "active" | "locked";
-
-export interface EnrolledClass {
-  code: string;
-  name: string;
-  teacherName: string;
-  iconTone: "blue" | "green" | "purple" | "orange" | "red";
+export interface AdminAuditLog {
+  id: string;
+  occurredAt: string;
+  actor: { id: string; fullName: string; email: string } | null;
+  actorType: "USER" | "SYSTEM";
+  action: string;
+  entityType: string;
+  entityId: string;
+  beforeData: unknown;
+  afterData: unknown;
+  requestId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
 }
 
-export interface AdminUser {
-  id: string;
-  fullName: string;
-  /** pravatar img id để render avatar demo */
-  avatarImg: number;
-  code: string; // MSSV / Mã GV
-  email: string;
-  role: AdminUserRole;
-  status: AdminUserStatus;
-  createdAt: string; // dd/MM/yyyy
-  createdTime?: string; // "08:30"
-  birthDate?: string;
-  gender?: string;
-  phone?: string;
-  enrolled?: EnrolledClass[];
-  activity?: { text: string; time: string }[];
+export type AdminAiFeature = "AI_1" | "AI_3" | "GV_1" | "GV_2";
+export type AdminAiStatus = "STARTED" | "SUCCESS" | "FAILED" | "REJECTED" | "INTERRUPTED";
+
+export interface AdminAiUsageSummary {
+  total: number;
+  succeeded: number;
+  failed: number;
+  rejected: number;
+  interrupted: number;
+  successRate: number;
+  avgDurationMs: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
 }
 
-export type AdminClassStatus = "active" | "paused" | "inactive";
-
-export interface AdminClassMember {
-  id: string;
-  fullName: string;
-  code: string;
-  avatarImg: number;
-  joinedAt: string; // dd/MM/yyyy
+export interface AdminAiFeatureStat {
+  feature: AdminAiFeature;
+  total: number;
+  succeeded: number;
+  failed: number;
+  avgDurationMs: number;
+  inputTokens: number;
+  outputTokens: number;
 }
 
-export interface AdminClass {
-  id: string;
-  name: string;
-  code: string;
-  teacherName: string;
-  teacherAvatarImg: number;
-  memberCount: number;
-  status: AdminClassStatus;
-  createdAt: string; // dd/MM/yyyy
-  createdTime?: string;
-  description?: string;
-  recentMembers?: AdminClassMember[];
-  iconTone: "blue" | "green" | "purple" | "orange" | "red" | "teal";
+export interface AdminAiModelStat {
+  provider: string;
+  model: string;
+  total: number;
+  avgDurationMs: number;
+  inputTokens: number;
+  outputTokens: number;
 }
 
-export interface FlaggedAccount {
+export interface AdminAiRequestLog {
   id: string;
-  userId: string;
-  fullName: string;
-  avatarImg: number;
-  role: AdminUserRole;
-  issue: string;
-  timeAgo: string;
+  feature: AdminAiFeature;
+  provider: string;
+  model: string;
+  resolvedModel: string | null;
+  promptVersion: string;
+  status: AdminAiStatus;
+  errorCode: string | null;
+  attemptCount: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  durationMs: number | null;
+  createdAt: string;
+  finishedAt: string | null;
+  user: { id: string; fullName: string; email: string } | null;
 }
 
-export type ActivityKind = "register" | "class-created" | "locked" | "teacher-create";
-
-export interface SystemActivity {
-  id: string;
-  kind: ActivityKind;
-  text: string;
-  timeAgo: string;
-}
-
-export interface AdminStat {
-  id: string;
-  label: string;
-  value: string | number;
-  delta: string;
-  deltaUp: boolean;
-  deltaNote: string;
-  tone: "blue" | "green" | "purple" | "orange" | "red";
-  icon: "students" | "teachers" | "classes" | "users" | "inactive";
-}
-
-export interface AdminSidebarItem {
-  id: string;
-  label: string;
-  href: string;
-  icon: "home" | "users" | "classes";
+export interface AdminAiUsageResponse {
+  days: number;
+  summary: AdminAiUsageSummary;
+  byFeature: AdminAiFeatureStat[];
+  byModel: AdminAiModelStat[];
+  logs: AdminPage<AdminAiRequestLog>;
 }

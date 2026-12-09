@@ -1,11 +1,21 @@
+import { LISTED_ACTIVITY } from '../learning-content/learning-content.constants.js';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { deadlineInRange } from '../assignment/assignment-deadline.js';
+import { sanitizeRichHtml } from '../learning-content/utils/html-sanitizer.js';
+import { NotificationService } from '../notification/notification.service.js';
+import { NotificationMessages } from '../notification/notification-messages.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { ACTIVE } from '../../common/soft-delete.js';
+import { dashboardCacheNamespace } from '../dashboard/dashboard-cache.js';
 import {
   ActivityStatus,
   AttemptStatus,
@@ -18,7 +28,7 @@ import {
   LessonType,
   UserRole,
 } from '../../generated/prisma/enums.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { CreateCalendarEventDto, LinkedActivityType } from './dto/create-calendar-event.dto.js';
 import type { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
 import type { QueryCalendarEventsDto } from './dto/query-calendar-events.dto.js';
@@ -31,17 +41,38 @@ export interface CalendarViewer {
 /** Quan hệ cần nạp cho mọi sự kiện trả về (kiểm tra quyền + hiển thị hoạt động liên quan) */
 const EVENT_INCLUDE = {
   course: { select: { id: true, name: true, courseCode: true, ownerId: true, status: true } },
-  tagCourse: { select: { id: true, name: true, courseCode: true } },
-  linkedLesson: { select: { id: true, title: true, status: true } },
-  linkedAssignment: { select: { id: true, title: true, status: true } },
-  linkedQuiz: { select: { id: true, title: true, status: true } },
+  tagCourse: { select: { id: true, name: true, courseCode: true, ownerId: true } },
+  // deletedAt: hoạt động đã vào thùng rác (NC-A5) thì không hiện nút "Đi tới hoạt động"
+  linkedLesson: { select: { id: true, title: true, status: true, deletedAt: true, module: { select: { deletedAt: true } } } },
+  linkedAssignment: { select: { id: true, title: true, status: true, deletedAt: true, module: { select: { deletedAt: true } } } },
+  linkedQuiz: { select: { id: true, title: true, status: true, deletedAt: true, module: { select: { deletedAt: true } } } },
 } satisfies Prisma.CalendarEventInclude;
+
+/** Hoạt động chưa bị xóa mềm, nằm trong chủ đề chưa bị xóa mềm (NC-A5) */
+const LIVE_IN_MODULE = { ...ACTIVE, module: ACTIVE } as const;
 
 type EventWithRelations = Prisma.CalendarEventGetPayload<{ include: typeof EVENT_INCLUDE }>;
 
+/** Khoảng ngày mặc định khi client không gửi from / to */
+const DEFAULT_RANGE_PAST_MS = 183 * 24 * 60 * 60_000;
+const DEFAULT_RANGE_FUTURE_MS = 366 * 24 * 60 * 60_000;
+/** Trần số sự kiện một lần truy vấn — chặn khoảng ngày quá rộng kéo cả bảng */
+const MAX_EVENTS_PER_QUERY = 2000;
+
 @Injectable()
 export class CalendarService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Tùy chọn để unit test (new CalendarService(prisma)) không phải truyền thêm
+    @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly audit?: AuditLogService,
+    // NC-B23: lịch thay đổi → làm mới trang tổng quan của chính người thao tác ngay (người khác: đệm tự hết hạn sau ≤ 30 giây)
+    @Optional() private readonly cache?: CacheService,
+  ) {}
+
+  private async refreshDashboard(userId: bigint) {
+    await this.cache?.bumpVersion(dashboardCacheNamespace(userId));
+  }
 
   /**
    * Tính toán cặp (startAt, endAt) theo quy tắc:
@@ -57,7 +88,7 @@ export class CalendarService {
   }): { startAt: Date; endAt: Date } {
     const startAt = new Date(input.startAt);
     if (Number.isNaN(startAt.getTime())) {
-      throw new BadRequestException('Thời gian bắt đầu (startAt) không hợp lệ');
+      throw new BadRequestException('Thời gian bắt đầu không hợp lệ');
     }
 
     if (input.withoutDuration === true) {
@@ -78,7 +109,7 @@ export class CalendarService {
     if (input.endAt) {
       const endAt = new Date(input.endAt);
       if (Number.isNaN(endAt.getTime())) {
-        throw new BadRequestException('Thời gian kết thúc (endAt) không hợp lệ');
+        throw new BadRequestException('Thời gian kết thúc không hợp lệ');
       }
       if (endAt.getTime() < startAt.getTime()) {
         throw new BadRequestException(
@@ -97,14 +128,17 @@ export class CalendarService {
   private async assertTeacherOwnsActiveCourse(
     courseId: bigint,
     viewer: CalendarViewer,
+    db: Prisma.TransactionClient = this.prisma,
+    options: { creating?: boolean } = {},
   ) {
+    // Quản trị viên chỉ được xem nội dung khóa học (kể cả sự kiện khóa học)
     if (viewer.role !== UserRole.TEACHER) {
       throw new ForbiddenException(
-        'Chỉ giáo viên mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
+        'Chỉ giáo viên phụ trách mới được tạo hoặc chỉnh sửa sự kiện của khóa học',
       );
     }
 
-    const course = await this.prisma.course.findUnique({
+    const course = await db.course.findUnique({
       where: { id: courseId },
       select: {
         id: true,
@@ -125,7 +159,13 @@ export class CalendarService {
 
     if (course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
-        'Khóa học đã lưu trữ (chỉ đọc), không thể tạo hoặc chỉnh sửa sự kiện',
+        'Khóa học đã lưu trữ nên không thể tạo hoặc sửa sự kiện',
+      );
+    }
+
+    if (options.creating && course.status === CourseStatus.CLOSED) {
+      throw new BadRequestException(
+        'Khóa học đã kết thúc, không thể tạo sự kiện mới.',
       );
     }
 
@@ -139,12 +179,12 @@ export class CalendarService {
     tagCourseId: bigint,
     viewer: CalendarViewer,
   ): Promise<bigint> {
-    if (viewer.role === UserRole.TEACHER) {
+    if (viewer.role === UserRole.TEACHER || viewer.role === UserRole.ADMIN) {
       const course = await this.prisma.course.findUnique({
         where: { id: tagCourseId },
         select: { id: true, ownerId: true },
       });
-      if (!course || course.ownerId !== viewer.id) {
+      if (!course || (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN)) {
         throw new BadRequestException(
           'Không thể gắn thẻ khóa học mà bạn không sở hữu',
         );
@@ -181,8 +221,8 @@ export class CalendarService {
    * Ai được sửa / xóa / đánh dấu hoàn thành một sự kiện:
    *  - Sự kiện hệ thống (hạn bài tập / đề kiểm tra): không ai.
    *  - PERSONAL: chỉ người tạo.
-   *  - COURSE: chỉ giáo viên phụ trách khóa học, đồng thời là người tạo, khi khóa học chưa lưu trữ.
-   *    Học viên luôn chỉ được xem sự kiện của khóa học.
+   *  - COURSE: chỉ giáo viên phụ trách khóa học (không phụ thuộc ai tạo — kể cả sự kiện cũ do người khác
+   *    tạo), khi khóa học chưa lưu trữ. Học viên và quản trị viên chỉ được xem sự kiện của khóa học.
    */
   private canManage(
     ev: {
@@ -197,11 +237,10 @@ export class CalendarService {
     const isCreator = ev.createdBy !== null && ev.createdBy === viewer.id;
     if (ev.scope === CalendarEventScope.PERSONAL) return isCreator;
     return (
-      viewer.role === UserRole.TEACHER &&
-      isCreator &&
       !!ev.course &&
-      ev.course.ownerId === viewer.id &&
-      ev.course.status !== CourseStatus.ARCHIVED
+      ev.course.status !== CourseStatus.ARCHIVED &&
+      viewer.role === UserRole.TEACHER &&
+      ev.course.ownerId === viewer.id
     );
   }
 
@@ -222,21 +261,23 @@ export class CalendarService {
     }
     if (ev.sourceType !== EventSource.MANUAL) {
       throw new BadRequestException(
-        `Không thể ${action} sự kiện tự động của hệ thống (hạn bài tập / đề kiểm tra)`,
+        `Không thể ${action} lịch hạn tự động của bài tập hoặc đề kiểm tra`,
       );
     }
     if (ev.scope === CalendarEventScope.COURSE) {
       if (viewer.role !== UserRole.TEACHER) {
         throw new ForbiddenException(
-          `Học viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
+          viewer.role === UserRole.ADMIN
+            ? `Quản trị viên chỉ có quyền xem, không thể ${action} sự kiện của khóa học`
+            : `Học viên không thể ${action} sự kiện do giáo viên tạo trong khóa học`,
         );
       }
-      if (!ev.course || ev.course.ownerId !== viewer.id || ev.createdBy !== viewer.id) {
+      if (!ev.course || ev.course.ownerId !== viewer.id) {
         throw new ForbiddenException(`Bạn không có quyền ${action} sự kiện khóa học này`);
       }
       if (ev.course.status === CourseStatus.ARCHIVED) {
         throw new ConflictException(
-          `Khóa học đã lưu trữ (chỉ đọc), không thể ${action} sự kiện`,
+          `Khóa học đã lưu trữ nên không thể ${action} sự kiện`,
         );
       }
     }
@@ -251,6 +292,7 @@ export class CalendarService {
     courseId: bigint,
     linkedType: LinkedActivityType | null | undefined,
     linkedId: string | null | undefined,
+    db: Prisma.TransactionClient = this.prisma,
   ): Promise<{ linkedLessonId: bigint | null; linkedAssignmentId: bigint | null; linkedQuizId: bigint | null }> {
     const none = { linkedLessonId: null, linkedAssignmentId: null, linkedQuizId: null };
     if (!linkedType && !linkedId) return none;
@@ -260,20 +302,21 @@ export class CalendarService {
     const id = BigInt(linkedId);
     const notInCourse = () =>
       new BadRequestException('Hoạt động liên quan không thuộc khóa học của sự kiện');
+    // NC-A5: hoạt động trong thùng rác coi như không tồn tại
     if (linkedType === 'LESSON') {
-      const lesson = await this.prisma.lesson.findUnique({
-        where: { id },
+      const lesson = await db.lesson.findFirst({
+        where: { id, ...LIVE_IN_MODULE },
         select: { module: { select: { courseId: true } } },
       });
       if (!lesson || lesson.module.courseId !== courseId) throw notInCourse();
       return { ...none, linkedLessonId: id };
     }
     if (linkedType === 'ASSIGNMENT') {
-      const a = await this.prisma.assignment.findUnique({ where: { id }, select: { courseId: true } });
+      const a = await db.assignment.findFirst({ where: { id, ...LIVE_IN_MODULE }, select: { courseId: true } });
       if (!a || a.courseId !== courseId) throw notInCourse();
       return { ...none, linkedAssignmentId: id };
     }
-    const q = await this.prisma.quiz.findUnique({ where: { id }, select: { courseId: true } });
+    const q = await db.quiz.findFirst({ where: { id, ...LIVE_IN_MODULE }, select: { courseId: true } });
     if (!q || q.courseId !== courseId) throw notInCourse();
     return { ...none, linkedQuizId: id };
   }
@@ -294,31 +337,39 @@ export class CalendarService {
         ? { type: 'QUIZ' as const, ...ev.linkedQuiz }
         : null;
     if (!act) return null;
+    // Hoạt động / chủ đề đã vào thùng rác → không còn đích để mở
+    if (act.deletedAt || act.module?.deletedAt) return null;
     if (isStudent && act.status === ActivityStatus.DRAFT) return null;
     return { type: act.type, id: act.id.toString(), title: act.title, status: act.status };
   }
 
-  /** Giáo viên chủ khóa học: danh sách hoạt động có thể gắn vào sự kiện (theo thứ tự topic) */
+  /** Giáo viên chủ khóa học: danh sách hoạt động có thể gắn vào sự kiện (theo thứ tự chủ đề) */
   async listLinkableActivities(viewer: CalendarViewer, courseId: bigint) {
-    if (viewer.role !== UserRole.TEACHER) {
+    if (viewer.role !== UserRole.TEACHER && viewer.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Chỉ giáo viên mới gắn được hoạt động vào sự kiện');
     }
     const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { ownerId: true } });
-    if (!course || course.ownerId !== viewer.id) {
+    if (!course || (course.ownerId !== viewer.id && viewer.role !== UserRole.ADMIN)) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
     const modules = await this.prisma.module.findMany({
-      where: { courseId },
+      // NC-A5: bỏ chủ đề / hoạt động trong thùng rác
+      where: { courseId, ...ACTIVE },
       orderBy: { orderIndex: 'asc' },
       select: {
         title: true,
         lessons: {
-          where: { type: { not: LessonType.LABEL }, status: { not: LessonStatus.ARCHIVED } },
+          where: { ...ACTIVE, type: { not: LessonType.LABEL }, status: { not: LessonStatus.ARCHIVED } },
           orderBy: { orderIndex: 'asc' },
           select: { id: true, title: true, status: true, orderIndex: true },
         },
-        assignments: { orderBy: { orderIndex: 'asc' }, select: { id: true, title: true, status: true, orderIndex: true } },
-        quizzes: { orderBy: { createdAt: 'asc' }, select: { id: true, title: true, status: true } },
+        assignments: { where: ACTIVE, orderBy: { orderIndex: 'asc' }, select: { id: true, title: true, status: true, orderIndex: true } },
+        // Đề kiểm tra dùng chung dãy thứ tự với bài học / bài tập trong chủ đề
+        quizzes: {
+          where: ACTIVE,
+          orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
+          select: { id: true, title: true, status: true, orderIndex: true },
+        },
       },
     });
     return modules.map((m) => ({
@@ -327,8 +378,8 @@ export class CalendarService {
         ...[
           ...m.lessons.map((l) => ({ type: 'LESSON' as const, id: l.id.toString(), title: l.title, status: l.status, order: l.orderIndex })),
           ...m.assignments.map((a) => ({ type: 'ASSIGNMENT' as const, id: a.id.toString(), title: a.title, status: a.status, order: a.orderIndex })),
+          ...m.quizzes.map((q) => ({ type: 'QUIZ' as const, id: q.id.toString(), title: q.title, status: q.status, order: q.orderIndex })),
         ].sort((x, y) => x.order - y.order),
-        ...m.quizzes.map((q, i) => ({ type: 'QUIZ' as const, id: q.id.toString(), title: q.title, status: q.status, order: 10_000 + i })),
       ].map(({ order: _order, ...rest }) => rest),
     })).filter((m) => m.items.length > 0);
   }
@@ -353,7 +404,7 @@ export class CalendarService {
         ? {
             id: ev.course.id.toString(),
             name: ev.course.name,
-            courseCode: ev.course.courseCode,
+            courseCode: ev.course.ownerId === viewer.id ? ev.course.courseCode : null,
           }
         : null,
       tagCourseId: ev.tagCourseId ? ev.tagCourseId.toString() : null,
@@ -361,7 +412,7 @@ export class CalendarService {
         ? {
             id: ev.tagCourse.id.toString(),
             name: ev.tagCourse.name,
-            courseCode: ev.tagCourse.courseCode,
+            courseCode: ev.tagCourse.ownerId === viewer.id ? ev.tagCourse.courseCode : null,
           }
         : null,
       createdBy: ev.createdBy ? ev.createdBy.toString() : null,
@@ -376,7 +427,9 @@ export class CalendarService {
   /**
    * Tạo mới sự kiện COURSE (Jira 135) hoặc PERSONAL (Jira 138)
    */
-  async createEvent(viewer: CalendarViewer, dto: CreateCalendarEventDto) {
+  async createEvent(viewer: CalendarViewer, dto: CreateCalendarEventDto, transaction?: Prisma.TransactionClient) {
+    const db = transaction ?? this.prisma;
+    if (transaction && dto.scope !== CalendarEventScope.COURSE) throw new BadRequestException('Lộ trình chỉ tạo lịch khóa học');
     const { startAt, endAt } = this.resolveTimeRange({
       startAt: dto.startAt,
       endAt: dto.endAt,
@@ -392,15 +445,15 @@ export class CalendarService {
     if (dto.scope === CalendarEventScope.COURSE) {
       if (!dto.courseId) {
         throw new BadRequestException(
-          'Vui lòng chọn khóa học (courseId) cho sự kiện khóa học',
+          'Vui lòng chọn khóa học cho sự kiện này',
         );
       }
       courseId = BigInt(dto.courseId);
-      await this.assertTeacherOwnsActiveCourse(courseId, viewer);
+      await this.assertTeacherOwnsActiveCourse(courseId, viewer, db, { creating: true });
       // Sự kiện của khóa học luôn có tagCourseId = null và itemType = EVENT
       tagCourseId = null;
       itemType = CalendarItemType.EVENT;
-      links = await this.resolveLinkedActivity(courseId, dto.linkedType, dto.linkedId);
+      links = await this.resolveLinkedActivity(courseId, dto.linkedType, dto.linkedId, db);
     } else {
       if (dto.linkedType || dto.linkedId) {
         throw new BadRequestException('Chỉ sự kiện khóa học mới gắn được hoạt động liên quan');
@@ -415,33 +468,86 @@ export class CalendarService {
       }
     }
 
-    const created = await this.prisma.calendarEvent.create({
-      data: {
-        title: dto.title.trim(),
-        description: dto.description ?? null,
-        location: dto.location ?? null,
-        scope: dto.scope,
-        itemType,
-        isCompleted: false,
-        courseId,
-        tagCourseId,
-        createdBy: viewer.id,
-        startAt,
-        endAt,
-        sourceType: EventSource.MANUAL,
-        sourceId: null,
-        ...links,
-      },
+    const persist = async (client: Prisma.TransactionClient) => {
+      const created = await client.calendarEvent.create({
+        data: {
+          title: dto.title.trim(),
+          description: dto.description ?? null,
+          location: dto.location ?? null,
+          scope: dto.scope,
+          itemType,
+          isCompleted: false,
+          courseId,
+          tagCourseId,
+          createdBy: viewer.id,
+          startAt,
+          endAt,
+          sourceType: EventSource.MANUAL,
+          sourceId: null,
+          ...links,
+        },
+        include: EVENT_INCLUDE,
+      });
+      // Sự kiện của khóa học → báo cho học viên; sự kiện cá nhân thì không. Gọi từ lộ trình (có `transaction`) thì không báo.
+      // CS-37: sự kiện đã kết thúc (ghi bù vào lịch) không báo "Sự kiện mới" — học viên không còn gì để tham gia.
+      // NC-A3 (outbox): việc phát thông báo ghi trong CÙNG giao dịch tạo sự kiện.
+      if (!transaction && created.scope === CalendarEventScope.COURSE && created.courseId !== null && !this.hasEnded(created)) {
+        await this.notifications?.notifyCourseStudents(created.courseId, NotificationMessages.courseEventCreated(created), client);
+      }
+      return created;
+    };
+    // Chỉ mở giao dịch riêng khi có thông báo cần ghi cùng (sự kiện khóa học); lộ trình đã truyền giao dịch của nó
+    const needsOwnTx = !transaction && Boolean(this.notifications) && dto.scope === CalendarEventScope.COURSE;
+    const created = needsOwnTx ? await this.prisma.$transaction((tx) => persist(tx)) : await persist(db);
+
+    if (!transaction) await this.refreshDashboard(viewer.id);
+    return this.formatEventResponse(created, viewer);
+  }
+
+  /**
+   * Xem một sự kiện (mở từ thông báo "Sự kiện mới"): người tạo với lịch cá nhân;
+   * giáo viên phụ trách / quản trị viên hoặc học viên đang học với sự kiện khóa học.
+   * Không có quyền → 404 để không lộ sự tồn tại.
+   */
+  async getEvent(viewer: CalendarViewer, eventId: bigint) {
+    const ev = await this.prisma.calendarEvent.findUnique({
+      where: { id: eventId },
       include: EVENT_INCLUDE,
     });
+    if (!ev) throw new NotFoundException('Sự kiện không tồn tại');
 
-    return this.formatEventResponse(created, viewer);
+    let canView = false;
+    if (ev.scope === CalendarEventScope.PERSONAL) {
+      canView = ev.createdBy === viewer.id;
+    } else if (ev.courseId !== null) {
+      if (viewer.role === UserRole.ADMIN) canView = true;
+      else if (viewer.role === UserRole.TEACHER) canView = ev.course?.ownerId === viewer.id;
+      else if (ev.course?.status !== CourseStatus.ARCHIVED) {
+        // Khớp với lịch của học viên: khóa đã lưu trữ không hiện sự kiện
+        const enrollment = await this.prisma.enrollment.findUnique({
+          where: { uk_enrollments_course_student: { courseId: ev.courseId, studentId: viewer.id } },
+          select: { status: true },
+        });
+        canView = enrollment?.status === EnrollmentStatus.ACTIVE;
+      }
+    }
+    if (!canView) throw new NotFoundException('Sự kiện không tồn tại');
+    return this.formatEventResponse(ev, viewer);
   }
 
   /**
    * Lấy danh sách sự kiện hiển thị cho người dùng hiện tại (AC-023, AC-024, BR-EDU-150 & Jira 138)
    */
-  async listEvents(viewer: CalendarViewer, query: QueryCalendarEventsDto) {
+  async listEvents(viewer: CalendarViewer, rawQuery: QueryCalendarEventsDto) {
+    // Không gửi khoảng ngày → không trả toàn bộ lịch sử: mặc định từ 6 tháng trước tới 12 tháng sau
+    const query: QueryCalendarEventsDto =
+      rawQuery.from || rawQuery.to
+        ? rawQuery
+        : {
+            ...rawQuery,
+            from: new Date(Date.now() - DEFAULT_RANGE_PAST_MS).toISOString(),
+            to: new Date(Date.now() + DEFAULT_RANGE_FUTURE_MS).toISOString(),
+          };
     let accessibleCourseIds: bigint[] = [];
 
     if (viewer.role === UserRole.TEACHER) {
@@ -498,7 +604,16 @@ export class CalendarService {
       where: { AND: andFilters },
       include: EVENT_INCLUDE,
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      // Lấy dư một bản để biết có vượt trần không
+      take: MAX_EVENTS_PER_QUERY + 1,
     });
+    // CS-37: không cắt im lặng (lịch thiếu sự kiện mà người xem không biết) → báo rõ để thu hẹp khoảng ngày
+    if (events.length > MAX_EVENTS_PER_QUERY) {
+      throw new BadRequestException(
+        `Khoảng thời gian đã chọn có hơn ${MAX_EVENTS_PER_QUERY.toLocaleString('vi-VN')} sự kiện. ` +
+          'Vui lòng thu hẹp khoảng ngày hoặc lọc theo khóa học.',
+      );
+    }
 
     const manual = events.map((ev) => this.formatEventResponse(ev, viewer));
     const deadlines = await this.listDeadlineEvents(viewer, accessibleCourseIds, query);
@@ -532,13 +647,18 @@ export class CalendarService {
     }
 
     // Hoạt động hiện trên lịch ở cả ngày mở (Bắt đầu) lẫn hạn chót (Kết thúc) → lấy khi một trong hai mốc nằm trong khoảng
-    const inRange: Prisma.DateTimeFilter = {};
+    const isStudent = viewer.role === UserRole.STUDENT;
+    const inRange: { gte?: Date; lte?: Date } = {};
     if (query.from) inRange.gte = new Date(query.from);
     if (query.to) inRange.lte = new Date(query.to);
     const where = {
       courseId: { in: courseIds },
       status: { in: [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED] },
-      ...(query.from || query.to ? { OR: [{ dueAt: inRange }, { openAt: inRange }] } : {}),
+      // NC-A5: bỏ hoạt động / chủ đề trong thùng rác; học viên còn bỏ mục bị ẩn khỏi khóa học
+      ...(isStudent
+        ? { ...LISTED_ACTIVITY, ...ACTIVE, module: { ...LISTED_ACTIVITY.module, ...ACTIVE } }
+        : LIVE_IN_MODULE),
+      ...(query.from || query.to ? { OR: [deadlineInRange(inRange, isStudent ? viewer.id : undefined), { openAt: inRange }] } : {}),
     };
     const courseSelect = { select: { id: true, name: true, courseCode: true } };
 
@@ -553,6 +673,7 @@ export class CalendarService {
           openAt: true,
           dueAt: true,
           allowLateSubmission: true,
+          overrides: isStudent && { where: { studentId: viewer.id }, select: { dueAt: true } },
           courseId: true,
           status: true,
           course: courseSelect,
@@ -568,6 +689,7 @@ export class CalendarService {
           dueAt: true,
           durationMinutes: true,
           maxAttempts: true,
+          overrides: isStudent && { where: { studentId: viewer.id }, select: { dueAt: true, extraMinutes: true, extraAttempts: true } },
           courseId: true,
           status: true,
           course: courseSelect,
@@ -579,8 +701,7 @@ export class CalendarService {
     // Tình trạng của người xem: học viên → bài nộp / số lượt của mình; giáo viên → số bài đã nộp / số học viên đã làm
     const assignmentIds = assignments.map((a) => a.id);
     const quizIds = quizzes.map((q) => q.id);
-    const isStudent = viewer.role === UserRole.STUDENT;
-    const [mySubmissions, myAttempts, myAssignmentGrades, allSubmissions, finishedAttempts, activeEnrollments] = await Promise.all([
+    const [mySubmissions, myAttempts, myAssignmentGrades, classStats] = await Promise.all([
       isStudent && assignmentIds.length
         ? this.prisma.submission.findMany({
             where: { studentId: viewer.id, assignmentId: { in: assignmentIds } },
@@ -600,51 +721,13 @@ export class CalendarService {
             select: { gradeItem: { select: { assignmentId: true } } },
           })
         : Promise.resolve([]),
-      !isStudent && assignmentIds.length
-        ? this.prisma.submission.findMany({
-            where: { assignmentId: { in: assignmentIds } },
-            select: { assignmentId: true, studentId: true },
-          })
-        : Promise.resolve([]),
-      // Chỉ lượt đã nộp mới tính "đã làm" (lượt đang làm dở chưa tính)
-      !isStudent && quizIds.length
-        ? this.prisma.quizAttempt.findMany({
-            where: { quizId: { in: quizIds }, status: { not: AttemptStatus.IN_PROGRESS } },
-            select: { quizId: true, studentId: true },
-            distinct: ['quizId', 'studentId'],
-          })
-        : Promise.resolve([]),
-      !isStudent
-        ? this.prisma.enrollment.findMany({
-            where: { courseId: { in: courseIds }, status: EnrollmentStatus.ACTIVE },
-            select: { courseId: true, studentId: true },
-          })
-        : Promise.resolve([]),
+      isStudent ? Promise.resolve(null) : this.classProgressStats(courseIds, assignments, quizzes),
     ]);
     const submissionByAssignment = new Map(mySubmissions.map((s) => [s.assignmentId.toString(), s]));
     const gradedAssignmentIds = new Set(myAssignmentGrades.map((g) => g.gradeItem.assignmentId?.toString()));
-
-    // Thống kê lớp chỉ tính học viên đang tham gia (người đã rời lớp không làm "đã nộp" vượt sĩ số)
-    const enrolledKey = new Set(activeEnrollments.map((e) => `${e.courseId}:${e.studentId}`));
-    const enrolledByCourse = new Map<string, number>();
-    for (const e of activeEnrollments) {
-      const k = e.courseId.toString();
-      enrolledByCourse.set(k, (enrolledByCourse.get(k) ?? 0) + 1);
-    }
-    const courseOfAssignment = new Map(assignments.map((a) => [a.id.toString(), a.courseId]));
-    const courseOfQuiz = new Map(quizzes.map((q) => [q.id.toString(), q.courseId]));
-    const submittedByAssignment = new Map<string, number>();
-    for (const s of allSubmissions) {
-      const k = s.assignmentId.toString();
-      if (!enrolledKey.has(`${courseOfAssignment.get(k)}:${s.studentId}`)) continue;
-      submittedByAssignment.set(k, (submittedByAssignment.get(k) ?? 0) + 1);
-    }
-    const attemptStudentsByQuiz = new Map<string, number>();
-    for (const a of finishedAttempts) {
-      const k = a.quizId.toString();
-      if (!enrolledKey.has(`${courseOfQuiz.get(k)}:${a.studentId}`)) continue;
-      attemptStudentsByQuiz.set(k, (attemptStudentsByQuiz.get(k) ?? 0) + 1);
-    }
+    const enrolledByCourse = classStats?.enrolledByCourse ?? new Map<string, number>();
+    const submittedByAssignment = classStats?.submittedByAssignment ?? new Map<string, number>();
+    const attemptStudentsByQuiz = classStats?.attemptStudentsByQuiz ?? new Map<string, number>();
 
     const base = (
       kind: 'assignment' | 'quiz',
@@ -664,7 +747,7 @@ export class CalendarService {
       sourceId: a.id.toString(),
       sourceStatus: a.status,
       courseId: a.courseId.toString(),
-      course: { id: a.course.id.toString(), name: a.course.name, courseCode: a.course.courseCode },
+      course: { id: a.course.id.toString(), name: a.course.name, courseCode: isStudent ? null : a.course.courseCode },
       tagCourseId: null as string | null,
       tagCourse: null,
       createdBy: null as string | null,
@@ -674,15 +757,16 @@ export class CalendarService {
     });
 
     const assignmentEvents = assignments.map((a) => {
+      const dueAt = a.overrides?.[0]?.dueAt ?? a.dueAt;
       const mine = submissionByAssignment.get(a.id.toString());
       return {
-        ...base('assignment', a),
+        ...base('assignment', { ...a, dueAt }),
         // Tổng quan hoạt động cho popup chi tiết (mô tả đã được làm sạch HTML khi lưu)
         activity: {
           title: a.title,
-          descriptionHtml: a.description,
+          descriptionHtml: isStudent && a.openAt > new Date() ? null : a.description,
           openAt: a.openAt,
-          dueAt: a.dueAt,
+          dueAt,
           maxScore: a.maxScore.toFixed(2),
           allowLateSubmission: a.allowLateSubmission,
           durationMinutes: null as number | null,
@@ -704,18 +788,21 @@ export class CalendarService {
     });
 
     const quizEvents = quizzes.map((q) => {
+      const override = q.overrides?.[0];
+      const dueAt = override?.dueAt ?? q.dueAt;
       const mine = myAttempts.filter((t) => t.quizId === q.id);
       return {
-        ...base('quiz', q),
+        ...base('quiz', { ...q, dueAt }),
         activity: {
           title: q.title,
-          descriptionHtml: q.instructions,
+          // Hướng dẫn đề tạo trước bản sửa XSS có thể còn HTML thô → làm sạch trước khi trả về
+          descriptionHtml: q.instructions ? sanitizeRichHtml(q.instructions) : q.instructions,
           openAt: q.openAt,
-          dueAt: q.dueAt,
+          dueAt,
           maxScore: q.gradeItem ? q.gradeItem.maxScore.toFixed(2) : null,
           allowLateSubmission: false,
-          durationMinutes: q.durationMinutes,
-          maxAttempts: q.maxAttempts,
+          durationMinutes: q.durationMinutes === null ? null : q.durationMinutes + (override?.extraMinutes ?? 0),
+          maxAttempts: q.maxAttempts + (override?.extraAttempts ?? 0),
           my: isStudent
             ? {
                 state: mine.some((t) => t.status !== AttemptStatus.IN_PROGRESS) ? 'ATTEMPTED' : 'NOT_ATTEMPTED',
@@ -733,6 +820,67 @@ export class CalendarService {
     });
 
     return [...assignmentEvents, ...quizEvents];
+  }
+
+  /**
+   * Thống kê lớp cho giáo viên (NC-A2): sĩ số, số bài đã nộp, số học viên đã làm đề — đếm bằng truy vấn tổng hợp
+   * thay vì tải mọi bài nộp / lượt làm / ghi danh về rồi đếm (10 khóa × 300 học viên từng kéo hàng chục nghìn dòng).
+   * Kết quả giữ nguyên quy tắc cũ: chỉ tính học viên ĐANG tham gia khóa học của hoạt động (người đã rời lớp không
+   * làm "đã nộp" vượt sĩ số); bài nộp duy nhất theo (bài tập, học viên); đề tính số học viên khác nhau có lượt đã nộp.
+   */
+  private async classProgressStats(
+    courseIds: bigint[],
+    assignments: { id: bigint; courseId: bigint }[],
+    quizzes: { id: bigint; courseId: bigint }[],
+  ) {
+    // Ghép bài tập theo khóa học → mỗi nhánh OR ràng buộc học viên đang học ĐÚNG khóa của bài tập đó
+    const assignmentIdsByCourse = new Map<string, { courseId: bigint; ids: bigint[] }>();
+    for (const a of assignments) {
+      const entry = assignmentIdsByCourse.get(a.courseId.toString()) ?? { courseId: a.courseId, ids: [] };
+      entry.ids.push(a.id);
+      assignmentIdsByCourse.set(a.courseId.toString(), entry);
+    }
+    const quizIds = quizzes.map((q) => q.id);
+
+    const [enrolled, submitted, attempted] = await Promise.all([
+      courseIds.length
+        ? this.prisma.enrollment.groupBy({
+            by: ['courseId'],
+            where: { courseId: { in: courseIds }, status: EnrollmentStatus.ACTIVE },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      assignmentIdsByCourse.size
+        ? this.prisma.submission.groupBy({
+            by: ['assignmentId'],
+            where: {
+              OR: [...assignmentIdsByCourse.values()].map(({ courseId, ids }) => ({
+                assignmentId: { in: ids },
+                student: { enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } } },
+              })),
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      // COUNT(DISTINCT học viên) không diễn đạt được bằng groupBy của Prisma → truy vấn có tham số
+      quizIds.length
+        ? this.prisma.$queryRaw<{ quizId: bigint; count: number }[]>`
+            SELECT qa.quiz_id AS "quizId", COUNT(DISTINCT qa.student_id)::int AS "count"
+            FROM quiz_attempts qa
+            JOIN quizzes q ON q.id = qa.quiz_id
+            JOIN enrollments e ON e.course_id = q.course_id AND e.student_id = qa.student_id
+            WHERE qa.quiz_id IN (${Prisma.join(quizIds)})
+              AND qa.status::text <> ${AttemptStatus.IN_PROGRESS}
+              AND e.status::text = ${EnrollmentStatus.ACTIVE}
+            GROUP BY qa.quiz_id`
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      enrolledByCourse: new Map(enrolled.map((g) => [g.courseId.toString(), g._count._all])),
+      submittedByAssignment: new Map(submitted.map((g) => [g.assignmentId.toString(), g._count._all])),
+      attemptStudentsByQuiz: new Map(attempted.map((r) => [r.quizId.toString(), Number(r.count)])),
+    };
   }
 
   /**
@@ -780,11 +928,15 @@ export class CalendarService {
         dto.courseId ?? (existing.courseId ? existing.courseId.toString() : null);
       if (!targetCourseIdStr) {
         throw new BadRequestException(
-          'Vui lòng chọn khóa học (courseId) cho sự kiện khóa học',
+          'Vui lòng chọn khóa học cho sự kiện này',
         );
       }
       nextCourseId = BigInt(targetCourseIdStr);
-      await this.assertTeacherOwnsActiveCourse(nextCourseId, viewer);
+      const isNewCourseTarget =
+        existing.scope !== CalendarEventScope.COURSE || existing.courseId !== nextCourseId;
+      await this.assertTeacherOwnsActiveCourse(nextCourseId, viewer, this.prisma, {
+        creating: isNewCourseTarget,
+      });
       nextTagCourseId = null;
       nextItemType = CalendarItemType.EVENT;
       if (dto.linkedType !== undefined || dto.linkedId !== undefined) {
@@ -858,7 +1010,61 @@ export class CalendarService {
       include: EVENT_INCLUDE,
     });
 
+    await this.syncEventNotifications(existing, updated);
+    await this.refreshDashboard(viewer.id);
     return this.formatEventResponse(updated, viewer);
+  }
+
+  /** Sự kiện đã kết thúc (không có thời lượng thì tính theo giờ bắt đầu) */
+  private hasEnded(ev: { endAt: Date }, now = Date.now()): boolean {
+    return ev.endAt.getTime() < now;
+  }
+
+  /**
+   * Đồng bộ thông báo sau khi sửa sự kiện (CS-31):
+   * - cùng khóa, đổi giờ / địa điểm của sự kiện chưa kết thúc → thông báo MỚI "Sự kiện đã thay đổi"
+   *   (ACTIVITY_UPDATED), đồng thời thông báo "Sự kiện mới" cũ hiển thị thông tin mới;
+   * - cùng khóa, chỉ đổi tiêu đề / mô tả → chỉ sửa ngầm nội dung thông báo đã gửi;
+   * - rời khóa học cũ (sang khóa khác hoặc thành lịch cá nhân) → thu hồi thông báo cũ; nếu sự kiện chưa diễn ra
+   *   thì học viên khóa cũ nhận thông báo "đã hủy" (với họ, buổi đó không còn nữa);
+   * - trở thành sự kiện của một khóa học → báo "Sự kiện mới" cho học viên khóa đó (trừ khi đã kết thúc).
+   */
+  private async syncEventNotifications(
+    before: { scope: CalendarEventScope; courseId: bigint | null; title: string; startAt: Date; endAt: Date; location: string | null },
+    after: { id: bigint; scope: CalendarEventScope; courseId: bigint | null; title: string; startAt: Date; endAt: Date; location: string | null },
+  ) {
+    if (!this.notifications) return;
+    const wasCourse = before.scope === CalendarEventScope.COURSE && before.courseId !== null;
+    const isCourse = after.scope === CalendarEventScope.COURSE && after.courseId !== null;
+    const sameCourse = wasCourse && isCourse && before.courseId === after.courseId;
+    if (sameCourse) {
+      const m = NotificationMessages.courseEventCreated(after);
+      await this.notifications.updateContent(m.eventKey, { title: m.title, message: m.message });
+      const scheduleChanged =
+        before.startAt.getTime() !== after.startAt.getTime() ||
+        before.endAt.getTime() !== after.endAt.getTime() ||
+        (before.location ?? '') !== (after.location ?? '');
+      // Dời một buổi đã qua sang thời điểm cũng đã qua thì không còn gì để nhắc
+      if (scheduleChanged && !(this.hasEnded(before) && this.hasEnded(after))) {
+        await this.notifications.notifyScheduleChanged({
+          courseId: after.courseId!,
+          ...NotificationMessages.courseEventChanged(before, after),
+        });
+      }
+      return;
+    }
+    if (wasCourse) {
+      await this.notifications.retract({ targetType: 'CALENDAR_EVENT', targetId: after.id, courseId: before.courseId! });
+      if (!this.hasEnded(before)) {
+        await this.notifications.notifyCourseStudents(
+          before.courseId!,
+          NotificationMessages.courseEventCancelled({ ...before, id: after.id }),
+        );
+      }
+    }
+    if (isCourse && !this.hasEnded(after)) {
+      await this.notifications.notifyCourseStudents(after.courseId!, NotificationMessages.courseEventCreated(after));
+    }
   }
 
   /**
@@ -881,6 +1087,37 @@ export class CalendarService {
     this.assertCanManage(existing, viewer, 'xóa');
 
     await this.prisma.calendarEvent.delete({ where: { id: eventId } });
+    const isCourseEvent = existing.scope === CalendarEventScope.COURSE && existing.courseId !== null;
+    if (isCourseEvent) {
+      // CS-47: xóa nội dung khóa học phải để lại dấu vết
+      await this.audit?.record({
+        actorId: viewer.id,
+        action: AuditAction.CALENDAR_EVENT_DELETED,
+        entityType: 'CalendarEvent',
+        entityId: existing.id,
+        before: {
+          courseId: existing.courseId!.toString(),
+          title: existing.title,
+          startAt: existing.startAt.toISOString(),
+          endAt: existing.endAt.toISOString(),
+          location: existing.location,
+        },
+      });
+    }
+    if (this.notifications && isCourseEvent) {
+      // Thông báo cũ trỏ tới sự kiện đã xóa → thu hồi (không để học viên mở ra trang lỗi)
+      await this.notifications.retract({
+        targetType: 'CALENDAR_EVENT',
+        targetId: existing.id,
+        courseId: existing.courseId!,
+      });
+      // CS-31: hủy buổi chưa diễn ra (vd. buổi học bù ngày mai) → học viên phải được báo "đã hủy",
+      // không chỉ lặng lẽ mất thông báo cũ. Sự kiện đã qua thì chỉ thu hồi.
+      if (!this.hasEnded(existing)) {
+        await this.notifications.notifyCourseStudents(existing.courseId!, NotificationMessages.courseEventCancelled(existing));
+      }
+    }
+    await this.refreshDashboard(viewer.id);
     return { id: eventId.toString(), deleted: true };
   }
 }

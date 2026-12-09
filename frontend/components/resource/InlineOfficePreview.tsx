@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fetchResourcePreview } from "@/lib/api/resource-api";
+import { sanitizeSheetHtml } from "@/lib/sanitize-sheet-html";
+import { translate, useI18n } from "@/lib/i18n";
 
 export type OfficeKind = "docx" | "sheet";
 
-/** Word (.docx) hay bảng tính (.xlsx/.xls/.csv) — các loại trình xem nội bộ render được ngay trong trang */
 export function officeKindOf(mimeType: string, fileName: string): OfficeKind | null {
   const mime = mimeType.toLowerCase();
   const name = fileName.toLowerCase();
@@ -22,11 +23,8 @@ interface InlineOfficePreviewProps {
   mimeType: string;
 }
 
-/**
- * Xem trực tiếp Word / Excel ngay trong trang (không mở modal): tải tệp qua signed URL rồi render
- * bằng docx-preview hoặc xlsx — cùng cách với DocumentPreview nhưng nhúng được vào bố cục.
- */
 export default function InlineOfficePreview({ resourceId, fileName, mimeType }: InlineOfficePreviewProps) {
+  const { t } = useI18n();
   const kind = officeKindOf(mimeType, fileName);
   const docxRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -42,7 +40,7 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
       try {
         const preview = await fetchResourcePreview(resourceId);
         const res = await fetch(preview.url);
-        if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "Liên kết tài liệu đã hết hạn." : `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? translate("docPreview.linkExpired") : `HTTP ${res.status}`);
         if (kind === "docx") {
           const blob = await res.blob();
           if (!active || !docxRef.current) return;
@@ -59,12 +57,12 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
           setSheetNames(names);
           const first = names[0] ?? "";
           setActiveSheet(first);
-          if (first) setSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[first], { editable: false }));
+          if (first) setSheetHtml(sanitizeSheetHtml(XLSX.utils.sheet_to_html(workbook.Sheets[first], { editable: false })));
         }
         if (active) setStatus("ready");
       } catch (err) {
         if (!active) return;
-        setError((err as Error)?.message || "Không hiển thị được tài liệu");
+        setError((err as Error)?.message || translate("docPreview.inlineReadFailed"));
         setStatus("error");
       }
     })();
@@ -73,13 +71,12 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
     };
   }, [resourceId, kind]);
 
-  // Đổi sheet đang xem
   useEffect(() => {
     const wb = workbookRef.current;
     if (!wb || !activeSheet || !wb.Sheets[activeSheet]) return;
     let active = true;
     import("xlsx").then((XLSX) => {
-      if (active) setSheetHtml(XLSX.utils.sheet_to_html(wb.Sheets[activeSheet], { editable: false }));
+      if (active) setSheetHtml(sanitizeSheetHtml(XLSX.utils.sheet_to_html(wb.Sheets[activeSheet], { editable: false })));
     });
     return () => {
       active = false;
@@ -93,13 +90,14 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
       {status === "loading" && (
         <div className="grid h-[40vh] place-items-center text-slate-500">
           <span className="flex items-center gap-2 text-[13px]">
-            <Loader2 className="h-5 w-5 animate-spin text-[#0f6cbf]" /> Đang tải tài liệu {kind === "docx" ? "Word" : "bảng tính"}…
+            <Loader2 className="h-5 w-5 animate-spin text-brand" />{" "}
+            {kind === "docx" ? t("docPreview.inlineLoadingWord") : t("docPreview.inlineLoadingSheet")}
           </span>
         </div>
       )}
       {status === "error" && (
         <div className="m-5 rounded-xl bg-amber-50 p-4 text-[13.5px] text-amber-800">
-          Không xem trực tiếp được ({error}). Hãy tải tệp xuống để chấm.
+          {t("docPreview.inlineCannotPreview", { error })}
         </div>
       )}
       {kind === "docx" ? (
@@ -118,7 +116,7 @@ export default function InlineOfficePreview({ resourceId, fileName, mimeType }: 
                     type="button"
                     onClick={() => setActiveSheet(name)}
                     className={`rounded-md px-2.5 py-1 text-[12px] font-semibold ${
-                      activeSheet === name ? "bg-[#0f6cbf] text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                      activeSheet === name ? "bg-brand text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
                     }`}
                   >
                     {name}

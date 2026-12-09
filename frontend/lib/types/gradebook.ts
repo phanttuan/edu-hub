@@ -3,10 +3,16 @@ export type GradingMethodType = 'MANUAL' | 'AUTO';
 export type GradeActivityStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED';
 export type GradeActorType = 'USER' | 'SYSTEM';
 
+/** CS-07: cách gộp đầu điểm trong một nhóm */
+export type GradeAggregationType = 'MEAN_OF_PERCENT' | 'TOTAL_POINTS';
+
 export interface GradeConfigDto {
   courseId?: string;
   assignmentWeight: string;
   quizWeight: string;
+  /** CS-01: hoạt động quá hạn / đã đóng chưa có điểm tính 0 trong điểm chính thức */
+  missingAsZero: boolean;
+  aggregation: GradeAggregationType;
   isDefault: boolean;
   updatedAt: string | null;
 }
@@ -19,6 +25,14 @@ export interface GradebookItemDto {
   maxScore: string;
   status: GradeActivityStatus;
   dueAt: string;
+  /** CS-05: bài tập công bố điểm thủ công chưa công bố (chỉ có trong sổ điểm giáo viên) */
+  gradesHidden?: boolean;
+}
+
+export interface GradeScoreSetDto {
+  assignmentAvg: string | null;
+  quizAvg: string | null;
+  finalScore: string | null;
 }
 
 export interface GradebookStudentCellDto {
@@ -43,6 +57,12 @@ export interface GradebookStudentRowDto {
   quizGradedCount: number;
   finalScore: string | null;
   weightNormalized: boolean;
+  /** CS-01: điểm tạm tính — chỉ các bài đã có điểm */
+  provisional: GradeScoreSetDto;
+  /** Đầu điểm đã quá hạn / đã đóng mà chưa có điểm */
+  missingItemIds: string[];
+  /** CS-10: đầu điểm bài tập có bài nộp đang chờ chấm */
+  pendingItemIds?: string[];
 }
 
 export interface GradebookMatrixResponse {
@@ -74,6 +94,8 @@ export interface GradebookMatrixResponse {
 export interface UpdateGradeConfigPayload {
   assignmentWeight: number;
   quizWeight: number;
+  missingAsZero?: boolean;
+  aggregation?: GradeAggregationType;
 }
 
 // ---------------------------------------------------------------------------
@@ -97,11 +119,12 @@ export interface GradeHistoryEntryDto {
   oldScore: string | null;
   /** null = điểm đã bị xóa / bỏ chấm */
   newScore: string | null;
-  oldFeedback: string | null;
-  newFeedback: string | null;
-  actorType: GradeActorType;
-  actorName: string;
-  reason: string | null;
+  /** CS-06: các trường dưới chỉ có trong lịch sử giáo viên xem (học viên chỉ thấy thời điểm + điểm cũ → mới) */
+  oldFeedback?: string | null;
+  newFeedback?: string | null;
+  actorType?: GradeActorType;
+  actorName?: string;
+  reason?: string | null;
   changedAt: string;
 }
 
@@ -139,6 +162,10 @@ export interface MyCourseGradeItemDto extends GradebookItemDto {
   classAverageOn10: string | null;
   /** Ẩn khi lớp có quá ít học viên có điểm (tránh suy ra điểm bạn cùng lớp) */
   classAverageHidden: boolean;
+  /** CS-05: giáo viên chưa công bố điểm */
+  gradeHidden?: boolean;
+  /** CS-01: đã quá hạn / đã đóng mà chưa có điểm */
+  missing?: boolean;
   grade: GradeCellDto | null;
   history: GradeHistoryEntryDto[];
 }
@@ -147,13 +174,15 @@ export interface MyCourseGradesResponse {
   course: {
     id: string;
     name: string;
-    courseCode: string;
     status: 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
     teacherName: string;
   };
-  config: { assignmentWeight: string; quizWeight: string };
+  config: { assignmentWeight: string; quizWeight: string; missingAsZero?: boolean; aggregation?: GradeAggregationType };
   items: MyCourseGradeItemDto[];
   summary: {
+    /** CS-01: điểm tạm tính (chỉ bài đã chấm) */
+    provisional?: GradeScoreSetDto;
+    missingCount?: number;
     assignmentAvg: string | null;
     assignmentGradedCount: number;
     assignmentItemCount: number;

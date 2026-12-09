@@ -1,8 +1,10 @@
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 export class UpdateModuleDto {
-  @IsString({ message: 'Tên module phải là chuỗi ký tự' })
-  @IsNotEmpty({ message: 'Tên module không được để trống' })
-  @MaxLength(255, { message: 'Tên module tối đa 255 ký tự' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Tên chủ đề không hợp lệ' })
+  @IsNotEmpty({ message: 'Tên chủ đề không được để trống' })
+  @MaxLength(255, { message: 'Tên chủ đề tối đa 255 ký tự' })
   title: string;
 }

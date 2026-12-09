@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# Tệp mẫu chỉ chứa giá trị minh họa — cần push để cả nhóm biết phải cấu hình gì
+!.env.example
 
 # vercel
 .vercel

@@ -111,7 +111,7 @@ describe('CourseController', () => {
       service.findOne.mockResolvedValue(course);
 
       const result = await controller.getCourseDetail(req);
-      expect(service.findOne).toHaveBeenCalledWith(1n);
+      expect(service.findOne).toHaveBeenCalledWith(1n, expect.anything());
       expect(result).toEqual(course);
     });
   });
@@ -123,12 +123,12 @@ describe('CourseController', () => {
         course,
         user: { id: '10', role: UserRole.TEACHER },
       } as RequestWithCourseContext;
-      const members = { owner: { id: 10n, fullName: 'Thầy A' }, students: [] };
+      const members = { owner: { id: 10n, fullName: 'Thầy A' }, items: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } };
 
       service.findMembers.mockResolvedValue(members);
 
-      const result = await controller.getCourseMembers(req);
-      expect(service.findMembers).toHaveBeenCalledWith(1n);
+      const result = await controller.getCourseMembers(req, { page: 2, search: 'An' });
+      expect(service.findMembers).toHaveBeenCalledWith(1n, { id: 10n, role: UserRole.TEACHER }, { page: 2, search: 'An' });
       expect(result).toEqual(members);
     });
   });
@@ -211,22 +211,6 @@ describe('CourseController', () => {
       });
     });
 
-    it('should show reactivation message if enrollment was previously removed', async () => {
-      const req = {
-        user: { id: '20', role: UserRole.STUDENT, email: 's@school.edu.vn' },
-      } as RequestWithUser;
-      const dto = { courseCode: 'CODE1234' };
-      const course = { id: 1n, name: 'Môn Tin', courseCode: 'CODE1234' };
-
-      service.joinCourse.mockResolvedValue({
-        course,
-        enrollment: { id: 100n },
-        isReactivated: true,
-      });
-
-      const result = await controller.joinCourse(req, dto);
-      expect(result.message).toContain('Lịch sử học tập trước đó đã được khôi phục');
-    });
   });
 
   describe('removeMember', () => {
@@ -238,7 +222,7 @@ describe('CourseController', () => {
       } as RequestWithCourseContext;
 
       service.removeMember = vi.fn().mockResolvedValue({
-        message: 'Đã gỡ học sinh khỏi khóa học',
+        message: 'Đã gỡ học viên khỏi khóa học',
         data: { id: 100n },
       });
 
@@ -246,7 +230,7 @@ describe('CourseController', () => {
 
       expect(service.removeMember).toHaveBeenCalledWith(10n, 1n, 20n);
       expect(result).toEqual({
-        message: 'Đã gỡ học sinh khỏi khóa học',
+        message: 'Đã gỡ học viên khỏi khóa học',
         data: { id: 100n },
       });
     });

@@ -11,7 +11,7 @@ export const SUBMISSION_CONTENT_MAX_LENGTH = 200_000;
 export class UpsertSubmissionDto {
   /** Bài làm văn bản (HTML từ trình soạn thảo) — bị từ chối nếu bài tập không cho phép */
   @IsOptional()
-  @IsString({ message: 'Bài làm văn bản phải là chuỗi' })
+  @IsString({ message: 'Bài làm văn bản không hợp lệ' })
   @MaxLength(SUBMISSION_CONTENT_MAX_LENGTH, {
     message: 'Bài làm văn bản quá dài',
   })
@@ -28,4 +28,13 @@ export class UpsertSubmissionDto {
   })
   @IsBoolean()
   removeFile?: boolean;
+
+  /**
+   * NC-A8: mã tệp đã tải thẳng lên kho lưu trữ (`POST /uploads/sign` với purpose `submission-file`).
+   * Gửi thay cho field `file` — không gửi cả hai.
+   */
+  @IsOptional()
+  @IsString({ message: 'Mã tệp tải lên không hợp lệ' })
+  @MaxLength(64, { message: 'Mã tệp tải lên không hợp lệ' })
+  uploadId?: string;
 }

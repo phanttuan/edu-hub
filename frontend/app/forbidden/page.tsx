@@ -1,16 +1,23 @@
 import React from 'react';
-import Navbar from '../components/common/Navbar';
+import type { Metadata } from 'next';
+import { LanguageSwitch } from '@/lib/i18n';
+import { dictionaryOf, getRequestLocale } from '@/lib/i18n/server';
+import { NOINDEX } from '@/lib/seo';
 import AccessDenied from '../components/common/AccessDenied';
 
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = dictionaryOf(await getRequestLocale());
+  return { title: dict.errors.forbiddenPageTitle, robots: NOINDEX };
+}
+
+/** Cùng khung với trang 404 (app/not-found.tsx): nền ứng dụng, thẻ ở giữa, nút đổi ngôn ngữ ở góc phải */
 export default function ForbiddenPage() {
   return (
-    <div className="h-screen flex flex-col bg-white text-slate-900 selection:bg-blue-600 selection:text-white overflow-hidden">
-      {/* Header cố định nền trắng chuẩn nhận diện thương hiệu */}
-      <Navbar forceSolid={true} />
-
-      <main className="flex-1 flex items-center justify-center px-4 pt-16">
-        <AccessDenied />
-      </main>
-    </div>
+    <main className="relative grid min-h-screen place-items-center bg-app px-4 py-16">
+      <div className="absolute right-4 top-4">
+        <LanguageSwitch />
+      </div>
+      <AccessDenied />
+    </main>
   );
 }

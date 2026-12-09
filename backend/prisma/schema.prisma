@@ -1,6 +1,6 @@
 // ==============================================================================
 // CLASSROOM-HUB - PRISMA DATABASE SCHEMA
-// Chuẩn hóa theo ERD (erd.mmd / erd.puml) và Class Diagram UML 2.5 (27 bảng)
+// Chuẩn hóa theo ERD (erd.mmd / erd.puml) và Class Diagram UML 2.5
 // ==============================================================================
 
 generator client {
@@ -94,11 +94,24 @@ enum QuestionStatus {
   RETIRED
 }
 
-/// Cách tính điểm vào sổ khi sinh viên được làm nhiều lượt
+/// Cách tính điểm vào sổ khi học viên được làm nhiều lượt
 enum AttemptGradingMethod {
   HIGHEST
   LATEST
   AVERAGE
+}
+
+// Khi nào học viên được xem đáp án đúng sau khi nộp (CS-14)
+enum AnswerReviewMode {
+  NEVER
+  AFTER_LAST_ATTEMPT
+  AFTER_CLOSE
+}
+
+// Cách gộp các đầu điểm trong một nhóm của sổ điểm (CS-07)
+enum GradeAggregation {
+  MEAN_OF_PERCENT
+  TOTAL_POINTS
 }
 
 enum AttemptStatus {
@@ -118,6 +131,13 @@ enum NotificationType {
   GRADE_POSTED
   ANNOUNCEMENT_NEW
   SYSTEM_ALERT
+  LESSON_NEW
+  EVENT_NEW
+  ACTIVITY_UPDATED
+  EVENT_CANCELLED
+  SUBMISSION_NEW
+  ENROLLMENT_NEW
+  ENROLLMENT_UPDATED
 }
 
 enum EventSource {
@@ -144,38 +164,56 @@ enum OtpType {
 }
 
 model User {
-  id           BigInt     @id @default(autoincrement())
-  email        String     @unique @db.VarChar(255)
-  fullName     String     @map("full_name") @db.VarChar(255)
-  passwordHash String     @map("password_hash") @db.VarChar(255)
-  avatarUrl    String?    @map("avatar_url") @db.VarChar(500)
-  role         UserRole   @default(STUDENT)
-  status       UserStatus @default(ACTIVE)
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                 BigInt     @id @default(autoincrement())
+  email              String     @unique @db.VarChar(255)
+  fullName           String     @map("full_name") @db.VarChar(255)
+  passwordHash       String?    @map("password_hash") @db.VarChar(255)
+  // Mã định danh tài khoản Google (claim sub), dùng để so khớp đăng nhập Google (CS-46)
+  googleSub          String?    @unique @map("google_sub") @db.VarChar(255)
+  // Bắt đổi mật khẩu ở lần đăng nhập kế tiếp (tài khoản do quản trị viên tạo / mời) (CS-41, CS-48)
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  // Lý do khóa tài khoản, hiển thị cho người dùng ở màn đăng nhập (CS-48)
+  lockReason         String?    @map("lock_reason") @db.VarChar(500)
+  avatarUrl          String?    @map("avatar_url") @db.VarChar(500)
+  role               UserRole   @default(STUDENT)
+  status             UserStatus @default(ACTIVE)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Quan hệ 1-nhiều
-  ownedCourses            Course[]         @relation("CourseOwner")
+  ownedCourses            Course[]             @relation("CourseOwner")
   enrollments             Enrollment[]
-  createdLessons          Lesson[]         @relation("LessonCreator")
+  createdLessons          Lesson[]             @relation("LessonCreator")
   lessonProgresses        LessonProgress[]
-  uploadedResources       Resource[]       @relation("ResourceUploader")
-  createdAssignments      Assignment[]     @relation("AssignmentCreator")
+  quizAnswerReveals       QuizAnswerReveal[]
+  uploadedResources       Resource[]           @relation("ResourceUploader")
+  createdAssignments      Assignment[]         @relation("AssignmentCreator")
   submissions             Submission[]
-  receivedGrades          Grade[]          @relation("StudentGrade")
-  givenGrades             Grade[]          @relation("TeacherGraded")
-  gradeHistories          GradeHistory[]   @relation("GradeHistoryActor")
-  gradeHistoriesAsStudent GradeHistory[]   @relation("GradeHistoryStudent")
-  questionBanks           QuestionBank[]   @relation("QuestionBankOwner")
-  questionSets            QuestionSet[]    @relation("QuestionSetOwner")
-  createdQuizzes          Quiz[]           @relation("QuizCreator")
+  receivedGrades          Grade[]              @relation("StudentGrade")
+  givenGrades             Grade[]              @relation("TeacherGraded")
+  gradeHistories          GradeHistory[]       @relation("GradeHistoryActor")
+  gradeHistoriesAsStudent GradeHistory[]       @relation("GradeHistoryStudent")
+  questionBanks           QuestionBank[]       @relation("QuestionBankOwner")
+  questionSets            QuestionSet[]        @relation("QuestionSetOwner")
+  createdQuizzes          Quiz[]               @relation("QuizCreator")
   quizAttempts            QuizAttempt[]
-  authoredAnnouncements   Announcement[]   @relation("AnnouncementAuthor")
+  authoredAnnouncements   Announcement[]       @relation("AnnouncementAuthor")
   notifications           Notification[]
-  calendarEvents          CalendarEvent[]  @relation("CalendarEventCreator")
-  auditLogs               AuditLog[]       @relation("AuditLogActor")
+  calendarEvents          CalendarEvent[]      @relation("CalendarEventCreator")
+  auditLogs               AuditLog[]           @relation("AuditLogActor")
   refreshTokens           RefreshToken[]
+  aiRequestLogs           AiRequestLog[]
+  teachingPlans           TeachingPlan[]
+  learningObjectives      LearningObjective[]
+  aiQuestionDrafts        AiQuestionDraft[]
+  quizItemAdvices         QuizItemAdvice[]
+  assignmentOverrides     AssignmentOverride[]
+  quizOverrides           QuizOverride[]
+  backgroundJobs          BackgroundJob[]
+  fileUploads             FileUpload[]
 
+  @@index([fullName(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_users_full_name_trgm")
+  @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_users_email_trgm")
   @@map("users")
 }
 
@@ -183,15 +221,113 @@ model User {
 // 2. CORE IDENTITY & COURSE DOMAIN (NGƯỜI DÙNG & MÔN HỌC / LỚP HỌC PHẦN)
 // ==============================================================================
 
+enum AiFeature {
+  AI_1
+  AI_3
+  GV_1
+  GV_2
+}
+
+enum AiRequestStatus {
+  STARTED
+  SUCCESS
+  FAILED
+  REJECTED
+  INTERRUPTED
+}
+
+model AiRequestLog {
+  id                 BigInt              @id @default(autoincrement())
+  userId             BigInt?             @map("user_id")
+  feature            AiFeature
+  provider           String              @db.VarChar(32)
+  model              String              @db.VarChar(128)
+  resolvedModel      String?             @map("resolved_model") @db.VarChar(128)
+  promptVersion      String              @map("prompt_version") @db.VarChar(100)
+  source             Json?               @db.JsonB
+  status             AiRequestStatus     @default(STARTED)
+  errorCode          String?             @map("error_code") @db.VarChar(40)
+  attemptCount       Int                 @default(0) @map("attempt_count")
+  inputTokens        Int?                @map("input_tokens")
+  outputTokens       Int?                @map("output_tokens")
+  usageComplete      Boolean             @default(false) @map("usage_complete")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt         DateTime?           @map("finished_at") @db.Timestamptz(6)
+  durationMs         Int?                @map("duration_ms")
+  user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  teachingPlans      TeachingPlan[]
+  learningObjectives LearningObjective[]
+  aiQuestionDrafts   AiQuestionDraft[]
+  quizItemAdvices    QuizItemAdvice[]
+
+  @@index([userId, createdAt], map: "idx_ai_request_logs_user_created")
+  @@index([feature, createdAt], map: "idx_ai_request_logs_feature_created")
+  @@map("ai_request_logs")
+}
+
+enum TeachingPlanOrigin {
+  MANUAL
+  AI
+}
+
+model TeachingPlan {
+  id               BigInt             @id @default(autoincrement())
+  courseId         BigInt             @unique @map("course_id")
+  createdBy        BigInt             @map("created_by")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  startDate        DateTime?          @map("start_date") @db.Date
+  endDate          DateTime?          @map("end_date") @db.Date
+  weekCount        Int?               @map("week_count")
+  sessionsPerWeek  Int?               @map("sessions_per_week")
+  moduleCount      Int?               @map("module_count")
+  inputSnapshot    Json               @map("input_snapshot") @db.JsonB
+  proposedSnapshot Json?              @map("proposed_snapshot") @db.JsonB
+  appliedSnapshot  Json               @map("applied_snapshot") @db.JsonB
+  origin           TeachingPlanOrigin
+  aiRequestId      BigInt?            @map("ai_request_id")
+  applyKey         String             @unique @map("apply_key") @db.Uuid
+  payloadHash      String             @map("payload_hash") @db.VarChar(64)
+  createdMappings  Json               @map("created_mappings") @db.JsonB
+  course           Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  creator          User               @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  aiRequest        AiRequestLog?      @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+
+  @@map("teaching_plans")
+}
+
+model TeachingPlanFile {
+  id            BigInt   @id @default(autoincrement())
+  courseId      BigInt   @map("course_id")
+  userId        BigInt   @map("user_id")
+  clientKey     String   @map("client_key") @db.VarChar(100)
+  fileName      String   @map("file_name") @db.VarChar(255)
+  storageKey    String   @unique @map("storage_key") @db.VarChar(500)
+  fileSizeBytes BigInt   @map("file_size_bytes")
+  mimeType      String   @map("mime_type") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("teaching_plan_files")
+}
+
 model Course {
-  id          BigInt       @id @default(autoincrement())
-  ownerId     BigInt       @map("owner_id")
-  courseCode  String       @unique @map("course_code") @db.VarChar(50)
-  name        String       @db.VarChar(255)
-  description String?      @db.Text
-  status      CourseStatus @default(ACTIVE)
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  startDate         DateTime?                @map("start_date") @db.Date
+  endDate           DateTime?                @map("end_date") @db.Date
+  weekCount         Int?                     @map("week_count")
+  teachingPlan      TeachingPlan?
+  learningAnalyses  CourseLearningAnalysis[]
+  learningFollowUps LearningFollowUp[]
+  learningSkills    LearningSkill[]
+  id                BigInt                   @id @default(autoincrement())
+  ownerId           BigInt                   @map("owner_id")
+  courseCode        String                   @unique @map("course_code") @db.VarChar(50)
+  name              String                   @db.VarChar(255)
+  description       String?                  @db.Text
+  status            CourseStatus             @default(ACTIVE)
+  // Nhận học viên mới bằng mã khóa học; tách khỏi trạng thái CLOSED (= đã kết thúc) (CS-21)
+  joinEnabled       Boolean                  @default(true) @map("join_enabled")
+  createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Quan hệ
   owner                User            @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -204,7 +340,9 @@ model Course {
   announcements        Announcement[]
   calendarEvents       CalendarEvent[] @relation("CourseCalendarEvents")
   taggedPersonalEvents CalendarEvent[] @relation("PersonalTaggedCalendarEvents")
+  notifications        Notification[]
 
+  @@index([ownerId], map: "idx_courses_owner_id")
   @@map("courses")
 }
 
@@ -220,25 +358,145 @@ model Enrollment {
   student User   @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
   @@unique([courseId, studentId], name: "uk_enrollments_course_student")
+  @@index([studentId], map: "idx_enrollments_student_id")
   @@map("enrollments")
 }
 
-model Module {
+model CourseLearningAnalysis {
+  id          BigInt    @id @default(autoincrement())
+  courseId    BigInt    @map("course_id")
+  fingerprint String    @db.VarChar(64)
+  claimToken  String?   @map("claim_token") @db.Uuid
+  claimUntil  DateTime? @map("claim_until") @db.Timestamptz(6)
+  result      Json?
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, fingerprint])
+  @@map("course_learning_analyses")
+}
+
+model LearningFollowUp {
   id         BigInt   @id @default(autoincrement())
   courseId   BigInt   @map("course_id")
-  title      String   @db.VarChar(255)
-  orderIndex Int      @map("order_index")
-  // Module "Chung" tạo tự động cùng môn học: luôn đứng đầu, không xóa / đổi tên được
-  isDefault  Boolean  @default(false) @map("is_default")
+  findingKey String   @map("finding_key")
+  title      String
+  action     String
+  members    Json
+  criterion  Json
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  quizId     BigInt?  @map("quiz_id")
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  quiz       Quiz?    @relation(fields: [quizId], references: [id], onDelete: SetNull)
 
-  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  lessons     Lesson[]
-  assignments Assignment[]
-  quizzes     Quiz[]
+  @@index([courseId, createdAt])
+  @@map("learning_follow_ups")
+}
+
+/// Trạng thái duyệt của câu hỏi do AI sinh
+enum AiDraftStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+/// Câu hỏi trắc nghiệm AI sinh từ một bài học, chờ giáo viên duyệt (CH-157).
+/// Không câu nào vào ngân hàng câu hỏi khi chưa được giáo viên chấp nhận.
+model AiQuestionDraft {
+  id           BigInt        @id @default(autoincrement())
+  ownerId      BigInt        @map("owner_id")
+  lessonId     BigInt        @map("lesson_id")
+  aiRequestId  BigInt?       @map("ai_request_id")
+  questionType QuestionType  @map("question_type")
+  content      String        @db.Text
+  /// [{ content, isCorrect }] — bản AI sinh ra, giữ nguyên để so với bản giáo viên đã sửa
+  choices      Json          @db.JsonB
+  explanation  String        @db.Text
+  status       AiDraftStatus @default(PENDING)
+  /// Giáo viên đã sửa nội dung trước khi chấp nhận
+  edited       Boolean       @default(false)
+  /// Câu hỏi trong ngân hàng được tạo khi chấp nhận
+  questionId   BigInt?       @map("question_id")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewedAt   DateTime?     @map("reviewed_at") @db.Timestamptz(6)
+
+  owner     User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  lesson    Lesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+  question  QuestionBank? @relation(fields: [questionId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, status, createdAt], map: "idx_ai_question_drafts_owner_status")
+  @@index([lessonId], map: "idx_ai_question_drafts_lesson")
+  @@map("ai_question_drafts")
+}
+
+/// Mức nhận thức theo thang Bloom (bản sửa đổi): nhớ → hiểu → vận dụng → phân tích → đánh giá → sáng tạo
+enum BloomLevel {
+  REMEMBER
+  UNDERSTAND
+  APPLY
+  ANALYZE
+  EVALUATE
+  CREATE
+}
+
+/// Mục tiêu học tập của một chủ đề (CH-166): "học xong chủ đề này, học viên làm được gì".
+/// Chỉ giáo viên lưu mới có hiệu lực; gợi ý AI không được lưu tự động.
+model LearningObjective {
+  id          BigInt     @id @default(autoincrement())
+  moduleId    BigInt     @map("module_id")
+  content     String     @db.VarChar(300)
+  bloomLevel  BloomLevel @map("bloom_level")
+  orderIndex  Int        @map("order_index")
+  /// Lần gọi AI đã gợi ý mục tiêu này (null nếu giáo viên tự viết) — truy vết nguồn nội dung AI
+  aiRequestId BigInt?    @map("ai_request_id")
+  createdBy   BigInt     @map("created_by")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  module    Module         @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  aiRequest AiRequestLog?  @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+  creator   User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  questions QuestionBank[]
+
+  @@index([moduleId, orderIndex], map: "idx_learning_objectives_module_order")
+  @@map("learning_objectives")
+}
+
+model LearningSkill {
+  id       BigInt @id @default(autoincrement())
+  courseId BigInt @map("course_id")
+  name     String @db.VarChar(120)
+  key      String @db.VarChar(120)
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, key])
+  @@map("learning_skills")
+}
+
+model Module {
+  hiddenFromCourse Boolean   @default(false) @map("hidden_from_course")
+  plannedWeek      Int?      @map("planned_week")
+  id               BigInt    @id @default(autoincrement())
+  courseId         BigInt    @map("course_id")
+  title            String    @db.VarChar(255)
+  orderIndex       Int       @map("order_index")
+  // Module "Chung" tạo tự động cùng môn học: luôn đứng đầu, không xóa / đổi tên được
+  isDefault        Boolean   @default(false) @map("is_default")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): chủ đề đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy        BigInt?   @map("deleted_by")
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  course             Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons            Lesson[]
+  assignments        Assignment[]
+  quizzes            Quiz[]
+  learningObjectives LearningObjective[]
 
   @@unique([courseId, orderIndex], name: "uk_modules_course_order")
+  @@index([deletedAt], map: "idx_modules_deleted_at")
   @@map("modules")
 }
 
@@ -260,15 +518,21 @@ model Lesson {
   status      LessonStatus @default(DRAFT)
   publishedAt DateTime?    @map("published_at") @db.Timestamptz(6)
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): học liệu đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   BigInt?      @map("deleted_by")
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  module         Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  creator        User?            @relation("LessonCreator", fields: [createdBy], references: [id], onDelete: SetNull)
-  progresses     LessonProgress[]
-  resources      Resource[]
-  calendarEvents CalendarEvent[]  @relation("LessonCalendarEvents")
+  module             Module            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator            User?             @relation("LessonCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  progresses         LessonProgress[]
+  resources          Resource[]
+  calendarEvents     CalendarEvent[]   @relation("LessonCalendarEvents")
+  generatedQuestions QuestionBank[]    @relation("QuestionSourceLesson")
+  aiQuestionDrafts   AiQuestionDraft[]
 
   @@unique([moduleId, orderIndex], name: "uk_lessons_module_order")
+  @@index([deletedAt], map: "idx_lessons_deleted_at")
   @@map("lessons")
 }
 
@@ -283,6 +547,7 @@ model LessonProgress {
   student User   @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
   @@unique([lessonId, studentId], name: "uk_lesson_progress_lesson_student")
+  @@index([studentId], map: "idx_lesson_progress_student_id")
   @@map("lesson_progress")
 }
 
@@ -302,6 +567,7 @@ model Resource {
   submission Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   uploader   User        @relation("ResourceUploader", fields: [uploadedBy], references: [id], onDelete: Restrict)
 
+  @@index([lessonId], map: "idx_resources_lesson_id")
   @@map("resources")
 }
 
@@ -310,6 +576,7 @@ model Resource {
 // ==============================================================================
 
 model Assignment {
+  hiddenFromCourse    Boolean        @default(false) @map("hidden_from_course")
   id                  BigInt         @id @default(autoincrement())
   courseId            BigInt         @map("course_id")
   moduleId            BigInt         @map("module_id")
@@ -319,6 +586,11 @@ model Assignment {
   maxScore            Decimal        @map("max_score") @db.Decimal(10, 2)
   openAt              DateTime       @map("open_at") @db.Timestamptz(6)
   dueAt               DateTime       @map("due_at") @db.Timestamptz(6)
+  // Hạn chót nhận bài nộp trễ; trống = nhận tới khi giáo viên đóng bài (CS-04)
+  cutoffAt            DateTime?      @map("cutoff_at") @db.Timestamptz(6)
+  // Công bố điểm thủ công: học viên chỉ thấy điểm sau khi giáo viên công bố (CS-05)
+  manualGradeRelease  Boolean        @default(false) @map("manual_grade_release")
+  gradesReleasedAt    DateTime?      @map("grades_released_at") @db.Timestamptz(6)
   status              ActivityStatus @default(DRAFT)
   publishedAt         DateTime?      @map("published_at") @db.Timestamptz(6)
   // Tùy chọn nộp bài do giáo viên thiết lập (giống Moodle): nộp trễ / bài làm trực tuyến / tệp đính kèm
@@ -328,31 +600,40 @@ model Assignment {
   /// Vị trí trong topic, dùng chung dãy số với Lesson.orderIndex để kéo thả xen kẽ bài học / bài tập
   orderIndex          Int            @default(0) @map("order_index")
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): bài tập đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt           DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  deletedBy           BigInt?        @map("deleted_by")
   updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course         Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  module         Module          @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  creator        User            @relation("AssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  course         Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module         Module               @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator        User                 @relation("AssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   submissions    Submission[]
   gradeItem      GradeItem?
-  calendarEvents CalendarEvent[] @relation("AssignmentCalendarEvents")
+  calendarEvents CalendarEvent[]      @relation("AssignmentCalendarEvents")
+  overrides      AssignmentOverride[]
 
+  @@index([courseId], map: "idx_assignments_course_id")
+  @@index([moduleId], map: "idx_assignments_module_id")
+  @@index([deletedAt], map: "idx_assignments_deleted_at")
   @@map("assignments")
 }
 
 model Submission {
-  id           BigInt           @id @default(autoincrement())
-  assignmentId BigInt           @map("assignment_id")
-  studentId    BigInt           @map("student_id")
-  status       SubmissionStatus @default(SUBMITTED)
+  id               BigInt           @id @default(autoincrement())
+  assignmentId     BigInt           @map("assignment_id")
+  studentId        BigInt           @map("student_id")
+  status           SubmissionStatus @default(SUBMITTED)
   /// Bài làm trực tuyến (HTML đã làm sạch); null nếu chỉ nộp tệp
-  content      String?          @db.Text
+  content          String?          @db.Text
   /// Nộp sau hạn (dueAt) — chỉ xảy ra khi bài tập cho phép nộp trễ
-  isLate       Boolean          @default(false) @map("is_late")
-  submittedAt  DateTime         @default(now()) @map("submitted_at") @db.Timestamptz(6)
-  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  isLate           Boolean          @default(false) @map("is_late")
+  submittedAt      DateTime         @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  // Thời điểm nộp lần đầu, giữ nguyên khi học viên sửa bài (CS-10)
+  firstSubmittedAt DateTime?        @map("first_submitted_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
   student    User       @relation(fields: [studentId], references: [id], onDelete: Restrict)
   resource   Resource?
 
@@ -375,6 +656,7 @@ model GradeItem {
   grades         Grade[]
   gradeHistories GradeHistory[]
 
+  @@index([courseId], map: "idx_grade_items_course_id")
   @@map("grade_items")
 }
 
@@ -389,7 +671,7 @@ model Grade {
   gradedAt      DateTime      @default(now()) @map("graded_at") @db.Timestamptz(6)
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  gradeItem GradeItem      @relation(fields: [gradeItemId], references: [id], onDelete: Cascade)
+  gradeItem GradeItem      @relation(fields: [gradeItemId], references: [id], onDelete: Restrict)
   student   User           @relation("StudentGrade", fields: [studentId], references: [id], onDelete: Restrict)
   grader    User?          @relation("TeacherGraded", fields: [gradedBy], references: [id], onDelete: SetNull)
   histories GradeHistory[]
@@ -415,20 +697,25 @@ model GradeHistory {
   reason      String?   @db.VarChar(255)
 
   grade     Grade?    @relation(fields: [gradeId], references: [id], onDelete: SetNull)
-  gradeItem GradeItem @relation(fields: [gradeItemId], references: [id], onDelete: Cascade)
-  student   User      @relation("GradeHistoryStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  gradeItem GradeItem @relation(fields: [gradeItemId], references: [id], onDelete: Restrict)
+  student   User      @relation("GradeHistoryStudent", fields: [studentId], references: [id], onDelete: Restrict)
   actor     User?     @relation("GradeHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([gradeItemId, studentId, changedAt], map: "idx_grade_histories_item_student_changed")
+  @@index([studentId], map: "idx_grade_histories_student_id")
   @@map("grade_histories")
 }
 
 model GradeConfig {
-  id               BigInt   @id @default(autoincrement())
-  courseId         BigInt   @unique @map("course_id")
-  assignmentWeight Decimal  @default(50.00) @map("assignment_weight") @db.Decimal(5, 2)
-  quizWeight       Decimal  @default(50.00) @map("quiz_weight") @db.Decimal(5, 2)
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id               BigInt           @id @default(autoincrement())
+  courseId         BigInt           @unique @map("course_id")
+  assignmentWeight Decimal          @default(50.00) @map("assignment_weight") @db.Decimal(5, 2)
+  quizWeight       Decimal          @default(50.00) @map("quiz_weight") @db.Decimal(5, 2)
+  // Hoạt động đã quá hạn / đã đóng mà chưa có điểm được tính là 0 trong điểm chính thức (CS-01)
+  missingAsZero    Boolean          @default(false) @map("missing_as_zero")
+  // Cách gộp đầu điểm trong một nhóm (CS-07)
+  aggregation      GradeAggregation @default(MEAN_OF_PERCENT)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
@@ -455,25 +742,36 @@ model QuestionSet {
 }
 
 model QuestionBank {
-  id           BigInt         @id @default(autoincrement())
-  ownerId      BigInt         @map("owner_id")
-  setId        BigInt?        @map("set_id")
-  questionKey  String         @default(uuid()) @map("question_key") @db.Uuid
-  content      String         @db.Text
-  questionType QuestionType   @map("question_type")
-  defaultScore Decimal        @default(1.00) @map("default_score") @db.Decimal(10, 2)
-  version      Int            @default(1)
-  status       QuestionStatus @default(ACTIVE)
-  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             BigInt         @id @default(autoincrement())
+  ownerId        BigInt         @map("owner_id")
+  setId          BigInt?        @map("set_id")
+  questionKey    String         @default(uuid()) @map("question_key") @db.Uuid
+  content        String         @db.Text
+  questionType   QuestionType   @map("question_type")
+  defaultScore   Decimal        @default(1.00) @map("default_score") @db.Decimal(10, 2)
+  version        Int            @default(1)
+  status         QuestionStatus @default(ACTIVE)
+  /// Giải thích vì sao đáp án đúng (câu do AI sinh luôn có; câu nhập tay có thể trống)
+  explanation    String?        @db.Text
+  /// Bài học dùng làm nguồn khi câu hỏi được sinh bằng AI (CH-157)
+  sourceLessonId BigInt?        @map("source_lesson_id")
+  /// Mục tiêu học tập mà câu hỏi đo lường (CH-166: liên kết câu hỏi ↔ mục tiêu)
+  objectiveId    BigInt?        @map("objective_id")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  owner         User             @relation("QuestionBankOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  set           QuestionSet?     @relation(fields: [setId], references: [id], onDelete: SetNull)
+  sourceLesson  Lesson?            @relation("QuestionSourceLesson", fields: [sourceLessonId], references: [id], onDelete: SetNull)
+  objective     LearningObjective? @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
+  aiDrafts      AiQuestionDraft[]
+  owner         User               @relation("QuestionBankOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  set           QuestionSet?       @relation(fields: [setId], references: [id], onDelete: SetNull)
   choices       QuestionChoice[]
   quizQuestions QuizQuestion[]
 
   @@unique([questionKey, version], name: "uk_question_bank_key_version")
   @@index([setId], map: "idx_question_bank_set_id")
+  @@index([ownerId, status], map: "idx_question_bank_owner_status")
+  @@index([objectiveId], map: "idx_question_bank_objective_id")
   @@map("question_bank")
 }
 
@@ -492,37 +790,74 @@ model QuestionChoice {
 }
 
 model Quiz {
-  id                     BigInt               @id @default(autoincrement())
-  courseId               BigInt               @map("course_id")
-  moduleId               BigInt               @map("module_id")
-  createdBy              BigInt               @map("created_by")
-  title                  String               @db.VarChar(255)
-  instructions           String?              @db.Text
-  openAt                 DateTime             @map("open_at") @db.Timestamptz(6)
-  dueAt                  DateTime             @map("due_at") @db.Timestamptz(6)
-  durationMinutes        Int?                 @map("duration_minutes")
-  maxAttempts            Int                  @default(1) @map("max_attempts") @db.SmallInt
-  scoringEnabled         Boolean              @default(true) @map("scoring_enabled")
-  showAnswersAfterSubmit Boolean              @default(false) @map("show_answers_after_submit")
+  closedAt            DateTime?            @map("closed_at") @db.Timestamptz(6)
+  answerReveals       QuizAnswerReveal[]
+  hiddenFromCourse    Boolean              @default(false) @map("hidden_from_course")
+  id                  BigInt               @id @default(autoincrement())
+  courseId            BigInt               @map("course_id")
+  moduleId            BigInt               @map("module_id")
+  createdBy           BigInt               @map("created_by")
+  title               String               @db.VarChar(255)
+  instructions        String?              @db.Text
+  openAt              DateTime             @map("open_at") @db.Timestamptz(6)
+  dueAt               DateTime             @map("due_at") @db.Timestamptz(6)
+  durationMinutes     Int?                 @map("duration_minutes")
+  maxAttempts         Int                  @default(1) @map("max_attempts") @db.SmallInt
+  scoringEnabled      Boolean              @default(true) @map("scoring_enabled")
+  // Thời điểm cho xem đáp án đúng (CS-14)
+  answerReview        AnswerReviewMode     @default(NEVER) @map("answer_review")
+  // Cho học viên xem lại các lựa chọn mình đã chọn sau khi nộp (CS-14)
+  allowResponseReview Boolean              @default(true) @map("allow_response_review")
   /// Điểm ghi sổ khi có nhiều lượt: cao nhất / lượt mới nhất / trung bình
-  attemptGrading         AttemptGradingMethod @default(HIGHEST) @map("attempt_grading")
+  attemptGrading      AttemptGradingMethod @default(HIGHEST) @map("attempt_grading")
   /// Trộn thứ tự câu hỏi / đáp án theo từng lượt (chống chép bài)
-  shuffleQuestions       Boolean              @default(false) @map("shuffle_questions")
-  shuffleChoices         Boolean              @default(false) @map("shuffle_choices")
-  status                 ActivityStatus       @default(DRAFT)
-  publishedAt            DateTime?            @map("published_at") @db.Timestamptz(6)
-  createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  shuffleQuestions    Boolean              @default(false) @map("shuffle_questions")
+  shuffleChoices      Boolean              @default(false) @map("shuffle_choices")
+  // Thứ tự trong chủ đề, dùng chung dãy với bài học và bài tập (CS-25)
+  orderIndex          Int                  @default(0) @map("order_index")
+  status              ActivityStatus       @default(DRAFT)
+  publishedAt         DateTime?            @map("published_at") @db.Timestamptz(6)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Xóa mềm (NC-A5): đề kiểm tra đã xóa nằm trong thùng rác 30 ngày rồi mới bị xóa hẳn
+  deletedAt           DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  deletedBy           BigInt?              @map("deleted_by")
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course         Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  module         Module          @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  creator        User            @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: Restrict)
-  quizQuestions  QuizQuestion[]
-  attempts       QuizAttempt[]
-  gradeItem      GradeItem?
-  calendarEvents CalendarEvent[] @relation("QuizCalendarEvents")
+  course            Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module            Module             @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator           User               @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  quizQuestions     QuizQuestion[]
+  attempts          QuizAttempt[]
+  itemAdvice        QuizItemAdvice?
+  learningFollowUps LearningFollowUp[]
+  gradeItem         GradeItem?
+  calendarEvents    CalendarEvent[]    @relation("QuizCalendarEvents")
+  overrides         QuizOverride[]
 
+  @@index([courseId], map: "idx_quizzes_course_id")
+  @@index([moduleId], map: "idx_quizzes_module_id")
+  @@index([deletedAt], map: "idx_quizzes_deleted_at")
   @@map("quizzes")
+}
+
+/// Lời khuyên AI gần nhất cho các câu hỏi bất thường của một đề (CH-160).
+/// Số liệu phân tích luôn tính lại từ lượt làm; bảng này chỉ giữ phần diễn giải của AI.
+model QuizItemAdvice {
+  id          BigInt   @id @default(autoincrement())
+  quizId      BigInt   @unique @map("quiz_id")
+  aiRequestId BigInt?  @map("ai_request_id")
+  /// Dấu vân tay số liệu lúc xin lời khuyên — số liệu đổi thì lời khuyên được đánh dấu là cũ
+  statsHash   String   @map("stats_hash") @db.Char(64)
+  /// [{ questionId, advice }]
+  advice      Json     @db.JsonB
+  createdBy   BigInt   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  quiz      Quiz          @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  aiRequest AiRequestLog? @relation(fields: [aiRequestId], references: [id], onDelete: SetNull)
+  creator   User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@map("quiz_item_advices")
 }
 
 model QuizQuestion {
@@ -532,6 +867,8 @@ model QuizQuestion {
   orderIndex       Int      @map("order_index")
   maxScore         Decimal  @map("max_score") @db.Decimal(10, 2)
   questionSnapshot Json     @map("question_snapshot") @db.JsonB
+  // Chấm lại kiểu "cho điểm tất cả": mọi lượt làm được trọn điểm câu này (CS-11)
+  creditAll        Boolean  @default(false) @map("credit_all")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   quiz             Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
@@ -540,7 +877,20 @@ model QuizQuestion {
 
   @@unique([quizId, questionId], name: "uk_quiz_questions_quiz_question")
   @@unique([quizId, orderIndex], name: "uk_quiz_questions_quiz_order")
+  @@index([questionId], map: "idx_quiz_questions_question_id")
   @@map("quiz_questions")
+}
+
+model QuizAnswerReveal {
+  quizId     BigInt   @map("quiz_id")
+  studentId  BigInt   @map("student_id")
+  revealedAt DateTime @default(now()) @map("revealed_at") @db.Timestamptz(6)
+  quiz       Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student    User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([quizId, studentId])
+  @@index([studentId])
+  @@map("quiz_answer_reveals")
 }
 
 model QuizAttempt {
@@ -550,16 +900,19 @@ model QuizAttempt {
   attemptNumber Int           @default(1) @map("attempt_number") @db.SmallInt
   status        AttemptStatus @default(IN_PROGRESS)
   startedAt     DateTime?     @map("started_at") @db.Timestamptz(6)
+  /// Hạn chót của lượt, chốt lúc bắt đầu = min(startedAt + durationMinutes, dueAt); null với lượt cũ → tính động
+  deadlineAt    DateTime?     @map("deadline_at") @db.Timestamptz(6)
   submittedAt   DateTime?     @map("submitted_at") @db.Timestamptz(6)
   gradedAt      DateTime?     @map("graded_at") @db.Timestamptz(6)
   totalScore    Decimal?      @map("total_score") @db.Decimal(10, 2)
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  quiz             Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quiz             Quiz              @relation(fields: [quizId], references: [id], onDelete: Restrict)
   student          User              @relation(fields: [studentId], references: [id], onDelete: Restrict)
   attemptQuestions AttemptQuestion[]
 
   @@unique([quizId, studentId, attemptNumber], name: "uk_quiz_attempts_quiz_student_attempt")
+  @@index([status, deadlineAt], map: "idx_quiz_attempts_status_deadline")
   @@map("quiz_attempts")
 }
 
@@ -577,6 +930,7 @@ model AttemptQuestion {
 
   @@unique([attemptId, quizQuestionId], name: "uk_attempt_questions_attempt_quiz_question")
   @@unique([attemptId, orderIndex], name: "uk_attempt_questions_attempt_order")
+  @@index([quizQuestionId], map: "idx_attempt_questions_quiz_question_id")
   @@map("attempt_questions")
 }
 
@@ -602,6 +956,7 @@ model AttemptAnswerChoice {
   choice        QuestionChoice @relation(fields: [choiceId], references: [id], onDelete: Restrict)
 
   @@unique([attemptAnswerId, choiceId], name: "uk_attempt_answer_choices_answer_choice")
+  @@index([choiceId], map: "idx_attempt_answer_choices_choice_id")
   @@map("attempt_answer_choices")
 }
 
@@ -622,12 +977,15 @@ model Announcement {
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
   author User   @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Restrict)
 
+  @@index([courseId], map: "idx_announcements_course_id")
   @@map("announcements")
 }
 
 model Notification {
   id          BigInt           @id @default(autoincrement())
   recipientId BigInt           @map("recipient_id")
+  // Khóa học nguồn — để lọc / nhóm thông báo theo khóa học; NULL với thông báo hệ thống
+  courseId    BigInt?          @map("course_id")
   eventKey    String           @map("event_key") @db.Uuid
   type        NotificationType
   title       String           @db.VarChar(255)
@@ -637,9 +995,16 @@ model Notification {
   readAt      DateTime?        @map("read_at") @db.Timestamptz(6)
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  recipient User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  recipient User    @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  course    Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@unique([recipientId, eventKey], name: "uk_notifications_recipient_event")
+  @@index([recipientId, id(sort: Desc)], map: "idx_notifications_recipient_latest")
+  @@index([recipientId, readAt], map: "idx_notifications_recipient_unread")
+  // Sửa / thu hồi thông báo theo sự kiện nguồn và xóa dây chuyền khi xóa khóa học
+  @@index([eventKey], map: "idx_notifications_event_key")
+  @@index([targetType, targetId], map: "idx_notifications_target")
+  @@index([courseId], map: "idx_notifications_course")
   @@map("notifications")
 }
 
@@ -676,6 +1041,10 @@ model CalendarEvent {
   @@index([courseId, startAt], name: "idx_calendar_events_course_start")
   @@index([createdBy, scope, startAt], name: "idx_calendar_events_creator_scope_start")
   @@index([sourceType, sourceId], name: "idx_calendar_events_source")
+  @@index([tagCourseId], map: "idx_calendar_events_tag_course_id")
+  @@index([linkedLessonId], map: "idx_calendar_events_linked_lesson_id")
+  @@index([linkedAssignmentId], map: "idx_calendar_events_linked_assignment_id")
+  @@index([linkedQuizId], map: "idx_calendar_events_linked_quiz_id")
   @@map("calendar_events")
 }
 
@@ -689,10 +1058,16 @@ model AuditLog {
   beforeData Json?     @map("before_data") @db.JsonB
   afterData  Json?     @map("after_data") @db.JsonB
   requestId  String?   @map("request_id") @db.Uuid
+  ipAddress  String?   @map("ip_address") @db.VarChar(64)
+  userAgent  String?   @map("user_agent") @db.VarChar(500)
   occurredAt DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
 
   actor User? @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  @@index([occurredAt], map: "idx_audit_logs_occurred_at")
+  @@index([actorId, occurredAt], map: "idx_audit_logs_actor_occurred")
+  @@index([action, occurredAt], map: "idx_audit_logs_action_occurred")
+  @@index([entityType, entityId], map: "idx_audit_logs_entity")
   @@map("audit_logs")
 }
 
@@ -719,15 +1094,139 @@ model Otp {
 }
 
 model RefreshToken {
-  id        BigInt   @id @default(autoincrement())
-  userId    BigInt   @map("user_id")
-  tokenHash String   @map("token_hash") @db.VarChar(255)
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
-  revoked   Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id              BigInt    @id @default(autoincrement())
+  userId          BigInt    @map("user_id")
+  tokenHash       String    @map("token_hash") @db.VarChar(255)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  revoked         Boolean   @default(false)
+  // Dòng phiên: mọi token sinh ra từ một lần đăng nhập chung một familyId (CS-44)
+  familyId        String?   @map("family_id") @db.Uuid
+  familyCreatedAt DateTime? @map("family_created_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId], name: "idx_refresh_tokens_user")
+  @@index([familyId], map: "idx_refresh_tokens_family")
   @@map("refresh_tokens")
+}
+
+// ==============================================================================
+// NGOẠI LỆ THEO HỌC VIÊN (CS-15)
+// ==============================================================================
+
+// Hạn riêng cho một học viên ở một bài tập
+model AssignmentOverride {
+  id           BigInt    @id @default(autoincrement())
+  assignmentId BigInt    @map("assignment_id")
+  studentId    BigInt    @map("student_id")
+  dueAt        DateTime? @map("due_at") @db.Timestamptz(6)
+  cutoffAt     DateTime? @map("cutoff_at") @db.Timestamptz(6)
+  createdBy    BigInt?   @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId], name: "uk_assignment_overrides_assignment_student")
+  @@index([studentId], map: "idx_assignment_overrides_student_id")
+  @@map("assignment_overrides")
+}
+
+// Thêm lượt, thêm phút hoặc hạn riêng cho một học viên ở một đề kiểm tra
+model QuizOverride {
+  id            BigInt    @id @default(autoincrement())
+  quizId        BigInt    @map("quiz_id")
+  studentId     BigInt    @map("student_id")
+  extraAttempts Int       @default(0) @map("extra_attempts") @db.SmallInt
+  extraMinutes  Int       @default(0) @map("extra_minutes")
+  dueAt         DateTime? @map("due_at") @db.Timestamptz(6)
+  createdBy     BigInt?   @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  quiz    Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, studentId], name: "uk_quiz_overrides_quiz_student")
+  @@index([studentId], map: "idx_quiz_overrides_student_id")
+  @@map("quiz_overrides")
+}
+
+// ==============================================================================
+// HÀNG ĐỢI CÔNG VIỆC NỀN VÀ OUTBOX (NC-A3)
+// ==============================================================================
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+// Công việc nền lưu trong PostgreSQL: lấy việc bằng FOR UPDATE SKIP LOCKED nên chạy an toàn với nhiều máy chủ.
+// Ghi trong cùng giao dịch với thao tác nghiệp vụ → đóng vai trò outbox (không mất việc khi tiến trình chết).
+model BackgroundJob {
+  id          BigInt    @id @default(autoincrement())
+  queue       String    @db.VarChar(40)
+  type        String    @db.VarChar(80)
+  payload     Json      @db.JsonB
+  status      JobStatus @default(PENDING)
+  priority    Int       @default(0)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3) @map("max_attempts")
+  runAt       DateTime  @default(now()) @map("run_at") @db.Timestamptz(6)
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(6)
+  lockedBy    String?   @map("locked_by") @db.VarChar(100)
+  progress    Int?
+  result      Json?     @db.JsonB
+  lastError   String?   @map("last_error") @db.Text
+  // Chống tạo trùng cùng một việc (vd. phát thông báo của một sự kiện nghiệp vụ)
+  dedupeKey   String?   @unique @map("dedupe_key") @db.VarChar(200)
+  createdBy   BigInt?   @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@index([status, runAt], map: "idx_background_jobs_status_run_at")
+  @@index([queue, status, runAt], map: "idx_background_jobs_queue_status_run_at")
+  @@index([createdBy, createdAt], map: "idx_background_jobs_creator_created")
+  @@map("background_jobs")
+}
+
+// ==============================================================================
+// THEO DÕI TỆP TẢI THẲNG LÊN KHO LƯU TRỮ (NC-A8)
+// ==============================================================================
+
+enum FileUploadStatus {
+  PENDING
+  ATTACHED
+  DISCARDED
+}
+
+// Mỗi lần trình duyệt xin chữ ký tải lên tạo một dòng PENDING; gắn vào bài học / bài nộp thì ATTACHED.
+// Dòng PENDING quá hạn được dọn định kỳ (xóa tệp mồ côi trên kho lưu trữ).
+model FileUpload {
+  id            BigInt           @id @default(autoincrement())
+  ownerId       BigInt           @map("owner_id")
+  purpose       String           @db.VarChar(40)
+  storageKey    String           @unique @map("storage_key") @db.VarChar(500)
+  resourceType  String           @map("resource_type") @db.VarChar(20)
+  fileName      String           @map("file_name") @db.VarChar(255)
+  mimeType      String?          @map("mime_type") @db.VarChar(100)
+  fileSizeBytes BigInt?          @map("file_size_bytes")
+  status        FileUploadStatus @default(PENDING)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  attachedAt    DateTime?        @map("attached_at") @db.Timestamptz(6)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt], map: "idx_file_uploads_status_created")
+  @@index([ownerId], map: "idx_file_uploads_owner")
+  @@map("file_uploads")
 }

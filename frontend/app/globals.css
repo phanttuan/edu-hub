@@ -3,6 +3,50 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  /* Hệ thống chỉ có giao diện sáng: khóa color-scheme để máy đang bật Dark Mode (Windows / macOS) không tự đổi
+     nền body, thanh cuộn, ô nhập liệu… sang tối. Trước đây khối prefers-color-scheme: dark đổi --background
+     thành đen và ghi đè cả class bg-white của body (CSS không nằm trong layer luôn thắng utility của Tailwind). */
+  color-scheme: light;
+}
+
+/* CS-52: màu thương hiệu dùng chung — nút chính, liên kết, mục đang chọn.
+   Dùng class Tailwind bg-brand / hover:bg-brand-hover / text-brand / text-brand-foreground / bg-brand-soft
+   thay cho mã màu viết tay (#0f6cbf) hay blue-600. Nút AI cũng dùng màu này (đặc, không tím). */
+@theme {
+  --color-brand: #0f6cbf;
+  --color-brand-hover: #0c599e;
+  --color-brand-foreground: #ffffff;
+  --color-brand-soft: #e8f1fa;
+
+  /* NC-C2: biến thiết kế dùng chung cho bộ thành phần components/ui (Button, Dialog, Tabs, Table, Toast…).
+     Mã mới dùng các class sinh từ đây (bg-danger, text-success, bg-app, rounded-control…) thay cho màu viết tay. */
+  /* Nút AI: xanh đặc như màu thương hiệu, không dùng tím / gradient */
+  --color-ai: #0f6cbf;
+  --color-ai-hover: #0c599e;
+  /* NC-C8: danger / success / warning dùng cả làm màu CHỮ (text-danger trên bg-danger-soft, nhãn trạng thái…)
+     nên phải đạt ≥ 4.5:1 trên nền trắng lẫn nền *-soft của chính nó:
+     danger #c81e1e: 5.74 (trắng) / 5.24 (danger-soft), chữ trắng trên nền danger 5.74 (cũ #dc2626: 4.41 trên soft);
+     success #047857: 5.48 / 5.21 (cũ #059669: 3.77 / 3.58); warning #b45309: 5.02 / 4.84 (cũ #d97706: 3.19 / 3.07) */
+  --color-danger: #c81e1e;
+  --color-danger-hover: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  /* Nền khu làm việc (teacher / student / admin), thanh bên + thanh đầu dùng trắng */
+  --color-app: #f6f8fb;
+  /* Đường kẻ / viền mặc định của thẻ, bảng, ô nhập */
+  --color-line: #e2e8f0;
+  /* NC-C8: slate-500 là màu "chữ phụ" dùng khắp nơi; bản gốc của Tailwind 4 (#62748e) chỉ đạt 4.77:1 trên trắng,
+     tụt dưới 4.5:1 trên nền xám nhạt (slate-100 4.35, nền khu làm việc #f6f8fb 4.48). Làm tối nhẹ để mọi nền
+     sáng đều đạt AA: 5.50 (trắng) / 5.17 (#f6f8fb) / 5.02 (slate-100). Chữ phụ không dùng slate-400 (2.63:1);
+     slate-400 chỉ dành cho biểu tượng trang trí, placeholder, viền. */
+  --color-slate-500: oklch(52% 0.046 257.417);
+  --color-muted: var(--color-slate-500);
+
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
 }
 
 @theme inline {
@@ -12,18 +56,13 @@
   --font-handwriting: var(--font-handwriting);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Đặt trong @layer base để các class tiện ích (bg-*, text-*, font-*) vẫn ghi đè được như bình thường */
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, -apple-system,
-    "Segoe UI", Roboto, sans-serif;
 }
 
 /* Hành vi cuộn mượt (smooth scroll) cho anchor links đã được quản lý mượt mà qua SmoothScrollHandler */
@@ -39,27 +78,24 @@ section[id] {
   }
 }
 
-/* Custom scrollbar — tone xanh EduHub (tham khảo DUDI, đổi sang blue-600) */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: #e4edfb;
-}
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%);
-  border-radius: 8px;
-  border: 2px solid #e4edfb;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+/* Thanh cuộn — tone xanh EduHub, một kiểu duy nhất trên mọi trình duyệt hiện đại.
+   Chỉ dùng thuộc tính chuẩn (scrollbar-width / scrollbar-color) cho mọi phần tử, bỏ ::-webkit-scrollbar:
+   Chromium ≥ 121 bỏ qua ::-webkit-scrollbar khi phần tử đã có thuộc tính chuẩn → trước đây máy Chrome mới
+   hiện thanh cuộn mảnh còn máy Edge / Chrome cũ hiện thanh 10px gradient, và danh sách cuộn bên trong
+   (dropdown, bảng) lại khác thanh cuộn trang trên cùng một máy. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #60a5fa #e4edfb;
 }
 
-/* Firefox */
-html {
-  scrollbar-width: thin;
-  scrollbar-color: #2563eb #e4edfb;
+/* Bên trong popup / hộp thoại: vẫn cuộn bằng chuột, bàn phím, cảm ứng nhưng ẩn thanh cuộn cho gọn */
+[role="dialog"],
+[role="dialog"] *,
+[role="alertdialog"],
+[role="alertdialog"] *,
+[aria-modal="true"],
+[aria-modal="true"] * {
+  scrollbar-width: none;
 }
 
 .font-handwriting {
@@ -114,9 +150,10 @@ html {
    Slow, deliberate & elegant easing — thấy rõ chuyển động
    Lướt lên + lướt xuống đều trigger (once=false mặc định)
    ======================================================== */
+/* Không dùng will-change: giữ hàng chục lớp compositor thường trực làm máy GPU yếu dựng chữ mờ / giật;
+   transition transform + opacity vốn đã được tăng tốc trong lúc chạy */
 .reveal-init {
   opacity: 0 !important;
-  will-change: transform, opacity;
   transition-property: transform, opacity !important;
   transition-timing-function: cubic-bezier(0.25, 1, 0.4, 1) !important;
   transition-duration: 350ms !important;
@@ -267,7 +304,7 @@ input::-webkit-credentials-auto-fill-button {
 .rich-content h3 { font-size: 1.2em; font-weight: 700; line-height: 1.35; margin-top: 1em; color: #0f172a; }
 .rich-content h4 { font-size: 1.05em; font-weight: 700; margin-top: 0.9em; color: #0f172a; }
 .rich-content > :first-child { margin-top: 0; }
-.rich-content a { color: #0f6cbf; text-decoration: underline; text-underline-offset: 2px; }
+.rich-content a { color: var(--color-brand); text-decoration: underline; text-underline-offset: 2px; }
 .rich-content a.attachment-link {
   display: inline-flex;
   align-items: center;
@@ -277,7 +314,7 @@ input::-webkit-credentials-auto-fill-button {
   border-radius: 0.5rem;
   background-color: #f8fafc;
   border: 1px solid #cbd5e1;
-  color: #0f6cbf;
+  color: var(--color-brand);
   font-weight: 600;
   font-size: 0.9em;
   text-decoration: none !important;
@@ -392,6 +429,13 @@ input::-webkit-credentials-auto-fill-button {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Thanh tiến trình chuyển trang (components/common/NavigationProgress.tsx): chạy nhanh rồi chậm dần, dừng ở 90% */
+@keyframes navProgress {
+  0% { width: 0; }
+  20% { width: 45%; }
+  100% { width: 90%; }
+}
+
 /* ==========================================================================
    CON TRỎ CHUỘT
    Tailwind v4 đặt cursor: default cho <button> → mọi phần tử bấm được hiện bàn tay.
@@ -426,12 +470,13 @@ input::-webkit-credentials-auto-fill-button {
 /* ==========================================================================
    CHUYỂN TRANG — nội dung mới hiện mờ dần + trượt nhẹ, sidebar / header đứng yên
    ========================================================================== */
+/* Vào trang: chỉ hiện dần rất nhanh, không trượt — trượt làm cả trang "giật" mỗi lần chuyển */
 @keyframes pageEnter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.6; }
+  to { opacity: 1; }
 }
 .page-enter {
-  animation: pageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pageEnter 140ms ease-out both;
 }
 @keyframes skeletonPulse {
   0%, 100% { opacity: 1; }
@@ -444,4 +489,16 @@ input::-webkit-credentials-auto-fill-button {
 }
 @media (prefers-reduced-motion: reduce) {
   .page-enter, .skeleton { animation: none; }
+}
+
+/* ==========================================================================
+   MỤC LỤC VĂN BẢN PHÁP LÝ — khi ghim, nằm chính giữa phần màn hình dưới Navbar (cao 64px):
+   khoảng trống phía trên và phía dưới luôn bằng nhau, ở mọi chiều cao màn hình.
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .legal-toc {
+    /* Cao tối đa 840px để màn hình rất cao không làm các dòng quá thưa */
+    --toc-height: min(calc(100vh - 64px - 48px), 840px);
+    top: calc(64px + (100vh - 64px - var(--toc-height)) / 2);
+  }
 }

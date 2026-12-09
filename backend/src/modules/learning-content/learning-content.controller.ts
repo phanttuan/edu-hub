@@ -10,7 +10,15 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  BadRequestException,
+  UploadedFiles,
+  UseInterceptors,
+  ValidationPipe,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { LessonOwnerGuard } from '../resource/lesson-owner.guard.js';
+import { LESSON_FILES_STORAGE, removeTempFiles } from '../resource/resource-upload.service.js';
+import { parseUploadIds } from '../resource/upload-ids.js';
 import { LearningContentService } from './learning-content.service.js';
 import { CreateModuleDto } from './dto/create-module.dto.js';
 import { UpdateModuleDto } from './dto/update-module.dto.js';
@@ -19,23 +27,59 @@ import { UpdateLessonDto } from './dto/update-lesson.dto.js';
 import { ReorderDto } from './dto/reorder.dto.js';
 import { ReorderItemsDto } from './dto/reorder-items.dto.js';
 import { ToggleProgressDto } from './dto/toggle-progress.dto.js';
+import { ContentVisibilityDto } from './dto/content-visibility.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { UserRole } from '../../generated/prisma/enums.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
 
 @UseGuards(JwtAuthGuard)
 @Controller()
 export class LearningContentController {
   constructor(private readonly learningContentService: LearningContentService) {}
 
+  @Patch('lessons/:lessonId/file-content')
+  @UseGuards(RolesGuard, LessonOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  @UseInterceptors(FilesInterceptor('files', 20, { storage: LESSON_FILES_STORAGE }))
+  async saveFileContent(
+    @Req() req: RequestWithUser,
+    @Param('lessonId') lessonId: string,
+    @Body('payload') payload: string,
+    @UploadedFiles() files: Express.Multer.File[] = [],
+  ) {
+    try {
+      // `uploadIds` (NC-A8): tệp đã tải thẳng lên kho lưu trữ qua POST /uploads/sign — dùng thay / cùng `files`
+      let parsed: { lesson?: unknown; remove?: unknown; uploadIds?: unknown };
+      try {
+        parsed = JSON.parse(payload);
+      } catch {
+        throw new BadRequestException('Dữ liệu cập nhật bài học không hợp lệ');
+      }
+      if (!parsed?.lesson || typeof parsed.lesson !== 'object' || Array.isArray(parsed.lesson) ||
+          !Array.isArray(parsed.remove) || !parsed.remove.every((id) => typeof id === 'string' && /^[1-9]\d*$/.test(id))) {
+        throw new BadRequestException('Dữ liệu bài học hoặc danh sách tệp cần xóa không hợp lệ');
+      }
+      const uploadIds = parseUploadIds(parsed.uploadIds);
+      const dto = await new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
+        .transform(parsed.lesson, { type: 'body', metatype: UpdateLessonDto }) as UpdateLessonDto;
+      const data = await this.learningContentService.saveFileContent(
+        BigInt(req.user!.id), parseBigIntParam(lessonId, 'Mã bài học'), dto, files, parsed.remove.map(BigInt), uploadIds,
+      );
+      return { message: 'Đã lưu bài học và tệp đính kèm', data };
+    } finally {
+      await removeTempFiles(files);
+    }
+  }
+
   // =========================================================================
   // COURSE CONTENT ENDPOINT
   // (Tạo / sửa / đổi trạng thái môn học nằm ở CourseController: /courses)
   // =========================================================================
 
-  /** Tiến độ tổng hợp các lớp sinh viên đang học (một request cho cả danh sách) */
+  /** Tiến độ tổng hợp các lớp học viên đang học (một request cho cả danh sách) */
   @Get('me/course-progress')
   @UseGuards(RolesGuard)
   @Roles(UserRole.STUDENT)
@@ -55,12 +99,26 @@ export class LearningContentController {
     const course = await this.learningContentService.getCourseContent(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(courseIdStr),
+      parseBigIntParam(courseIdStr, 'Mã khóa học'),
     );
     return {
       message: 'Lấy nội dung khóa học thành công',
       data: course,
     };
+  }
+
+  @Patch('courses/:courseId/content/:id/visibility')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.TEACHER)
+  async setVisibility(
+    @Req() req: RequestWithUser,
+    @Param('courseId') courseId: string,
+    @Param('id') id: string,
+    @Body() dto: ContentVisibilityDto,
+  ) {
+    return this.learningContentService.setVisibility(
+      BigInt(req.user!.id), parseBigIntParam(courseId, 'Khóa học'), parseBigIntParam(id, 'Nội dung'), dto,
+    );
   }
 
   // =========================================================================
@@ -79,11 +137,11 @@ export class LearningContentController {
     const module = await this.learningContentService.createModule(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(courseIdStr),
+      parseBigIntParam(courseIdStr, 'Mã khóa học'),
       dto,
     );
     return {
-      message: 'Tạo topic thành công',
+      message: 'Tạo chủ đề thành công',
       data: module,
     };
   }
@@ -99,11 +157,11 @@ export class LearningContentController {
     const module = await this.learningContentService.updateModule(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã chủ đề'),
       dto,
     );
     return {
-      message: 'Cập nhật topic thành công',
+      message: 'Cập nhật chủ đề thành công',
       data: module,
     };
   }
@@ -118,7 +176,7 @@ export class LearningContentController {
     const result = await this.learningContentService.deleteModule(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã chủ đề'),
     );
     return result;
   }
@@ -134,7 +192,7 @@ export class LearningContentController {
     const result = await this.learningContentService.reorderModules(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(courseIdStr),
+      parseBigIntParam(courseIdStr, 'Mã khóa học'),
       dto.itemIds,
     );
     return result;
@@ -156,7 +214,7 @@ export class LearningContentController {
     const lesson = await this.learningContentService.createLesson(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã chủ đề'),
       dto,
     );
     return {
@@ -173,7 +231,7 @@ export class LearningContentController {
     const lesson = await this.learningContentService.getLessonDetail(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học'),
     );
     return {
       message: 'Lấy chi tiết bài học thành công',
@@ -192,7 +250,7 @@ export class LearningContentController {
     const lesson = await this.learningContentService.updateLesson(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học'),
       dto,
     );
     return {
@@ -211,29 +269,12 @@ export class LearningContentController {
     const result = await this.learningContentService.deleteLesson(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học'),
     );
     return result;
   }
 
-  @Patch('modules/:moduleId/lessons/reorder')
-  @UseGuards(RolesGuard)
-  @Roles(UserRole.TEACHER, UserRole.ADMIN)
-  async reorderLessons(
-    @Req() req: RequestWithUser,
-    @Param('moduleId') moduleIdStr: string,
-    @Body() dto: ReorderDto,
-  ) {
-    const result = await this.learningContentService.reorderLessons(
-      BigInt(req.user!.id),
-      req.user!.role as UserRole,
-      BigInt(moduleIdStr),
-      dto.itemIds,
-    );
-    return result;
-  }
-
-  /** Sắp xếp xen kẽ bài học + bài tập trong topic (kéo thả trên trang khóa học) */
+  /** Sắp xếp xen kẽ bài học + bài tập + đề kiểm tra trong chủ đề (kéo thả trên trang khóa học) — API sắp xếp duy nhất (CS-25) */
   @Patch('modules/:moduleId/items/reorder')
   @UseGuards(RolesGuard)
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
@@ -245,7 +286,7 @@ export class LearningContentController {
     return this.learningContentService.reorderModuleItems(
       BigInt(req.user!.id),
       req.user!.role as UserRole,
-      BigInt(moduleIdStr),
+      parseBigIntParam(moduleIdStr, 'Mã chủ đề'),
       dto.items,
     );
   }
@@ -262,7 +303,7 @@ export class LearningContentController {
   ) {
     const result = await this.learningContentService.toggleLessonProgress(
       BigInt(req.user!.id),
-      BigInt(lessonIdStr),
+      parseBigIntParam(lessonIdStr, 'Mã bài học'),
       dto.isCompleted,
     );
     return {

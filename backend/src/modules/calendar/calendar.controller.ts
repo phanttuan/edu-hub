@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { AdminWritable } from '../../common/decorators/admin-writable.decorator.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
 import { CalendarService } from './calendar.service.js';
 import { CreateCalendarEventDto } from './dto/create-calendar-event.dto.js';
@@ -23,13 +24,12 @@ import { QueryCalendarEventsDto } from './dto/query-calendar-events.dto.js';
 function parseEventId(raw: string): bigint {
   const trimmed = (raw ?? '').trim();
   if (!/^[1-9]\d*$/.test(trimmed)) {
-    throw new BadRequestException(
-      'Mã sự kiện (eventId) không hợp lệ hoặc bị thiếu',
-    );
+    throw new BadRequestException('Mã sự kiện không hợp lệ');
   }
   return BigInt(trimmed);
 }
 
+@AdminWritable()
 @UseGuards(JwtAuthGuard)
 @Controller('calendar-events')
 export class CalendarController {
@@ -61,7 +61,7 @@ export class CalendarController {
   ) {
     const trimmed = (courseIdParam ?? '').trim();
     if (!/^[1-9]\d*$/.test(trimmed)) {
-      throw new BadRequestException('Mã khóa học (courseId) không hợp lệ hoặc bị thiếu');
+      throw new BadRequestException('Mã khóa học không hợp lệ');
     }
     const data = await this.calendarService.listLinkableActivities(
       { id: BigInt(req.user!.id), role: req.user!.role },
@@ -87,6 +87,16 @@ export class CalendarController {
       message: 'Tạo sự kiện lịch thành công',
       data,
     };
+  }
+
+  /** Chi tiết một sự kiện — dùng khi mở từ thông báo */
+  @Get(':eventId')
+  async getEvent(@Req() req: RequestWithUser, @Param('eventId') eventIdParam: string) {
+    const data = await this.calendarService.getEvent(
+      { id: BigInt(req.user!.id), role: req.user!.role },
+      parseEventId(eventIdParam),
+    );
+    return { message: 'Lấy sự kiện lịch thành công', data };
   }
 
   @Patch(':eventId')

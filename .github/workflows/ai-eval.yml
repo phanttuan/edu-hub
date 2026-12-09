@@ -1,0 +1,96 @@
+name: ai-eval
+
+# NC-D3: đánh giá chất lượng AI định kỳ với model thật (bộ bài mẫu trong backend/eval/ai-eval.ts).
+# Điểm lưu theo phiên bản lời nhắc; điểm giảm quá AI_EVAL_MAX_DROP so với lần chạy trước → lượt chạy thất bại.
+on:
+  schedule:
+    # 02:00 sáng thứ Hai giờ Việt Nam (19:00 UTC Chủ nhật)
+    - cron: "0 19 * * 0"
+  workflow_dispatch:
+    inputs:
+      max_drop:
+        description: "Số điểm được phép giảm so với lần chạy trước"
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      AI_PROVIDER: gemini
+      AI_API_KEY: ${{ secrets.AI_API_KEY }}
+      AI_MODEL: ${{ vars.AI_MODEL || 'gemini-3.5-flash-lite' }}
+      AI_FALLBACK_MODELS: ${{ vars.AI_FALLBACK_MODELS }}
+      AI_EVAL_MAX_DROP: ${{ github.event.inputs.max_drop || vars.AI_EVAL_MAX_DROP || '5' }}
+      # Chỉ để `prisma generate` (postinstall) chạy được — đánh giá không dùng cơ sở dữ liệu
+      DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+
+    steps:
+      - name: Kiểm tra secret AI_API_KEY
+        id: secret
+        run: |
+          if [ -z "$AI_API_KEY" ]; then
+            echo "::notice title=Bỏ qua đánh giá AI::Chưa cấu hình secret AI_API_KEY cho kho mã — bỏ qua lượt đánh giá."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: .
+
+      - uses: actions/checkout@v4
+        if: steps.secret.outputs.configured == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.secret.outputs.configured == 'true'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        if: steps.secret.outputs.configured == 'true'
+        run: npm ci
+
+      # Kết quả các lần trước (eval/results không nằm trong git) — lấy bản lưu gần nhất làm mốc so sánh
+      - name: Restore previous results
+        if: steps.secret.outputs.configured == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: backend/eval/results
+          key: ai-eval-results-${{ github.run_id }}
+          restore-keys: ai-eval-results-
+
+      - name: Run AI evaluation
+        id: eval
+        if: steps.secret.outputs.configured == 'true'
+        run: npm run ai:eval
+
+      # Lưu cả khi đánh giá thất bại để lần sau vẫn có mốc mới nhất
+      - name: Save results
+        if: always() && steps.secret.outputs.configured == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: backend/eval/results
+          key: ai-eval-results-${{ github.run_id }}
+
+      - name: Upload results
+        if: always() && steps.secret.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-eval-results-${{ github.run_id }}
+          path: backend/eval/results/*.json
+          if-no-files-found: warn
+          retention-days: 90

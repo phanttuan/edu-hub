@@ -14,7 +14,8 @@ describe('UserService Real DB Integration Test', () => {
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    service = new UserService(prisma);
+    // Cloudinary / upload chỉ dùng cho ảnh đại diện — không cần trong test này
+    service = new UserService(prisma, {} as any, {} as any);
 
     // Tạo user mẫu thực tế vào DB PostgreSQL
     const passwordHash = await bcrypt.hash(initialPassword, 10);
@@ -66,10 +67,10 @@ describe('UserService Real DB Integration Test', () => {
 
     // Xác minh hash trong DB thật
     const dbRecord = await prisma.user.findUnique({ where: { id: testUserId } });
-    const matchesNew = await bcrypt.compare(newPassword, dbRecord!.passwordHash);
+    const matchesNew = await bcrypt.compare(newPassword, dbRecord!.passwordHash!);
     expect(matchesNew).toBe(true);
 
-    const matchesOld = await bcrypt.compare(initialPassword, dbRecord!.passwordHash);
+    const matchesOld = await bcrypt.compare(initialPassword, dbRecord!.passwordHash!);
     expect(matchesOld).toBe(false);
   });
 });

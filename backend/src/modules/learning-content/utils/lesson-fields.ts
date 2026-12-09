@@ -60,13 +60,18 @@ function normalizeUrl(raw: string): string {
 /**
  * Chuẩn hóa + kiểm tra dữ liệu bài học theo loại (giống form của từng loại trong Moodle).
  * `input` là dữ liệu sau khi gộp giá trị cũ với giá trị client gửi lên.
+ * `draft: true` (CS-73): bản nháp được thiếu nội dung / URL — chỉ bắt buộc tên; đủ nội dung mới công bố được.
  */
-export function buildLessonFields(type: LessonType, input: LessonFieldsInput): LessonFields {
+export function buildLessonFields(
+  type: LessonType,
+  input: LessonFieldsInput,
+  options: { draft?: boolean } = {},
+): LessonFields {
   const description = sanitizeRichHtml(input.description);
   const usesContent = type === LessonType.PAGE || type === LessonType.LABEL;
   const content = usesContent ? sanitizeRichHtml(input.content) : '';
 
-  if (usesContent && !hasMeaningfulHtml(content)) {
+  if (usesContent && !options.draft && !hasMeaningfulHtml(content)) {
     throw new BadRequestException(
       type === LessonType.PAGE ? 'Nội dung trang không được để trống' : 'Nội dung không được để trống',
     );
@@ -82,8 +87,8 @@ export function buildLessonFields(type: LessonType, input: LessonFieldsInput): L
 
   let externalUrl: string | null = null;
   if (type === LessonType.URL) {
-    if (!input.externalUrl?.trim()) throw new BadRequestException('URL ngoài không được để trống');
-    externalUrl = normalizeUrl(input.externalUrl);
+    if (input.externalUrl?.trim()) externalUrl = normalizeUrl(input.externalUrl);
+    else if (!options.draft) throw new BadRequestException('URL ngoài không được để trống');
   }
 
   const rawSettings = (input.settings ?? {}) as Record<string, unknown>;

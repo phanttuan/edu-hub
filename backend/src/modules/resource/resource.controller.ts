@@ -4,19 +4,12 @@ import {
   Param,
   Req,
   UseGuards,
-  BadRequestException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { ResourceService } from './resource.service.js';
 import type { RequestWithUser } from '../../common/interfaces/request-with-user.interface.js';
 import { UserRole } from '../../generated/prisma/enums.js';
-
-function parseBigIntParam(value: string, name: string): bigint {
-  if (!value || !/^[1-9]\d*$/.test(value.trim())) {
-    throw new BadRequestException(`${name} không hợp lệ`);
-  }
-  return BigInt(value.trim());
-}
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
 
 @UseGuards(JwtAuthGuard)
 @Controller('resources')
@@ -31,7 +24,7 @@ export class ResourceController {
     @Req() req: RequestWithUser,
     @Param('resourceId') resourceIdParam: string,
   ) {
-    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu (resourceId)');
+    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu');
     const user = {
       id: BigInt(req.user!.id),
       role: req.user!.role as UserRole,
@@ -47,7 +40,7 @@ export class ResourceController {
     @Req() req: RequestWithUser,
     @Param('resourceId') resourceIdParam: string,
   ) {
-    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu (resourceId)');
+    const resourceId = parseBigIntParam(resourceIdParam, 'Mã tài liệu');
     const user = {
       id: BigInt(req.user!.id),
       role: req.user!.role as UserRole,
@@ -62,14 +55,14 @@ export class LessonResourceController {
   constructor(private readonly resourceService: ResourceService) {}
 
   /**
-   * Lấy danh sách tài liệu của bài học (đã lọc theo quyền học sinh / giáo viên)
+   * Lấy danh sách tài liệu của bài học (đã lọc theo quyền học viên / giáo viên)
    */
   @Get(':lessonId/resources')
   async getLessonResources(
     @Req() req: RequestWithUser,
     @Param('lessonId') lessonIdParam: string,
   ) {
-    const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học (lessonId)');
+    const lessonId = parseBigIntParam(lessonIdParam, 'Mã bài học');
     const user = {
       id: BigInt(req.user!.id),
       role: req.user!.role as UserRole,

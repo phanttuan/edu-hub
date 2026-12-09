@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MoreVertical, type LucideIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export type KebabMenuTone = "default" | "danger" | "warning" | "success";
 
@@ -43,7 +44,9 @@ type MenuPosition = { right: number; top?: number; bottom?: number; dropUp: bool
  * Menu được render qua portal với vị trí cố định nên không bị phần tử cha có overflow-hidden cắt mất;
  * tự mở lên trên khi sát mép dưới màn hình, đóng khi cuộn / đổi kích thước cửa sổ.
  */
-export default function KebabMenu({ items, label = "Thao tác", triggerClassName }: KebabMenuProps) {
+export default function KebabMenu({ items, label, triggerClassName }: KebabMenuProps) {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("common.actions");
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -103,10 +106,10 @@ export default function KebabMenu({ items, label = "Thao tác", triggerClassName
       <button
         ref={triggerRef}
         type="button"
-        aria-label={label}
+        aria-label={resolvedLabel}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={label}
+        title={resolvedLabel}
         onClick={toggle}
         className={
           triggerClassName ??
@@ -119,9 +122,12 @@ export default function KebabMenu({ items, label = "Thao tác", triggerClassName
       </button>
       {position &&
         createPortal(
+          // Chỉ chặn sự kiện chuột nổi lên thẻ cha; bàn phím đã có trên từng mục menu (button) và phím Esc
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events
           <div
             ref={menuRef}
             role="menu"
+            tabIndex={-1}
             // Sự kiện trong portal vẫn nổi lên cây React của component cha → chặn để không kích hoạt thẻ bên dưới
             onClick={(e) => e.stopPropagation()}
             style={{ position: "fixed", right: position.right, top: position.top, bottom: position.bottom }}

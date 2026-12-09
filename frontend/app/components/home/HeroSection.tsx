@@ -5,8 +5,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 export default function HeroSection() {
+  const { t } = useI18n();
+  const lh = useLocalizedHref();
+
   return (
     <section
       id="overview"
@@ -16,7 +20,7 @@ export default function HeroSection() {
       <div className="absolute inset-0">
         <Image
           src="/images/herosection.webp"
-          alt="Góc bàn học ấm áp bên cửa sổ"
+          alt={t("home.hero.bgAlt")}
           fill
           priority
           quality={100}
@@ -37,26 +41,27 @@ export default function HeroSection() {
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/40 via-transparent to-slate-950/50 pointer-events-none" />
 
       {/* Content 2 cột */}
-      <div className="relative z-10 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-[104px] pb-12">
+      <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-[104px] pb-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-6 items-center">
           {/* Cột trái: text */}
           <div className="lg:col-span-6 max-w-[600px] lg:-mt-8">
             {/* Main Title */}
             <ScrollReveal variant="fade-up" delay={120} duration={1000}>
-              <h1 className="mt-2 text-[34px] sm:text-[44px] xl:text-[52px] font-extrabold tracking-tight leading-[1.18] drop-shadow-[0_2px_16px_rgba(0,0,0,0.45)]">
-                Một nền tảng.
+              {/* leading 1.3: tiếng Việt có dấu chồng (ộ, ả, ạ) cao hơn chữ Latin nên 1.18 làm dấu dòng dưới chạm
+                  đuôi chữ dòng trên; 1.3 vừa đủ thoáng mà 3 dòng vẫn liền khối */}
+              <h1 className="mt-2 text-[34px] sm:text-[44px] xl:text-[52px] font-extrabold tracking-tight leading-[1.3] drop-shadow-[0_2px_16px_rgba(0,0,0,0.45)] text-balance">
+                {t("home.hero.titleLine1")}
                 <br />
-                Toàn bộ quá trình
+                {t("home.hero.titleLine2")}
                 <br />
-                <span className="text-sky-300">dạy và học.</span>
+                <span className="text-sky-300">{t("home.hero.titleHighlight")}</span>
               </h1>
             </ScrollReveal>
 
             {/* Subtitle */}
             <ScrollReveal variant="fade-up" delay={260} duration={1000}>
               <p className="mt-4 text-[15px] sm:text-base text-slate-200/90 max-w-[520px] font-normal leading-relaxed drop-shadow-[0_1px_8px_rgba(0,0,0,0.5)]">
-                Tạo khóa học, xây dựng nội dung, giao bài, tổ chức Quiz, quản lý
-                điểm và theo dõi lịch học trên cùng một nền tảng.
+                {t("home.hero.subtitle")}
               </p>
             </ScrollReveal>
 
@@ -64,10 +69,10 @@ export default function HeroSection() {
             <ScrollReveal variant="fade-up" delay={400} duration={1000}>
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <Link
-                  href="/register"
-                  className="inline-flex items-center justify-center gap-2.5 px-7 py-3 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[15px] shadow-lg shadow-blue-600/40 hover:shadow-blue-500/50 transition-all hover:-translate-y-0.5"
+                  href={lh("/register")}
+                  className="inline-flex items-center justify-center gap-2.5 px-7 py-3 rounded-full bg-brand hover:bg-brand-hover text-white font-semibold text-[15px] shadow-lg shadow-brand/40 hover:shadow-blue-500/50 transition-all hover:-translate-y-0.5"
                 >
-                  <span>Bắt đầu miễn phí</span>
+                  <span>{t("home.hero.cta")}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -81,7 +86,7 @@ export default function HeroSection() {
                     ...
                   </div>
                   <div className="text-[11px] sm:text-xs text-slate-300 mt-1.5 font-medium">
-                    Giáo viên tin tưởng
+                    {t("home.hero.statTeachers")}
                   </div>
                 </div>
                 <div className="px-5">
@@ -89,7 +94,7 @@ export default function HeroSection() {
                     ...
                   </div>
                   <div className="text-[11px] sm:text-xs text-slate-300 mt-1.5 font-medium">
-                    Học sinh sử dụng
+                    {t("home.hero.statStudents")}
                   </div>
                 </div>
                 <div className="pl-5">
@@ -97,7 +102,7 @@ export default function HeroSection() {
                     ...
                   </div>
                   <div className="text-[11px] sm:text-xs text-slate-300 mt-1.5 font-medium">
-                    Phản hồi tích cực
+                    {t("home.hero.statFeedback")}
                   </div>
                 </div>
               </div>
@@ -115,9 +120,9 @@ export default function HeroSection() {
                   aria-hidden="true"
                 >
                   <p className="font-handwriting -rotate-[5deg] text-center text-[20px] sm:text-[23px] lg:text-[25px] font-bold leading-[1.18] text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-                    Học tập hôm nay
+                    {t("home.hero.noteLeftLine1")}
                     <br />
-                    Kiến tạo ngày mai
+                    {t("home.hero.noteLeftLine2")}
                   </p>
                   <svg
                     className="w-15 h-11 sm:w-18 sm:h-13 lg:w-22 lg:h-15 text-white/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
@@ -134,15 +139,15 @@ export default function HeroSection() {
                   </svg>
                 </div>
 
-                {/* Ghi chú phải — đặt chếch bên trên góc phải laptop, mũi tên từ tâm dưới chữ uốn cong chỉa đúng góc máy */}
+                {/* Ghi chú phải */}
                 <div
-                  className="hidden sm:flex select-none absolute -right-8 sm:-right-12 lg:-right-16 -top-20 sm:-top-24 lg:-top-28 z-20 flex-col items-center pointer-events-none"
+                  className="hidden sm:flex select-none absolute -right-8 sm:-right-12 lg:-right-3 xl:-right-6 2xl:-right-16 -top-20 sm:-top-24 lg:-top-28 z-20 flex-col items-center pointer-events-none"
                   aria-hidden="true"
                 >
                   <p className="font-handwriting rotate-[4deg] text-center text-[20px] sm:text-[23px] lg:text-[25px] font-bold leading-[1.18] text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-                    Mọi khóa học
+                    {t("home.hero.noteRightLine1")}
                     <br />
-                    trong tầm tay
+                    {t("home.hero.noteRightLine2")}
                   </p>
                   <svg
                     className="w-18 h-13 sm:w-22 sm:h-15 lg:w-26 lg:h-17 text-white/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
@@ -166,7 +171,7 @@ export default function HeroSection() {
                 />
                 <Image
                   src="/images/laptop.webp"
-                  alt="Laptop hiển thị dashboard EduHub"
+                  alt={t("home.hero.laptopAlt")}
                   width={1536}
                   height={1024}
                   priority

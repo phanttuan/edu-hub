@@ -93,19 +93,24 @@ export default function CourseHero({ eyebrow, title, stats = [], brandTag, statu
 
       <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
         <div className="min-w-0 max-w-4xl space-y-3.5">
-          <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-sky-200/90">
-            <EyebrowIcon className="h-4 w-4 shrink-0 text-sky-300" />
-            <Crumb href={eyebrow.primaryHref} onNavigate={onNavigate} className="font-bold tracking-wide text-white">
-              {eyebrow.primary}
-            </Crumb>
-            {eyebrow.secondary && (
-              <>
-                <span className="text-white/40">•</span>
-                <Crumb href={eyebrow.secondaryHref} onNavigate={onNavigate} className={eyebrow.secondaryMono ? "font-mono text-sky-200" : "text-sky-200"}>
-                  {eyebrow.secondary}
+          {/* Dấu "•" nằm trong ô đệm bên trái của mục sau; mục nào xuống dòng thì ô đệm rơi vào vùng bị cắt (-ml) → không còn dấu chấm trơ trọi đầu / cuối dòng */}
+          <div className="overflow-hidden">
+            <div className="-ml-5 flex flex-wrap items-center gap-y-1 text-[13px] font-medium text-sky-200/90">
+              <span className="flex min-w-0 items-center gap-2 pl-5">
+                <EyebrowIcon className="h-4 w-4 shrink-0 text-sky-300" />
+                <Crumb href={eyebrow.primaryHref} onNavigate={onNavigate} className="font-bold tracking-wide text-white">
+                  {eyebrow.primary}
                 </Crumb>
-              </>
-            )}
+              </span>
+              {eyebrow.secondary && (
+                <span className="flex min-w-0 items-center">
+                  <span aria-hidden className="w-5 shrink-0 text-center text-white/40">•</span>
+                  <Crumb href={eyebrow.secondaryHref} onNavigate={onNavigate} className={eyebrow.secondaryMono ? "font-mono text-sky-200" : "text-sky-200"}>
+                    {eyebrow.secondary}
+                  </Crumb>
+                </span>
+              )}
+            </div>
           </div>
 
           <h1 className="text-2xl font-black leading-tight tracking-tight text-white drop-shadow-md sm:text-3xl lg:text-4xl">
@@ -113,23 +118,25 @@ export default function CourseHero({ eyebrow, title, stats = [], brandTag, statu
           </h1>
 
           {stats.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 pt-1 text-[13.5px] font-medium text-blue-100">
-              {stats.map((s, i) => {
-                const Icon = s.icon;
-                return (
-                  <div key={i} className="flex items-center gap-3.5">
-                    {i > 0 && <span className="text-white/30">•</span>}
-                    <div className={`flex items-center gap-2 ${s.highlight ? "font-semibold text-emerald-300" : ""}`}>
-                      {Icon ? (
-                        <Icon className="h-4 w-4" />
-                      ) : (
-                        <span className={`h-2.5 w-2.5 rounded-full shadow-sm ${DOT_CLASS[s.dot ?? "sky"]}`} />
-                      )}
-                      <span>{s.label}</span>
+            <div className="overflow-hidden pt-1">
+              <div className="-ml-8 flex flex-wrap items-center gap-y-2 text-[13.5px] font-medium text-blue-100">
+                {stats.map((s, i) => {
+                  const Icon = s.icon;
+                  return (
+                    <div key={i} className="flex items-center">
+                      <span aria-hidden className="w-8 shrink-0 text-center text-white/30">•</span>
+                      <div className={`flex items-center gap-2 ${s.highlight ? "font-semibold text-emerald-300" : ""}`}>
+                        {Icon ? (
+                          <Icon className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <span className={`h-2.5 w-2.5 shrink-0 rounded-full shadow-sm ${DOT_CLASS[s.dot ?? "sky"]}`} />
+                        )}
+                        <span>{s.label}</span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -181,7 +188,7 @@ export function HeroButton({
 }) {
   const cls = `inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13.5px] font-semibold transition disabled:opacity-60 ${
     variant === "solid"
-      ? "bg-white text-[#0f3c78] shadow-md hover:bg-blue-50"
+      ? "bg-white text-brand-hover shadow-md hover:bg-brand-soft"
       : variant === "success"
         ? "border border-emerald-300/50 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
         : "border border-white/25 bg-white/10 text-white backdrop-blur-md hover:bg-white/20"

@@ -3,7 +3,9 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsNotEmpty,
+  IsOptional,
   Matches,
   ValidateNested,
 } from 'class-validator';
@@ -14,7 +16,7 @@ export class AttemptAnswerInputDto {
   attemptQuestionId!: string;
 
   /** Mảng rỗng = bỏ chọn (chưa trả lời) */
-  @IsArray({ message: 'Danh sách đáp án phải là mảng' })
+  @IsArray({ message: 'Danh sách đáp án không hợp lệ' })
   @ArrayMaxSize(50, { message: 'Số đáp án chọn vượt quá giới hạn' })
   @Matches(/^[1-9]\d*$/, { each: true, message: 'Mã đáp án không hợp lệ' })
   choiceIds!: string[];
@@ -22,10 +24,15 @@ export class AttemptAnswerInputDto {
 
 /** PATCH …/attempts/:attemptId/answers — lưu nháp một hoặc nhiều câu */
 export class SaveAnswersDto {
-  @IsArray({ message: 'Danh sách câu trả lời phải là mảng' })
+  @IsArray({ message: 'Danh sách câu trả lời không hợp lệ' })
   @ArrayMinSize(1, { message: 'Danh sách câu trả lời không được rỗng' })
   @ArrayMaxSize(500, { message: 'Số câu trả lời vượt quá giới hạn' })
   @ValidateNested({ each: true })
   @Type(() => AttemptAnswerInputDto)
   answers!: AttemptAnswerInputDto[];
+
+  /** Thời điểm học viên chọn đáp án (ISO, đã bù lệch giờ máy chủ) — máy chủ chỉ dùng để từ chối đáp án chọn sau hạn */
+  @IsOptional()
+  @IsDateString({}, { message: 'Thời điểm trả lời không hợp lệ' })
+  answeredAt?: string;
 }

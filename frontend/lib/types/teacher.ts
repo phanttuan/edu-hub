@@ -26,6 +26,8 @@ export interface TeacherClass {
   id: string;
   code: string;
   name: string;
+  /** Nhận học viên mới bằng mã khóa học (CS-21) */
+  joinEnabled?: boolean;
   studentCount: number;
   courseCount: number;
   updatedAt: string; // dd/MM/yyyy

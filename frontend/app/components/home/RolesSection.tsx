@@ -11,6 +11,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
+import { useI18n } from "@/lib/i18n";
 
 type RoleKey = "teacher" | "student";
 
@@ -23,39 +24,40 @@ interface RoleContent {
   imageSrc: string;
 }
 
-const roleData: Record<RoleKey, RoleContent> = {
-  teacher: {
-    title: "Dành cho giáo viên, quản lý dễ dàng hơn",
-    badge: "Dành cho giáo viên",
-    checkpoints: [
-      "Tạo và quản lý khóa học linh hoạt với mã Class Code",
-      "Xây dựng cấu trúc bài giảng và tài liệu khóa học",
-      "Giao bài tập đa dạng, tổ chức Quiz tự động chấm",
-      "Chấm điểm trực quan, quản lý sổ điểm tập trung",
-      "Theo dõi tiến độ và mức độ chuyên cần của học sinh",
-    ],
-    buttonText: "Khám phá cho Giáo viên",
-    buttonHref: "/register?role=teacher",
-    imageSrc: "/images/teacher.webp",
-  },
-  student: {
-    title: "Dành cho học sinh, chủ động học tập hiệu quả",
-    badge: "Dành cho học sinh",
-    checkpoints: [
-      "Gia nhập khóa học nhanh chóng chỉ với một mã code",
-      "Truy cập bài giảng và tải tài liệu học tập mọi lúc",
-      "Nộp bài tập trực tuyến, làm Quiz nhận điểm tức thì",
-      "Theo dõi điểm số cá nhân và nhận xét từ thầy cô",
-      "Nhận thông báo bài học mới và lịch thi đúng hạn",
-    ],
-    buttonText: "Bắt đầu học ngay",
-    buttonHref: "/register?role=student",
-    imageSrc: "/images/student.webp",
-  },
-};
-
 export default function RolesSection() {
+  const { t } = useI18n();
   const [activeRole, setActiveRole] = useState<RoleKey>("teacher");
+
+  const roleData: Record<RoleKey, RoleContent> = {
+    teacher: {
+      title: t("home.roles.teacherTitle"),
+      badge: t("home.roles.teacherBadge"),
+      checkpoints: [
+        t("home.roles.teacherPoint1"),
+        t("home.roles.teacherPoint2"),
+        t("home.roles.teacherPoint3"),
+        t("home.roles.teacherPoint4"),
+        t("home.roles.teacherPoint5"),
+      ],
+      buttonText: t("home.roles.teacherBtn"),
+      buttonHref: "/register?role=teacher",
+      imageSrc: "/images/teacher.webp",
+    },
+    student: {
+      title: t("home.roles.studentTitle"),
+      badge: t("home.roles.studentBadge"),
+      checkpoints: [
+        t("home.roles.studentPoint1"),
+        t("home.roles.studentPoint2"),
+        t("home.roles.studentPoint3"),
+        t("home.roles.studentPoint4"),
+        t("home.roles.studentPoint5"),
+      ],
+      buttonText: t("home.roles.studentBtn"),
+      buttonHref: "/register?role=student",
+      imageSrc: "/images/student.webp",
+    },
+  };
 
   const current = roleData[activeRole];
 
@@ -64,35 +66,35 @@ export default function RolesSection() {
       id="roles"
       className="scroll-mt-16 sm:scroll-mt-20 lg:scroll-mt-24 pt-10 sm:pt-12 lg:pt-14 pb-16 sm:pb-20 lg:pb-24 bg-[#EFF6FF] relative overflow-hidden"
     >
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Top Header: Dòng chữ kiểu nằm ngang giữa 2 dòng tiêu đề */}
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Top Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-12 sm:mb-14 gap-4">
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
-            <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0B132B] tracking-tight leading-[1.18]">
-              Cùng nhau tạo nên <br className="hidden sm:inline" />
-              <span className="text-blue-600">một môi trường học tập tốt hơn</span>
+            <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-[1.18] text-balance">
+              {t("home.roles.headingLine1")} <br className="hidden sm:inline" />
+              <span className="inline-block text-balance text-blue-600">{t("home.roles.headingHighlight")}</span>
             </h2>
           </ScrollReveal>
 
           <ScrollReveal variant="fade-up" delay={160} duration={800}>
             <div className="select-none">
-              <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-xl lg:text-[22px] tracking-wide leading-tight -rotate-[2deg]">
-                Giáo viên truyền cảm hứng · Học sinh kiến tạo tương lai
+              <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-xl lg:text-[22px] tracking-wide leading-tight -rotate-[2deg] text-balance">
+                {t("home.roles.doodle")}
               </p>
             </div>
           </ScrollReveal>
         </div>
 
-        {/* Roles Layout: 3 Parts trải rộng vừa vặn toàn bộ container max-w-[1320px] */}
-        <div className="flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-6 xl:gap-8">
-          {/* Column 1: Role Switcher Tabs - Kích thước gọn gàng, hiệu ứng chuyển đổi mượt mà */}
+        {/* Roles Layout */}
+        <div className="flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-6 xl:gap-8 min-[1440px]:[zoom:1.07]!">
+          {/* Column 1: Role Switcher Tabs */}
           <div className="w-full lg:w-[260px] xl:w-[275px] shrink-0 flex flex-col gap-3.5">
             <ScrollReveal variant="slide-left" delay={80} duration={800}>
               <button
                 onClick={() => setActiveRole("teacher")}
                 className={`w-full flex items-center justify-between p-4 sm:p-4.5 rounded-2xl text-left transition-all duration-400 cursor-pointer ${
                   activeRole === "teacher"
-                    ? "bg-blue-600 text-white shadow-lg shadow-blue-500/25 ring-2 ring-blue-600 scale-[1.02]"
+                    ? "bg-brand text-white shadow-lg shadow-blue-500/25 ring-2 ring-brand scale-[1.02]"
                     : "bg-white text-slate-700 hover:bg-slate-50 border border-slate-200/80 shadow-xs hover:border-blue-300 hover:translate-x-1.5"
                 }`}
               >
@@ -108,18 +110,17 @@ export default function RolesSection() {
                   </div>
                   <div>
                     <h3 className="font-bold text-[15px] leading-tight">
-                      Dành cho giáo viên
+                      {t("home.roles.teacherTabTitle")}
                     </h3>
                     <p
                       className={`text-xs mt-0.5 transition-colors duration-400 ${
                         activeRole === "teacher" ? "text-blue-100" : "text-slate-500"
                       }`}
                     >
-                      Quản lý & giảng dạy
+                      {t("home.roles.teacherTabSub")}
                     </p>
                   </div>
                 </div>
-                {/* Active indicator icon */}
                 <ChevronRight
                   className={`w-4.5 h-4.5 shrink-0 transition-all duration-400 ${
                     activeRole === "teacher"
@@ -135,7 +136,7 @@ export default function RolesSection() {
                 onClick={() => setActiveRole("student")}
                 className={`w-full flex items-center justify-between p-4 sm:p-4.5 rounded-2xl text-left transition-all duration-400 cursor-pointer ${
                   activeRole === "student"
-                    ? "bg-blue-600 text-white shadow-lg shadow-blue-500/25 ring-2 ring-blue-600 scale-[1.02]"
+                    ? "bg-brand text-white shadow-lg shadow-blue-500/25 ring-2 ring-brand scale-[1.02]"
                     : "bg-white text-slate-700 hover:bg-slate-50 border border-slate-200/80 shadow-xs hover:border-blue-300 hover:translate-x-1.5"
                 }`}
               >
@@ -151,14 +152,14 @@ export default function RolesSection() {
                   </div>
                   <div>
                     <h3 className="font-bold text-[15px] leading-tight">
-                      Dành cho học sinh
+                      {t("home.roles.studentTabTitle")}
                     </h3>
                     <p
                       className={`text-xs mt-0.5 transition-colors duration-400 ${
                         activeRole === "student" ? "text-blue-100" : "text-slate-500"
                       }`}
                     >
-                      Chủ động học tập
+                      {t("home.roles.studentTabSub")}
                     </p>
                   </div>
                 </div>
@@ -188,8 +189,8 @@ export default function RolesSection() {
                   </span>
                 </div>
 
-                {/* Tiêu đề căn giữa, nằm gọn 1 hàng */}
-                <h3 className="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight mb-2 text-center whitespace-nowrap">
+                {/* Tiêu đề căn giữa, nằm gọn 1 hàng (mobile hẹp thì được xuống dòng, không tràn khỏi thẻ) */}
+                <h3 className="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight mb-2 text-center text-balance sm:whitespace-nowrap">
                   {current.title}
                 </h3>
 
@@ -199,13 +200,13 @@ export default function RolesSection() {
                     {current.checkpoints.map((point, index) => (
                       <li
                         key={index}
-                        className="flex items-center gap-2.5"
+                        className="flex items-start sm:items-center gap-2.5"
                         style={{
                           animation: `roleCardIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) ${index * 65}ms both`,
                         }}
                       >
-                        <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 shrink-0" />
-                        <span className="text-[13.5px] sm:text-sm text-slate-700 leading-snug whitespace-nowrap">
+                        <CheckCircle2 className="w-4.5 h-4.5 mt-px sm:mt-0 text-emerald-500 shrink-0" />
+                        <span className="text-[13.5px] sm:text-sm text-slate-700 leading-snug text-pretty sm:whitespace-nowrap">
                           {point}
                         </span>
                       </li>
@@ -217,7 +218,7 @@ export default function RolesSection() {
                 <div className="pt-2 sm:pt-2.5 flex justify-center">
                   <Link
                     href={current.buttonHref}
-                    className="inline-flex items-center gap-2 px-7 py-2.5 sm:py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
+                    className="inline-flex items-center gap-2 px-7 py-2.5 sm:py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm shadow-md shadow-blue-500/20 transition-all hover:translate-y-[-1px] group"
                   >
                     <span>{current.buttonText}</span>
                     <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

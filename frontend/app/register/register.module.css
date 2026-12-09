@@ -1,0 +1,71 @@
+.formCard {
+  max-width: 42rem;
+}
+
+@media (min-width: 640px) and (max-height: 690px) {
+  .formMain {
+    padding-block: 0.75rem;
+  }
+
+  .formCard {
+    padding-block: 1.125rem;
+  }
+
+  .roleBar {
+    margin-bottom: 0.5rem;
+  }
+
+  .formHeader {
+    margin-bottom: 0.625rem;
+  }
+
+  .fields {
+    row-gap: 0.75rem;
+  }
+
+  .terms {
+    padding-top: 0.375rem;
+  }
+
+  .turnstile {
+    margin-top: 0.5rem;
+  }
+
+  .submitBtn {
+    margin-top: 0.5rem;
+  }
+
+  .divider {
+    margin-block: 0.5rem;
+  }
+
+  .signIn {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+  }
+}
+
+@media (min-width: 640px) and (max-height: 620px) {
+  /* Thanh điều hướng đã hiển thị logo EduHub. */
+  .cardLogo {
+    display: none;
+  }
+
+  .formCard {
+    padding-block: 0.875rem;
+  }
+}
+
+@media (min-width: 640px) and (max-height: 580px) {
+  .formMain {
+    padding-block: 0.375rem;
+  }
+
+  .formHeader {
+    margin-bottom: 0.375rem;
+  }
+
+  .intro {
+    display: none;
+  }
+}

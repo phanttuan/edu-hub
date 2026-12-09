@@ -1,379 +1,189 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import {
-  AlertCircle,
-  ArrowRight,
-  BarChart3,
-  Code2,
-  Database,
-  FileText,
-  Lock,
-  Palette,
-  Terminal,
-  UserPlus,
-  GraduationCap,
-} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { GraduationCap, ScrollText, UserCheck, UserPlus, Users } from "lucide-react";
 import GreetingHeader from "../components/common/GreetingHeader";
-import AdminShell, { Toast } from "./components/AdminShell";
-import AdminStatCards, {
-  IssueBadge,
-  RoleBadge,
-  StatusBadge,
-  avatarUrl,
-} from "./components/admin-shared";
+import { auditActionLabels, auditEntityLabels } from "./components/admin-shared";
 import {
-  adminActivities,
-  adminDashboardStats,
-  adminFlaggedAccounts,
-  adminGreetingDateLabel,
-  adminProfile,
-  adminRecentClasses,
-  adminRecentUsers,
-} from "@/lib/mock/admin";
+  Badge,
+  DashboardCard,
+  PanelState,
+  StatGrid,
+  StatTile,
+  type Tone,
+} from "../components/dashboard/dashboard-ui";
+import { fetchAuditLogs } from "@/lib/api/admin-api";
+import type { AdminDashboard } from "@/lib/api/dashboard-api";
+import { dateTimeLabel, useDashboard, useTodayLabel } from "@/lib/dashboard/use-dashboard";
+import { useI18n } from "@/lib/i18n";
+import { queryKeys } from "@/lib/query/keys";
+import { useDisplayName } from "@/lib/use-display-name";
+import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
-function ClassIcon({ code, tone }: { code: string; tone: string }) {
-  const bg =
-    tone === "blue"
-      ? "bg-blue-50 text-blue-600"
-      : tone === "orange"
-        ? "bg-orange-50 text-orange-500"
-        : tone === "purple"
-          ? "bg-purple-50 text-purple-600"
-          : tone === "green"
-            ? "bg-green-50 text-green-600"
-            : "bg-red-50 text-red-500";
-  const Icon = code.startsWith("WEB")
-    ? Code2
-    : code.startsWith("PY")
-      ? Terminal
-      : code.startsWith("DB")
-        ? Database
-        : code.startsWith("UI")
-          ? Palette
-          : BarChart3;
+const ACTION_LABELS = auditActionLabels;
+const ENTITY_LABELS = auditEntityLabels;
+
+function ShareRow({
+  label,
+  value,
+  total,
+  tone,
+  intlLocale,
+}: {
+  label: string;
+  value: number;
+  total: number;
+  tone: Tone;
+  intlLocale: string;
+}) {
+  const percent = total > 0 ? Math.round((value / total) * 100) : 0;
+  const bar: Record<Tone, string> = {
+    blue: "bg-blue-500",
+    emerald: "bg-emerald-500",
+    amber: "bg-amber-500",
+    violet: "bg-violet-500",
+    rose: "bg-rose-500",
+    slate: "bg-slate-400",
+  };
   return (
-    <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${bg}`}>
-      <Icon className="h-[18px] w-[18px]" />
-    </span>
+    <li className="py-2">
+      <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
+        <span className="text-slate-600">{label}</span>
+        <span className="font-bold tabular-nums text-slate-900">
+          {value.toLocaleString(intlLocale)}
+          <span className="ml-1.5 text-[12px] font-medium text-slate-500">{percent}%</span>
+        </span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <div className={`h-full rounded-full ${bar[tone]}`} style={{ width: `${percent}%` }} />
+      </div>
+    </li>
   );
 }
 
 export default function AdminDashboardPage() {
-  const [topSearch, setTopSearch] = useState("");
-  const [toast, setToast] = useState("");
+  const { t, intlLocale } = useI18n();
+  usePageTitle(t("admin.overview.pageTitle"));
+  const name = useDisplayName();
+  const today = useTodayLabel();
+  const { data, loading, error, reload } = useDashboard<AdminDashboard>();
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    window.clearTimeout((showToast as unknown as { t?: number }).t);
-    (showToast as unknown as { t?: number }).t = window.setTimeout(() => setToast(""), 2600);
-  };
+  // NC-C4: vài thao tác gần nhất — dùng chung bộ đệm nhật ký với trang Nhật ký kiểm toán
+  const recentLogsQuery = { page: 1, limit: 6 };
+  const logsQuery = useQuery({
+    queryKey: queryKeys.admin.auditLogs(recentLogsQuery),
+    queryFn: ({ signal }) => fetchAuditLogs(recentLogsQuery, { signal }),
+    staleTime: 0,
+  });
+  const logs = logsQuery.data?.items ?? [];
+  const logsLoading = logsQuery.isPending;
+  const logsError =
+    logsQuery.isError && !logsQuery.data
+      ? (logsQuery.error as Error)?.message || t("admin.overview.logsLoadError")
+      : "";
 
-  const q = topSearch.trim().toLowerCase();
-  const recentUsers = useMemo(() => {
-    if (!q) return adminRecentUsers;
-    return adminRecentUsers.filter(
-      (u) => u.fullName.toLowerCase().includes(q) || u.code.toLowerCase().includes(q),
-    );
-  }, [q]);
-  const recentClasses = useMemo(() => {
-    if (!q) return adminRecentClasses;
-    return adminRecentClasses.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        c.teacherName.toLowerCase().includes(q),
-    );
-  }, [q]);
+  const s = data?.stats;
+  const format = (n: number | undefined) => (n ?? 0).toLocaleString(intlLocale);
+
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({ activeId: "home" });
 
   return (
-    <AdminShell
-      activeId="home"
-      searchPlaceholder="Tìm kiếm người dùng, khóa học..."
-      searchValue={topSearch}
-      onSearchChange={setTopSearch}
-    >
-      {/* ===== Greeting (dùng chung 3 role) ===== */}
-      <GreetingHeader
-        name={adminProfile.fullName}
-        subtitle="Đây là tổng quan hoạt động của hệ thống EduLearn."
-        dateLabel={adminGreetingDateLabel}
-      />
+    <>
+      <GreetingHeader name={name} subtitle={t("admin.overview.subtitle")} dateLabel={today} />
 
-      <AdminStatCards stats={adminDashboardStats} />
+      <StatGrid>
+        <StatTile
+          icon={Users}
+          tone="blue"
+          value={format(s?.users)}
+          label={t("admin.overview.totalUsers")}
+          hint={s ? t("admin.overview.newUsers7d", { count: format(s.newUsersLast7Days) }) : undefined}
+          href="/admin/users"
+          loading={loading}
+        />
+        <StatTile icon={UserPlus} tone="emerald" value={format(s?.students)} label={t("roles.STUDENT")} loading={loading} />
+        <StatTile icon={UserCheck} tone="violet" value={format(s?.teachers)} label={t("roles.TEACHER")} loading={loading} />
+        <StatTile
+          icon={GraduationCap}
+          tone="amber"
+          value={format(s?.courses)}
+          label={t("nav.courses")}
+          hint={s ? t("admin.overview.enrollmentsCount", { count: format(s.activeEnrollments) }) : undefined}
+          href="/admin/classes"
+          loading={loading}
+        />
+      </StatGrid>
 
-      {/* ===== Hàng 1: Tài khoản gần đây + Lớp học gần đây ===== */}
-      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        {/* Tài khoản gần đây */}
-        <section className="min-w-0 rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-slate-900">
-              <span className="text-blue-600">
-                <UserPlus className="h-5 w-5" />
-              </span>
-              Tài khoản gần đây
-            </h2>
-            <Link
-              href="/admin/users"
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-blue-600 hover:text-blue-700"
-            >
-              Xem tất cả <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-[13px]">
-              <thead>
-                <tr className="text-[12px] font-medium text-slate-500">
-                  <th className="rounded-l-lg bg-slate-50 px-3 py-2.5 font-medium">#</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 font-medium">Họ và tên</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 text-center font-medium">Vai trò</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 text-center font-medium">Trạng thái</th>
-                  <th className="whitespace-nowrap rounded-r-lg bg-slate-50 px-3 py-2.5 font-medium">Thời gian tạo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentUsers.map((u, i) => (
-                  <tr
-                    key={u.id}
-                    onClick={() => showToast(`Xem hồ sơ ${u.fullName} (demo)`)}
-                    className="cursor-pointer border-b border-slate-50 transition last:border-0 hover:bg-blue-50/40"
-                  >
-                    <td className="px-3 py-3 text-slate-500">{i + 1}</td>
-                    <td className="px-3 py-3">
-                      <span className="flex items-center gap-2.5">
-                        <span className="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-slate-200">
-                          <Image
-                            src={avatarUrl(u.avatarImg)}
-                            alt={u.fullName}
-                            width={64}
-                            height={64}
-                            className="h-full w-full object-cover"
-                            unoptimized
-                          />
-                        </span>
-                        <span className="whitespace-nowrap font-medium text-slate-800">{u.fullName}</span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <RoleBadge role={u.role} />
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <StatusBadge status={u.status} />
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-slate-500">{u.createdAt}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {recentUsers.length === 0 && (
-              <p className="py-6 text-center text-sm text-slate-400">
-                Không tìm thấy tài khoản phù hợp “{topSearch}”.
-              </p>
-            )}
-          </div>
-        </section>
-
-        {/* Lớp học gần đây */}
-        <section className="min-w-0 rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-slate-900">
-              <span className="text-blue-600">
-                <GraduationCap className="h-5 w-5" />
-              </span>
-              Khóa học gần đây
-            </h2>
-            <Link
-              href="/admin/classes"
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-blue-600 hover:text-blue-700"
-            >
-              Xem tất cả <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-left text-[13px]">
-              <thead>
-                <tr className="text-[12px] font-medium text-slate-500">
-                  <th className="rounded-l-lg bg-slate-50 px-3 py-2.5 font-medium">#</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 font-medium">Tên khóa học</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 font-medium">Giảng viên</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 text-center font-medium">Số thành viên</th>
-                  <th className="whitespace-nowrap rounded-r-lg bg-slate-50 px-3 py-2.5 font-medium">Ngày tạo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentClasses.map((c, i) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => showToast(`Xem khóa học ${c.code} (demo)`)}
-                    className="cursor-pointer border-b border-slate-50 transition last:border-0 hover:bg-blue-50/40"
-                  >
-                    <td className="px-3 py-3 text-slate-500">{i + 1}</td>
-                    <td className="px-3 py-3">
-                      <span className="flex items-center gap-2.5">
-                        <ClassIcon code={c.code} tone={c.iconTone} />
-                        <span>
-                          <span className="block font-medium leading-snug text-slate-800">
-                            {c.name}
-                          </span>
-                          <span className="block text-[12px] text-slate-400">({c.code})</span>
-                        </span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className="flex items-center gap-2">
-                        <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full bg-slate-200">
-                          <Image
-                            src={avatarUrl(c.teacherAvatarImg)}
-                            alt={c.teacherName}
-                            width={56}
-                            height={56}
-                            className="h-full w-full object-cover"
-                            unoptimized
-                          />
-                        </span>
-                        <span className="whitespace-nowrap text-slate-700">{c.teacherName}</span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-center text-slate-700">{c.memberCount}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-slate-500">{c.createdAt}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {recentClasses.length === 0 && (
-              <p className="py-6 text-center text-sm text-slate-400">
-                Không tìm thấy khóa học phù hợp “{topSearch}”.
-              </p>
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* ===== Hàng 2: Cần chú ý + Hoạt động hệ thống ===== */}
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <section className="min-w-0 rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-slate-900">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-red-500 text-white">
-                <span className="text-[14px] font-bold leading-none">!</span>
-              </span>
-              Tài khoản cần chú ý
-            </h2>
-            <Link
-              href="/admin/users"
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-blue-600 hover:text-blue-700"
-            >
-              Xem tất cả <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-[13px]">
-              <thead>
-                <tr className="text-[12px] font-medium text-slate-500">
-                  <th className="rounded-l-lg bg-slate-50 px-3 py-2.5 font-medium">#</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 font-medium">Họ và tên</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 text-center font-medium">Vai trò</th>
-                  <th className="whitespace-nowrap bg-slate-50 px-3 py-2.5 text-center font-medium">Vấn đề</th>
-                  <th className="whitespace-nowrap rounded-r-lg bg-slate-50 px-3 py-2.5 font-medium">Thời gian</th>
-                </tr>
-              </thead>
-              <tbody>
-                {adminFlaggedAccounts.map((f, i) => (
-                  <tr
-                    key={f.id}
-                    onClick={() => showToast(`Xem cảnh báo: ${f.fullName} (demo)`)}
-                    className="cursor-pointer border-b border-slate-50 transition last:border-0 hover:bg-red-50/40"
-                  >
-                    <td className="px-3 py-3 text-slate-500">{i + 1}</td>
-                    <td className="px-3 py-3">
-                      <span className="flex items-center gap-2.5">
-                        <span className="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-slate-200">
-                          <Image
-                            src={avatarUrl(f.avatarImg)}
-                            alt={f.fullName}
-                            width={64}
-                            height={64}
-                            className="h-full w-full object-cover"
-                            unoptimized
-                          />
-                        </span>
-                        <span className="whitespace-nowrap font-medium text-slate-800">{f.fullName}</span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <RoleBadge role={f.role} />
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <IssueBadge label={f.issue} />
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-slate-500">{f.timeAgo}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <DashboardCard title={t("nav.users")} actionHref="/admin/users" actionLabel={t("admin.overview.manageUsers")}>
+          <PanelState loading={loading} error={error} empty={false} emptyTitle="" onRetry={reload} />
+          {!loading && !error && s && (
+            <ul className="divide-y divide-slate-100">
+              <ShareRow label={t("roles.STUDENT")} value={s.students} total={s.users} tone="emerald" intlLocale={intlLocale} />
+              <ShareRow label={t("roles.TEACHER")} value={s.teachers} total={s.users} tone="violet" intlLocale={intlLocale} />
+              <ShareRow label={t("roles.ADMIN")} value={s.admins} total={s.users} tone="blue" intlLocale={intlLocale} />
+              <ShareRow label={t("admin.overview.lockedAccounts")} value={s.lockedUsers} total={s.users} tone="rose" intlLocale={intlLocale} />
+            </ul>
+          )}
+        </DashboardCard>
 
-        {/* Hoạt động hệ thống */}
-        <section className="min-w-0 rounded-xl border border-slate-200/70 bg-white p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-slate-900">
-              <span className="text-blue-600">
-                <FileText className="h-5 w-5" />
-              </span>
-              Hoạt động hệ thống gần đây
-            </h2>
-            <button
-              onClick={() => showToast("Xem toàn bộ nhật ký hệ thống (demo)")}
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-blue-600 hover:text-blue-700"
-            >
-              Xem tất cả <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <ol className="relative space-y-5 border-l border-slate-100 pl-0 pt-1">
-            {adminActivities.map((a) => (
-              <li key={a.id} className="relative flex gap-3 pl-6">
-                <span
-                  className={`absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${
-                    a.kind === "locked" ? "bg-red-500" : a.kind === "class-created" ? "bg-green-500" : "bg-blue-600"
-                  }`}
-                />
-                <span
-                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
-                    a.kind === "locked"
-                      ? "bg-red-50 text-red-500"
-                      : a.kind === "class-created"
-                        ? "bg-green-50 text-green-600"
-                        : a.kind === "teacher-create"
-                          ? "bg-blue-50 text-blue-600"
-                          : "bg-blue-50 text-blue-600"
-                  }`}
-                >
-                  {a.kind === "locked" ? (
-                    <Lock className="h-4 w-4" />
-                  ) : a.kind === "class-created" || a.kind === "teacher-create" ? (
-                    <GraduationCap className="h-4 w-4" />
-                  ) : (
-                    <UserPlus className="h-4 w-4" />
-                  )}
-                </span>
-                <span>
-                  <span className="block text-[13.5px] text-slate-700">{a.text}</span>
-                  <span className="mt-0.5 block text-[12px] text-slate-400">{a.timeAgo}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-4 flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-3 text-[12.5px] text-slate-500">
-            <AlertCircle className="h-4 w-4 shrink-0 text-slate-400" />
-            Tìm kiếm phía trên sẽ lọc nhanh cả hai bảng “Tài khoản” và “Khóa học”.
-          </div>
-        </section>
+        <DashboardCard title={t("nav.courses")} actionHref="/admin/classes" actionLabel={t("admin.overview.manageCourses")}>
+          <PanelState loading={loading} error={error} empty={false} emptyTitle="" onRetry={reload} />
+          {!loading && !error && s && (
+            <ul className="divide-y divide-slate-100">
+              <ShareRow label={t("admin.courseStatus.ACTIVE")} value={s.activeCourses} total={s.courses} tone="emerald" intlLocale={intlLocale} />
+              <ShareRow label={t("admin.overview.closedCoursesRow")} value={s.closedCourses} total={s.courses} tone="amber" intlLocale={intlLocale} />
+              <ShareRow label={t("admin.courseStatus.ARCHIVED")} value={s.archivedCourses} total={s.courses} tone="slate" intlLocale={intlLocale} />
+            </ul>
+          )}
+        </DashboardCard>
       </div>
 
-      <Toast message={toast} />
-    </AdminShell>
+      <div className="mt-5">
+        <DashboardCard title={t("admin.overview.recentActions")} actionHref="/admin/audit-logs" actionLabel={t("admin.overview.viewLogs")}>
+          <PanelState
+            loading={logsLoading}
+            error={logsError}
+            empty={logs.length === 0}
+            emptyTitle={t("admin.overview.emptyLogsTitle")}
+            emptyHint={t("admin.overview.emptyLogsHint")}
+            onRetry={() => void logsQuery.refetch()}
+          />
+          {!logsLoading && !logsError && logs.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {logs.map((entry) => (
+                <li key={entry.id}>
+                  <Link
+                    href="/admin/audit-logs"
+                    className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-2.5 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-500">
+                      <ScrollText className="h-[18px] w-[18px]" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-semibold text-slate-800">
+                        {ACTION_LABELS[entry.action] ?? entry.action}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[12.5px] text-slate-500">
+                        {entry.actor?.fullName ?? t("admin.overview.systemActor")} · {dateTimeLabel(entry.occurredAt)}
+                      </span>
+                    </span>
+                    {/* Màn hẹp: bỏ nhãn đối tượng để dòng tên người thực hiện · thời điểm không bị cắt */}
+                    <span className="hidden shrink-0 sm:inline">
+                      <Badge>
+                        {ENTITY_LABELS[entry.entityType] ?? entry.entityType} #{entry.entityId}
+                      </Badge>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DashboardCard>
+      </div>
+    </>
   );
 }

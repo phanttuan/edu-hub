@@ -19,13 +19,20 @@ import { Prisma } from '../../generated/prisma/client.js';
 describe('QuizService', () => {
   let service: QuizService;
   let prisma: {
+    course: { findUnique: ReturnType<typeof vi.fn> };
     quiz: {
       create: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+      aggregate: ReturnType<typeof vi.fn>;
     };
+    lesson: { aggregate: ReturnType<typeof vi.fn> };
+    assignment: { aggregate: ReturnType<typeof vi.fn> };
+    grade: { count: ReturnType<typeof vi.fn> };
+    gradeHistory: { count: ReturnType<typeof vi.fn> };
     quizQuestion: {
       create: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
@@ -33,10 +40,13 @@ describe('QuizService', () => {
       findFirst: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
+      deleteMany: ReturnType<typeof vi.fn>;
+      createMany: ReturnType<typeof vi.fn>;
       aggregate: ReturnType<typeof vi.fn>;
     };
     questionBank: {
-      findUnique: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
     };
     gradeItem: {
       create: ReturnType<typeof vi.fn>;
@@ -46,6 +56,12 @@ describe('QuizService', () => {
     };
     module: {
       findUnique: ReturnType<typeof vi.fn>;
+    };
+    enrollment: {
+      count: ReturnType<typeof vi.fn>;
+    };
+    quizAttempt: {
+      count: ReturnType<typeof vi.fn>;
     };
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -65,12 +81,15 @@ describe('QuizService', () => {
     createdBy: teacherId,
     title: 'Kiểm tra 1',
     instructions: 'Làm bài nghiêm túc',
-    openAt: new Date('2026-11-01T08:00:00.000Z'),
-    dueAt: new Date('2026-11-05T23:59:59.000Z'),
+    // Ngày tương đối: publish chặn đề đã quá hạn nên mốc cố định sẽ làm test đỏ theo thời gian
+    openAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    dueAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000),
     durationMinutes: 45,
     maxAttempts: 1,
     scoringEnabled: true,
-    showAnswersAfterSubmit: false,
+    answerReview: 'NEVER' as const,
+    allowResponseReview: true,
+    orderIndex: 1,
     attemptGrading: 'HIGHEST' as const,
     shuffleQuestions: false,
     shuffleChoices: false,
@@ -98,13 +117,21 @@ describe('QuizService', () => {
 
   beforeEach(() => {
     prisma = {
+      // Khóa học ACTIVE mặc định — test riêng cho ARCHIVED / CLOSED ghi đè
+      course: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
       quiz: {
         create: vi.fn(),
         findFirst: vi.fn(),
         findMany: vi.fn(),
+        findUnique: vi.fn().mockResolvedValue({ status: 'DRAFT' }),
         update: vi.fn(),
         delete: vi.fn(),
+        aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
       },
+      lesson: { aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: 2 } }) },
+      assignment: { aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: 3 } }) },
+      grade: { count: vi.fn().mockResolvedValue(0) },
+      gradeHistory: { count: vi.fn().mockResolvedValue(0) },
       quizQuestion: {
         create: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
@@ -112,10 +139,13 @@ describe('QuizService', () => {
         findFirst: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
+        deleteMany: vi.fn(),
+        createMany: vi.fn(),
         aggregate: vi.fn().mockResolvedValue({ _max: { orderIndex: null } }),
       },
       questionBank: {
-        findUnique: vi.fn(),
+        findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       gradeItem: {
         create: vi.fn(),
@@ -125,6 +155,12 @@ describe('QuizService', () => {
       },
       module: {
         findUnique: vi.fn().mockResolvedValue({ id: moduleId, courseId }),
+      },
+      enrollment: {
+        count: vi.fn().mockResolvedValue(0),
+      },
+      quizAttempt: {
+        count: vi.fn().mockResolvedValue(0),
       },
       $transaction: vi.fn(async (cb: (tx: typeof prisma) => Promise<unknown>) =>
         cb(prisma),
@@ -161,7 +197,7 @@ describe('QuizService', () => {
           dueAt: '2026-11-05T23:59:59.000Z',
         }),
       ).rejects.toThrow(
-        'Topic (moduleId) không tồn tại hoặc không thuộc khóa học này',
+        'Chủ đề không tồn tại hoặc không thuộc khóa học này',
       );
     });
 
@@ -195,6 +231,10 @@ describe('QuizService', () => {
           title: 'Kiểm tra 1',
           scoringEnabled: true,
           status: ActivityStatus.DRAFT,
+          answerReview: 'NEVER',
+          allowResponseReview: true,
+          // CS-25: cuối dãy chung (bài học 2, bài tập 3) → 4
+          orderIndex: 4,
         }),
       });
       expect(prisma.gradeItem.create).toHaveBeenCalledWith({
@@ -232,6 +272,33 @@ describe('QuizService', () => {
 
       expect(prisma.gradeItem.create).not.toHaveBeenCalled();
       expect(result.gradeItemId).toBeNull();
+    });
+
+    it('should sanitize instructions HTML (stored XSS) and store empty result as null', async () => {
+      prisma.quiz.create.mockResolvedValue(baseQuiz);
+      prisma.gradeItem.create.mockResolvedValue({ id: gradeItemId, maxScore: new Prisma.Decimal(0) });
+
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Kiểm tra XSS',
+        instructions: '<p>Đọc kỹ đề</p><script>alert(1)</script><img src=x onerror="alert(2)">',
+        openAt: '2026-11-01T08:00:00.000Z',
+        dueAt: '2026-11-05T23:59:59.000Z',
+      });
+
+      const stored = prisma.quiz.create.mock.calls[0][0].data.instructions as string;
+      expect(stored).toContain('<p>Đọc kỹ đề</p>');
+      expect(stored).not.toMatch(/<script|onerror/i);
+
+      prisma.quiz.create.mockClear();
+      await service.create(teacherId, courseId, {
+        moduleId: '50',
+        title: 'Chỉ có script',
+        instructions: '<script>alert(1)</script>',
+        openAt: '2026-11-01T08:00:00.000Z',
+        dueAt: '2026-11-05T23:59:59.000Z',
+      });
+      expect(prisma.quiz.create.mock.calls[0][0].data.instructions).toBeNull();
     });
   });
 
@@ -279,7 +346,7 @@ describe('QuizService', () => {
       expect(JSON.stringify(result)).not.toContain('isCorrect');
       expect(result.questionCount).toBe(1);
       expect(result.totalMaxScore).toBe('2.50');
-      // Không truy vấn snapshot câu hỏi cho học sinh
+      // Không truy vấn snapshot câu hỏi cho học viên
       expect(prisma.quizQuestion.findMany).not.toHaveBeenCalled();
     });
 
@@ -336,7 +403,7 @@ describe('QuizService', () => {
       });
 
       const result = await service.update(teacherId, courseId, quizId, {
-        dueAt: '2026-11-10T23:59:59.000Z',
+        dueAt: new Date(baseQuiz.dueAt.getTime() + 24 * 60 * 60 * 1000).toISOString(),
         maxAttempts: 3,
         attemptGrading: 'AVERAGE',
       });
@@ -386,7 +453,8 @@ describe('QuizService', () => {
       expect(prisma.quiz.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: quizId },
-          data: { module: { connect: { id: 51n } } },
+          // CS-25: chuyển chủ đề → cuối dãy thứ tự của chủ đề mới
+          data: { module: { connect: { id: 51n } }, orderIndex: 4 },
         }),
       );
       expect(result.moduleId).toBe('51');
@@ -445,6 +513,22 @@ describe('QuizService', () => {
       expect(result.questionCount).toBe(3);
     });
 
+    it('should reject publishing a quiz whose dueAt already passed', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({
+        ...baseQuiz,
+        dueAt: new Date(Date.now() - 60_000),
+        gradeItem: { id: gradeItemId },
+      });
+      prisma.quizQuestion.findMany.mockResolvedValue([
+        { maxScore: new Prisma.Decimal(4) },
+      ]);
+
+      await expect(service.publish(courseId, quizId)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('should publish an unscored quiz without creating a GradeItem', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
         ...baseQuiz,
@@ -471,6 +555,18 @@ describe('QuizService', () => {
   });
 
   describe('close', () => {
+    it('should refuse every quiz mutation in an ARCHIVED course', async () => {
+      prisma.course.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+      await expect(service.close(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.publish(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.reopen(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(/lưu trữ/);
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, { questions: [] } as any),
+      ).rejects.toThrow(/lưu trữ/);
+      expect(prisma.quiz.findFirst).not.toHaveBeenCalled();
+    });
+
     it('should throw ConflictException when closing DRAFT quiz', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
         ...baseQuiz,
@@ -503,32 +599,178 @@ describe('QuizService', () => {
     });
   });
 
-  describe('remove', () => {
-    it('should delete a DRAFT quiz', async () => {
+  describe('reopen', () => {
+    it('should reopen a CLOSED quiz when no attempt was finalized by closing', async () => {
+      const closedAt = new Date('2026-10-25T00:00:00.000Z');
       prisma.quiz.findFirst.mockResolvedValue({
-        id: quizId,
-        status: ActivityStatus.DRAFT,
+        ...baseQuiz,
+        status: ActivityStatus.CLOSED,
+        updatedAt: closedAt,
+        gradeItem: { id: gradeItemId },
+        quizQuestions: [{ maxScore: new Prisma.Decimal(5) }],
       });
-      prisma.quiz.delete.mockResolvedValue({ id: quizId });
-
-      const result = await service.remove(courseId, quizId);
-
-      expect(prisma.quiz.delete).toHaveBeenCalledWith({
-        where: { id: quizId },
+      prisma.quizAttempt.count.mockResolvedValue(0);
+      prisma.quiz.update.mockResolvedValue({
+        ...baseQuiz,
+        status: ActivityStatus.PUBLISHED,
+        gradeItem: { id: gradeItemId },
       });
-      expect(result.id).toBe('100');
+
+      const result = await service.reopen(courseId, quizId);
+
+      expect(prisma.quizAttempt.count).toHaveBeenCalledWith({
+        where: {
+          quizId,
+          status: { not: AttemptStatus.IN_PROGRESS },
+          submittedAt: { gte: closedAt },
+        },
+      });
+      expect(prisma.quiz.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: ActivityStatus.PUBLISHED, hiddenFromCourse: false, closedAt: null } }),
+      );
+      expect(result.status).toBe(ActivityStatus.PUBLISHED);
     });
 
-    it('should throw ConflictException when deleting PUBLISHED quiz', async () => {
+    it('should refuse to reopen when some attempt was finalized by closing', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
-        id: quizId,
+        ...baseQuiz,
+        status: ActivityStatus.CLOSED,
+        gradeItem: null,
+        quizQuestions: [],
+      });
+      prisma.quizAttempt.count.mockResolvedValue(1);
+
+      await expect(service.reopen(courseId, quizId)).rejects.toThrow(ConflictException);
+      expect(prisma.quiz.update).not.toHaveBeenCalled();
+    });
+
+    it('should refuse to reopen a PUBLISHED quiz', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({
+        ...baseQuiz,
         status: ActivityStatus.PUBLISHED,
+        gradeItem: null,
+        quizQuestions: [],
       });
 
-      await expect(service.remove(courseId, quizId)).rejects.toThrow(
-        ConflictException,
+      await expect(service.reopen(courseId, quizId)).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('replaceQuestions', () => {
+    const bank = (id: bigint, key: string, ownerId = teacherId) => ({
+      id,
+      ownerId,
+      questionKey: key,
+      content: `Câu ${id}`,
+      questionType: QuestionType.SINGLE,
+      defaultScore: new Prisma.Decimal(1),
+      version: 1,
+      status: 'ACTIVE',
+      choices: [{ id: 1n, content: 'A', isCorrect: true, orderIndex: 1 }],
+    });
+
+    it('should replace the whole list in one transaction, ordered by orderIndex', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT });
+      prisma.questionBank.findMany.mockResolvedValue([bank(1n, 'k1'), bank(2n, 'k2')]);
+      const skill = { id: '5', name: 'Địa chỉ mạng' };
+      prisma.quizQuestion.findMany.mockResolvedValue([
+        { ...baseQuestion, id: 1n, questionId: 2n, orderIndex: 1, questionSnapshot: { ...baseQuestion.questionSnapshot, skill } },
+        { ...baseQuestion, id: 2n, questionId: 1n, orderIndex: 2 },
+      ]);
+
+      const result = await service.replaceQuestions(teacherId, courseId, quizId, {
+        questions: [
+          { questionId: '1', maxScore: 2, orderIndex: 2 },
+          { questionId: '2', orderIndex: 1 },
+        ],
+      });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.quizQuestion.deleteMany).toHaveBeenCalledWith({ where: { quizId } });
+      expect(prisma.quizQuestion.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ quizId, questionId: 2n, orderIndex: 1, maxScore: new Prisma.Decimal(1), questionSnapshot: expect.objectContaining({ skill }) }),
+          expect.objectContaining({ quizId, questionId: 1n, orderIndex: 2, maxScore: new Prisma.Decimal(2) }),
+        ],
+      });
+      expect(result).toHaveLength(2);
+      expect(result[0]?.orderIndex).toBe(1);
+    });
+
+    it('should reject RETIRED questions, other-teacher questions and duplicated questionKey', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT });
+
+      prisma.questionBank.findMany.mockResolvedValue([{ ...bank(1n, 'k1'), status: 'RETIRED' }]);
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, { questions: [{ questionId: '1' }] }),
+      ).rejects.toThrow(NotFoundException);
+
+      prisma.questionBank.findMany.mockResolvedValue([bank(1n, 'k1', otherTeacherId)]);
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, { questions: [{ questionId: '1' }] }),
+      ).rejects.toThrow(ForbiddenException);
+
+      prisma.questionBank.findMany.mockResolvedValue([bank(1n, 'same'), bank(2n, 'same')]);
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, {
+          questions: [{ questionId: '1' }, { questionId: '2' }],
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('should refuse when quiz is not DRAFT', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.PUBLISHED });
+      await expect(
+        service.replaceQuestions(teacherId, courseId, quizId, { questions: [] }),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('remove (NC-A5: chuyển vào thùng rác)', () => {
+    const updateMany = () => {
+      const fn = vi.fn().mockResolvedValue({ count: 1 });
+      Object.assign(prisma.quiz, { updateMany: fn });
+      return fn;
+    };
+
+    it('đề nháp: đặt deletedAt / deletedBy, không xóa cứng, tìm đề chỉ trong mục còn hoạt động', async () => {
+      const moved = updateMany();
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT, title: 'x', moduleId, publishedAt: null });
+
+      const result = await service.remove(courseId, quizId, teacherId);
+
+      expect(prisma.quiz.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: quizId, courseId, deletedAt: null } }),
       );
+      expect(moved).toHaveBeenCalledWith({
+        where: { id: quizId, deletedAt: null },
+        data: { deletedAt: expect.any(Date), deletedBy: teacherId },
+      });
       expect(prisma.quiz.delete).not.toHaveBeenCalled();
+      expect(result).toEqual({ id: '100', trashed: true });
+    });
+
+    it('đề đã có lượt làm vẫn vào thùng rác được — lượt làm / điểm được giữ, lượt dở được chốt', async () => {
+      updateMany();
+      const attempts = { finalizeOpenAttempts: vi.fn().mockResolvedValue(0) };
+      const svc = new QuizService(prisma as unknown as PrismaService, undefined, attempts as never);
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.PUBLISHED, title: 'x', moduleId, publishedAt: null });
+      prisma.quizAttempt.count.mockResolvedValue(3);
+
+      await expect(svc.remove(courseId, quizId)).resolves.toEqual({ id: '100', trashed: true });
+      expect(attempts.finalizeOpenAttempts).toHaveBeenCalledWith(quizId);
+      expect(prisma.quiz.delete).not.toHaveBeenCalled();
+    });
+
+    it('đề không còn hoạt động (đã ở thùng rác / bị xóa song song) → 404', async () => {
+      const moved = updateMany();
+      prisma.quiz.findFirst.mockResolvedValue(null);
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(NotFoundException);
+
+      prisma.quiz.findFirst.mockResolvedValue({ id: quizId, status: ActivityStatus.DRAFT, title: 'x', moduleId, publishedAt: null });
+      moved.mockResolvedValue({ count: 0 });
+      await expect(service.remove(courseId, quizId)).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -555,7 +797,7 @@ describe('QuizService', () => {
         id: quizId,
         status: ActivityStatus.DRAFT,
       });
-      prisma.questionBank.findUnique.mockResolvedValue({
+      prisma.questionBank.findFirst.mockResolvedValue({
         ...bankQuestion,
         ownerId: otherTeacherId,
       });
@@ -569,20 +811,43 @@ describe('QuizService', () => {
       expect(prisma.quizQuestion.create).not.toHaveBeenCalled();
     });
 
-    it('should throw ConflictException when question already exists in quiz', async () => {
+    it('should throw ConflictException when question (same questionKey) already exists in quiz', async () => {
       prisma.quiz.findFirst.mockResolvedValue({
         id: quizId,
         status: ActivityStatus.DRAFT,
       });
-      prisma.questionBank.findUnique.mockResolvedValue(bankQuestion);
-      prisma.quizQuestion.findUnique.mockResolvedValue(baseQuestion);
+      prisma.questionBank.findFirst.mockResolvedValue(bankQuestion);
+      // Bản mới của cùng một câu (id khác, cùng questionKey) đã có trong đề
+      prisma.quizQuestion.findFirst.mockResolvedValue({ id: baseQuestion.id });
 
       await expect(
         service.addQuestion(teacherId, courseId, quizId, {
           questionId: '105',
         }),
       ).rejects.toThrow(ConflictException);
+      expect(prisma.quizQuestion.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { quizId, question: { questionKey: bankQuestion.questionKey } },
+        }),
+      );
       expect(prisma.quizQuestion.create).not.toHaveBeenCalled();
+    });
+
+    it('should only accept ACTIVE bank questions (RETIRED / old version → 404)', async () => {
+      prisma.quiz.findFirst.mockResolvedValue({
+        id: quizId,
+        status: ActivityStatus.DRAFT,
+      });
+      prisma.questionBank.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.addQuestion(teacherId, courseId, quizId, { questionId: '105' }),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.questionBank.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 105n, status: 'ACTIVE' },
+        }),
+      );
     });
 
     it('should snapshot the question and use defaultScore when maxScore omitted', async () => {
@@ -590,8 +855,8 @@ describe('QuizService', () => {
         id: quizId,
         status: ActivityStatus.DRAFT,
       });
-      prisma.questionBank.findUnique.mockResolvedValue(bankQuestion);
-      prisma.quizQuestion.findUnique.mockResolvedValue(null);
+      prisma.questionBank.findFirst.mockResolvedValue(bankQuestion);
+      prisma.quizQuestion.findFirst.mockResolvedValue(null);
       prisma.quizQuestion.aggregate.mockResolvedValue({
         _max: { orderIndex: 2 },
       });
@@ -709,6 +974,9 @@ describe('QuizService', () => {
         expect.objectContaining({
           where: {
             courseId,
+            hiddenFromCourse: false,
+            deletedAt: null,
+            module: { hiddenFromCourse: false, deletedAt: null },
             status: {
               in: [ActivityStatus.PUBLISHED, ActivityStatus.CLOSED],
             },
@@ -728,12 +996,12 @@ describe('QuizService', () => {
             { maxScore: new Prisma.Decimal(5) },
             { maxScore: new Prisma.Decimal(5) },
           ],
-          attempts: [
-            { status: AttemptStatus.SUBMITTED },
-            { status: AttemptStatus.IN_PROGRESS },
-          ],
         },
       ]);
+      prisma.enrollment.count.mockResolvedValue(30);
+      // NC-A2: số học viên (distinct) đã nộp đếm trong cơ sở dữ liệu
+      const queryRaw = vi.fn().mockResolvedValue([{ quiz_id: quizId, submitted: 2 }]);
+      Object.assign(prisma, { $queryRaw: queryRaw });
 
       const result = await service.findAll(
         courseId,
@@ -743,11 +1011,18 @@ describe('QuizService', () => {
 
       expect(prisma.quiz.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { courseId, status: ActivityStatus.DRAFT },
-          orderBy: { createdAt: 'asc' },
+          where: { courseId, deletedAt: null, status: ActivityStatus.DRAFT },
+          orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          include: { gradeItem: { select: { id: true } }, quizQuestions: { select: { maxScore: true } } },
         }),
       );
-      expect(result[0]?.attemptStats).toEqual({ submitted: 1, total: 2 });
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+      expect(queryRaw.mock.calls[0][0].join('?')).toContain('COUNT(DISTINCT student_id)');
+      expect(prisma.enrollment.count).toHaveBeenCalledWith({
+        where: { courseId, status: 'ACTIVE' },
+      });
+      // Đếm học viên (distinct) đã nộp / sĩ số ACTIVE — không phải số lượt
+      expect(result[0]?.attemptStats).toEqual({ submitted: 2, total: 30 });
       expect(result[0]?.totalMaxScore).toBe('10.00');
       expect(result[0]?.questionCount).toBe(2);
     });

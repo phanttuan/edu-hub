@@ -17,11 +17,14 @@ export interface QuestionSnapshot {
   content: string;
   questionType: 'SINGLE' | 'MULTIPLE';
   defaultScore?: string;
+  skill?: { id: string; name: string };
+  /** Giải thích vì sao đáp án đúng — chỉ gửi cho học viên khi đáp án được công bố */
+  explanation?: string;
   choices: SnapshotChoice[];
 }
 
-/** Snapshot gửi cho sinh viên — không bao giờ chứa `isCorrect` */
-export type StudentSnapshot = Omit<QuestionSnapshot, 'choices'> & {
+/** Snapshot gửi cho học viên — không bao giờ chứa `isCorrect` hay lời giải thích đáp án */
+export type StudentSnapshot = Omit<QuestionSnapshot, 'choices' | 'skill' | 'explanation'> & {
   choices: Omit<SnapshotChoice, 'isCorrect'>[];
 };
 
@@ -34,6 +37,8 @@ export function parseSnapshot(raw: unknown): QuestionSnapshot {
     content: snap.content ?? '',
     questionType: snap.questionType === 'MULTIPLE' ? 'MULTIPLE' : 'SINGLE',
     defaultScore: snap.defaultScore,
+    ...(snap.skill ? { skill: snap.skill } : {}),
+    ...(typeof snap.explanation === 'string' && snap.explanation.trim() ? { explanation: snap.explanation } : {}),
     choices: Array.isArray(snap.choices)
       ? snap.choices.map((c, i) => ({
           id: String(c.id),
@@ -45,8 +50,8 @@ export function parseSnapshot(raw: unknown): QuestionSnapshot {
   };
 }
 
-/** Bỏ `isCorrect` khỏi snapshot trước khi trả cho sinh viên đang làm bài */
-export function toStudentSnapshot(snapshot: QuestionSnapshot): StudentSnapshot {
+/** Bỏ `isCorrect` và lời giải thích (lộ đáp án) khỏi snapshot trước khi trả cho học viên */
+export function toStudentSnapshot({ skill: _skill, explanation: _explanation, ...snapshot }: QuestionSnapshot): StudentSnapshot {
   return {
     ...snapshot,
     choices: snapshot.choices.map(({ id, content, orderIndex }) => ({ id, content, orderIndex })),
@@ -72,11 +77,14 @@ export interface GradedAnswer {
  * Chấm một câu từ snapshot đã đóng băng:
  *  - SINGLE: đúng khi chọn đúng một đáp án và đáp án đó đúng
  *  - MULTIPLE: all-or-nothing — tập đáp án chọn phải trùng khớp tập đáp án đúng
+ *  - `creditAll` (chấm lại kiểu "cho điểm tất cả", CS-11): mọi lượt được trọn điểm câu này; `isCorrect` vẫn
+ *    phản ánh đúng / sai thật để thống kê câu hỏi không bị sai lệch.
  */
 export function gradeQuestion(
   snapshot: QuestionSnapshot,
   selectedChoiceIds: string[],
   maxScore: Prisma.Decimal,
+  options: { creditAll?: boolean } = {},
 ): GradedAnswer {
   const correct = new Set(snapshot.choices.filter((c) => c.isCorrect).map((c) => c.id));
   const selected = new Set(selectedChoiceIds);
@@ -87,7 +95,7 @@ export function gradeQuestion(
     isCorrect =
       correct.size > 0 && selected.size === correct.size && [...selected].every((id) => correct.has(id));
   }
-  return { isCorrect, awardedScore: isCorrect ? maxScore : new Prisma.Decimal(0) };
+  return { isCorrect, awardedScore: isCorrect || options.creditAll ? maxScore : new Prisma.Decimal(0) };
 }
 
 /** Điểm ghi sổ từ các lượt đã chấm theo chính sách của đề (lượt sắp theo attemptNumber tăng dần) */

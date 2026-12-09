@@ -1,0 +1,11 @@
+# Các cảnh báo giả (false positive) đã được rà soát thủ công trên lịch sử Git:
+# 1-2: Chuỗi giữ chỗ hướng dẫn trong backend/.env.example ("thay_bang_chuoi_ngau_nhien...")
+caafa8cbb9fbb6a2c9628ae6cb9387fe210fe049:backend/.env.example:generic-api-key:31
+caafa8cbb9fbb6a2c9628ae6cb9387fe210fe049:backend/.env.example:generic-api-key:33
+
+# 3-4: Khóa idempotency giả lập trong unit test teaching-plan.service.spec.ts
+aabf8522f12ed17364810f2a6aff4c20a7accabd:backend/src/modules/course/teaching-plan/teaching-plan.service.spec.ts:generic-api-key:36
+aabf8522f12ed17364810f2a6aff4c20a7accabd:backend/src/modules/course/teaching-plan/teaching-plan.service.spec.ts:generic-api-key:178
+
+# 5: Badge URL CircleCI mặc định của khung khởi tạo NestJS CLI ở commit đầu tiên
+ca8f22c1f27af37d931a60225da56b60cc32cccf:backend/README.md:generic-api-key:5

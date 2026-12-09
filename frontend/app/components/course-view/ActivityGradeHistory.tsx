@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckSquare, ClipboardList, History, Info, Loader2, Pencil } from "lucide-react";
 import type { GradeCategoryType, GradeHistoryEntryDto, MyCourseGradeItemDto } from "@/lib/types/gradebook";
 import { fetchGradeHistory, fetchMyCourseGrades } from "@/lib/api/gradebook-api";
-import { formatScore } from "@/lib/assignment-utils";
-import { GradeItemModal, GradeModal, HistoryTimeline, computeGradeWeights } from "./StudentGradesView";
+import { formatScore } from "@/lib/format-number";
+import { translate, useI18n } from "@/lib/i18n";
+import { queryKeys } from "@/lib/query/keys";
+import { GradeItemModal } from "./grades/GradeItemModal";
+import { GradeModal, HistoryTimeline } from "./grades/GradeModal";
+import { computeGradeWeights } from "./grades/student-grades-logic";
 
 /**
  * Lịch sử điểm ngay tại trang bài tập / đề kiểm tra (dùng lại popup của tab Điểm số và Sổ điểm,
@@ -17,6 +22,7 @@ type HistoryDetail = { item: MyCourseGradeItemDto; weight: { weight: number } | 
 
 /** Học viên: tải điểm của mình rồi mở popup chi tiết đầu điểm ở tab Lịch sử */
 function useStudentGradeHistory(courseId: string, category: GradeCategoryType, sourceId: string) {
+  const client = useQueryClient();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<HistoryDetail | null>(null);
@@ -25,12 +31,17 @@ function useStudentGradeHistory(courseId: string, category: GradeCategoryType, s
     setLoading(true);
     setError("");
     try {
-      const data = await fetchMyCourseGrades(courseId);
+      // Dùng chung bộ đệm với tab Điểm số (NC-C4); luôn lấy mới vì điểm có thể vừa được sửa
+      const data = await client.fetchQuery({
+        queryKey: queryKeys.gradebook.mineByCourse(courseId),
+        queryFn: ({ signal }) => fetchMyCourseGrades(courseId, signal),
+        staleTime: 0,
+      });
       const item = data.items.find((i) => i.category === category && i.sourceId === sourceId);
-      if (!item) throw new Error("Không tìm thấy đầu điểm này trong sổ điểm");
+      if (!item) throw new Error(translate("gradeHistory.itemNotFound"));
       setDetail({ item, weight: computeGradeWeights(data).map.get(item.id) ?? null, now: Date.now() });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tải được lịch sử điểm");
+      setError(err instanceof Error ? err.message : translate("gradeHistory.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -42,7 +53,7 @@ function useStudentGradeHistory(courseId: string, category: GradeCategoryType, s
   return { open, loading, error, modal };
 }
 
-/** Học viên: nút nhỏ "Xem lịch sử điểm" đặt cạnh điểm của mình */
+/** Học viên: nút nhỏ "Lịch sử điểm" đặt cạnh điểm của mình */
 export function StudentGradeHistoryButton({
   courseId,
   category,
@@ -52,6 +63,7 @@ export function StudentGradeHistoryButton({
   category: GradeCategoryType;
   sourceId: string;
 }) {
+  const { t } = useI18n();
   const { open, loading, error, modal } = useStudentGradeHistory(courseId, category, sourceId);
   return (
     <>
@@ -59,12 +71,12 @@ export function StudentGradeHistoryButton({
         type="button"
         onClick={() => void open()}
         disabled={loading}
-        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50 disabled:opacity-60"
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-brand transition hover:bg-brand-soft disabled:opacity-60"
       >
-        {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <History className="h-3.5 w-3.5" />}
-        Xem lịch sử điểm
+        {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <History className="h-3.5 w-3.5" aria-hidden />}
+        {t("gradeHistory.viewHistoryBtn")}
       </button>
-      {error && <span className="ml-1 text-[12px] text-rose-600">{error}</span>}
+      {error && <span role="alert" className="ml-1 text-[12px] text-danger">{error}</span>}
       {modal}
     </>
   );
@@ -85,14 +97,15 @@ export function StudentAdjustedGradeNotice({
   gradeScore: string;
   maxScore: string;
 }) {
+  const { t } = useI18n();
   const { open, loading, error, modal } = useStudentGradeHistory(courseId, "QUIZ", quizId);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-900">
-        <Info className="h-4 w-4 shrink-0 text-amber-600" />
+        <Info className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
         <p className="min-w-0 flex-1">
-          Điểm ghi sổ <strong>{formatScore(gradeScore)}/{formatScore(maxScore)}</strong> khác điểm các lượt làm vì giáo viên đã điều chỉnh.
-          {error && <span className="ml-1 text-rose-600">{error}</span>}
+          {t("gradeHistory.adjustedNotice", { score: formatScore(gradeScore), max: formatScore(maxScore) })}
+          {error && <span role="alert" className="ml-1 text-danger">{error}</span>}
         </p>
         <button
           type="button"
@@ -100,8 +113,8 @@ export function StudentAdjustedGradeNotice({
           disabled={loading}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
         >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <History className="h-3.5 w-3.5" />}
-          Xem lịch sử điểm
+          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <History className="h-3.5 w-3.5" aria-hidden />}
+          {t("gradeHistory.viewHistoryBtn")}
         </button>
       </div>
       {modal}
@@ -120,7 +133,7 @@ export function TeacherGradeHistoryModal({
   student,
   activityTitle,
   editHref,
-  editLabel = "Sửa trong Sổ điểm",
+  editLabel,
   onClose,
 }: {
   courseId: string;
@@ -133,47 +146,39 @@ export function TeacherGradeHistoryModal({
   editLabel?: string;
   onClose: () => void;
 }) {
-  const [entries, setEntries] = useState<GradeHistoryEntryDto[] | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    fetchGradeHistory(courseId, gradeItemId, student.id)
-      .then((res) => {
-        if (active) setEntries(res.history);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Không tải được lịch sử điểm");
-      });
-    return () => {
-      active = false;
-    };
-  }, [courseId, gradeItemId, student.id]);
+  const { t } = useI18n();
+  const historyQuery = useQuery({
+    queryKey: queryKeys.gradebook.history(courseId, gradeItemId, student.id),
+    queryFn: ({ signal }) => fetchGradeHistory(courseId, gradeItemId, student.id, signal),
+    staleTime: 0,
+  });
+  const entries: GradeHistoryEntryDto[] | null = historyQuery.data?.history ?? null;
+  const error = historyQuery.error ? historyQuery.error.message || t("gradeHistory.loadFailed") : "";
 
   const isQuiz = category === "QUIZ";
   return (
     <GradeModal
       icon={isQuiz ? CheckSquare : ClipboardList}
       iconCls={isQuiz ? "bg-violet-50 text-violet-600" : "bg-pink-50 text-pink-600"}
-      title={`Lịch sử điểm · ${student.fullName}`}
+      title={t("gradeHistory.modalTitle", { name: student.fullName })}
       subtitle={activityTitle}
       onClose={onClose}
       footer={
         editHref && (
           <Link
             href={editHref}
-            className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-[#0f6cbf] transition hover:bg-blue-50"
+            className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-brand transition hover:bg-brand-soft"
           >
-            <Pencil className="h-4 w-4" /> {editLabel}
+            <Pencil className="h-4 w-4" aria-hidden /> {editLabel ?? t("gradeHistory.editInGradebook")}
           </Link>
         )
       }
     >
       {error ? (
-        <p className="rounded-lg bg-rose-50 px-3 py-2 text-[13px] font-medium text-rose-600">{error}</p>
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] font-medium text-danger">{error}</p>
       ) : entries === null ? (
         <p className="flex items-center justify-center gap-2 py-6 text-[13px] text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" /> Đang tải...
+          <Loader2 className="h-4 w-4 animate-spin text-brand" aria-hidden /> {t("gradeHistory.loading")}
         </p>
       ) : (
         <HistoryTimeline entries={entries} />

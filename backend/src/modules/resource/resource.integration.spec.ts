@@ -61,7 +61,7 @@ describe('ResourceService Real DB Integration Test', () => {
     });
     teacherId = teacher.id;
 
-    // 2. Tạo sinh viên 1 (sẽ enroll)
+    // 2. Tạo học viên 1 (sẽ enroll)
     const student = await prisma.user.create({
       data: {
         email: studentEmail,
@@ -73,7 +73,7 @@ describe('ResourceService Real DB Integration Test', () => {
     });
     studentId = student.id;
 
-    // 3. Tạo sinh viên 2 (không enroll)
+    // 3. Tạo học viên 2 (không enroll)
     const otherStudent = await prisma.user.create({
       data: {
         email: otherStudentEmail,
@@ -178,7 +178,7 @@ describe('ResourceService Real DB Integration Test', () => {
     await prisma.$disconnect();
   });
 
-  it('1. Sinh viên chưa enroll truy cập tài nguyên bị chặn 403', async () => {
+  it('1. Học viên chưa enroll truy cập tài nguyên bị chặn 403', async () => {
     await expect(
       service.getPreviewUrl(
         { id: otherStudentId, role: UserRole.STUDENT },
@@ -187,7 +187,7 @@ describe('ResourceService Real DB Integration Test', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('2. Sinh viên tham gia khóa học thành công (Enrollment ACTIVE)', async () => {
+  it('2. Học viên tham gia khóa học thành công (Enrollment ACTIVE)', async () => {
     const enrollment = await prisma.enrollment.create({
       data: {
         courseId,
@@ -198,7 +198,7 @@ describe('ResourceService Real DB Integration Test', () => {
     expect(enrollment.id).toBeDefined();
   });
 
-  it('3. Sinh viên đã enroll xem được danh sách tài liệu của bài học PUBLISHED', async () => {
+  it('3. Học viên đã enroll xem được danh sách tài liệu của bài học PUBLISHED', async () => {
     const list = await service.getLessonResources(
       { id: studentId, role: UserRole.STUDENT },
       publishedLessonId,
@@ -207,7 +207,7 @@ describe('ResourceService Real DB Integration Test', () => {
     expect(list[0].fileName).toBe('slide-chuong-1.pdf');
   });
 
-  it('4. Sinh viên đã enroll bị chặn 403 khi xem tài liệu của bài học DRAFT', async () => {
+  it('4. Học viên đã enroll bị chặn 403 khi xem tài liệu của bài học DRAFT', async () => {
     await expect(
       service.getLessonResources(
         { id: studentId, role: UserRole.STUDENT },
@@ -239,7 +239,7 @@ describe('ResourceService Real DB Integration Test', () => {
     expect(preview.expiresIn).toBe(600);
   });
 
-  it('6. Sinh viên lấy preview URL và download URL của bài học PUBLISHED', async () => {
+  it('6. Học viên lấy preview URL và download URL của bài học PUBLISHED', async () => {
     const preview = await service.getPreviewUrl(
       { id: studentId, role: UserRole.STUDENT },
       publishedResourceId,
@@ -258,7 +258,7 @@ describe('ResourceService Real DB Integration Test', () => {
     expect(download.url).toMatch(/(?:exp|expires_at)=(\d+)/);
   });
 
-  it('7. Sinh viên bị gỡ (REMOVED) khỏi khóa học lập tức bị chặn 403', async () => {
+  it('7. Học viên bị gỡ (REMOVED) khỏi khóa học lập tức bị chặn 403', async () => {
     await prisma.enrollment.update({
       where: {
         uk_enrollments_course_student: {

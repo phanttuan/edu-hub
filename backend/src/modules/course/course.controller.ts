@@ -20,6 +20,7 @@ import { CreateCourseDto } from './dto/create-course.dto.js';
 import { UpdateCourseDto } from './dto/update-course.dto.js';
 import { UpdateCourseStatusDto } from './dto/update-course-status.dto.js';
 import { JoinCourseDto } from './dto/join-course.dto.js';
+import { CourseMembersQueryDto } from './dto/course-members-query.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -30,6 +31,14 @@ import type {
   RequestWithUser,
   RequestWithCourseContext,
 } from '../../common/interfaces/request-with-user.interface.js';
+import { parseBigIntParam } from '../../common/utils/parse-bigint-param.js';
+
+/** `?page=abc` / `?limit=-1` → bỏ qua (dùng mặc định) thay vì NaN lọt xuống Prisma (skip: NaN → 500) */
+function toPositiveInt(value?: string): number | undefined {
+  if (!value || !/^\d+$/.test(value.trim())) return undefined;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
 
 @UseGuards(JwtAuthGuard)
 @Controller('courses')
@@ -56,7 +65,7 @@ export class CourseController {
   }
 
   /**
-   * Tham gia môn học bằng mã mời (Sinh viên)
+   * Tham gia môn học bằng mã mời (Học viên)
    * Giới hạn Rate Limit 10 lần / phút để chống brute-force quét mã.
    */
   @Post('join')
@@ -71,9 +80,7 @@ export class CourseController {
     const studentId = BigInt(req.user!.id);
     const result = await this.courseService.joinCourse(studentId, dto.courseCode);
     return {
-      message: result.isReactivated
-        ? 'Tham gia lại khóa học thành công. Lịch sử học tập trước đó đã được khôi phục.'
-        : 'Tham gia khóa học thành công',
+      message: 'Tham gia khóa học thành công',
       data: result.course,
     };
   }
@@ -81,7 +88,7 @@ export class CourseController {
   /**
    * Xem danh sách môn học theo vai trò
    * - Giáo viên: xem các môn mình phụ trách
-   * - Sinh viên: xem các môn mình đang tham gia (ACTIVE)
+   * - Học viên: xem các môn mình đang tham gia (ACTIVE)
    * - Quản trị viên: xem tất cả các môn
    */
   @Get()
@@ -97,8 +104,8 @@ export class CourseController {
     const filter = {
       status,
       search,
-      page: page ? parseInt(page, 10) : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
+      page: toPositiveInt(page),
+      limit: toPositiveInt(limit),
     };
 
     if (userRole === UserRole.TEACHER) {
@@ -123,17 +130,23 @@ export class CourseController {
   @UseGuards(CourseMemberGuard)
   async getCourseDetail(@Req() req: RequestWithCourseContext) {
     const courseId = req.course!.id;
-    return this.courseService.findOne(courseId);
+    // Học viên không thấy mã khóa học (CS-22)
+    return this.courseService.findOne(courseId, req.user!.role as UserRole);
   }
 
   /**
-   * Lấy danh sách thành viên lớp học (giảng viên phụ trách + sinh viên đang tham gia)
+   * Danh sách thành viên khóa học, phân trang (NC-A2): `?page&limit&search&status=ACTIVE|REMOVED`
+   * → `{ owner, items, meta, removedCount? }`
    */
   @Get(':courseId/members')
   @UseGuards(CourseMemberGuard)
-  async getCourseMembers(@Req() req: RequestWithCourseContext) {
+  async getCourseMembers(@Req() req: RequestWithCourseContext, @Query() query: CourseMembersQueryDto) {
     const courseId = req.course!.id;
-    return this.courseService.findMembers(courseId);
+    return this.courseService.findMembers(
+      courseId,
+      { id: BigInt(req.user!.id), role: req.user!.role as UserRole },
+      query,
+    );
   }
 
   /**
@@ -173,7 +186,7 @@ export class CourseController {
   }
 
   /**
-   * Gỡ học sinh khỏi khóa học
+   * Gỡ học viên khỏi khóa học
    * Chỉ Giáo viên sở hữu môn học mới có quyền thực hiện.
    */
   @Delete(':courseId/members/:userId')
@@ -184,12 +197,60 @@ export class CourseController {
     @Param('userId') userIdParam: string,
   ) {
     if (!userIdParam || !/^[1-9]\d*$/.test(userIdParam.trim())) {
-      throw new BadRequestException('Mã người dùng (userId) không hợp lệ');
+      throw new BadRequestException('Mã người dùng không hợp lệ');
     }
     const studentId = BigInt(userIdParam.trim());
     const courseId = req.course!.id;
     const requesterId = BigInt(req.user!.id);
     return this.courseService.removeMember(requesterId, courseId, studentId);
+  }
+
+  /**
+   * Khôi phục học viên đã bị gỡ (học viên bị gỡ không tự tham gia lại bằng mã mời được).
+   * Chỉ giáo viên chủ khóa học (quản trị viên chỉ có quyền xem trong khóa học nên không gọi được).
+   */
+  @Post(':courseId/members/:userId/restore')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CourseOwnerGuard)
+  async restoreMember(
+    @Req() req: RequestWithCourseContext,
+    @Param('userId') userIdParam: string,
+  ) {
+    const studentId = parseBigIntParam(userIdParam, 'Mã người dùng');
+    return this.courseService.restoreMember(req.course!.id, studentId, BigInt(req.user!.id));
+  }
+
+  /** Học viên tự rời khóa học (CS-22) — bài nộp, điểm được giữ; tham gia lại được bằng mã nếu khóa còn nhận */
+  @Post(':courseId/leave')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.STUDENT)
+  async leaveCourse(
+    @Req() req: RequestWithUser,
+    @Param('courseId') courseIdParam: string,
+  ) {
+    return this.courseService.leaveCourse(
+      BigInt(req.user!.id),
+      parseBigIntParam(courseIdParam, 'Mã khóa học'),
+    );
+  }
+
+  /** Đổi mã khóa học (CS-22): mã cũ hết hiệu lực ngay, học viên đang học không bị ảnh hưởng */
+  @Post(':courseId/code/regenerate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  async regenerateCourseCode(@Req() req: RequestWithCourseContext) {
+    const data = await this.courseService.regenerateCourseCode(req.course!.id, BigInt(req.user!.id));
+    return { message: 'Đã đổi mã khóa học. Mã cũ không còn dùng được để tham gia.', data };
+  }
+
+  /** Xóa khóa học tạo nhầm — chỉ khi chưa có dữ liệu học tập (CS-22, CS-63) */
+  @Delete(':courseId')
+  @UseGuards(RolesGuard, CourseOwnerGuard)
+  @Roles(UserRole.TEACHER)
+  async deleteCourse(@Req() req: RequestWithCourseContext) {
+    return this.courseService.deleteCourse(req.course!.id, BigInt(req.user!.id));
   }
 }
 

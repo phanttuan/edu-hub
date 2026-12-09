@@ -17,6 +17,8 @@ import {
   UserStatus,
 } from '../src/generated/prisma/enums.js';
 import { Prisma } from '../src/generated/prisma/client.js';
+import { JobQueue } from '../src/common/jobs/job-queue.js';
+import { NotifyJobType } from '../src/modules/notification/notification.service.js';
 
 /**
  * Lịch: hạn bài tập / đề kiểm tra tự gộp vào danh sách sự kiện lúc đọc (không sinh CalendarEvent),
@@ -35,6 +37,23 @@ describe('Calendar deadlines (E2E)', () => {
   let quizId: bigint;
   const DAY = 24 * 60 * 60 * 1000;
   const auth = (t: { token: string }) => ({ Authorization: `Bearer ${t.token}` });
+  /**
+   * NC-A3: thông báo cho cả lớp được phát bởi việc nền (hàng đợi `notify`). Worker tắt khi NODE_ENV=test →
+   * chạy các việc notify.* đang chờ (`drain`) rồi đọc; vài lượt ngắn phòng khi worker nền đang giữ việc.
+   */
+  const eventually = async <T>(read: () => Promise<T>, check: (value: T) => boolean): Promise<T> => {
+    const queue = app.get(JobQueue, { strict: false }) as unknown as { drain?: (o: { types: string[] }) => Promise<number> };
+    let value!: T;
+    for (let round = 0; round < 20; round++) {
+      await queue?.drain?.({ types: Object.values(NotifyJobType) });
+      value = await read();
+      if (check(value)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return value;
+  };
+  const sameTypes = (expected: string[]) => (list: { type: string }[]) =>
+    JSON.stringify(list.map((n) => n.type).sort()) === JSON.stringify([...expected].sort());
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -103,7 +122,7 @@ describe('Calendar deadlines (E2E)', () => {
     expect(mine.some((e) => e.title.includes('BT nháp'))).toBe(false);
 
     const asg = mine.find((e) => e.id === `assignment-${assignmentId}`)!;
-    expect(asg).toMatchObject({ sourceType: 'ASSIGNMENT_DEADLINE', sourceId: assignmentId.toString(), canEdit: false, title: 'Hạn nộp: BT hạn ngày mai' });
+    expect(asg).toMatchObject({ sourceType: 'ASSIGNMENT_DEADLINE', sourceId: assignmentId.toString(), canEdit: false, title: 'Hạn nộp: BT hạn ngày mai', course: { courseCode: null } });
     const quiz = mine.find((e) => e.id === `quiz-${quizId}`)!;
     expect(quiz).toMatchObject({ sourceType: 'QUIZ_DEADLINE', canEdit: false });
     // Tổng quan hoạt động cho popup: thang điểm, tình trạng của chính học viên (không lộ số liệu lớp)
@@ -293,6 +312,14 @@ describe('Calendar deadlines (E2E)', () => {
     const patched = await request(server).patch(`/courses/${courseId}/assignments/${id}`).set(auth(teacher)).send({ dueAt: due2.toISOString() });
     expect(patched.status).toBe(200);
     expect(new Date((await findDeadline(student, id))!.startAt).getTime()).toBe(due2.getTime());
+    const personalDue = new Date(due2.getTime() + DAY);
+    await prisma.assignmentOverride.create({
+      data: { assignmentId: BigInt(id), studentId: student.id, dueAt: personalDue },
+    });
+    const personalRange = { from: personalDue.toISOString(), to: new Date(personalDue.getTime() + DAY).toISOString() };
+    const personalCalendar = await request(server).get('/calendar-events').query(personalRange).set(auth(student)).expect(200);
+    expect(personalCalendar.body.data).toContainEqual(expect.objectContaining({ id: `assignment-${id}`, startAt: personalDue.toISOString() }));
+    expect(new Date((await findDeadline(teacher, id))!.startAt).getTime()).toBe(due2.getTime());
 
     // 4) Đóng bài tập → vẫn trên lịch, gắn trạng thái Đã đóng
     expect((await request(server).post(`/courses/${courseId}/assignments/${id}/close`).set(auth(teacher))).status).toBeLessThan(300);
@@ -366,6 +393,117 @@ describe('Calendar deadlines (E2E)', () => {
       await prisma.quiz.delete({ where: { id: quiz8.id } });
       await prisma.grade.deleteMany({ where: { gradeItemId: item.id } });
       await prisma.gradeItem.delete({ where: { id: item.id } });
+    }
+  });
+
+  it('9. CS-31: đổi giờ sự kiện khóa học → thông báo MỚI "đã thay đổi"; hủy buổi chưa diễn ra → "đã hủy"; ghi bù buổi đã qua → không báo', async () => {
+    const server = app.getHttpServer();
+    const notificationsOf = () =>
+      prisma.notification.findMany({ where: { recipientId: student.id, courseId }, select: { type: true, title: true } });
+    // Phát hết thông báo còn xếp hàng từ các bước trước rồi mới xóa sạch để bắt đầu
+    await eventually(notificationsOf, () => true);
+    await prisma.notification.deleteMany({ where: { recipientId: student.id } });
+
+    const start = new Date(Date.now() + 5 * DAY);
+    const created = await request(server)
+      .post('/calendar-events')
+      .set(auth(teacher))
+      .send({ title: 'Học bù', scope: 'COURSE', courseId: courseId.toString(), startAt: start.toISOString(), durationMinutes: 90 });
+    expect(created.status).toBe(201);
+    const eventId = created.body.data.id;
+    expect((await eventually(notificationsOf, sameTypes(['EVENT_NEW']))).map((n) => n.type)).toEqual(['EVENT_NEW']);
+
+    // Chỉ đổi tiêu đề → sửa ngầm
+    await request(server).patch(`/calendar-events/${eventId}`).set(auth(teacher)).send({ title: 'Học bù tuần 5' }).expect(200);
+    expect((await notificationsOf()).map((n) => n.type)).toEqual(['EVENT_NEW']);
+
+    // Dời giờ → thông báo mới (người đã đọc thông báo cũ vẫn được báo)
+    await request(server)
+      .patch(`/calendar-events/${eventId}`)
+      .set(auth(teacher))
+      .send({ startAt: new Date(start.getTime() - 2 * DAY).toISOString(), durationMinutes: 90 })
+      .expect(200);
+    const afterMove = await eventually(notificationsOf, sameTypes(['ACTIVITY_UPDATED', 'EVENT_NEW']));
+    expect(afterMove.map((n) => n.type).sort()).toEqual(['ACTIVITY_UPDATED', 'EVENT_NEW']);
+    expect(afterMove.find((n) => n.type === 'ACTIVITY_UPDATED')!.title).toBe('Sự kiện đã thay đổi: Học bù tuần 5');
+
+    // Hủy → thông báo cũ được thu hồi, học viên nhận "đã hủy"
+    await request(server).delete(`/calendar-events/${eventId}`).set(auth(teacher)).expect(200);
+    expect((await eventually(notificationsOf, sameTypes(['EVENT_CANCELLED']))).map((n) => n.type)).toEqual(['EVENT_CANCELLED']);
+
+    // Ghi bù một buổi đã kết thúc → không có "Sự kiện mới"
+    const past = await request(server)
+      .post('/calendar-events')
+      .set(auth(teacher))
+      .send({ title: 'Buổi đã dạy', scope: 'COURSE', courseId: courseId.toString(), startAt: new Date(Date.now() - 2 * DAY).toISOString(), durationMinutes: 60 });
+    expect(past.status).toBe(201);
+    expect((await notificationsOf()).map((n) => n.type)).toEqual(['EVENT_CANCELLED']);
+    await prisma.calendarEvent.delete({ where: { id: BigInt(past.body.data.id) } });
+    await prisma.notification.deleteMany({ where: { recipientId: student.id } });
+  });
+
+  it('10. NC-A2: thống kê lớp bằng truy vấn tổng hợp cho kết quả y hệt cách đếm từng dòng (DB thật)', async () => {
+    const server = app.getHttpServer();
+    const mod = await prisma.module.findFirstOrThrow({ where: { courseId } });
+    const passwordHash = await bcrypt.hash('Password123@', 4);
+    const stamp = Date.now();
+    // Thêm 2 học viên: một đang học, một đã rời lớp
+    const [active2, removed] = await Promise.all(
+      ['active2', 'removed'].map((p) =>
+        prisma.user.create({ data: { email: `e2e_cal_${p}_${stamp}@eduhub.com`, fullName: p, passwordHash, role: UserRole.STUDENT, status: UserStatus.ACTIVE } }),
+      ),
+    );
+    await prisma.enrollment.createMany({
+      data: [
+        { courseId, studentId: active2.id, status: EnrollmentStatus.ACTIVE },
+        { courseId, studentId: removed.id, status: EnrollmentStatus.REMOVED },
+      ],
+    });
+    const a10 = await prisma.assignment.create({
+      data: {
+        courseId, moduleId: mod.id, createdBy: teacher.id, title: 'BT thống kê', maxScore: new Prisma.Decimal(10),
+        openAt: new Date(Date.now() - DAY), dueAt: new Date(Date.now() + DAY), status: ActivityStatus.PUBLISHED, publishedAt: new Date(),
+      },
+    });
+    const q10 = await prisma.quiz.create({
+      data: {
+        courseId, moduleId: mod.id, createdBy: teacher.id, title: 'Đề thống kê', openAt: new Date(Date.now() - DAY), dueAt: new Date(Date.now() + DAY),
+        maxAttempts: 3, status: ActivityStatus.PUBLISHED, publishedAt: new Date(),
+      },
+    });
+    try {
+      // Bài nộp: 2 học viên đang học + 1 người đã rời lớp (không được tính)
+      await prisma.submission.createMany({
+        data: [student.id, active2.id, removed.id].map((studentId) => ({ assignmentId: a10.id, studentId })),
+      });
+      // Lượt làm: học viên 1 làm 2 lượt đã nộp (đếm 1 người), học viên 2 chỉ có lượt đang làm (không tính),
+      // người đã rời lớp có lượt đã nộp (không tính)
+      const submitted = { status: AttemptStatus.GRADED, startedAt: new Date(), submittedAt: new Date(), gradedAt: new Date(), totalScore: new Prisma.Decimal(1) };
+      await prisma.quizAttempt.createMany({
+        data: [
+          { quizId: q10.id, studentId: student.id, attemptNumber: 1, ...submitted },
+          { quizId: q10.id, studentId: student.id, attemptNumber: 2, ...submitted },
+          { quizId: q10.id, studentId: active2.id, attemptNumber: 1, status: AttemptStatus.IN_PROGRESS, startedAt: new Date() },
+          { quizId: q10.id, studentId: removed.id, attemptNumber: 1, ...submitted },
+        ],
+      });
+
+      const events = (await request(server).get('/calendar-events').set(auth(teacher))).body.data as { id: string; activity: { stats: unknown } }[];
+      expect(events.find((e) => e.id === `assignment-${a10.id}`)!.activity.stats).toEqual({ done: 2, total: 2 });
+      expect(events.find((e) => e.id === `quiz-${q10.id}`)!.activity.stats).toEqual({ done: 1, total: 2 });
+
+      // NC-A5: bài tập / đề đã vào thùng rác không còn trên lịch
+      await prisma.assignment.update({ where: { id: a10.id }, data: { deletedAt: new Date(), deletedBy: teacher.id } });
+      await prisma.quiz.update({ where: { id: q10.id }, data: { deletedAt: new Date(), deletedBy: teacher.id } });
+      const after = (await request(server).get('/calendar-events').set(auth(student))).body.data as { id: string }[];
+      expect(after.some((e) => e.id === `assignment-${a10.id}` || e.id === `quiz-${q10.id}`)).toBe(false);
+    } finally {
+      await prisma.quizAttempt.deleteMany({ where: { quizId: q10.id } });
+      await prisma.submission.deleteMany({ where: { assignmentId: a10.id } });
+      await prisma.quiz.delete({ where: { id: q10.id } });
+      await prisma.assignment.delete({ where: { id: a10.id } });
+      await prisma.enrollment.deleteMany({ where: { studentId: { in: [active2.id, removed.id] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [active2.id, removed.id] } } });
     }
   });
 });

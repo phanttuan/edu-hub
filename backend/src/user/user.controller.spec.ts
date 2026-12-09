@@ -51,15 +51,23 @@ describe('UserController', () => {
     expect(mockUserService.updateProfile).toHaveBeenCalledWith(BigInt(1), { fullName: 'Học Sinh B' });
   });
 
-  it('should change password', async () => {
-    const result = await controller.changePassword(req as any, {
-      currentPassword: 'oldPassword123',
-      newPassword: 'newPassword456',
-    });
+  it('should change password and clear stale access token cookies', async () => {
+    const res = { clearCookie: vi.fn() };
+    const result = await controller.changePassword(
+      req as any,
+      {
+        currentPassword: 'oldPassword123',
+        newPassword: 'newPassword456',
+      },
+      res as any,
+    );
     expect(result.message).toBe('Đổi mật khẩu thành công');
-    expect(mockUserService.changePassword).toHaveBeenCalledWith(BigInt(1), {
-      currentPassword: 'oldPassword123',
-      newPassword: 'newPassword456',
-    });
+    expect(mockUserService.changePassword).toHaveBeenCalledWith(
+      BigInt(1),
+      { currentPassword: 'oldPassword123', newPassword: 'newPassword456' },
+      undefined,
+    );
+    expect(res.clearCookie).toHaveBeenCalledWith('auth_token', expect.objectContaining({ path: '/', httpOnly: true }));
+    expect(res.clearCookie).toHaveBeenCalledWith('access_token', expect.objectContaining({ path: '/', httpOnly: true }));
   });
 });

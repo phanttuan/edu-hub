@@ -2,54 +2,40 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  AlertTriangle,
-  ArrowLeft,
-  CalendarClock,
-  ClipboardList,
-  FileText,
-  Lightbulb,
-  Loader2,
-  Lock,
-  Paperclip,
-  RefreshCw,
-  Save,
-  Send,
-  Trash2,
-  UploadCloud,
-  X,
-} from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, ClipboardList, Loader2, Lock, Save, Send } from "lucide-react";
 import type { AssignmentDto } from "@/lib/types/assignment";
 import type { MySubmissionResponse } from "@/lib/types/submission";
 import { fetchAssignmentDetail } from "@/lib/api/assignment-api";
+import { isAbortError, isForbiddenError } from "@/lib/api/http-client";
+import AccessDenied from "@/app/components/common/AccessDenied";
 import { fetchMySubmission, saveSubmission } from "@/lib/api/submission-api";
+import { directUpload } from "@/lib/upload";
 import { BLOCK_REASON_TEXT, formatDateTime, timeRemainingLabel } from "@/lib/assignment-utils";
-import { fileTypeLabel, formatFileSize } from "@/lib/lesson-types";
-import { toast } from "@/app/components/common/Toast";
+import { formatFileSize } from "@/lib/format-number";
+import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
-import RichTextEditor from "@/components/editor/RichTextEditor";
+import { Spinner } from "@/components/ui";
+import RichTextEditor from "@/components/editor/LazyRichTextEditor";
+import { translate, useI18n } from "@/lib/i18n";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 import { Field, Fieldset } from "./form-controls";
+import SubmissionEditorAside from "./assignment/SubmissionEditorAside";
+import SubmissionFileField, { type UploadState } from "./assignment/SubmissionFileField";
 
 interface SubmissionEditorProps {
   courseId: string;
   assignmentId: string;
 }
 
-/** Có nội dung thật (ngoài thẻ rỗng của trình soạn thảo) */
 const hasText = (html: string) => /<img\b/i.test(html) || html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim().length > 0;
 
-const TIPS = [
-  "Bài làm văn bản hỗ trợ đầy đủ định dạng: tiêu đề, danh sách, bảng, khối mã, liên kết…",
-  "Chỉ đính kèm được 1 tệp — nhiều tệp (mã nguồn, ảnh, báo cáo) thì nén thành .zip trước khi nộp.",
-  "Tệp thực thi (.exe, .bat, .js, .html…) bị từ chối để bảo đảm an toàn cho hệ thống.",
-  "Sau khi nộp vẫn có thể chỉnh sửa hoặc loại bỏ bài nộp cho tới hạn nộp (hoặc muộn hơn nếu giáo viên cho phép nộp trễ).",
-];
-
-/** Trang nộp bài / chỉnh sửa bài nộp của sinh viên (bố cục giống trang soạn thảo của giáo viên) */
+/**
+ * Trang nộp / sửa bài của học viên. NC-A8: tệp tải thẳng lên kho lưu trữ (`directUpload`, có tiến độ, hủy được) rồi
+ * gửi `uploadId`; máy chủ không hỗ trợ tải thẳng → gửi tệp multipart như cũ.
+ */
 export default function SubmissionEditor({ courseId, assignmentId }: SubmissionEditorProps) {
+  const { t } = useI18n();
   const router = useRouter();
   const confirm = useConfirm();
   const coursePath = coursePathOf("STUDENT", courseId);
@@ -59,17 +45,18 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
   const [assignment, setAssignment] = useState<AssignmentDto | null>(null);
   const [mine, setMine] = useState<MySubmissionResponse | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
 
   const [content, setContent] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [removeExistingFile, setRemoveExistingFile] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [upload, setUpload] = useState<UploadState | null>(null);
+  const uploadAbort = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -80,19 +67,25 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
         setMine(m);
         setContent(m.submission?.content ?? "");
       })
-      .catch((err) => active && setLoadError((err as Error)?.message || "Không tải được bài tập"));
+      .catch((err) => {
+        if (!active) return;
+        setForbidden(isForbiddenError(err));
+        setLoadError((err as Error)?.message || translate("submissionEditor.loadFailed"));
+      });
     return () => {
       active = false;
     };
   }, [courseId, assignmentId]);
 
-  // Cảnh báo khi rời trang mà chưa lưu
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // Rời trang khi đang tải tệp → hủy luôn lần tải
+  useEffect(() => () => uploadAbort.current?.abort(), []);
 
   const submission = mine?.submission ?? null;
   const isEdit = Boolean(submission);
@@ -102,29 +95,28 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
 
   const markDirty = () => setDirty(true);
 
-  /** Kiểm tra sớm ở trình duyệt theo đúng quy tắc backend trả về (backend vẫn kiểm tra lại) */
   const acceptFile = (list: FileList | File[]) => {
     const files = Array.from(list);
     if (files.length === 0) return;
     if (files.length > 1) {
-      setErrors((er) => ({ ...er, file: "Chỉ nhận 1 tệp — hãy nén tất cả thành một tệp .zip rồi chọn lại." }));
+      setErrors((er) => ({ ...er, file: t("submissionEditor.errSingleFileOnly") }));
       return;
     }
     const file = files[0];
     const ext = file.name.includes(".") ? `.${file.name.split(".").pop()!.toLowerCase()}` : "";
     if (rules && ext && rules.blockedExtensions.includes(ext)) {
-      setErrors((er) => ({ ...er, file: `Không nhận loại tệp "${ext}". Hãy nén thành .zip nếu cần nộp mã nguồn.` }));
+      setErrors((er) => ({ ...er, file: t("submissionEditor.errBlockedExt", { ext }) }));
       return;
     }
     if (rules && file.size > rules.maxFileBytes) {
       setErrors((er) => ({
         ...er,
-        file: `Tệp ${formatFileSize(file.size)} vượt quá giới hạn ${formatFileSize(rules.maxFileBytes)}.`,
+        file: t("submissionEditor.errFileTooLarge", { size: formatFileSize(file.size), max: formatFileSize(rules.maxFileBytes) }),
       }));
       return;
     }
     if (file.size === 0) {
-      setErrors((er) => ({ ...er, file: "Tệp rỗng." }));
+      setErrors((er) => ({ ...er, file: t("submissionEditor.errEmptyFile") }));
       return;
     }
     setPendingFile(file);
@@ -135,9 +127,9 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
   const leaveTo = async (href: string) => {
     if (dirty) {
       const ok = await confirm({
-        title: "Rời trang khi chưa lưu?",
-        message: "Thay đổi trong bài nộp sẽ bị mất.",
-        confirmText: "Rời trang",
+        title: t("submissionEditor.leaveTitle"),
+        message: t("submissionEditor.leaveMessage"),
+        confirmText: t("submissionEditor.leaveConfirm"),
         tone: "warning",
       });
       if (!ok) return;
@@ -146,43 +138,56 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
     router.push(href);
   };
 
+  /** NC-A8: tải tệp thẳng; trả `uploadId` (tải thẳng) hoặc `null` (máy chủ chỉ nhận multipart). Hủy / lỗi → ném lỗi. */
+  const uploadPendingFile = async (file: File): Promise<string | null> => {
+    const controller = new AbortController();
+    uploadAbort.current = controller;
+    setUpload({ fileName: file.name, loaded: 0, total: file.size, retrying: false });
+    try {
+      const res = await directUpload(
+        file,
+        { purpose: "submission-file" },
+        {
+          signal: controller.signal,
+          onProgress: (p) => setUpload({ fileName: file.name, loaded: p.loaded, total: p.total, retrying: false }),
+          onRetry: () => setUpload((u) => (u ? { ...u, retrying: true } : u)),
+        },
+      );
+      return res.mode === "direct" ? res.uploadId : null;
+    } finally {
+      uploadAbort.current = null;
+      setUpload(null);
+    }
+  };
+
   const handleSave = async () => {
     if (!assignment || !mine) return;
     setSubmitError("");
-    const next: Record<string, string> = {};
     const textProvided = assignment.allowTextSubmission && hasText(content);
     const fileProvided = assignment.allowFileSubmission && Boolean(pendingFile || existingFile);
     if (!textProvided && !fileProvided) {
-      next.form =
-        assignment.allowTextSubmission && assignment.allowFileSubmission
-          ? "Hãy nhập bài làm văn bản hoặc đính kèm tệp trước khi nộp."
-          : assignment.allowFileSubmission
-            ? "Hãy đính kèm tệp bài làm."
-            : "Hãy nhập bài làm văn bản.";
-    }
-    if (Object.keys(next).length) {
-      setErrors((er) => ({ ...er, ...next }));
+      setErrors((er) => ({
+        ...er,
+        form:
+          assignment.allowTextSubmission && assignment.allowFileSubmission
+            ? t("submissionEditor.errRequireTextOrFile")
+            : assignment.allowFileSubmission
+              ? t("submissionEditor.errRequireFile")
+              : t("submissionEditor.errRequireText"),
+      }));
       return;
     }
 
     if (isEdit || mine.window.wouldBeLate) {
       const ok = await confirm({
-        title: isEdit ? "Lưu chỉnh sửa bài nộp?" : "Xác nhận nộp bài trễ?",
+        title: isEdit ? t("submissionEditor.confirmSaveEditTitle") : t("submissionEditor.confirmLateSubmitTitle"),
         message: (
           <>
-            {isEdit && (
-              <>
-                Thời gian nộp sẽ được cập nhật thành <b>thời điểm hiện tại</b>.{" "}
-              </>
-            )}
-            {mine.window.wouldBeLate && (
-              <>
-                Đã quá hạn nộp — bài nộp sẽ bị đánh dấu <b>Nộp trễ</b> ở cả phía bạn và giáo viên.
-              </>
-            )}
+            {isEdit && <>{t("submissionEditor.confirmEditBody")} </>}
+            {mine.window.wouldBeLate && <>{t("submissionEditor.confirmLateBody")}</>}
           </>
         ),
-        confirmText: isEdit ? "Lưu bài nộp" : "Nộp bài",
+        confirmText: isEdit ? t("submissionEditor.saveSubmissionBtn") : t("submissionEditor.submitBtn"),
         tone: mine.window.wouldBeLate ? "warning" : "primary",
       });
       if (!ok) return;
@@ -190,83 +195,106 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
 
     setSaving(true);
     try {
+      let uploadId: string | null = null;
+      if (pendingFile) {
+        try {
+          uploadId = await uploadPendingFile(pendingFile);
+        } catch (err) {
+          setSubmitError(isAbortError(err) ? t("submissionEditor.uploadCancelled") : (err as Error)?.message || t("submissionEditor.uploadFailed"));
+          return;
+        }
+      }
       const saved = await saveSubmission(courseId, assignmentId, {
         content: assignment.allowTextSubmission ? content : undefined,
-        file: pendingFile,
+        // Tải thẳng thành công → chỉ gửi uploadId; ngược lại gửi tệp qua máy chủ như cũ
+        uploadId,
+        file: uploadId ? null : pendingFile,
         removeFile: removeExistingFile && !pendingFile,
       });
       setDirty(false);
       toast.success(
-        isEdit ? "Đã lưu bài nộp" : "Nộp bài thành công",
-        saved.isLate ? "Bài nộp được đánh dấu Nộp trễ." : `Thời gian nộp: ${formatDateTime(saved.submittedAt)}`,
+        isEdit ? t("submissionEditor.savedToast") : t("submissionEditor.submittedToast"),
+        saved.isLate ? t("submissionEditor.markedLateDesc") : t("submissionEditor.submittedTimeDesc", { date: formatDateTime(saved.submittedAt) }),
       );
       router.push(assignmentPath);
     } catch (err) {
-      setSubmitError((err as Error)?.message || "Không thể lưu bài nộp. Vui lòng thử lại.");
+      setSubmitError((err as Error)?.message || translate("submissionEditor.saveFailed"));
     } finally {
       setSaving(false);
     }
   };
 
-  // ===================== Banner =====================
   const heroStats = (): HeroStat[] => {
     if (!assignment) return [];
-    const stats: HeroStat[] = [{ dot: "amber", label: `Hạn nộp ${formatDateTime(assignment.dueAt)}` }];
+    const stats: HeroStat[] = [{ dot: "amber", label: t("submissionEditor.statDue", { date: formatDateTime(assignment.dueAt) }) }];
     const remain = timeRemainingLabel(assignment.dueAt, null);
     stats.push({ dot: remain.tone === "danger" ? "rose" : remain.tone === "warning" ? "amber" : "sky", label: remain.text });
-    if (window_?.wouldBeLate) stats.push({ dot: "rose", label: "Sẽ được đánh dấu Nộp trễ" });
-    stats.push(dirty ? { dot: "rose", label: "Có thay đổi chưa lưu" } : { dot: "emerald", label: isEdit ? "Đang chỉnh sửa bài nộp" : "Bài nộp mới" });
+    if (window_?.wouldBeLate) stats.push({ dot: "rose", label: t("submissionEditor.statWillBeLate") });
+    if (assignment.allowLateSubmission && assignment.cutoffAt) {
+      stats.push({ dot: "amber", label: t("submissionEditor.statLateCutoff", { date: formatDateTime(assignment.cutoffAt) }) });
+    }
+    if (assignment.hasPersonalDeadline) stats.push({ dot: "sky", label: t("submissionEditor.statPersonalDue") });
+    stats.push(
+      dirty
+        ? { dot: "rose", label: t("submissionEditor.statUnsaved") }
+        : { dot: "emerald", label: isEdit ? t("submissionEditor.statEditing") : t("submissionEditor.statNew") },
+    );
     return stats;
   };
 
   const blocked = mine && !mine.window.canSubmit;
+  const formMessage = errors.form || submitError;
 
   return (
-    <CourseShell course={course} role="STUDENT" backHref="/student/content" activeModuleId={assignment?.moduleId}>
+    <CourseShell course={course} role="STUDENT" backHref="/student/content" activeModuleId={assignment?.moduleId} pageTitle={assignment?.title}>
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{
             icon: ClipboardList,
-            primary: course?.name ?? "Khóa học",
+            primary: course?.name ?? t("submissionEditor.fallbackCourse"),
             primaryHref: coursePath,
-            secondary: assignment?.title ?? "Bài tập",
+            secondary: assignment?.title ?? t("submissionEditor.fallbackAssignment"),
             secondaryHref: assignmentPath,
           }}
           onNavigate={(href) => void leaveTo(href)}
-          title={isEdit ? "Chỉnh sửa bài nộp" : "Nộp bài"}
+          title={isEdit ? t("submissionEditor.editTitle") : t("submissionEditor.newTitle")}
           stats={heroStats()}
-          brandTag="Nộp bài"
-          status={{ caption: "Chế độ", label: isEdit ? "Chỉnh sửa" : "Nộp mới", tone: "sky" }}
+          brandTag={t("submissionEditor.newTitle")}
+          status={{ caption: t("submissionEditor.modeCaption"), label: isEdit ? t("submissionEditor.modeEdit") : t("submissionEditor.modeNew"), tone: "sky" }}
           actions={
             <HeroButton onClick={() => void leaveTo(assignmentPath)}>
-              <ArrowLeft className="h-4 w-4" /> Về trang bài tập
+              <ArrowLeft className="h-4 w-4" aria-hidden /> {t("submissionEditor.backToAssignment")}
             </HeroButton>
           }
         />
       </div>
 
       <main className="page-enter mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-        {loadError ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">{loadError}</div>
+        {loadError && forbidden ? (
+          <AccessDenied variant="inline" message={loadError} backHref={coursePath} backLabel={t("submissionEditor.backToCourse")} />
+        ) : loadError ? (
+          <div role="alert" className="rounded-xl border border-red-200 bg-danger-soft p-6 text-danger">
+            {loadError}
+          </div>
         ) : !assignment || !mine ? (
           <div className="grid place-items-center rounded-2xl bg-white py-20">
-            <Loader2 className="h-6 w-6 animate-spin text-[#0f6cbf]" />
+            <Spinner size="md" />
           </div>
         ) : blocked ? (
-          <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-xs">
+          <div className="flex flex-col items-center rounded-2xl border border-line bg-white px-6 py-14 text-center shadow-xs">
             <div className="grid h-16 w-16 place-items-center rounded-2xl bg-slate-100 text-slate-500">
-              <Lock className="h-8 w-8" />
+              <Lock className="h-8 w-8" aria-hidden />
             </div>
-            <p className="mt-4 text-[18px] font-bold text-slate-900">Hiện không thể nộp bài</p>
-            <p className="mt-1 max-w-md text-[14px] text-slate-500">
-              {mine.window.reason ? BLOCK_REASON_TEXT[mine.window.reason] : "Bài tập không nhận bài nộp vào lúc này."}
+            <p className="mt-4 text-[18px] font-bold text-slate-900">{t("submissionEditor.blockedTitle")}</p>
+            <p className="mt-1 max-w-md text-[14px] text-muted">
+              {mine.window.reason ? BLOCK_REASON_TEXT[mine.window.reason] : t("submissionEditor.blockedFallback")}
             </p>
             <button
               type="button"
               onClick={() => router.push(assignmentPath)}
-              className="mt-5 rounded-xl bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e]"
+              className="mt-5 rounded-xl bg-brand px-5 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover"
             >
-              Về trang bài tập
+              {t("submissionEditor.backToAssignment")}
             </button>
           </div>
         ) : (
@@ -277,175 +305,89 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                 e.preventDefault();
                 void handleSave();
               }}
-              className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+              className="min-w-0 overflow-hidden rounded-2xl border border-line bg-white shadow-xs"
             >
               {mine.window.wouldBeLate && (
-                <div className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-6 py-3.5 text-[13.5px] text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600" />
-                  <span>
-                    Đã quá hạn nộp ({formatDateTime(assignment.dueAt)}). Giáo viên cho phép nộp trễ — bài nộp sẽ được đánh dấu{" "}
-                    <b>Nộp trễ</b>.
-                  </span>
+                <div className="flex items-start gap-3 border-b border-amber-200 bg-warning-soft px-6 py-3.5 text-[13.5px] text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-warning" aria-hidden />
+                  <span>{t("submissionEditor.lateBanner", { date: formatDateTime(assignment.dueAt) })}</span>
                 </div>
               )}
 
-              {/* ============ BÀI LÀM TRỰC TUYẾN ============ */}
               {assignment.allowTextSubmission && (
-                <Fieldset title="Bài làm văn bản">
-                  <Field
-                    label="Nội dung bài làm"
-                    required={!assignment.allowFileSubmission}
-                    hint="Soạn câu trả lời trực tiếp. Có thể dán liên kết, chèn bảng, khối mã, danh sách…"
-                  >
+                <Fieldset title={t("submissionEditor.textSection")}>
+                  <Field label={t("submissionEditor.textLabel")} required={!assignment.allowFileSubmission} hint={t("submissionEditor.textHint")}>
                     <RichTextEditor
+                      ariaLabel={t("submissionEditor.textLabel")}
                       value={content}
                       onChange={(html) => {
                         setContent(html);
                         setErrors((er) => ({ ...er, form: "" }));
                         markDirty();
                       }}
-                      placeholder="Nhập bài làm của bạn..."
+                      placeholder={t("submissionEditor.textPlaceholder")}
                       minHeight={360}
                     />
                   </Field>
                 </Fieldset>
               )}
 
-              {/* ============ TỆP ĐÍNH KÈM ============ */}
               {assignment.allowFileSubmission && (
-                <Fieldset title="Tệp đính kèm">
+                <Fieldset title={t("submissionEditor.fileSection")}>
                   <Field
-                    label="Tệp bài làm"
+                    label={t("submissionEditor.fileLabel")}
                     required={!assignment.allowTextSubmission}
                     error={errors.file}
-                    hint={`1 tệp, tối đa ${formatFileSize(mine.rules.maxFileBytes)}. Nhiều tệp thì nén thành .zip. Không nhận tệp thực thi (${mine.rules.blockedExtensions.slice(0, 5).join(", ")}, …).`}
+                    hint={t("submissionEditor.fileHint", {
+                      max: formatFileSize(mine.rules.maxFileBytes),
+                      exts: mine.rules.blockedExtensions.slice(0, 5).join(", "),
+                    })}
                   >
-                    {pendingFile ? (
-                      <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-3">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white text-emerald-600 ring-1 ring-emerald-200">
-                          <Paperclip className="h-5 w-5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13.5px] font-semibold text-slate-800">{pendingFile.name}</span>
-                          <span className="text-[11.5px] text-slate-500">
-                            {fileTypeLabel(pendingFile.name, pendingFile.type)} · {formatFileSize(pendingFile.size)} · tệp mới
-                            {submission?.file ? " (thay thế tệp cũ khi lưu)" : ""}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          title="Chọn tệp khác"
-                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-slate-800"
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPendingFile(null);
-                            markDirty();
-                          }}
-                          title="Bỏ tệp"
-                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-red-600"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ) : existingFile ? (
-                      <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white text-[#0f6cbf] ring-1 ring-slate-200">
-                          <FileText className="h-5 w-5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13.5px] font-semibold text-slate-800">{existingFile.fileName}</span>
-                          <span className="text-[11.5px] text-slate-500">
-                            {fileTypeLabel(existingFile.fileName, existingFile.mimeType)} · {formatFileSize(existingFile.fileSizeBytes)} · đã nộp
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" /> Thay tệp
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRemoveExistingFile(true);
-                            markDirty();
-                          }}
-                          title="Gỡ tệp"
-                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setDragOver(true);
-                        }}
-                        onDragLeave={() => setDragOver(false)}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          setDragOver(false);
-                          acceptFile(e.dataTransfer.files);
-                        }}
-                        onClick={() => fileInputRef.current?.click()}
-                        className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-8 text-center transition ${
-                          dragOver ? "border-[#0f6cbf] bg-blue-50" : "border-slate-300 bg-slate-50/60 hover:border-[#0f6cbf] hover:bg-blue-50/40"
-                        }`}
-                      >
-                        <UploadCloud className="h-8 w-8 text-[#0f6cbf]" />
-                        <p className="text-[14px] font-semibold text-slate-800">Kéo thả tệp vào đây hoặc bấm để chọn</p>
-                        <p className="text-[12.5px] text-slate-500">
-                          PDF, Word, Excel, PowerPoint, ảnh, .zip… — tối đa {formatFileSize(mine.rules.maxFileBytes)}
-                        </p>
-                        {submission?.file && removeExistingFile && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRemoveExistingFile(false);
-                            }}
-                            className="mt-1 text-[12.5px] font-semibold text-[#0f6cbf] hover:underline"
-                          >
-                            Giữ lại tệp cũ “{submission.file.fileName}”
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      className="hidden"
-                      aria-label="Chọn tệp bài làm"
-                      onChange={(e) => {
-                        if (e.target.files) acceptFile(e.target.files);
-                        e.target.value = "";
+                    <SubmissionFileField
+                      pendingFile={pendingFile}
+                      existingFile={existingFile}
+                      previousFile={submission?.file ?? null}
+                      removedExisting={removeExistingFile}
+                      maxFileBytes={mine.rules.maxFileBytes}
+                      upload={upload}
+                      onPick={acceptFile}
+                      onClearPending={() => {
+                        setPendingFile(null);
+                        markDirty();
                       }}
+                      onRemoveExisting={() => {
+                        setRemoveExistingFile(true);
+                        markDirty();
+                      }}
+                      onKeepExisting={() => setRemoveExistingFile(false)}
+                      onCancelUpload={() => uploadAbort.current?.abort()}
                     />
                   </Field>
                 </Fieldset>
               )}
 
-              {/* ============ NÚT LƯU ============ */}
-              <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-200 bg-slate-50/70 px-6 py-4">
-                {(errors.form || submitError) && (
-                  <p className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
-                    <AlertCircle className="h-4 w-4 shrink-0" /> {errors.form || submitError}
+              <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-line bg-slate-50/70 px-6 py-4">
+                {formMessage && (
+                  <p
+                    role="alert"
+                    className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-red-200 bg-danger-soft px-3 py-2 text-[13px] font-medium text-danger"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden /> {formMessage}
                   </p>
                 )}
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-2 rounded-lg bg-[#0f6cbf] px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-[#0c599e] disabled:opacity-60"
+                  className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-[14px] font-semibold text-white shadow-xs hover:bg-brand-hover disabled:opacity-60"
                 >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : isEdit ? <Save className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-                  {isEdit ? "Lưu bài nộp" : "Nộp bài"}
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : isEdit ? (
+                    <Save className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <Send className="h-4 w-4" aria-hidden />
+                  )}
+                  {isEdit ? t("submissionEditor.saveSubmissionBtn") : t("submissionEditor.submitBtn")}
                 </button>
                 <button
                   type="button"
@@ -453,71 +395,12 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
                   onClick={() => void leaveTo(assignmentPath)}
                   className="rounded-lg px-5 py-2.5 text-[14px] font-semibold text-slate-600 hover:bg-slate-200/60 disabled:opacity-60"
                 >
-                  Hủy
+                  {t("common.cancel")}
                 </button>
               </div>
             </form>
 
-            <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">
-              <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-                <p className="flex items-center gap-2 text-[13.5px] font-bold text-slate-800">
-                  <CalendarClock className="h-4 w-4 text-[#0f6cbf]" /> Thời hạn
-                </p>
-                <dl className="mt-3 space-y-2 text-[13px]">
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">Hạn nộp</dt>
-                    <dd className="font-semibold tabular-nums text-slate-800">{formatDateTime(assignment.dueAt)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">Nộp trễ</dt>
-                    <dd className={`font-semibold ${assignment.allowLateSubmission ? "text-emerald-700" : "text-slate-800"}`}>
-                      {assignment.allowLateSubmission ? "Cho phép" : "Không"}
-                    </dd>
-                  </div>
-                  {submission && (
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-slate-500">Lần nộp trước</dt>
-                      <dd className="text-right font-semibold text-slate-800">
-                        {formatDateTime(submission.submittedAt)}
-                        {submission.isLate && <span className="ml-1 text-red-600">(trễ)</span>}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              </section>
-
-              <section className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-5">
-                <p className="flex items-center gap-2 text-[13.5px] font-bold text-amber-900">
-                  <Lightbulb className="h-4 w-4" /> Gợi ý
-                </p>
-                <ul className="mt-2.5 space-y-2">
-                  {TIPS.map((tip) => (
-                    <li key={tip} className="flex gap-2 text-[12.5px] leading-relaxed text-amber-900/80">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
-                      {tip}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <section className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-                <p className="text-[13.5px] font-bold text-slate-800">{isEdit ? "Lưu chỉnh sửa" : "Nộp bài"}</p>
-                <p className="text-[12.5px] text-slate-500">
-                  {isEdit
-                    ? "Bài nộp được thay thế bằng nội dung mới; thời gian nộp lấy theo thời điểm lưu."
-                    : "Sau khi nộp, bạn vẫn có thể chỉnh sửa hoặc loại bỏ bài nộp trên trang bài tập."}
-                </p>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSave()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f6cbf] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#0c599e] disabled:opacity-60"
-                >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : isEdit ? <Save className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-                  {isEdit ? "Lưu bài nộp" : "Nộp bài"}
-                </button>
-              </section>
-            </aside>
+            <SubmissionEditorAside assignment={assignment} submission={submission} saving={saving} onSave={() => void handleSave()} />
           </div>
         )}
       </main>

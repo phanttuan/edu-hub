@@ -1,0 +1,45 @@
+.loginCard {
+  max-width: 31rem;
+}
+
+@media (min-width: 640px) and (max-height: 670px) {
+  .loginMain {
+    padding-block: 0.75rem;
+  }
+
+  .loginCard {
+    padding-block: 1.25rem;
+  }
+
+  .loginHeader {
+    margin-bottom: 0.75rem;
+  }
+
+  .loginForm {
+    row-gap: 0.625rem;
+  }
+
+  .loginDivider {
+    margin-block: 0.625rem;
+  }
+
+  .loginFooter {
+    margin-top: 0.625rem;
+    padding-top: 0.5rem;
+  }
+}
+
+@media (min-width: 640px) and (max-height: 600px) {
+  /* Thanh điều hướng đã hiển thị logo EduHub. */
+  .cardLogo {
+    display: none;
+  }
+
+  .loginCard {
+    padding-block: 0.875rem;
+  }
+
+  .loginSubtitle {
+    display: none;
+  }
+}

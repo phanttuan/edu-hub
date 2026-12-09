@@ -1,4 +1,5 @@
 import { apiFetch } from './http-client';
+import { translate } from '../i18n';
 import type {
   ResourceDto,
   ResourcePreviewResponse,
@@ -24,7 +25,7 @@ function unwrap<T>(res: ApiEnvelope<T> | T): T {
 }
 
 /**
- * Lấy danh sách tài liệu của bài học (đã lọc theo quyền sinh viên / giáo viên)
+ * Lấy danh sách tài liệu của bài học (đã lọc theo quyền học viên / giáo viên)
  */
 export async function fetchLessonResources(
   lessonId: string,
@@ -70,7 +71,7 @@ export async function triggerResourceDownload(
 ): Promise<void> {
   const data = await fetchResourceDownload(resourceId);
   if (!data?.url) {
-    throw new Error('Không lấy được đường dẫn tải tài liệu');
+    throw new Error(translate('apiErrors.downloadUrlMissing'));
   }
   const fileName = preferredFileName || data.fileName || 'download';
 

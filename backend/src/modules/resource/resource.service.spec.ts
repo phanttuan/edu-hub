@@ -134,7 +134,7 @@ describe('ResourceService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('Học sinh có enrollment ACTIVE xem được tài liệu bài học PUBLISHED', async () => {
+    it('Học viên có enrollment ACTIVE xem được tài liệu bài học PUBLISHED', async () => {
       prisma.lesson.findUnique.mockResolvedValue(mockPublishedLesson);
       prisma.enrollment.findUnique.mockResolvedValue({
         id: 1n,
@@ -149,7 +149,7 @@ describe('ResourceService', () => {
       expect(result[0].fileName).toBe('de-cuong.pdf');
     });
 
-    it('Học sinh xem bài học DRAFT bị chặn 403', async () => {
+    it('Học viên xem bài học DRAFT bị chặn 403', async () => {
       prisma.lesson.findUnique.mockResolvedValue(mockDraftLesson);
 
       await expect(
@@ -157,7 +157,7 @@ describe('ResourceService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('Học sinh chưa enroll bị chặn 403', async () => {
+    it('Học viên chưa enroll bị chặn 403', async () => {
       prisma.lesson.findUnique.mockResolvedValue(mockPublishedLesson);
       prisma.enrollment.findUnique.mockResolvedValue(null);
 
@@ -166,7 +166,7 @@ describe('ResourceService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('Học sinh bị gỡ (REMOVED) khỏi khóa học bị chặn 403', async () => {
+    it('Học viên bị gỡ (REMOVED) khỏi khóa học bị chặn 403', async () => {
       prisma.lesson.findUnique.mockResolvedValue(mockPublishedLesson);
       prisma.enrollment.findUnique.mockResolvedValue({
         id: 1n,
@@ -190,7 +190,7 @@ describe('ResourceService', () => {
   });
 
   describe('getPreviewUrl', () => {
-    it('Học sinh hợp lệ nhận được signed preview URL có thời hạn 10 phút', async () => {
+    it('Học viên hợp lệ nhận được signed preview URL có thời hạn 10 phút', async () => {
       prisma.resource.findUnique.mockResolvedValue(mockResource);
       prisma.enrollment.findUnique.mockResolvedValue({
         id: 1n,
@@ -217,7 +217,7 @@ describe('ResourceService', () => {
       expect(result.fileName).toBe('nhap.pdf');
     });
 
-    it('Học sinh xem tài liệu của bài học DRAFT bị chặn 403', async () => {
+    it('Học viên xem tài liệu của bài học DRAFT bị chặn 403', async () => {
       prisma.resource.findUnique.mockResolvedValue(mockDraftResource);
 
       await expect(
@@ -251,7 +251,7 @@ describe('ResourceService', () => {
       expect(result.fileName).toBe('de-cuong.pdf');
     });
 
-    it('Học sinh bị gỡ (REMOVED) khi tải file bị chặn 403', async () => {
+    it('Học viên bị gỡ (REMOVED) khi tải file bị chặn 403', async () => {
       prisma.resource.findUnique.mockResolvedValue(mockResource);
       prisma.enrollment.findUnique.mockResolvedValue({
         id: 1n,

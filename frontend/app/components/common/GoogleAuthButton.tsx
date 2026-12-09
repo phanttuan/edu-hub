@@ -1,10 +1,11 @@
-'use client';
+"use client";
 
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useRouter } from 'next/navigation';
-import { toast } from '@/app/components/common/Toast';
-import { saveAuthSession } from '@/lib/auth';
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { toast } from "@/app/components/common/Toast";
+import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import {
   Sparkles,
   X,
@@ -12,19 +13,49 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ShieldCheck,
-} from 'lucide-react';
+  AlertCircle,
+} from "lucide-react";
+
+interface GoogleIdConfig {
+  client_id: string;
+  callback?: (response: { credential?: string; select_by?: string }) => void;
+  [key: string]: unknown;
+}
+
+interface GoogleTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  scope?: string;
+  token_type?: string;
+  error?: string;
+  error_description?: string;
+  error_uri?: string;
+}
+
+interface GoogleTokenClientConfig {
+  client_id: string;
+  scope: string;
+  callback: (tokenResponse: GoogleTokenResponse) => void | Promise<void>;
+  error_callback?: (error: { type: string; message?: string }) => void;
+}
+
+interface GoogleOverridableTokenClientConfig {
+  prompt?: "" | "none" | "consent" | "select_account";
+  hint?: string;
+  state?: string;
+}
 
 declare global {
   interface Window {
     google?: {
       accounts: {
         id?: {
-          initialize: (config: any) => void;
+          initialize: (config: GoogleIdConfig) => void;
           prompt: () => void;
         };
         oauth2?: {
-          initTokenClient: (config: any) => {
-            requestAccessToken: (overrideConfig?: any) => void;
+          initTokenClient: (config: GoogleTokenClientConfig) => {
+            requestAccessToken: (overrideConfig?: GoogleOverridableTokenClientConfig) => void;
           };
         };
       };
@@ -33,10 +64,10 @@ declare global {
 }
 
 interface GoogleAuthButtonProps {
-  mode: 'login' | 'register';
-  role?: 'TEACHER' | 'STUDENT';
+  mode: "login" | "register";
+  role?: "TEACHER" | "STUDENT";
   onError?: (errorMsg: string, isNotRegistered?: boolean, isLocalAccount?: boolean) => void;
-  onSuccess?: (userData: { fullName: string; email: string; role: 'TEACHER' | 'STUDENT' }) => void;
+  onSuccess?: (userData: { fullName: string; email: string; role: "TEACHER" | "STUDENT" }) => void;
   onLoading?: (loading: boolean) => void;
   className?: string;
 }
@@ -48,110 +79,111 @@ interface GoogleUserProfile {
 }
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 export function GoogleAuthButton({
   mode,
-  role = 'STUDENT',
+  role = "STUDENT",
   onError,
   onSuccess,
   onLoading,
-  className = '',
+  className = "",
 }: GoogleAuthButtonProps) {
-  const router = useRouter();
+  const { t } = useI18n();
+  const lh = useLocalizedHref();
   const [mounted, setMounted] = useState(false);
   const [, setScriptLoaded] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Modal chọn vai trò khi Đăng ký bằng Google
   const [showRoleModal, setShowRoleModal] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<'TEACHER' | 'STUDENT'>(role);
-  const [pendingToken, setPendingToken] = useState<string>('');
+  useScrollLock(showRoleModal || showConfigModal);
+  const [selectedRole, setSelectedRole] = useState<"TEACHER" | "STUDENT">(role);
+  const [pendingToken, setPendingToken] = useState<string>("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [termsError, setTermsError] = useState(false);
+  const termsRef = useRef<HTMLInputElement>(null);
   const [pendingProfile, setPendingProfile] = useState<GoogleUserProfile | null>(null);
 
-  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
-  // Đảm bảo client mount trước khi dùng createPortal
   useEffect(() => {
-    setMounted(true);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setMounted(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Đồng bộ role khi prop từ cha thay đổi
   useEffect(() => {
-    setSelectedRole(role);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setSelectedRole(role);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [role]);
 
-  // 1. Tải Google Identity Services SDK
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === "undefined") return;
 
     if (window.google?.accounts) {
-      setScriptLoaded(true);
+      queueMicrotask(() => setScriptLoaded(true));
       return;
     }
 
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
     script.async = true;
     script.defer = true;
     script.onload = () => {
       setScriptLoaded(true);
     };
     script.onerror = () => {
-      console.warn('Không thể tải Google Identity Services SDK.');
+      console.warn("Could not load Google Identity Services SDK.");
     };
     document.body.appendChild(script);
   }, []);
 
-  // 2. Gửi Token xác thực lên Backend
-  const sendTokenToBackend = async (token: string, targetRole?: 'TEACHER' | 'STUDENT') => {
+  const sendTokenToBackend = async (token: string, targetRole?: "TEACHER" | "STUDENT") => {
     setIsProcessing(true);
     onLoading?.(true);
 
     try {
       const endpoint =
-        mode === 'register'
+        mode === "register"
           ? `${API_BASE_URL}/auth/google/register`
           : `${API_BASE_URL}/auth/google/login`;
 
       const bodyData =
-        mode === 'register'
+        mode === "register"
           ? { idToken: token, role: targetRole || selectedRole }
           : { idToken: token };
 
       const res = await fetch(endpoint, {
-        method: 'POST',
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
-        credentials: 'include', // Tự động nhận HttpOnly cookie từ Backend
+        credentials: "include",
         body: JSON.stringify(bodyData),
       });
 
       const result = await res.json();
 
       if (!res.ok || !result.success) {
-        const errorMsg =
-          result.message || 'Xác thực Google không thành công. Vui lòng thử lại.';
-
-        // Phân loại lỗi chính xác theo yêu cầu người dùng
+        const errorMsg = result.message || t("googleAuth.authFailed");
         const isNotRegistered =
-          res.status === 404 || errorMsg.includes('chưa được đăng ký');
-
+          res.status === 404 || errorMsg.includes("chưa được đăng ký");
         const isLocalAccount =
-          errorMsg.includes('Mật khẩu thông thường') || errorMsg.includes('mật khẩu');
-
-        const isAlreadyRegistered =
-          res.status === 409 ||
-          errorMsg.includes('đã được sử dụng') ||
-          errorMsg.includes('đã được đăng ký') ||
-          errorMsg.includes('đã tồn tại');
-
+          errorMsg.includes("Mật khẩu thông thường") || errorMsg.includes("mật khẩu");
         const toastTitle =
-          mode === 'register'
-            ? 'Đăng ký không thành công'
-            : 'Đăng nhập không thành công';
+          mode === "register"
+            ? t("googleAuth.registerFailedTitle")
+            : t("googleAuth.loginFailedTitle");
 
         toast.error(toastTitle, errorMsg);
         onError?.(errorMsg, isNotRegistered, isLocalAccount);
@@ -161,53 +193,50 @@ export function GoogleAuthButton({
         return;
       }
 
-      // Đăng nhập / Đăng ký thành công -> Lưu session
       setShowRoleModal(false);
       const user = result.data?.user;
       saveAuthSession(result.data?.tokens, user);
 
-      if (mode === 'register' && onSuccess) {
+      if (mode === "register" && onSuccess) {
         onSuccess({
-          fullName: user?.fullName || pendingProfile?.name || 'Người dùng',
-          email: user?.email || pendingProfile?.email || '',
-          role: (user?.role || targetRole || selectedRole) as 'TEACHER' | 'STUDENT',
+          fullName: user?.fullName || pendingProfile?.name || t("roles.userFallback"),
+          email: user?.email || pendingProfile?.email || "",
+          role: (user?.role || targetRole || selectedRole) as "TEACHER" | "STUDENT",
         });
         return;
       }
 
-      let targetPath = '/student';
-      let roleLabel = 'Học sinh';
+      let targetPath = "/student";
+      let roleLabel = t("roles.STUDENT");
 
-      if (user?.role === 'ADMIN') {
-        targetPath = '/admin';
-        roleLabel = 'Quản trị viên';
-      } else if (user?.role === 'TEACHER') {
-        targetPath = '/teacher';
-        roleLabel = 'Giảng viên';
+      if (user?.role === "ADMIN") {
+        targetPath = "/admin";
+        roleLabel = t("roles.ADMIN");
+      } else if (user?.role === "TEACHER") {
+        targetPath = "/teacher";
+        roleLabel = t("roles.TEACHER");
       }
 
       toast.flash(
-        'success',
-        mode === 'register' ? 'Đăng ký thành công!' : 'Đăng nhập thành công!',
-        `Chào mừng ${user?.fullName || 'bạn'} đến với EduHub qua Google.`,
-        { icon: 'login', badge: roleLabel },
+        "success",
+        mode === "register" ? t("googleAuth.registerSuccessTitle") : t("googleAuth.loginSuccessTitle"),
+        t("googleAuth.welcomeGoogle", { name: user?.fullName || t("roles.userFallback") }),
+        { icon: "login", badge: roleLabel },
       );
 
       let destination = targetPath;
-      if (typeof window !== 'undefined') {
+      if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
-        const cb = params.get('callbackUrl');
-        if (cb && cb.startsWith('/')) {
+        const cb = safeCallbackPath(params.get("callbackUrl"));
+        if (cb) {
           destination = cb;
         }
       }
 
-      window.location.href = destination;
-
+      window.location.href = resolvePostLoginDestination(user, destination);
     } catch {
-      const networkMsg =
-        'Không thể kết nối đến máy chủ xác thực. Vui lòng kiểm tra lại mạng.';
-      toast.error('Lỗi kết nối', networkMsg);
+      const networkMsg = t("googleAuth.connectionErrorMsg");
+      toast.error(t("googleAuth.connectionErrorTitle"), networkMsg);
       onError?.(networkMsg);
       setShowRoleModal(false);
     } finally {
@@ -216,29 +245,35 @@ export function GoogleAuthButton({
     }
   };
 
-  // 3. Xử lý khi người dùng bấm nút Google
   const handleButtonClick = () => {
-    // Nếu chưa cấu hình Google Client ID -> Mở modal hướng dẫn
     if (!googleClientId) {
-      setShowConfigModal(true);
+      if (process.env.NODE_ENV === "development") {
+        setShowConfigModal(true);
+      } else {
+        const message =
+          mode === "login"
+            ? t("googleAuth.loginUnavailable")
+            : t("googleAuth.registerUnavailable");
+        toast.error(t("googleAuth.unavailableTitle"), message);
+        onError?.(message);
+      }
       return;
     }
 
-    if (typeof window === 'undefined' || !window.google?.accounts?.oauth2) {
-      toast.info('Đang kết nối Google...', 'Vui lòng thử lại sau vài giây.');
+    if (typeof window === "undefined" || !window.google?.accounts?.oauth2) {
+      toast.info(t("googleAuth.connectingTitle"), t("googleAuth.connectingMsg"));
       return;
     }
 
     try {
-      // Mở Google OAuth 2.0 Account Picker Popup trực tiếp
       const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: googleClientId,
-        scope: 'email profile openid',
-        callback: async (tokenResponse: any) => {
+        scope: "email profile openid",
+        callback: async (tokenResponse: GoogleTokenResponse) => {
           if (tokenResponse.error) {
-            if (tokenResponse.error !== 'popup_closed_by_user') {
+            if (tokenResponse.error !== "popup_closed_by_user") {
               toast.error(
-                'Lỗi xác thực Google',
+                t("googleAuth.googleErrorTitle"),
                 tokenResponse.error_description || tokenResponse.error,
               );
             }
@@ -246,13 +281,12 @@ export function GoogleAuthButton({
           }
 
           if (tokenResponse.access_token) {
-            if (mode === 'register') {
-              // Khi Đăng ký: Lấy thông tin tài khoản Google để hiển thị xác nhận vai trò chuyên nghiệp
+            if (mode === "register") {
               setIsProcessing(true);
               let profile: GoogleUserProfile | null = null;
               try {
                 const profileRes = await fetch(
-                  'https://www.googleapis.com/oauth2/v3/userinfo',
+                  "https://www.googleapis.com/oauth2/v3/userinfo",
                   {
                     headers: {
                       Authorization: `Bearer ${tokenResponse.access_token}`,
@@ -263,48 +297,52 @@ export function GoogleAuthButton({
                   profile = await profileRes.json();
                 }
               } catch (e) {
-                console.warn('Could not fetch Google profile directly:', e);
+                console.warn("Could not fetch Google profile directly:", e);
               }
 
               setPendingToken(tokenResponse.access_token);
               setPendingProfile(profile);
-              setSelectedRole(role); // Khởi tạo theo vai trò đã chọn trên trang
+              setSelectedRole(role);
               setIsProcessing(false);
+              setAcceptTerms(false);
+              setTermsError(false);
               setShowRoleModal(true);
             } else {
-              // Khi Đăng nhập: Gửi thẳng Token lên Backend xác thực
               await sendTokenToBackend(tokenResponse.access_token);
             }
           }
         },
       });
 
-      tokenClient.requestAccessToken({ prompt: 'select_account' });
-    } catch (err: any) {
-      console.error('Google Auth Error:', err);
-      toast.error('Không thể mở popup Google', 'Vui lòng kiểm tra lại cấu hình Client ID.');
+      tokenClient.requestAccessToken({ prompt: "select_account" });
+    } catch (err: unknown) {
+      console.error("Google Auth Error:", err);
+      toast.error(t("googleAuth.popupErrorTitle"), t("googleAuth.popupErrorMsg"));
     }
   };
 
-  // Xác nhận tạo tài khoản với vai trò đã chọn
   const handleConfirmRegister = async () => {
     if (!pendingToken) return;
+    if (!acceptTerms) {
+      setTermsError(true);
+      termsRef.current?.focus();
+      return;
+    }
     await sendTokenToBackend(pendingToken, selectedRole);
   };
 
   return (
     <>
-      {/* Nút bấm chuẩn duy nhất 1 khung, toàn chiều rộng, sạch sẽ, chuẩn Google */}
       <button
         type="button"
         onClick={handleButtonClick}
         disabled={isProcessing}
-        className={`w-full py-2.2 sm:py-2.5 px-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer shadow-xs hover:shadow-sm disabled:opacity-60 active:scale-[0.99] ${className}`}
+        className={`w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer shadow-xs hover:shadow-sm disabled:opacity-60 active:scale-[0.99] ${className}`}
       >
         {isProcessing && !showRoleModal ? (
           <>
             <div className="w-4 h-4 border-2 border-slate-300 border-t-blue-600 rounded-full animate-spin shrink-0" />
-            <span>Đang xử lý...</span>
+            <span>{t("common.processing")}</span>
           </>
         ) : (
           <>
@@ -327,51 +365,46 @@ export function GoogleAuthButton({
               />
             </svg>
             <span>
-              {mode === 'register' ? 'Đăng ký với Google' : 'Đăng nhập với Google'}
+              {mode === "register" ? t("googleAuth.registerBtn") : t("googleAuth.loginBtn")}
             </span>
           </>
         )}
       </button>
 
-      {/* ========================================================================= */}
-      {/* MODAL XÁC NHẬN VAI TRÒ KHI ĐĂNG KÝ BẰNG GOOGLE (PORTAL RA BODY)            */}
-      {/* ========================================================================= */}
       {showRoleModal && mounted && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          {/* Lớp nền mờ click ngoài để đóng */}
+          {/* Nền mờ chỉ để bấm chuột ra ngoài; bàn phím đóng bằng nút trong hộp thoại */}
           <div
+            aria-hidden="true"
             className="absolute inset-0"
             onClick={() => !isProcessing && setShowRoleModal(false)}
           />
 
           <div className="bg-white rounded-[28px] max-w-md w-full p-6 sm:p-7 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.3)] border border-slate-100 relative z-10 space-y-5 animate-scaleUp">
-            {/* Nút X đóng góc trên bên phải */}
             <button
               type="button"
               onClick={() => setShowRoleModal(false)}
               disabled={isProcessing}
               className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer disabled:opacity-40"
-              aria-label="Đóng"
+              aria-label={t("common.close")}
             >
               <X className="w-4 h-4" />
             </button>
 
-            {/* Header: Thông tin tài khoản Google trích xuất được */}
             <div className="text-center space-y-2 pt-1">
               <div className="relative inline-block mx-auto">
                 {pendingProfile?.picture ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={pendingProfile.picture}
-                    alt={pendingProfile.name || 'Google User'}
+                    alt={pendingProfile.name || "Google User"}
                     className="w-16 h-16 rounded-full border-2 border-white shadow-md mx-auto object-cover"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xl mx-auto shadow-md border-2 border-white">
-                    {pendingProfile?.name ? pendingProfile.name.charAt(0).toUpperCase() : 'G'}
+                  <div className="w-16 h-16 rounded-full bg-brand-soft text-brand flex items-center justify-center font-bold text-xl mx-auto shadow-md border-2 border-white">
+                    {pendingProfile?.name ? pendingProfile.name.charAt(0).toUpperCase() : "G"}
                   </div>
                 )}
-                {/* Google badge icon góc avatar */}
                 <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white shadow-sm border border-slate-200 flex items-center justify-center">
                   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
                     <path
@@ -396,93 +429,126 @@ export function GoogleAuthButton({
 
               <div>
                 <h3 className="font-bold text-slate-900 text-lg">
-                  {pendingProfile?.name || 'Tài khoản Google'}
+                  {pendingProfile?.name || t("googleAuth.googleAccountFallback")}
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
-                  {pendingProfile?.email || 'Đã liên kết Google'}
+                  {pendingProfile?.email || t("googleAuth.linkedGoogle")}
                 </p>
               </div>
 
               <div className="pt-1">
                 <p className="text-xs sm:text-sm text-slate-600 font-semibold">
-                  Chọn vai trò của bạn trong EduHub:
+                  {t("googleAuth.chooseRolePrompt")}
                 </p>
               </div>
             </div>
 
-            {/* Thẻ chọn vai trò */}
-            <div className="grid grid-cols-1 gap-2.5">
-              {/* Thẻ Giảng viên */}
+            <div role="group" aria-label={t("googleAuth.roleGroupLabel")} className="grid grid-cols-1 gap-2.5">
               <button
                 type="button"
-                onClick={() => setSelectedRole('TEACHER')}
-                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
-                  selectedRole === 'TEACHER'
-                    ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-600/20'
-                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+                onClick={() => setSelectedRole("TEACHER")}
+                aria-pressed={selectedRole === "TEACHER"}
+                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                  selectedRole === "TEACHER"
+                    ? "border-brand bg-brand-soft/70 shadow-sm ring-2 ring-brand/20"
+                    : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/60"
                 }`}
               >
                 <div
                   className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    selectedRole === 'TEACHER'
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                      : 'bg-slate-100 text-slate-600'
+                    selectedRole === "TEACHER"
+                      ? "bg-brand text-white shadow-md shadow-brand/30"
+                      : "bg-slate-100 text-slate-600"
                   }`}
                 >
                   <GraduationCap className="w-5 h-5" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">
-                      Giảng viên / Giáo viên
-                    </span>
-                    {selectedRole === 'TEACHER' && (
-                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span className="font-bold text-sm text-slate-900">{t("roles.TEACHER")}</span>
+                    {selectedRole === "TEACHER" && (
+                      <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Tạo khóa học, đăng tài liệu, giao bài tập và chấm điểm sinh viên.
-                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t("googleAuth.teacherDesc")}</p>
                 </div>
               </button>
 
-              {/* Thẻ Học sinh */}
               <button
                 type="button"
-                onClick={() => setSelectedRole('STUDENT')}
-                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
-                  selectedRole === 'STUDENT'
-                    ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-600/20'
-                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+                onClick={() => setSelectedRole("STUDENT")}
+                aria-pressed={selectedRole === "STUDENT"}
+                className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                  selectedRole === "STUDENT"
+                    ? "border-brand bg-brand-soft/70 shadow-sm ring-2 ring-brand/20"
+                    : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/60"
                 }`}
               >
                 <div
                   className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    selectedRole === 'STUDENT'
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                      : 'bg-slate-100 text-slate-600'
+                    selectedRole === "STUDENT"
+                      ? "bg-brand text-white shadow-md shadow-brand/30"
+                      : "bg-slate-100 text-slate-600"
                   }`}
                 >
                   <BookOpenCheck className="w-5 h-5" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">
-                      Học sinh / Sinh viên
-                    </span>
-                    {selectedRole === 'STUDENT' && (
-                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span className="font-bold text-sm text-slate-900">{t("roles.STUDENT")}</span>
+                    {selectedRole === "STUDENT" && (
+                      <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Tham gia khóa học, làm bài tập và theo dõi tiến độ học tập.
-                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t("googleAuth.studentDesc")}</p>
                 </div>
               </button>
             </div>
 
-            {/* Footer hành động: 2 nút đối xứng toàn chiều rộng, rộng rãi, chuẩn cao cấp */}
             <div className="pt-3 border-t border-slate-100">
+              <div className="mb-3">
+                <label
+                  className={`flex cursor-pointer select-none items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
+                    termsError ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-slate-50/60 hover:border-slate-300"
+                  }`}
+                >
+                  <input
+                    ref={termsRef}
+                    type="checkbox"
+                    checked={acceptTerms}
+                    onChange={(e) => {
+                      setAcceptTerms(e.target.checked);
+                      if (e.target.checked) setTermsError(false);
+                    }}
+                    aria-invalid={termsError}
+                    aria-describedby={termsError ? "google-terms-error" : undefined}
+                    className={`mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded text-brand focus:ring-brand ${
+                      termsError ? "border-rose-400" : "border-slate-300"
+                    }`}
+                  />
+                  <span className="text-left text-[12.5px] leading-relaxed text-slate-600 sm:text-[13px]">
+                    {t("googleAuth.agreePrefix")}
+                    <a href={lh("/terms")} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                      {t("footer.terms")}
+                    </a>
+                    {t("googleAuth.and")}
+                    <a href={lh("/privacy")} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                      {t("footer.privacy")}
+                    </a>
+                    .
+                  </span>
+                </label>
+                {termsError && (
+                  <p
+                    id="google-terms-error"
+                    role="alert"
+                    className="mt-1.5 flex items-start gap-1.5 pl-0.5 text-left text-xs leading-snug text-rose-600 animate-fadeIn"
+                  >
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                    <span>{t("googleAuth.termsRequired")}</span>
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -490,23 +556,23 @@ export function GoogleAuthButton({
                   disabled={isProcessing}
                   className="w-full py-2.5 sm:py-3 px-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center cursor-pointer shadow-xs active:scale-[0.98] disabled:opacity-50"
                 >
-                  Hủy
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmRegister}
                   disabled={isProcessing}
-                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-blue-600/25 hover:shadow-lg hover:shadow-blue-600/30 active:scale-[0.98] disabled:opacity-60"
+                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-brand/25 hover:shadow-lg hover:shadow-brand/30 active:scale-[0.98] disabled:opacity-60"
                 >
                   {isProcessing ? (
                     <>
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
-                      <span>Đang tạo...</span>
+                      <span>{t("googleAuth.creating")}</span>
                     </>
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>Hoàn tất đăng ký</span>
+                      <span>{t("googleAuth.completeRegister")}</span>
                     </>
                   )}
                 </button>
@@ -514,45 +580,45 @@ export function GoogleAuthButton({
             </div>
           </div>
         </div>,
-        document.body
+        document.body,
       )}
 
-      {/* Modal hướng dẫn khi chưa điền CLIENT_ID */}
       {showConfigModal && mounted && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+          {/* Nền mờ chỉ để bấm chuột ra ngoài; bàn phím đóng bằng nút trong hộp thoại */}
           <div
+            aria-hidden="true"
             className="absolute inset-0"
             onClick={() => setShowConfigModal(false)}
           />
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative z-10 space-y-4">
             <div className="flex items-start justify-between">
-              <div className="flex items-center gap-2 text-blue-600">
+              <div className="flex items-center gap-2 text-brand">
                 <Sparkles className="w-5 h-5 shrink-0" />
-                <h3 className="font-bold text-slate-900 text-base">Cấu hình Google OAuth 2.0</h3>
+                <h3 className="font-bold text-slate-900 text-base">{t("googleAuth.configTitle")}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowConfigModal(false)}
+                aria-label={t("common.close")}
                 className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Tính năng <strong>Google Sign-In</strong> đã sẵn sàng! Bạn chỉ cần điền mã Client ID lấy từ Google Cloud Console vào 2 file môi trường:
-            </p>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{t("googleAuth.configDesc")}</p>
 
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs font-mono space-y-2 text-slate-700">
               <div>
-                <div className="text-slate-500 font-sans font-medium mb-1">1. File frontend/.env.local:</div>
-                <div className="text-blue-700 select-all bg-white p-1.5 rounded border border-slate-200">
+                <div className="text-slate-500 font-sans font-medium mb-1">1. frontend/.env.local:</div>
+                <div className="text-brand-hover select-all bg-white p-1.5 rounded border border-slate-200">
                   NEXT_PUBLIC_GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com
                 </div>
               </div>
               <div>
-                <div className="text-slate-500 font-sans font-medium mb-1">2. File backend/.env:</div>
-                <div className="text-blue-700 select-all bg-white p-1.5 rounded border border-slate-200">
+                <div className="text-slate-500 font-sans font-medium mb-1">2. backend/.env:</div>
+                <div className="text-brand-hover select-all bg-white p-1.5 rounded border border-slate-200">
                   GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com
                 </div>
               </div>
@@ -562,14 +628,14 @@ export function GoogleAuthButton({
               <button
                 type="button"
                 onClick={() => setShowConfigModal(false)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all"
+                className="px-4 py-2 bg-brand hover:bg-brand-hover text-white rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all"
               >
-                Đã hiểu
+                {t("common.understood")}
               </button>
             </div>
           </div>
         </div>,
-        document.body
+        document.body,
       )}
     </>
   );

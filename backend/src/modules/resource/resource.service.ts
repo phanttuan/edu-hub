@@ -13,6 +13,7 @@ import {
   ResourceParent,
 } from '../../generated/prisma/enums.js';
 import type { Course, Lesson, Resource } from '../../generated/prisma/client.js';
+import { ACTIVE } from '../../common/soft-delete.js';
 
 export interface UserContext {
   id: bigint;
@@ -42,7 +43,7 @@ export class ResourceService {
     course: Course;
   }> {
     const lesson = await this.prisma.lesson.findUnique({
-      where: { id: lessonId },
+      where: { id: lessonId, ...ACTIVE },
       include: {
         module: {
           include: {
@@ -73,7 +74,7 @@ export class ResourceService {
    * 2. TEACHER: phải là chủ sở hữu (ownerId) của môn học.
    * 3. STUDENT:
    *    - Bài học phải ở trạng thái PUBLISHED (bài học DRAFT/ARCHIVED chặn 403).
-   *    - Sinh viên phải có Enrollment với trạng thái ACTIVE trong môn học.
+   *    - Học viên phải có Enrollment với trạng thái ACTIVE trong môn học.
    *      (chưa tham gia -> 403; bị gỡ REMOVED -> 403).
    */
   async checkAccess(
@@ -96,7 +97,7 @@ export class ResourceService {
       return;
     }
 
-    // 3. Sinh viên
+    // 3. Học viên
     if (user.role === UserRole.STUDENT) {
       // Visibility theo trạng thái lesson: student chỉ thấy resource của lesson PUBLISHED
       if (lesson.status !== LessonStatus.PUBLISHED) {
@@ -165,7 +166,7 @@ export class ResourceService {
   /**
    * Tìm tài liệu và kiểm tra quyền truy cập theo loại cha:
    *  - LESSON: theo quy tắc bài học (checkAccess)
-   *  - SUBMISSION (tệp bài nộp): admin, giáo viên phụ trách khóa học, hoặc chính sinh viên đã nộp
+   *  - SUBMISSION (tệp bài nộp): admin, giáo viên phụ trách khóa học, hoặc chính học viên đã nộp
    *    (vẫn phải còn Enrollment ACTIVE)
    */
   async resolveAccessibleResource(
@@ -213,7 +214,8 @@ export class ResourceService {
 
     const lesson = resource.lesson;
     const course = lesson?.module?.course;
-    if (!lesson) throw new NotFoundException('Tài liệu không tồn tại');
+    // Học liệu trong thùng rác (NC-A5) coi như không tồn tại
+    if (!lesson || lesson.deletedAt) throw new NotFoundException('Tài liệu không tồn tại');
     if (!course) throw new NotFoundException('Khóa học chứa tài liệu không tồn tại');
     await this.checkAccess(user, course, lesson);
     return resource;
@@ -228,10 +230,12 @@ export class ResourceService {
   ): Promise<ResourceUrlResponse> {
     const resource = await this.resolveAccessibleResource(user, resourceId);
 
-    // Ký URL Cloudinary authenticated
+    // Ký URL Cloudinary authenticated. Video / âm thanh phát bằng nhiều yêu cầu Range trên cùng một URL suốt
+    // lúc xem (tua sau vài chục phút vẫn tải lại) → hạn 10 phút làm hỏng việc tua (CS-29); cho hạn bằng 4 giờ.
+    const isMedia = /^(video|audio)\//.test(resource.mimeType ?? '');
     const signed = this.cloudinaryService.generateSignedUrl(
       resource.storageKey,
-      { isDownload: false, expiresInSeconds: 600, format: extname(resource.fileName).slice(1) },
+      { isDownload: false, expiresInSeconds: isMedia ? 4 * 60 * 60 : 600, format: extname(resource.fileName).slice(1) },
     );
 
     return {

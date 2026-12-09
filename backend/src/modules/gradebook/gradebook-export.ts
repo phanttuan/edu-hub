@@ -1,11 +1,19 @@
 import ExcelJS from 'exceljs';
 import type { CalculatedMatrix } from './gradebook-calculator.js';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 
 export type GradebookExportFormat = 'csv' | 'xlsx';
 
 export interface GradebookExportInput {
   course: { name: string; courseCode: string };
-  config: { assignmentWeight: string; quizWeight: string };
+  config: {
+    assignmentWeight: string;
+    quizWeight: string;
+    /** CS-01: ô quá hạn chưa có điểm tính 0 trong điểm chính thức */
+    missingAsZero?: boolean;
+    /** CS-07: cách gộp đầu điểm trong nhóm */
+    aggregation?: 'MEAN_OF_PERCENT' | 'TOTAL_POINTS';
+  };
   matrix: CalculatedMatrix;
   exportedAt: Date;
 }
@@ -55,6 +63,18 @@ function categoryLayout(input: GradebookExportInput) {
   };
 }
 
+/** Mô tả công thức đang dùng — ghi rõ trong bản xuất (CS-01, CS-07) */
+export function describeFormula(config: GradebookExportInput['config']): string {
+  const group =
+    config.aggregation === 'TOTAL_POINTS'
+      ? 'Điểm nhóm = tổng điểm đạt / tổng điểm tối đa × 10'
+      : 'Điểm nhóm = trung bình cộng (điểm / thang điểm × 10) của từng bài';
+  const missing = config.missingAsZero
+    ? 'Điểm chính thức: hoạt động đã quá hạn hoặc đã đóng mà chưa có điểm tính là 0; điểm tạm tính chỉ gồm bài đã chấm'
+    : 'Chỉ tính các bài đã có điểm (bài chưa có điểm không tính)';
+  return `${group}. ${missing}.`;
+}
+
 /** Các cột dùng chung cho cả CSV và Excel */
 function buildHeader(input: GradebookExportInput): string[] {
   const { matrix } = input;
@@ -65,8 +85,9 @@ function buildHeader(input: GradebookExportInput): string[] {
     'Email',
     ...matrix.items.map((i) => `${i.title} (/${trim(i.maxScore)})`),
     ...(layout.hasAssignments ? [`TB Bài tập (${layout.assignmentWeight}%)`] : []),
-    ...(layout.hasQuizzes ? [`TB Kiểm tra (${layout.quizWeight}%)`] : []),
-    'Điểm tổng kết (thang 10)',
+    ...(layout.hasQuizzes ? [`TB Đề kiểm tra (${layout.quizWeight}%)`] : []),
+    ...(input.config.missingAsZero ? ['Điểm tạm tính (chỉ bài đã chấm)'] : []),
+    input.config.missingAsZero ? 'Điểm tổng kết chính thức (thiếu = 0, thang 10)' : 'Điểm tổng kết (thang 10)',
   ];
 }
 
@@ -82,6 +103,7 @@ function buildRows(input: GradebookExportInput): (string | number | null)[][] {
     ...matrix.items.map((i) => num(row.grades[i.id]?.score)),
     ...(layout.hasAssignments ? [num(row.assignmentAvg)] : []),
     ...(layout.hasQuizzes ? [num(row.quizAvg)] : []),
+    ...(input.config.missingAsZero ? [num(row.provisional?.finalScore)] : []),
     num(row.finalScore),
   ]);
 }
@@ -96,6 +118,7 @@ function buildAverageRow(input: GradebookExportInput): (string | number | null)[
     ...matrix.items.map((i) => num(matrix.averages.items[i.id])),
     ...(layout.hasAssignments ? [num(matrix.averages.assignmentAvg)] : []),
     ...(layout.hasQuizzes ? [num(matrix.averages.quizAvg)] : []),
+    ...(input.config.missingAsZero ? [null] : []),
     num(matrix.averages.finalScore),
   ];
 }
@@ -105,6 +128,7 @@ export function buildGradebookCsv(input: GradebookExportInput): GradebookExportF
   lines.push(buildHeader(input).map(csvCell).join(','));
   for (const row of buildRows(input)) lines.push(row.map(csvCell).join(','));
   lines.push(buildAverageRow(input).map(csvCell).join(','));
+  lines.push(['', csvCell(`Cách tính: ${describeFormula(input.config)}`)].join(','));
   // BOM để Excel nhận đúng UTF-8 tiếng Việt
   const content = '﻿' + lines.join('\r\n') + '\r\n';
   return {
@@ -140,7 +164,8 @@ export async function buildGradebookXlsx(input: GradebookExportInput): Promise<G
   const meta = sheet.getCell(2, 1);
   meta.value =
     (weightText ? `Trọng số: ${weightText} · ` : '') +
-    `Xuất lúc ${exportedAt.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`;
+    `${describeFormula(input.config)} · ` +
+    `Xuất lúc ${exportedAt.toLocaleString('vi-VN', { timeZone: APP_TIME_ZONE })}`;
   meta.font = { italic: true, color: { argb: 'FF64748B' } };
   sheet.getRow(3).height = 6;
 

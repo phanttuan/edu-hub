@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Kiểm tra nhanh trước khi commit (NC-A9) — chỉ xét file ĐÃ STAGE, không cần thư viện hook nào thêm.
+#   backend : oxlint trên file .ts đã đổi + tsc --noEmit (tăng dần, có bộ đệm)
+#   frontend: eslint trên file đã đổi + tsc --noEmit (tăng dần, có bộ đệm)
+# Bật: `npm install` ở backend/ hoặc frontend/ (script `prepare` đặt core.hooksPath=.githooks),
+#      hoặc thủ công: git config core.hooksPath .githooks
+# Bỏ qua một lần: SKIP_PRECOMMIT=1 git commit ...   (hoặc git commit --no-verify)
+set -euo pipefail
+
+if [ "${SKIP_PRECOMMIT:-}" = "1" ]; then
+  exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+backend_files=()
+frontend_files=()
+backend_ts_changed=0
+frontend_ts_changed=0
+
+while IFS= read -r -d '' file; do
+  case "$file" in
+    backend/src/generated/*) ;;
+    backend/*.ts)
+      backend_ts_changed=1
+      case "$file" in
+        backend/src/*|backend/test/*) backend_files+=("${file#backend/}") ;;
+      esac
+      ;;
+    frontend/lib/types/api.generated.ts) frontend_ts_changed=1 ;;
+    frontend/*.ts|frontend/*.tsx|frontend/*.js|frontend/*.jsx|frontend/*.mjs)
+      frontend_files+=("${file#frontend/}")
+      case "$file" in
+        *.ts|*.tsx) frontend_ts_changed=1 ;;
+      esac
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+status=0
+
+run() {
+  local title="$1"; shift
+  echo "▶ $title"
+  if ! "$@"; then
+    echo "✖ $title thất bại" >&2
+    status=1
+  fi
+}
+
+if [ ${#backend_files[@]} -gt 0 ] || [ "$backend_ts_changed" = "1" ]; then
+  if [ ! -d backend/node_modules ]; then
+    echo "⚠ backend/node_modules chưa có — bỏ qua kiểm tra backend (chạy npm install trong backend/)." >&2
+  else
+    if [ ${#backend_files[@]} -gt 0 ]; then
+      run "backend: oxlint (${#backend_files[@]} file)" bash -c 'cd backend && npx --no-install oxlint "$@"' _ "${backend_files[@]}"
+    fi
+    run "backend: tsc --noEmit" bash -c 'cd backend && npx --no-install tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/precommit.tsbuildinfo'
+  fi
+fi
+
+if [ ${#frontend_files[@]} -gt 0 ] || [ "$frontend_ts_changed" = "1" ]; then
+  if [ ! -d frontend/node_modules ]; then
+    echo "⚠ frontend/node_modules chưa có — bỏ qua kiểm tra frontend (chạy npm install trong frontend/)." >&2
+  else
+    if [ ${#frontend_files[@]} -gt 0 ]; then
+      run "frontend: eslint (${#frontend_files[@]} file)" bash -c 'cd frontend && npx --no-install eslint --no-warn-ignored "$@"' _ "${frontend_files[@]}"
+    fi
+    if [ "$frontend_ts_changed" = "1" ]; then
+      run "frontend: tsc --noEmit" bash -c 'cd frontend && npx --no-install tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/precommit.tsbuildinfo'
+    fi
+  fi
+fi
+
+if [ "$status" -ne 0 ]; then
+  echo "" >&2
+  echo "Commit bị dừng: sửa lỗi ở trên rồi commit lại (bỏ qua khi thật cần: SKIP_PRECOMMIT=1)." >&2
+fi
+exit "$status"

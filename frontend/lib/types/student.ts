@@ -1,4 +1,4 @@
-/** Contracts cho khu vực học sinh (/student). */
+/** Contracts cho khu vực học viên (/student). */
 
 export interface StudentProfile {
   fullName: string;
@@ -27,7 +27,7 @@ export interface StudentClass {
   name: string;
   teacher: string;
   status: StudentClassStatus;
-  memberCount?: number; // Sĩ số học sinh
+  memberCount?: number; // Sĩ số học viên
   coverGradient?: string;
   coverEmoji?: string;
   coverImageUrl?: string | null;
@@ -58,15 +58,6 @@ export interface StudentRecentScore {
   code: string;
   score: number;
   date: string;
-}
-
-export interface StudentNotif {
-  id: string;
-  title: string;
-  desc: string;
-  timeAgo: string;
-  unread: boolean;
-  tone: "red" | "purple" | "blue" | "orange" | "green";
 }
 
 export interface StudentDoc {
@@ -125,17 +116,6 @@ export interface AssignmentComment {
   author: string;
   time: string;
   text: string;
-}
-
-export interface StudentInboxItem {
-  id: string;
-  title: string;
-  desc: string;
-  timeAgo: string;
-  unread: boolean;
-  important: boolean;
-  category: "class" | "assignment" | "schedule" | "grade" | "system";
-  tone: "red" | "blue" | "green" | "purple" | "orange" | "yellow";
 }
 
 export type WeekEventType = "class" | "assignment" | "quiz" | "event";

@@ -6,11 +6,15 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
+import { isAssignmentGradeHidden, postGradeNotification, retractGradeNotification } from './grade-visibility.js';
 import {
   ActivityStatus,
   ActorType,
   CourseStatus,
   EnrollmentStatus,
+  GradeAggregation,
   GradeCategory,
   GradingMethod,
   SubmissionStatus,
@@ -37,6 +41,9 @@ import {
 import type { UpdateGradeConfigDto } from './dto/update-grade-config.dto.js';
 import type { UpdateGradeDto } from './dto/update-grade.dto.js';
 import { QuizGradeSyncService } from '../quiz-attempt/quiz-grade-sync.service.js';
+import { CacheService } from '../../common/redis/cache.service.js';
+import { ACTIVE } from '../../common/soft-delete.js';
+import { GRADEBOOK_CACHE_TTL_MS, bumpGradebook, gradebookNamespace } from './gradebook-cache.js';
 
 export interface GradebookViewer {
   id: bigint;
@@ -78,14 +85,31 @@ export class GradebookService {
     private readonly prisma: PrismaService,
     // Tùy chọn để unit test cũ (new GradebookService(prisma)) vẫn chạy; dùng khi xóa điểm ghi đè đề kiểm tra
     @Optional() private readonly quizGradeSync?: QuizGradeSyncService,
+    @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly audit?: AuditLogService,
+    // NC-A2: đệm sổ điểm theo khóa học (không có → tính trực tiếp mỗi lần, như unit test)
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
+  /** Đệm theo phiên bản `gradebook:<courseId>` — mọi thao tác đổi điểm gọi `bumpGradebook` */
+  private cached<T>(courseId: bigint, subKey: string, loader: () => Promise<T>): Promise<T> {
+    if (!this.cache) return loader();
+    return this.cache.wrapVersioned(gradebookNamespace(courseId), subKey, GRADEBOOK_CACHE_TTL_MS, loader);
+  }
+
   /**
-   * Xác thực quyền truy cập: Chỉ duy nhất TEACHER sở hữu khóa học được phép truy cập.
-   * Tất cả trường hợp khác (TEACHER khác IDOR, STUDENT, ADMIN, hoặc khóa học không tồn tại) đều trả về 404 Not Found.
+   * Xác thực quyền truy cập: TEACHER sở hữu khóa học.
+   * `allowAdminView`: thao tác chỉ đọc (xem sổ điểm, xuất file, lịch sử) — quản trị viên được xem mọi khóa học
+   * nhưng không bao giờ được sửa điểm / trọng số.
+   * Tất cả trường hợp khác (TEACHER khác IDOR, STUDENT, hoặc khóa học không tồn tại) đều trả về 404 Not Found.
    */
-  async assertTeacherOwnerOr404(courseId: bigint, viewer: GradebookViewer) {
-    if (viewer.role !== UserRole.TEACHER) {
+  async assertTeacherOwnerOr404(
+    courseId: bigint,
+    viewer: GradebookViewer,
+    { allowAdminView = false }: { allowAdminView?: boolean } = {},
+  ) {
+    const adminViewing = allowAdminView && viewer.role === UserRole.ADMIN;
+    if (viewer.role !== UserRole.TEACHER && !adminViewing) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -100,7 +124,7 @@ export class GradebookService {
       },
     });
 
-    if (!course || course.ownerId !== viewer.id) {
+    if (!course || (!adminViewing && course.ownerId !== viewer.id)) {
       throw new NotFoundException('Khóa học không tồn tại');
     }
 
@@ -138,7 +162,7 @@ export class GradebookService {
 
   /** Lấy cấu hình trọng số điểm của khóa học (mặc định 50.00 / 50.00 nếu chưa tạo) */
   async getGradeConfig(courseId: bigint, viewer: GradebookViewer) {
-    await this.assertTeacherOwnerOr404(courseId, viewer);
+    await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
 
     const config = await this.prisma.gradeConfig.findUnique({
       where: { courseId },
@@ -149,6 +173,8 @@ export class GradebookService {
         courseId: courseId.toString(),
         assignmentWeight: formatDecimal(DEFAULT_WEIGHT),
         quizWeight: formatDecimal(DEFAULT_WEIGHT),
+        missingAsZero: false,
+        aggregation: GradeAggregation.MEAN_OF_PERCENT,
         isDefault: true,
         updatedAt: null,
       };
@@ -158,6 +184,8 @@ export class GradebookService {
       courseId: courseId.toString(),
       assignmentWeight: formatDecimal(config.assignmentWeight),
       quizWeight: formatDecimal(config.quizWeight),
+      missingAsZero: config.missingAsZero,
+      aggregation: config.aggregation,
       isDefault: false,
       updatedAt: config.updatedAt,
     };
@@ -173,7 +201,7 @@ export class GradebookService {
 
     if (course.status === CourseStatus.ARCHIVED) {
       throw new ConflictException(
-        'Khóa học đã lưu trữ (chỉ đọc), không thể thay đổi cấu hình trọng số điểm',
+        'Khóa học đã lưu trữ nên không thể đổi cấu hình điểm',
       );
     }
 
@@ -198,29 +226,152 @@ export class GradebookService {
         courseId,
         assignmentWeight,
         quizWeight,
+        ...(dto.missingAsZero !== undefined && { missingAsZero: dto.missingAsZero }),
+        ...(dto.aggregation !== undefined && { aggregation: dto.aggregation }),
       },
       update: {
         assignmentWeight,
         quizWeight,
+        ...(dto.missingAsZero !== undefined && { missingAsZero: dto.missingAsZero }),
+        ...(dto.aggregation !== undefined && { aggregation: dto.aggregation }),
       },
     });
+    await bumpGradebook(this.cache, courseId);
 
     return {
       courseId: courseId.toString(),
       assignmentWeight: formatDecimal(saved.assignmentWeight),
       quizWeight: formatDecimal(saved.quizWeight),
+      missingAsZero: saved.missingAsZero,
+      aggregation: saved.aggregation,
       isDefault: false,
       updatedAt: saved.updatedAt,
     };
   }
 
   /**
-   * Tính ma trận sổ điểm của khóa học: học viên ACTIVE × đầu điểm hợp lệ (PUBLISHED/CLOSED, maxScore > 0).
-   * Dùng chung cho giáo viên xem, xuất tệp và học viên xem điểm của mình.
+   * Đầu điểm hợp lệ của khóa học (PUBLISHED/CLOSED, maxScore > 0, hoạt động chưa bị xóa mềm — NC-A5)
+   * kèm cấu hình điểm. Dùng chung cho ma trận cả lớp và điểm riêng của một học viên.
    */
-  private async computeMatrix(courseId: bigint) {
-    const [config, enrollments, rawGradeItems] = await Promise.all([
+  private async loadGradebookItems(courseId: bigint, studentView: boolean) {
+    const [config, rawGradeItems] = await Promise.all([
       this.prisma.gradeConfig.findUnique({ where: { courseId } }),
+      this.prisma.gradeItem.findMany({
+        // NC-A5: bài tập / đề trong thùng rác → cột bị ẩn (điểm vẫn giữ, khôi phục là hiện lại)
+        where: { courseId, OR: [{ assignment: { is: ACTIVE } }, { quiz: { is: ACTIVE } }] },
+        include: {
+          assignment: {
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              dueAt: true,
+              orderIndex: true,
+              manualGradeRelease: true,
+              gradesReleasedAt: true,
+              module: { select: { orderIndex: true } },
+            },
+          },
+          quiz: {
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              dueAt: true,
+              orderIndex: true,
+              module: { select: { orderIndex: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+
+    const assignmentWeight = config?.assignmentWeight ?? DEFAULT_WEIGHT;
+    const quizWeight = config?.quizWeight ?? DEFAULT_WEIGHT;
+    const missingAsZero = config?.missingAsZero ?? false;
+    const aggregation = config?.aggregation ?? GradeAggregation.MEAN_OF_PERCENT;
+
+    type Item = CalculatorGradeItem & { sort: [number, number, number]; gradesHidden: boolean };
+    const items: Item[] = [];
+    for (const gi of rawGradeItems) {
+      if (!gi.maxScore.greaterThan(ZERO)) continue;
+      const activity = gi.assignment ?? gi.quiz;
+      if (!activity || !ACTIVE_STATUSES.has(activity.status)) continue;
+      // CS-05: bài tập chưa công bố điểm — học viên không thấy điểm, không tính vào điểm học viên xem
+      const gradesHidden = gi.assignment ? isAssignmentGradeHidden(gi.assignment) : false;
+      items.push({
+        id: gi.id.toString(),
+        category: gi.category,
+        sourceId: activity.id.toString(),
+        title: activity.title,
+        maxScore: gi.maxScore,
+        status: activity.status,
+        dueAt: activity.dueAt,
+        excludeFromTotals: studentView && gradesHidden,
+        gradesHidden,
+        sort: [activity.module?.orderIndex ?? 0, activity.orderIndex ?? 0, activity.dueAt.getTime()],
+      });
+    }
+    // CS-10: cột theo thứ tự chủ đề → thứ tự trong chủ đề → hạn nộp (không theo ngày tạo)
+    items.sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2]);
+    const validItems: CalculatorGradeItem[] = items.map(({ sort: _sort, gradesHidden: _hidden, ...item }) => item);
+
+    return {
+      validItems,
+      validItemIds: validItems.map((i) => BigInt(i.id)),
+      hiddenItemIds: new Set(items.filter((i) => i.gradesHidden).map((i) => i.id)),
+      settings: { assignmentWeight, quizWeight, missingAsZero, aggregation },
+      config: {
+        assignmentWeight: formatDecimal(assignmentWeight),
+        quizWeight: formatDecimal(quizWeight),
+        missingAsZero,
+        aggregation,
+        isDefault: !config,
+        updatedAt: config?.updatedAt ?? null,
+      },
+    };
+  }
+
+  /** CS-15: hạn riêng → ô chưa quá hạn với học viên được gia hạn không bị tính 0. `studentId` → chỉ của học viên đó */
+  private async loadDueOverrides(validItemIds: bigint[], studentId?: bigint) {
+    const [assignmentOverrides, quizOverrides] = await Promise.all([
+      this.prisma.assignmentOverride.findMany({
+        where: {
+          assignment: { gradeItem: { id: { in: validItemIds } } },
+          dueAt: { not: null },
+          ...(studentId !== undefined && { studentId }),
+        },
+        select: { studentId: true, dueAt: true, assignment: { select: { gradeItem: { select: { id: true } } } } },
+      }),
+      this.prisma.quizOverride.findMany({
+        where: {
+          quiz: { gradeItem: { id: { in: validItemIds } } },
+          dueAt: { not: null },
+          ...(studentId !== undefined && { studentId }),
+        },
+        select: { studentId: true, dueAt: true, quiz: { select: { gradeItem: { select: { id: true } } } } },
+      }),
+    ]);
+    const dueOverrides = new Map<string, Date>();
+    for (const o of assignmentOverrides) {
+      const itemId = o.assignment.gradeItem?.id;
+      if (itemId !== undefined && o.dueAt) dueOverrides.set(`${o.studentId}:${itemId}`, o.dueAt);
+    }
+    for (const o of quizOverrides) {
+      const itemId = o.quiz.gradeItem?.id;
+      if (itemId !== undefined && o.dueAt) dueOverrides.set(`${o.studentId}:${itemId}`, o.dueAt);
+    }
+    return dueOverrides;
+  }
+
+  /**
+   * Tính ma trận sổ điểm của khóa học: học viên ACTIVE × đầu điểm hợp lệ (PUBLISHED/CLOSED, maxScore > 0).
+   * Dùng cho giáo viên xem, xuất tệp và số liệu trung bình lớp hiển thị cho học viên.
+   */
+  private async computeMatrix(courseId: bigint, { studentView = false }: { studentView?: boolean } = {}) {
+    const [{ validItems, validItemIds, hiddenItemIds, settings, config }, enrollments] = await Promise.all([
+      this.loadGradebookItems(courseId, studentView),
       this.prisma.enrollment.findMany({
         where: { courseId, status: EnrollmentStatus.ACTIVE },
         select: {
@@ -236,72 +387,36 @@ export class GradebookService {
         },
         orderBy: { student: { fullName: 'asc' } },
       }),
-      this.prisma.gradeItem.findMany({
-        where: { courseId },
-        include: {
-          assignment: {
-            select: { id: true, title: true, status: true, dueAt: true },
-          },
-          quiz: {
-            select: { id: true, title: true, status: true, dueAt: true },
-          },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
     ]);
 
-    const assignmentWeight = config?.assignmentWeight ?? DEFAULT_WEIGHT;
-    const quizWeight = config?.quizWeight ?? DEFAULT_WEIGHT;
-
-    const validItems: CalculatorGradeItem[] = [];
-    for (const gi of rawGradeItems) {
-      if (!gi.maxScore.greaterThan(ZERO)) continue;
-      if (gi.assignment && ACTIVE_STATUSES.has(gi.assignment.status)) {
-        validItems.push({
-          id: gi.id.toString(),
-          category: gi.category,
-          sourceId: gi.assignment.id.toString(),
-          title: gi.assignment.title,
-          maxScore: gi.maxScore,
-          status: gi.assignment.status,
-          dueAt: gi.assignment.dueAt,
-        });
-      } else if (gi.quiz && ACTIVE_STATUSES.has(gi.quiz.status)) {
-        validItems.push({
-          id: gi.id.toString(),
-          category: gi.category,
-          sourceId: gi.quiz.id.toString(),
-          title: gi.quiz.title,
-          maxScore: gi.maxScore,
-          status: gi.quiz.status,
-          dueAt: gi.quiz.dueAt,
-        });
-      }
-    }
-
-    const validItemIds = validItems.map((i) => BigInt(i.id));
     const studentIds = enrollments.map((e) => e.student.id);
-
-    const rawGrades =
+    const [rawGrades, dueOverrides] =
       validItemIds.length > 0 && studentIds.length > 0
-        ? await this.prisma.grade.findMany({
-            where: {
-              gradeItemId: { in: validItemIds },
-              studentId: { in: studentIds },
-            },
-            select: {
-              gradeItemId: true,
-              studentId: true,
-              score: true,
-              gradingMethod: true,
-              gradedAt: true,
-            },
-          })
-        : [];
+        ? await Promise.all([
+            this.prisma.grade.findMany({
+              where: {
+                gradeItemId: { in: validItemIds },
+                studentId: { in: studentIds },
+              },
+              select: {
+                gradeItemId: true,
+                studentId: true,
+                score: true,
+                gradingMethod: true,
+                gradedAt: true,
+              },
+            }),
+            this.loadDueOverrides(validItemIds),
+          ])
+        : [[], new Map<string, Date>()];
+    // Học viên xem: điểm chưa công bố bị loại hẳn (không lộ qua trung bình lớp)
+    const visibleGrades = studentView
+      ? rawGrades.filter((g) => !hiddenItemIds.has(g.gradeItemId.toString()))
+      : rawGrades;
 
     const matrix = calculateGradebookMatrix({
-      assignmentWeight,
-      quizWeight,
+      ...settings,
+      dueOverrides,
       items: validItems,
       students: enrollments.map((e) => ({
         id: e.student.id.toString(),
@@ -310,7 +425,7 @@ export class GradebookService {
         avatarUrl: e.student.avatarUrl,
         joinedAt: e.joinedAt,
       })),
-      grades: rawGrades.map((g) => ({
+      grades: visibleGrades.map((g) => ({
         gradeItemId: g.gradeItemId.toString(),
         studentId: g.studentId.toString(),
         score: g.score,
@@ -319,15 +434,41 @@ export class GradebookService {
       })),
     });
 
-    return {
-      matrix,
-      config: {
-        assignmentWeight: formatDecimal(assignmentWeight),
-        quizWeight: formatDecimal(quizWeight),
-        isDefault: !config,
-        updatedAt: config?.updatedAt ?? null,
-      },
-    };
+    return { matrix, hiddenItemIds, dueOverrides, config };
+  }
+
+  /**
+   * Phần dữ liệu sổ điểm của giáo viên không phụ thuộc người xem (ma trận + bộ lọc "chờ chấm") — được đệm theo khóa học.
+   * Dùng chung cho xem sổ điểm và xuất tệp.
+   */
+  private loadTeacherGradebook(courseId: bigint) {
+    return this.cached(courseId, 'teacher', async () => {
+      const { matrix, config, hiddenItemIds } = await this.computeMatrix(courseId);
+
+      // CS-10: bộ lọc "chờ chấm" — ô bài tập có bài nộp chưa chấm
+      const assignmentSources = matrix.items.filter((i) => i.category === GradeCategory.ASSIGNMENT);
+      const pending =
+        assignmentSources.length > 0
+          ? await this.prisma.submission.findMany({
+              where: {
+                assignmentId: { in: assignmentSources.map((i) => BigInt(i.sourceId)) },
+                status: SubmissionStatus.SUBMITTED,
+                student: { enrollments: { some: { courseId, status: EnrollmentStatus.ACTIVE } } },
+              },
+              select: { assignmentId: true, studentId: true },
+            })
+          : [];
+      const itemBySource = new Map(assignmentSources.map((i) => [i.sourceId, i.id]));
+      const pendingByStudent: Record<string, string[]> = {};
+      for (const p of pending) {
+        const itemId = itemBySource.get(p.assignmentId.toString());
+        if (!itemId) continue;
+        const key = p.studentId.toString();
+        (pendingByStudent[key] ??= []).push(itemId);
+      }
+      // Mảng / object thường để đi qua bộ đệm Redis (Set / Map không tuần tự hóa được)
+      return { matrix, config, hiddenItemIds: [...hiddenItemIds], pendingByStudent };
+    });
   }
 
   /**
@@ -335,8 +476,9 @@ export class GradebookService {
    * kèm điểm trung bình từng nhóm, điểm tổng kết chuẩn hóa trọng số và trung bình chung của khóa học.
    */
   async getGradebook(courseId: bigint, viewer: GradebookViewer) {
-    const course = await this.assertTeacherOwnerOr404(courseId, viewer);
-    const { matrix, config } = await this.computeMatrix(courseId);
+    const course = await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
+    const { matrix, config, hiddenItemIds, pendingByStudent } = await this.loadTeacherGradebook(courseId);
+    const hidden = new Set(hiddenItemIds);
 
     return {
       course: {
@@ -347,6 +489,9 @@ export class GradebookService {
       },
       config,
       ...matrix,
+      // CS-05: cột bài tập chưa công bố điểm cho học viên
+      items: matrix.items.map((i) => ({ ...i, gradesHidden: hidden.has(i.id) })),
+      rows: matrix.rows.map((r) => ({ ...r, pendingItemIds: pendingByStudent[r.student.id] ?? [] })),
     };
   }
 
@@ -359,8 +504,8 @@ export class GradebookService {
     viewer: GradebookViewer,
     format: GradebookExportFormat,
   ): Promise<GradebookExportFile> {
-    const course = await this.assertTeacherOwnerOr404(courseId, viewer);
-    const { matrix, config } = await this.computeMatrix(courseId);
+    const course = await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
+    const { matrix, config } = await this.loadTeacherGradebook(courseId);
     const input = {
       course: { name: course.name, courseCode: course.courseCode },
       config,
@@ -379,11 +524,22 @@ export class GradebookService {
     const item = await this.prisma.gradeItem.findUnique({
       where: { id: gradeItemId },
       include: {
-        assignment: { select: { id: true, title: true, status: true } },
-        quiz: { select: { id: true, title: true, status: true } },
+        assignment: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            dueAt: true,
+            manualGradeRelease: true,
+            gradesReleasedAt: true,
+            deletedAt: true,
+          },
+        },
+        quiz: { select: { id: true, title: true, status: true, dueAt: true, deletedAt: true } },
       },
     });
-    if (!item || item.courseId !== courseId) {
+    // NC-A5: hoạt động trong thùng rác → cột bị ẩn, không sửa điểm được (khôi phục hoạt động trước)
+    if (!item || item.courseId !== courseId || (item.assignment ?? item.quiz)?.deletedAt) {
       throw new NotFoundException('Đầu điểm không tồn tại trong khóa học này');
     }
     const status = item.assignment?.status ?? item.quiz?.status ?? null;
@@ -444,7 +600,7 @@ export class GradebookService {
   ) {
     const course = await this.assertTeacherOwnerOr404(courseId, viewer);
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new ConflictException('Khóa học đã lưu trữ (chỉ đọc), không thể sửa điểm');
+      throw new ConflictException('Khóa học đã lưu trữ nên không thể sửa điểm');
     }
     const item = await this.loadEditableGradeItem(courseId, gradeItemId);
     await this.assertStudentEnrolledOr404(courseId, studentId);
@@ -459,7 +615,7 @@ export class GradebookService {
     const reason = dto.reason?.trim() || DEFAULT_OVERRIDE_REASON;
 
     // Hai người cùng nhập điểm lần đầu cho một ô → người sau gặp trùng khóa: báo 409 rõ ràng thay vì lỗi 500
-    const saved = await this.prisma
+    const { grade: saved, historyId, isUpdate } = await this.prisma
       .$transaction(async (tx) => {
         const existing = await tx.grade.findUnique({
           where: { uk_grades_grade_item_student: { gradeItemId, studentId } },
@@ -482,8 +638,10 @@ export class GradebookService {
             gradedBy: viewer.id,
             gradedAt: new Date(),
           },
+          // Lưu lại y nguyên → không đụng gì: nếu vẫn đổi gradingMethod thành MANUAL thì điểm chấm tự động
+          // của đề kiểm tra bị "đóng băng" (các lượt làm sau không còn cập nhật sổ điểm) mà không ai hay
           update: unchanged
-            ? { gradingMethod: GradingMethod.MANUAL, gradedBy: viewer.id }
+            ? {}
             : {
                 score,
                 feedback: cleanFeedback,
@@ -495,8 +653,9 @@ export class GradebookService {
         });
   
         // Lịch sử: chỉ ghi khi điểm / nhận xét thật sự thay đổi (idempotent khi bấm lưu lại)
+        let historyId: bigint | null = null;
         if (!unchanged) {
-          await tx.gradeHistory.create({
+          ({ id: historyId } = await tx.gradeHistory.create({
             data: {
               gradeId: grade.id,
               gradeItemId,
@@ -509,7 +668,8 @@ export class GradebookService {
               actorId: viewer.id,
               reason,
             },
-          });
+            select: { id: true },
+          }));
         }
   
         if (item.assignment) {
@@ -518,7 +678,7 @@ export class GradebookService {
             data: { status: SubmissionStatus.GRADED },
           });
         }
-        return grade;
+        return { grade, historyId, isUpdate: existing !== null };
       })
       .catch((err: unknown) => {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -526,6 +686,28 @@ export class GradebookService {
         }
         throw err;
       });
+
+    await bumpGradebook(this.cache, courseId);
+
+    // Điểm thay đổi thật sự → MỘT thông báo cho học viên, thu hồi thông báo điểm cũ của cùng hoạt động (CS-05).
+    // Bài tập công bố điểm thủ công chưa công bố → không báo (gửi khi giáo viên bấm "Công bố điểm").
+    const activity = item.assignment
+      ? { kind: 'ASSIGNMENT' as const, id: item.assignment.id, title: item.assignment.title }
+      : item.quiz
+        ? { kind: 'QUIZ' as const, id: item.quiz.id, title: item.quiz.title }
+        : null;
+    if (historyId !== null && activity && !isAssignmentGradeHidden(item.assignment)) {
+      await postGradeNotification(this.notifications, {
+        courseId,
+        studentId,
+        gradeHistoryId: historyId,
+        activity,
+        score: saved.score,
+        maxScore: item.maxScore,
+        isUpdate,
+        feedback: saved.feedback,
+      });
+    }
 
     return {
       gradeItemId: gradeItemId.toString(),
@@ -560,6 +742,26 @@ export class GradebookService {
     }));
   }
 
+  /**
+   * CS-06: lịch sử điểm cho học viên chỉ gồm thời điểm và điểm cũ → mới. Nhận xét cũ, lý do sửa điểm nội bộ
+   * và người sửa là thông tin của giáo viên (vd. nhận xét dán nhầm của học viên khác) — không trả cho học viên.
+   */
+  private formatStudentHistory(entries: Array<{
+    id: bigint;
+    oldScore: Prisma.Decimal | null;
+    newScore: Prisma.Decimal | null;
+    changedAt: Date;
+  }>) {
+    return entries
+      .filter((h) => !(h.oldScore?.equals(h.newScore ?? -1) ?? false)) // chỉ đổi nhận xét → không phải đổi điểm
+      .map((h) => ({
+        id: h.id.toString(),
+        oldScore: h.oldScore ? formatDecimal(h.oldScore) : null,
+        newScore: h.newScore ? formatDecimal(h.newScore) : null,
+        changedAt: h.changedAt,
+      }));
+  }
+
   /** Lịch sử thay đổi điểm của một ô — giáo viên chủ khóa học */
   async getGradeHistory(
     courseId: bigint,
@@ -567,12 +769,20 @@ export class GradebookService {
     gradeItemId: bigint,
     studentId: bigint,
   ) {
-    await this.assertTeacherOwnerOr404(courseId, viewer);
+    await this.assertTeacherOwnerOr404(courseId, viewer, { allowAdminView: true });
     const item = await this.prisma.gradeItem.findUnique({
       where: { id: gradeItemId },
-      select: { id: true, courseId: true, category: true, maxScore: true },
+      select: {
+        id: true,
+        courseId: true,
+        category: true,
+        maxScore: true,
+        assignment: { select: { deletedAt: true } },
+        quiz: { select: { deletedAt: true } },
+      },
     });
-    if (!item || item.courseId !== courseId) {
+    // NC-A5: cột của hoạt động trong thùng rác bị ẩn
+    if (!item || item.courseId !== courseId || (item.assignment ?? item.quiz)?.deletedAt) {
       throw new NotFoundException('Đầu điểm không tồn tại trong khóa học này');
     }
     const [grade, histories] = await Promise.all([
@@ -608,7 +818,7 @@ export class GradebookService {
   ) {
     const course = await this.assertTeacherOwnerOr404(courseId, viewer);
     if (course.status === CourseStatus.ARCHIVED) {
-      throw new ConflictException('Khóa học đã lưu trữ (chỉ đọc), không thể xóa điểm');
+      throw new ConflictException('Khóa học đã lưu trữ nên không thể xóa điểm');
     }
     const item = await this.loadEditableGradeItem(courseId, gradeItemId);
     await this.assertStudentEnrolledOr404(courseId, studentId);
@@ -635,6 +845,19 @@ export class GradebookService {
         },
       });
       await tx.grade.delete({ where: { id: existing.id } });
+      // CS-47: xóa điểm để lại dấu vết trong nhật ký hệ thống
+      await this.audit?.recordIn(tx, {
+        actorId: viewer.id,
+        action: AuditAction.GRADE_DELETED,
+        entityType: 'Grade',
+        entityId: existing.id,
+        before: {
+          gradeItemId: gradeItemId.toString(),
+          studentId: studentId.toString(),
+          score: formatDecimal(existing.score),
+        },
+        after: { reason: reason?.trim() || 'Giáo viên xóa điểm trong sổ điểm' },
+      });
 
       if (item.assignment) {
         await tx.submission.updateMany({
@@ -647,34 +870,215 @@ export class GradebookService {
       }
     });
 
+    await bumpGradebook(this.cache, courseId);
+
+    // Điểm đã bị xóa → thu hồi thông báo điểm cũ (đề kiểm tra quay về điểm tự chấm, học viên xem tại trang đề)
+    const activity = item.assignment
+      ? { kind: 'ASSIGNMENT' as const, id: item.assignment.id }
+      : item.quiz
+        ? { kind: 'QUIZ' as const, id: item.quiz.id }
+        : null;
+    if (activity) await retractGradeNotification(this.notifications, studentId, activity);
+
     return this.getGradeHistory(courseId, viewer, gradeItemId, studentId);
+  }
+
+  /**
+   * CS-01: thao tác theo cột "Cho 0 mọi học viên chưa nộp" — chỉ khi hoạt động đã quá hạn hoặc đã đóng.
+   * Bỏ qua học viên đã có điểm, đã nộp bài / đã có lượt làm (chờ chấm), hoặc còn hạn riêng chưa hết (CS-15).
+   */
+  async fillMissingWithZero(courseId: bigint, viewer: GradebookViewer, gradeItemId: bigint) {
+    const course = await this.assertTeacherOwnerOr404(courseId, viewer);
+    if (course.status === CourseStatus.ARCHIVED) {
+      throw new ConflictException('Khóa học đã lưu trữ nên không thể nhập điểm');
+    }
+    const item = await this.loadEditableGradeItem(courseId, gradeItemId);
+    const activity = item.assignment ?? item.quiz!;
+    const now = new Date();
+    if (activity.status !== ActivityStatus.CLOSED && activity.dueAt > now) {
+      throw new ConflictException('Hoạt động chưa quá hạn — chỉ cho 0 học viên chưa nộp sau hạn nộp hoặc khi đã đóng');
+    }
+
+    const enrollments = await this.prisma.enrollment.findMany({
+      where: { courseId, status: EnrollmentStatus.ACTIVE, student: { role: UserRole.STUDENT } },
+      select: { studentId: true },
+    });
+    const ids = enrollments.map((e) => e.studentId);
+    const [graded, worked, extended] = await Promise.all([
+      this.prisma.grade.findMany({ where: { gradeItemId, studentId: { in: ids } }, select: { studentId: true } }),
+      item.assignment
+        ? this.prisma.submission.findMany({
+            where: { assignmentId: item.assignment.id, studentId: { in: ids } },
+            select: { studentId: true },
+          })
+        : this.prisma.quizAttempt.findMany({
+            where: { quizId: item.quiz!.id, studentId: { in: ids } },
+            select: { studentId: true },
+            distinct: ['studentId'],
+          }),
+      activity.status === ActivityStatus.CLOSED
+        ? Promise.resolve([] as { studentId: bigint }[])
+        : item.assignment
+          ? this.prisma.assignmentOverride.findMany({
+              where: { assignmentId: item.assignment.id, dueAt: { gt: now } },
+              select: { studentId: true },
+            })
+          : this.prisma.quizOverride.findMany({
+              where: { quizId: item.quiz!.id, dueAt: { gt: now } },
+              select: { studentId: true },
+            }),
+    ]);
+    const skip = new Set([...graded, ...worked, ...extended].map((r) => r.studentId));
+    const targets = ids.filter((id) => !skip.has(id));
+    if (targets.length === 0) return { created: 0 };
+
+    const reason = item.assignment ? 'Cho 0 điểm: không nộp bài' : 'Cho 0 điểm: không làm đề kiểm tra';
+    const created = await this.prisma
+      .$transaction(async (tx) => {
+        const rows: Array<{ studentId: bigint; historyId: bigint }> = [];
+        for (const studentId of targets) {
+          const grade = await tx.grade.create({
+            data: {
+              gradeItemId,
+              studentId,
+              score: ZERO,
+              gradingMethod: GradingMethod.MANUAL,
+              gradedBy: viewer.id,
+              gradedAt: now,
+            },
+            select: { id: true },
+          });
+          const history = await tx.gradeHistory.create({
+            data: {
+              gradeId: grade.id,
+              gradeItemId,
+              studentId,
+              oldScore: null,
+              newScore: ZERO,
+              actorType: ActorType.USER,
+              actorId: viewer.id,
+              reason,
+            },
+            select: { id: true },
+          });
+          rows.push({ studentId, historyId: history.id });
+        }
+        return rows;
+      })
+      .catch((err: unknown) => {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new ConflictException('Có điểm vừa được nhập cho cột này, vui lòng tải lại sổ điểm rồi thử lại');
+        }
+        throw err;
+      });
+
+    await bumpGradebook(this.cache, courseId);
+
+    if (!isAssignmentGradeHidden(item.assignment)) {
+      const kind = item.assignment ? ('ASSIGNMENT' as const) : ('QUIZ' as const);
+      for (const r of created) {
+        await postGradeNotification(this.notifications, {
+          courseId,
+          studentId: r.studentId,
+          gradeHistoryId: r.historyId,
+          activity: { kind, id: activity.id, title: activity.title },
+          score: ZERO,
+          maxScore: item.maxScore,
+          isUpdate: false,
+        });
+      }
+    }
+    return { created: created.length };
   }
 
   // ===========================================================================
   // HỌC VIÊN XEM ĐIỂM — chỉ điểm của chính mình (IDOR → 404)
   // ===========================================================================
 
+  /**
+   * Số liệu cả lớp hiển thị cho học viên (trung bình lớp từng cột / từng nhóm và số học viên có điểm để quyết định
+   * có công bố hay không). Tính ở chế độ học viên (CS-05: điểm chưa công bố bị loại khỏi mọi con số), chỉ giữ số liệu
+   * tổng hợp — không có điểm của từng người — và đệm theo khóa học: cả lớp mở trang điểm chỉ tính ma trận một lần
+   * cho mỗi phiên bản sổ điểm (NC-A2).
+   */
+  private loadStudentClassStats(courseId: bigint) {
+    return this.cached(courseId, 'student-class-stats', async () => {
+      const { matrix } = await this.computeMatrix(courseId, { studentView: true });
+      const itemGradedCounts: Record<string, number> = {};
+      for (const item of matrix.items) {
+        itemGradedCounts[item.id] = matrix.rows.filter((r) => r.grades[item.id]).length;
+      }
+      return {
+        itemAverages: matrix.averages.items,
+        itemGradedCounts,
+        averages: {
+          assignmentAvg: matrix.averages.assignmentAvg,
+          quizAvg: matrix.averages.quizAvg,
+          finalScore: matrix.averages.finalScore,
+        },
+        groupGradedCounts: {
+          assignment: matrix.rows.filter((r) => r.assignmentAvg !== null).length,
+          quiz: matrix.rows.filter((r) => r.quizAvg !== null).length,
+          final: matrix.rows.filter((r) => r.finalScore !== null).length,
+        },
+      };
+    });
+  }
+
+  /**
+   * Điểm của một học viên tính bằng truy vấn riêng cho học viên đó (NC-A2): cùng đầu điểm, cùng cấu hình, cùng hạn riêng
+   * và cùng bộ tính `calculateGradebookMatrix` như ma trận cả lớp — một dòng của ma trận chỉ phụ thuộc dữ liệu của
+   * chính học viên đó nên kết quả giống hệt dòng tương ứng trong ma trận cả lớp.
+   */
+  private async computeStudentRow(courseId: bigint, studentId: bigint) {
+    const { validItems, validItemIds, hiddenItemIds, settings, config } = await this.loadGradebookItems(courseId, true);
+    // Điểm chưa công bố (CS-05) không rời máy chủ: không tải, không tính
+    const visibleItemIds = validItemIds.filter((id) => !hiddenItemIds.has(id.toString()));
+    const [myGrades, myHistories, dueOverrides] = validItemIds.length
+      ? await Promise.all([
+          visibleItemIds.length
+            ? this.prisma.grade.findMany({
+                where: { studentId, gradeItemId: { in: visibleItemIds } },
+                include: { grader: { select: { fullName: true } } },
+              })
+            : Promise.resolve([]),
+          visibleItemIds.length
+            ? this.prisma.gradeHistory.findMany({
+                where: { studentId, gradeItemId: { in: visibleItemIds } },
+                orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
+                select: { id: true, gradeItemId: true, oldScore: true, newScore: true, changedAt: true },
+              })
+            : Promise.resolve([]),
+          this.loadDueOverrides(validItemIds, studentId),
+        ])
+      : [[], [], new Map<string, Date>()];
+
+    const myId = studentId.toString();
+    const matrix = calculateGradebookMatrix({
+      ...settings,
+      dueOverrides,
+      items: validItems,
+      // Thông tin hiển thị của dòng không được dùng trong kết quả trả cho học viên
+      students: [{ id: myId, fullName: '', email: '', avatarUrl: null, joinedAt: new Date(0) }],
+      grades: myGrades.map((g) => ({
+        gradeItemId: g.gradeItemId.toString(),
+        studentId: myId,
+        score: g.score,
+        gradingMethod: g.gradingMethod,
+        gradedAt: g.gradedAt,
+      })),
+    });
+    return { matrix, myRow: matrix.rows[0] ?? null, myGrades, myHistories, hiddenItemIds, dueOverrides, config };
+  }
+
   /** Điểm của tôi trong một khóa học: từng đầu điểm + nhận xét + lịch sử, điểm nhóm, tổng kết, TB lớp để so sánh */
   async getMyCourseGrades(courseId: bigint, viewer: GradebookViewer) {
     const course = await this.assertActiveStudentOr404(courseId, viewer);
-    const { matrix, config } = await this.computeMatrix(courseId);
+    // CS-05: tính ở chế độ học viên — điểm bài tập chưa công bố bị loại khỏi mọi con số
+    const [{ matrix, myRow, myGrades, myHistories, hiddenItemIds, dueOverrides, config }, classStats] =
+      await Promise.all([this.computeStudentRow(courseId, viewer.id), this.loadStudentClassStats(courseId)]);
     const myId = viewer.id.toString();
-    const myRow = matrix.rows.find((r) => r.student.id === myId) ?? null;
 
-    const itemIds = matrix.items.map((i) => BigInt(i.id));
-    const [myGrades, myHistories] = itemIds.length
-      ? await Promise.all([
-          this.prisma.grade.findMany({
-            where: { studentId: viewer.id, gradeItemId: { in: itemIds } },
-            include: { grader: { select: { fullName: true } } },
-          }),
-          this.prisma.gradeHistory.findMany({
-            where: { studentId: viewer.id, gradeItemId: { in: itemIds } },
-            orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
-            include: { actor: { select: { fullName: true } } },
-          }),
-        ])
-      : [[], []];
     const gradeByItem = new Map(myGrades.map((g) => [g.gradeItemId.toString(), g]));
     const historyByItem = new Map<string, typeof myHistories>();
     for (const h of myHistories) {
@@ -684,40 +1088,52 @@ export class GradebookService {
 
     // Bảo mật: chỉ công bố trung bình lớp khi đủ số học viên có điểm, tránh suy ra điểm của bạn cùng lớp
     const enough = (count: number) => count >= MIN_GRADED_FOR_CLASS_AVERAGE;
-    const gradedCount = (itemId: string) => matrix.rows.filter((r) => r.grades[itemId]).length;
 
     const items = matrix.items.map((item) => {
       const grade = gradeByItem.get(item.id) ?? null;
       const maxScore = new Prisma.Decimal(item.maxScore);
-      const visible = enough(gradedCount(item.id));
-      const classAverage = visible ? (matrix.averages.items[item.id] ?? null) : null;
+      // Cột vừa xuất hiện sau lần đệm số liệu lớp → coi như chưa đủ học viên có điểm
+      const visible = enough(classStats.itemGradedCounts[item.id] ?? 0);
+      const classAverage = visible ? (classStats.itemAverages[item.id] ?? null) : null;
       return {
         ...item,
         classAverage,
+        dueAt: dueOverrides.get(`${myId}:${item.id}`) ?? item.dueAt,
         // Quy đổi thang 10 để so sánh được với cột "Thang 10" của chính học viên
         classAverageOn10: classAverage ? formatDecimal(new Prisma.Decimal(classAverage).div(maxScore).mul(TEN)) : null,
         classAverageHidden: !visible,
+        /** CS-05: giáo viên chưa công bố điểm của bài tập này */
+        gradeHidden: hiddenItemIds.has(item.id),
+        /** CS-01: đã quá hạn / đã đóng mà chưa có điểm */
+        missing: myRow?.missingItemIds.includes(item.id) ?? false,
         grade: grade ? this.formatCell(grade, maxScore, item.category) : null,
-        history: this.formatHistory(historyByItem.get(item.id) ?? []),
+        history: this.formatStudentHistory(historyByItem.get(item.id) ?? []),
       };
     });
     const groupVisible = {
-      assignment: enough(matrix.rows.filter((r) => r.assignmentAvg !== null).length),
-      quiz: enough(matrix.rows.filter((r) => r.quizAvg !== null).length),
-      final: enough(matrix.rows.filter((r) => r.finalScore !== null).length),
+      assignment: enough(classStats.groupGradedCounts.assignment),
+      quiz: enough(classStats.groupGradedCounts.quiz),
+      final: enough(classStats.groupGradedCounts.final),
     };
 
     return {
       course: {
         id: course.id.toString(),
         name: course.name,
-        courseCode: course.courseCode,
         status: course.status,
         teacherName: course.owner.fullName,
       },
-      config: { assignmentWeight: config.assignmentWeight, quizWeight: config.quizWeight },
+      config: {
+        assignmentWeight: config.assignmentWeight,
+        quizWeight: config.quizWeight,
+        missingAsZero: config.missingAsZero,
+        aggregation: config.aggregation,
+      },
       items,
       summary: {
+        /** CS-01: điểm tạm tính (chỉ bài đã chấm) — khác điểm chính thức khi bật "thiếu = 0" */
+        provisional: myRow?.provisional ?? { assignmentAvg: null, quizAvg: null, finalScore: null },
+        missingCount: myRow?.missingItemIds.length ?? 0,
         assignmentAvg: myRow?.assignmentAvg ?? null,
         assignmentGradedCount: myRow?.assignmentGradedCount ?? 0,
         assignmentItemCount: matrix.summary.assignmentItemCount,
@@ -730,9 +1146,9 @@ export class GradebookService {
         itemCount: matrix.items.length,
       },
       classAverages: {
-        assignmentAvg: groupVisible.assignment ? matrix.averages.assignmentAvg : null,
-        quizAvg: groupVisible.quiz ? matrix.averages.quizAvg : null,
-        finalScore: groupVisible.final ? matrix.averages.finalScore : null,
+        assignmentAvg: groupVisible.assignment ? classStats.averages.assignmentAvg : null,
+        quizAvg: groupVisible.quiz ? classStats.averages.quizAvg : null,
+        finalScore: groupVisible.final ? classStats.averages.finalScore : null,
         /** Số học viên có điểm tối thiểu để công bố trung bình lớp */
         minGradedStudents: MIN_GRADED_FOR_CLASS_AVERAGE,
       },

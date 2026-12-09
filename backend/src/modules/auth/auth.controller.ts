@@ -1,31 +1,32 @@
 import {
   Controller,
   Post,
-  Get,
   Body,
   Res,
   Req,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
+import { TurnstileService } from './turnstile.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { Public } from '../../common/decorators/public.decorator.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly turnstileService: TurnstileService,
+  ) {}
 
   /**
    * BƯỚC 1: Đăng ký tài khoản (Gửi OTP qua email)
@@ -35,7 +36,8 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('register')
   @HttpCode(HttpStatus.OK)
-  async register(@Body() dto: RegisterDto) {
+  async register(@Body() dto: RegisterDto, @Req() req: Request) {
+    await this.turnstileService.verify(dto.turnstileToken, req.ip);
     return this.authService.register(dto);
   }
 
@@ -67,8 +69,33 @@ export class AuthController {
   }
 
   /**
+   * Quên mật khẩu — gửi mã OTP đặt lại (luôn trả cùng thông báo, không lộ email nào có tài khoản)
+   * Giới hạn Rate Limit: 3 lần / phút (chống spam email)
+   */
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
+    await this.turnstileService.verify(dto.turnstileToken, req.ip);
+    return this.authService.forgotPassword(dto);
+  }
+
+  /**
+   * Đặt lại mật khẩu bằng mã OTP; thu hồi mọi phiên đăng nhập cũ
+   * Giới hạn Rate Limit: 10 lần / phút (mỗi mã còn giới hạn 5 lần nhập sai)
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
+  }
+
+  /**
    * Đăng nhập tài khoản
-   * Giới hạn Rate Limit: 5 lần / phút (Chống brute-force)
+   * Giới hạn Rate Limit: 5 lần / phút theo nguồn gửi; thêm bộ đếm sai theo email (10 lần → khóa tạm, CS-42)
    */
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
@@ -76,8 +103,10 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    await this.turnstileService.verify(dto.turnstileToken, req.ip);
     return this.authService.login(dto, res);
   }
 
@@ -127,10 +156,11 @@ export class AuthController {
   /**
    * Đăng xuất hệ thống (Thu hồi phiên, vô hiệu hóa Refresh Token & xóa sạch HttpOnly Cookie)
    * - Hỗ trợ đăng xuất thiết bị hiện tại (mặc định)
-   * - Hỗ trợ đăng xuất toàn bộ thiết bị qua body { allDevices: true }
+   * - Hỗ trợ đăng xuất toàn bộ thiết bị qua body { allDevices: true } — chỉ khi token còn hiệu lực (CS-49)
    * - Nhận diện token linh hoạt từ HttpOnly Cookie, Authorization Header hoặc Request Body
    */
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(
@@ -156,40 +186,6 @@ export class AuthController {
     );
   }
 
-  /**
-   * Đăng xuất nhanh qua phương thức GET (Hỗ trợ Redirect / Browser Navigation)
-   */
-  @Public()
-  @Get('logout')
-  @HttpCode(HttpStatus.OK)
-  async logoutGet(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const accessToken =
-      req?.cookies?.['auth_token'] ||
-      req?.cookies?.['access_token'] ||
-      req.headers.authorization?.replace(/^Bearer\s+/i, '');
-    const refreshToken = req?.cookies?.['refresh_token'];
-    const userId = (req as any)?.user?.id;
-
-    return this.authService.logout(
-      {
-        userId,
-        accessTokenRaw: accessToken,
-        refreshTokenRaw: refreshToken,
-        allDevices: false,
-      },
-      res,
-    );
-  }
-
-  /**
-   * Lấy thông tin tài khoản người dùng hiện tại
-   */
-  @UseGuards(JwtAuthGuard)
-  @Get('me')
-  async getMe(@CurrentUser('id') userId: string) {
-    return this.authService.getMe(userId);
-  }
+  // Lưu ý: KHÔNG có GET /auth/logout (trang ngoài có thể ép đăng xuất qua thẻ <img>/<a> vì cookie SameSite=Lax vẫn gửi theo GET).
+  // Thông tin người dùng hiện tại: dùng GET /users/me (UserController) — bỏ GET /auth/me trùng chức năng.
 }

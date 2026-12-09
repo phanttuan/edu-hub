@@ -48,7 +48,12 @@ import {
   Unlink,
   MonitorPlay as YoutubeIcon,
 } from "lucide-react";
-import { formatFileSize } from "@/lib/lesson-types";
+import { formatFileSize } from "@/lib/format-number";
+import { translate, useI18n } from "@/lib/i18n";
+import { isAbortError } from "@/lib/api/http-client";
+import { useScrollLock } from "@/lib/use-scroll-lock";
+import { UploadProgress } from "@/components/ui/UploadProgress";
+import type { UploadProgressInfo } from "@/lib/upload";
 
 export interface AttachmentUploadResult {
   url: string;
@@ -57,16 +62,26 @@ export interface AttachmentUploadResult {
   mimeType?: string;
 }
 
-interface RichTextEditorProps {
+export interface RichTextEditorProps {
+  /**
+   * Tên truy cập của vùng soạn thảo (role=textbox) — thường trùng nhãn của ô. Bắt buộc: vùng contenteditable
+   * không nối được với `<label htmlFor>` nên trình đọc màn hình chỉ biết tên ô qua thuộc tính này (NC-C8).
+   */
+  ariaLabel: string;
+  onUploadStateChange?: (uploading: boolean) => void;
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
-  /** Upload ảnh (dán / kéo thả / chọn tệp) → trả về URL. Không truyền thì chỉ chèn ảnh bằng URL */
-  onUploadImage?: (file: File) => Promise<string>;
-  /** Upload tệp đính kèm (PDF, Word, Excel, PPT, ZIP...) → trả về { url, fileName, fileSizeBytes } */
+  /**
+   * Tải ảnh lên, trả URL công khai. Nhận thêm `onProgress` / `signal` (NC-A8: tải thẳng lên kho lưu trữ) để
+   * trình soạn thảo hiện tiến độ và cho phép hủy — nơi gọi chỉ nhận `file` vẫn chạy như cũ.
+   */
+  onUploadImage?: (
+    file: File,
+    options?: { onProgress?: (info: UploadProgressInfo) => void; signal?: AbortSignal },
+  ) => Promise<string>;
   onUploadAttachment?: (file: File) => Promise<AttachmentUploadResult>;
   minHeight?: number;
-  /** Bản rút gọn cho ô mô tả (ẩn bảng, video, ảnh…) */
   compact?: boolean;
 }
 
@@ -75,15 +90,6 @@ const TEXT_COLORS = [
   "#0891b2", "#2563eb", "#7c3aed", "#db2777", "#7f1d1d", "#14532d", "#1e3a8a", "#581c87",
 ];
 const HIGHLIGHT_COLORS = ["#fef08a", "#bbf7d0", "#bfdbfe", "#fbcfe8", "#fed7aa", "#e9d5ff", "#e5e7eb"];
-
-const BLOCK_OPTIONS = [
-  { value: "p", label: "Đoạn văn" },
-  { value: "h1", label: "Tiêu đề 1" },
-  { value: "h2", label: "Tiêu đề 2" },
-  { value: "h3", label: "Tiêu đề 3" },
-  { value: "h4", label: "Tiêu đề 4" },
-  { value: "code", label: "Khối mã" },
-];
 
 function ToolbarButton({
   onClick,
@@ -108,7 +114,7 @@ function ToolbarButton({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={`grid h-8 min-w-8 place-items-center rounded-md px-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-35 ${
-        active ? "bg-blue-100 text-blue-700 hover:bg-blue-100 hover:text-blue-800" : ""
+        active ? "bg-brand-soft text-brand-hover hover:bg-brand-soft hover:text-brand-hover" : ""
       }`}
     >
       {children}
@@ -120,7 +126,6 @@ function Divider() {
   return <span className="mx-1 h-6 w-px shrink-0 bg-slate-200" />;
 }
 
-/** Popover đơn giản đóng khi bấm ra ngoài */
 function Popover({
   trigger,
   children,
@@ -193,9 +198,12 @@ function ColorGrid({
 }
 
 function TableSizePicker({ onPick }: { onPick: (rows: number, cols: number) => void }) {
+  const { t } = useI18n();
   const [hover, setHover] = useState({ r: 0, c: 0 });
   return (
-    <div>
+    <div className="w-[142px] shrink-0">
+      {/* Chỉ xóa vùng tô khi rê chuột ra ngoài; từng ô là nút bấm được bằng bàn phím */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div className="grid grid-cols-8 gap-0.5" onMouseLeave={() => setHover({ r: 0, c: 0 })}>
         {Array.from({ length: 64 }, (_, i) => {
           const r = Math.floor(i / 8) + 1;
@@ -205,22 +213,24 @@ function TableSizePicker({ onPick }: { onPick: (rows: number, cols: number) => v
             <button
               key={i}
               type="button"
+              aria-label={t("richEditor.insertTableCellAria", { rows: r, cols: c })}
               onMouseEnter={() => setHover({ r, c })}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(r, c)}
-              className={`h-4 w-4 rounded-[3px] border ${on ? "border-blue-500 bg-blue-200" : "border-slate-200 bg-white"}`}
+              className={`h-4 w-4 rounded-[3px] border ${on ? "border-brand bg-blue-200" : "border-slate-200 bg-white"}`}
             />
           );
         })}
       </div>
       <p className="mt-2 text-center text-xs text-slate-500">
-        {hover.r ? `${hover.r} × ${hover.c}` : "Chọn kích thước bảng"}
+        {hover.r ? `${hover.r} × ${hover.c}` : t("richEditor.pickTableSize")}
       </p>
     </div>
   );
 }
 
 function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
+  const { t } = useI18n();
   const existing = editor.getAttributes("link") as { href?: string; target?: string };
   const [url, setUrl] = useState(existing.href ?? "");
   const [newTab, setNewTab] = useState(existing.target ? existing.target === "_blank" : true);
@@ -243,8 +253,9 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
 
   return (
     <div className="w-72 space-y-2">
-      <label className="block text-xs font-semibold text-slate-700">Địa chỉ liên kết</label>
+      <label className="block text-xs font-semibold text-slate-700">{t("richEditor.linkUrlLabel")}</label>
       <input
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- ô đầu tiên của hộp thoại / khung nổi vừa mở: đặt tiêu điểm sẵn là chủ ý
         autoFocus
         value={url}
         onChange={(e) => setUrl(e.target.value)}
@@ -255,18 +266,18 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
           }
         }}
         placeholder="https://..."
-        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-blue-500"
+        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-brand"
       />
       <label className="flex items-center gap-2 text-xs text-slate-600">
         <input type="checkbox" checked={newTab} onChange={(e) => setNewTab(e.target.checked)} />
-        Mở trong tab mới
+        {t("richEditor.openInNewTab")}
       </label>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onDone} className="rounded-md px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100">
-          Hủy
+          {t("richEditor.cancel")}
         </button>
-        <button type="button" onClick={apply} className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
-          Áp dụng
+        <button type="button" onClick={apply} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover">
+          {t("richEditor.apply")}
         </button>
       </div>
     </div>
@@ -284,16 +295,18 @@ function MediaUrlForm({
   onSubmit: (url: string) => boolean;
   onDone: () => void;
 }) {
+  const { t } = useI18n();
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const submit = () => {
     if (onSubmit(url.trim())) onDone();
-    else setError("Đường dẫn không hợp lệ");
+    else setError(t("richEditor.invalidUrl"));
   };
   return (
     <div className="w-72 space-y-2">
       <label className="block text-xs font-semibold text-slate-700">{label}</label>
       <input
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- ô đầu tiên của hộp thoại / khung nổi vừa mở: đặt tiêu điểm sẵn là chủ ý
         autoFocus
         value={url}
         onChange={(e) => {
@@ -307,19 +320,18 @@ function MediaUrlForm({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-blue-500"
+        className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-sm outline-none focus:border-brand"
       />
       {error && <p className="text-xs text-red-600">{error}</p>}
       <div className="flex justify-end">
-        <button type="button" onClick={submit} className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
-          Chèn
+        <button type="button" onClick={submit} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover">
+          {t("richEditor.insert")}
         </button>
       </div>
     </div>
   );
 }
 
-/** Trạng thái thanh công cụ (nút nào đang bật, có undo được không, đếm từ...) */
 function readToolbarState(e: Editor) {
   return {
     block: e.isActive("heading", { level: 1 })
@@ -358,23 +370,35 @@ function readToolbarState(e: Editor) {
 }
 
 export default function RichTextEditor({
+  ariaLabel,
+  onUploadStateChange,
   value,
   onChange,
-  placeholder = "Nhập nội dung...",
+  placeholder,
   onUploadImage,
   onUploadAttachment,
   minHeight = 320,
   compact = false,
 }: RichTextEditorProps) {
+  const { t } = useI18n();
+  const effectivePlaceholder = placeholder ?? t("richEditor.placeholder");
   const [fullscreen, setFullscreen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  /** Ảnh đang tải lên (tiến độ + hủy, NC-A8) */
+  const [imageProgress, setImageProgress] = useState<{ fileName: string; loaded: number; total: number } | null>(null);
+  const imageAbortRef = useRef<AbortController | null>(null);
   const [popover, setPopover] = useState<null | "color" | "highlight" | "link" | "image" | "youtube" | "table">(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const uploadRef = useRef(onUploadImage);
   const uploadAttachmentRef = useRef(onUploadAttachment);
+  const uploadStateRef = useRef(onUploadStateChange);
+  const activeUploads = useRef(0);
+  useEffect(() => { uploadStateRef.current = onUploadStateChange; }, [onUploadStateChange]);
+  const beginUpload = () => { if (activeUploads.current++ === 0) uploadStateRef.current?.(true); };
+  const endUpload = () => { if (--activeUploads.current === 0) uploadStateRef.current?.(false); };
   const editorRef = useRef<Editor | null>(null);
   useEffect(() => {
     uploadRef.current = onUploadImage;
@@ -383,11 +407,21 @@ export default function RichTextEditor({
     uploadAttachmentRef.current = onUploadAttachment;
   }, [onUploadAttachment]);
 
+  const blockOptions = [
+    { value: "p", label: t("richEditor.blockP") },
+    { value: "h1", label: t("richEditor.blockH1") },
+    { value: "h2", label: t("richEditor.blockH2") },
+    { value: "h3", label: t("richEditor.blockH3") },
+    { value: "h4", label: t("richEditor.blockH4") },
+    { value: "code", label: t("richEditor.blockCode") },
+  ];
+
   const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !uploadAttachmentRef.current || !editorRef.current) return;
     e.target.value = "";
     setUploadingAttachment(true);
+    beginUpload();
     setUploadError("");
     try {
       const res = await uploadAttachmentRef.current(file);
@@ -395,28 +429,43 @@ export default function RichTextEditor({
       const linkHtml = `<p><a href="${res.url}" target="_blank" rel="noopener noreferrer" download="${res.fileName}" class="attachment-link">📎 ${res.fileName}${sizeStr}</a></p>`;
       editorRef.current.chain().focus().insertContent(linkHtml).run();
     } catch (err) {
-      setUploadError((err as Error)?.message || "Tải tệp đính kèm thất bại");
+      setUploadError((err as Error)?.message || translate("richEditor.errUploadAttachment"));
     } finally {
       setUploadingAttachment(false);
+      endUpload();
     }
   };
 
   const insertImageFiles = async (editor: Editor, files: File[], pos?: number) => {
     const upload = uploadRef.current;
     if (!upload) return;
+    const controller = new AbortController();
+    imageAbortRef.current = controller;
     setUploading(true);
+    beginUpload();
     setUploadError("");
     try {
       for (const file of files) {
-        const src = await upload(file);
+        setImageProgress({ fileName: file.name, loaded: 0, total: file.size });
+        const src = await upload(file, {
+          signal: controller.signal,
+          onProgress: (p) => setImageProgress({ fileName: file.name, loaded: p.loaded, total: p.total }),
+        });
         const chain = editor.chain().focus();
         if (pos !== undefined) chain.insertContentAt(pos, { type: "image", attrs: { src, alt: file.name } }).run();
         else chain.setImage({ src, alt: file.name }).run();
       }
     } catch (err) {
-      setUploadError((err as Error)?.message || "Tải ảnh lên thất bại");
+      setUploadError(
+        isAbortError(err)
+          ? translate("richEditor.imageUploadCancelled")
+          : (err as Error)?.message || translate("richEditor.errUploadImage"),
+      );
     } finally {
+      if (imageAbortRef.current === controller) imageAbortRef.current = null;
+      setImageProgress(null);
       setUploading(false);
+      endUpload();
     }
   };
 
@@ -438,12 +487,12 @@ export default function RichTextEditor({
       Image.configure({ allowBase64: false }),
       TableKit.configure({ table: { resizable: true } }),
       Youtube.configure({ nocookie: true, modestBranding: true, ivLoadPolicy: 3, rel: 0, width: 640, height: 360 }),
-      Placeholder.configure({ placeholder }),
+      Placeholder.configure({ placeholder: effectivePlaceholder }),
       CharacterCount,
     ],
     content: value,
     editorProps: {
-      attributes: { class: "rich-content focus:outline-none" },
+      attributes: { class: "rich-content focus:outline-none", "aria-label": ariaLabel, "aria-multiline": "true" },
       handlePaste: (view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
         if (!files.length || !uploadRef.current || !editorRef.current) return false;
@@ -468,7 +517,17 @@ export default function RichTextEditor({
     editorRef.current = editor;
   }, [editor]);
 
-  // Đồng bộ khi value đổi từ bên ngoài (vd. tải xong dữ liệu khi chỉnh sửa)
+  // Nhãn đổi theo ngôn ngữ giao diện → cập nhật thuộc tính của vùng soạn thảo đã tạo
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.setOptions({
+      editorProps: {
+        ...editor.options.editorProps,
+        attributes: { class: "rich-content focus:outline-none", "aria-label": ariaLabel, "aria-multiline": "true" },
+      },
+    });
+  }, [editor, ariaLabel]);
+
   useEffect(() => {
     if (!editor) return;
     const current = editor.isEmpty ? "" : editor.getHTML();
@@ -479,11 +538,9 @@ export default function RichTextEditor({
     editor,
     selector: ({ editor: e }) => (e ? readToolbarState(e) : null),
   });
-  // useEditorState chỉ tính lại sau transaction đầu tiên → editor mới tạo với nội dung rỗng sẽ trả về null mãi
-  // (vòng xoay không bao giờ tắt). Khi đó đọc trực tiếp từ editor.
   const state = selectedState ?? (editor ? readToolbarState(editor) : null);
 
-  // Esc thoát toàn màn hình
+  useScrollLock(fullscreen);
   useEffect(() => {
     if (!fullscreen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFullscreen(false);
@@ -510,16 +567,15 @@ export default function RichTextEditor({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden border border-slate-300 bg-white focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-100 ${
+      className={`flex flex-col overflow-hidden border border-slate-300 bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand-soft ${
         fullscreen ? "fixed inset-0 z-[100] rounded-none" : "rounded-xl"
       }`}
     >
-      {/* Thanh công cụ */}
       <div className="sticky top-0 z-20 flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50/95 px-2 py-1.5 backdrop-blur">
-        <ToolbarButton title="Hoàn tác (Ctrl+Z)" disabled={!state.canUndo} onClick={() => chain().undo().run()}>
+        <ToolbarButton title={t("richEditor.undo")} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
           <Undo2 className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Làm lại (Ctrl+Y)" disabled={!state.canRedo} onClick={() => chain().redo().run()}>
+        <ToolbarButton title={t("richEditor.redo")} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
           <Redo2 className="h-4 w-4" />
         </ToolbarButton>
         <Divider />
@@ -527,10 +583,10 @@ export default function RichTextEditor({
         <select
           value={state.block}
           onChange={(e) => setBlock(e.target.value)}
-          aria-label="Kiểu đoạn"
+          aria-label={t("richEditor.blockAria")}
           className="h-8 rounded-md border border-slate-200 bg-white px-2 text-[13px] text-slate-700 outline-none hover:border-slate-300"
         >
-          {BLOCK_OPTIONS.filter((o) => !compact || o.value === "p" || o.value === "h3" || o.value === "h4").map((o) => (
+          {blockOptions.filter((o) => !compact || o.value === "p" || o.value === "h3" || o.value === "h4").map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
@@ -538,27 +594,27 @@ export default function RichTextEditor({
         </select>
         <Divider />
 
-        <ToolbarButton title="In đậm (Ctrl+B)" active={state.bold} onClick={() => chain().toggleBold().run()}>
+        <ToolbarButton title={t("richEditor.bold")} active={state.bold} onClick={() => chain().toggleBold().run()}>
           <Bold className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="In nghiêng (Ctrl+I)" active={state.italic} onClick={() => chain().toggleItalic().run()}>
+        <ToolbarButton title={t("richEditor.italic")} active={state.italic} onClick={() => chain().toggleItalic().run()}>
           <Italic className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Gạch chân (Ctrl+U)" active={state.underline} onClick={() => chain().toggleUnderline().run()}>
+        <ToolbarButton title={t("richEditor.underline")} active={state.underline} onClick={() => chain().toggleUnderline().run()}>
           <UnderlineIcon className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Gạch ngang" active={state.strike} onClick={() => chain().toggleStrike().run()}>
+        <ToolbarButton title={t("richEditor.strike")} active={state.strike} onClick={() => chain().toggleStrike().run()}>
           <Strikethrough className="h-4 w-4" />
         </ToolbarButton>
         {!compact && (
           <>
-            <ToolbarButton title="Chỉ số dưới" active={state.sub} onClick={() => chain().toggleSubscript().run()}>
+            <ToolbarButton title={t("richEditor.subscript")} active={state.sub} onClick={() => chain().toggleSubscript().run()}>
               <SubIcon className="h-4 w-4" />
             </ToolbarButton>
-            <ToolbarButton title="Chỉ số trên" active={state.sup} onClick={() => chain().toggleSuperscript().run()}>
+            <ToolbarButton title={t("richEditor.superscript")} active={state.sup} onClick={() => chain().toggleSuperscript().run()}>
               <SupIcon className="h-4 w-4" />
             </ToolbarButton>
-            <ToolbarButton title="Mã nội dòng" active={state.code} onClick={() => chain().toggleCode().run()}>
+            <ToolbarButton title={t("richEditor.inlineCode")} active={state.code} onClick={() => chain().toggleCode().run()}>
               <Code className="h-4 w-4" />
             </ToolbarButton>
           </>
@@ -568,7 +624,7 @@ export default function RichTextEditor({
           open={popover === "color"}
           onOpenChange={(o) => setPopover(o ? "color" : null)}
           trigger={
-            <ToolbarButton title="Màu chữ" onClick={() => togglePopover("color")}>
+            <ToolbarButton title={t("richEditor.textColor")} onClick={() => togglePopover("color")}>
               <span className="flex flex-col items-center">
                 <Palette className="h-4 w-4" />
                 <span className="mt-0.5 h-0.5 w-4 rounded" style={{ backgroundColor: state.color || "#0f172a" }} />
@@ -578,7 +634,7 @@ export default function RichTextEditor({
         >
           <ColorGrid
             colors={TEXT_COLORS}
-            clearLabel="Màu mặc định"
+            clearLabel={t("richEditor.defaultColor")}
             onPick={(c) => {
               chain().setColor(c).run();
               closePopover();
@@ -593,14 +649,14 @@ export default function RichTextEditor({
           open={popover === "highlight"}
           onOpenChange={(o) => setPopover(o ? "highlight" : null)}
           trigger={
-            <ToolbarButton title="Tô sáng" onClick={() => togglePopover("highlight")}>
+            <ToolbarButton title={t("richEditor.highlight")} onClick={() => togglePopover("highlight")}>
               <Highlighter className="h-4 w-4" />
             </ToolbarButton>
           }
         >
           <ColorGrid
             colors={HIGHLIGHT_COLORS}
-            clearLabel="Bỏ tô sáng"
+            clearLabel={t("richEditor.clearHighlight")}
             onPick={(c) => {
               chain().toggleHighlight({ color: c }).run();
               closePopover();
@@ -613,33 +669,33 @@ export default function RichTextEditor({
         </Popover>
         <Divider />
 
-        <ToolbarButton title="Căn trái" active={state.align === "left"} onClick={() => chain().setTextAlign("left").run()}>
+        <ToolbarButton title={t("richEditor.alignLeft")} active={state.align === "left"} onClick={() => chain().setTextAlign("left").run()}>
           <AlignLeft className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Căn giữa" active={state.align === "center"} onClick={() => chain().setTextAlign("center").run()}>
+        <ToolbarButton title={t("richEditor.alignCenter")} active={state.align === "center"} onClick={() => chain().setTextAlign("center").run()}>
           <AlignCenter className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Căn phải" active={state.align === "right"} onClick={() => chain().setTextAlign("right").run()}>
+        <ToolbarButton title={t("richEditor.alignRight")} active={state.align === "right"} onClick={() => chain().setTextAlign("right").run()}>
           <AlignRight className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Căn đều" active={state.align === "justify"} onClick={() => chain().setTextAlign("justify").run()}>
+        <ToolbarButton title={t("richEditor.alignJustify")} active={state.align === "justify"} onClick={() => chain().setTextAlign("justify").run()}>
           <AlignJustify className="h-4 w-4" />
         </ToolbarButton>
         <Divider />
 
-        <ToolbarButton title="Danh sách dấu chấm" active={state.bullet} onClick={() => chain().toggleBulletList().run()}>
+        <ToolbarButton title={t("richEditor.bulletList")} active={state.bullet} onClick={() => chain().toggleBulletList().run()}>
           <List className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Danh sách đánh số" active={state.ordered} onClick={() => chain().toggleOrderedList().run()}>
+        <ToolbarButton title={t("richEditor.orderedList")} active={state.ordered} onClick={() => chain().toggleOrderedList().run()}>
           <ListOrdered className="h-4 w-4" />
         </ToolbarButton>
         {!compact && (
-          <ToolbarButton title="Danh sách việc cần làm" active={state.task} onClick={() => chain().toggleTaskList().run()}>
+          <ToolbarButton title={t("richEditor.taskList")} active={state.task} onClick={() => chain().toggleTaskList().run()}>
             <ListChecks className="h-4 w-4" />
           </ToolbarButton>
         )}
         <ToolbarButton
-          title="Giảm thụt lề"
+          title={t("richEditor.outdent")}
           disabled={!state.canLift}
           onClick={() => {
             if (!chain().liftListItem("listItem").run()) chain().liftListItem("taskItem").run();
@@ -648,7 +704,7 @@ export default function RichTextEditor({
           <Outdent className="h-4 w-4" />
         </ToolbarButton>
         <ToolbarButton
-          title="Tăng thụt lề"
+          title={t("richEditor.indent")}
           disabled={!state.canSink}
           onClick={() => {
             if (!chain().sinkListItem("listItem").run()) chain().sinkListItem("taskItem").run();
@@ -658,15 +714,15 @@ export default function RichTextEditor({
         </ToolbarButton>
         <Divider />
 
-        <ToolbarButton title="Trích dẫn" active={state.quote} onClick={() => chain().toggleBlockquote().run()}>
+        <ToolbarButton title={t("richEditor.blockquote")} active={state.quote} onClick={() => chain().toggleBlockquote().run()}>
           <Quote className="h-4 w-4" />
         </ToolbarButton>
         {!compact && (
           <>
-            <ToolbarButton title="Khối mã" active={state.block === "code"} onClick={() => chain().toggleCodeBlock().run()}>
+            <ToolbarButton title={t("richEditor.codeBlock")} active={state.block === "code"} onClick={() => chain().toggleCodeBlock().run()}>
               <SquareCode className="h-4 w-4" />
             </ToolbarButton>
-            <ToolbarButton title="Đường kẻ ngang" onClick={() => chain().setHorizontalRule().run()}>
+            <ToolbarButton title={t("richEditor.horizontalRule")} onClick={() => chain().setHorizontalRule().run()}>
               <Minus className="h-4 w-4" />
             </ToolbarButton>
           </>
@@ -676,7 +732,7 @@ export default function RichTextEditor({
           open={popover === "link"}
           onOpenChange={(o) => setPopover(o ? "link" : null)}
           trigger={
-            <ToolbarButton title="Chèn liên kết (Ctrl+K)" active={state.link} onClick={() => togglePopover("link")}>
+            <ToolbarButton title={t("richEditor.insertLink")} active={state.link} onClick={() => togglePopover("link")}>
               <LinkIcon className="h-4 w-4" />
             </ToolbarButton>
           }
@@ -684,7 +740,7 @@ export default function RichTextEditor({
           <LinkForm editor={editor} onDone={closePopover} />
         </Popover>
         {state.link && (
-          <ToolbarButton title="Bỏ liên kết" onClick={() => chain().extendMarkRange("link").unsetLink().run()}>
+          <ToolbarButton title={t("richEditor.unlink")} onClick={() => chain().extendMarkRange("link").unsetLink().run()}>
             <Unlink className="h-4 w-4" />
           </ToolbarButton>
         )}
@@ -701,12 +757,12 @@ export default function RichTextEditor({
                   accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.7z,.txt,.csv"
                 />
                 <ToolbarButton
-                  title="Đính kèm tệp (PDF, Word, Excel, PPT, ZIP...)"
+                  title={t("richEditor.attachFile")}
                   disabled={uploadingAttachment}
                   onClick={() => attachmentInputRef.current?.click()}
                 >
                   {uploadingAttachment ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbf]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-brand" />
                   ) : (
                     <Paperclip className="h-4 w-4" />
                   )}
@@ -718,7 +774,7 @@ export default function RichTextEditor({
               open={popover === "image"}
               onOpenChange={(o) => setPopover(o ? "image" : null)}
               trigger={
-                <ToolbarButton title="Chèn ảnh" onClick={() => togglePopover("image")}>
+                <ToolbarButton title={t("richEditor.insertImage")} onClick={() => togglePopover("image")}>
                   {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
                 </ToolbarButton>
               }
@@ -729,16 +785,16 @@ export default function RichTextEditor({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex w-72 items-center justify-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50/60 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50"
+                      className="flex w-72 items-center justify-center gap-2 rounded-lg border border-dashed border-brand/40 bg-brand-soft/60 py-3 text-sm font-semibold text-brand-hover hover:bg-brand-soft"
                     >
-                      <ImagePlus className="h-4 w-4" /> Tải ảnh từ máy tính
+                      <ImagePlus className="h-4 w-4" /> {t("richEditor.uploadFromComputer")}
                     </button>
-                    <p className="text-center text-[11px] text-slate-400">PNG, JPEG, GIF, WEBP — tối đa 5MB. Có thể dán hoặc kéo thả ảnh vào khung soạn thảo.</p>
+                    <p className="text-center text-[11px] text-slate-500">{t("richEditor.imageFormatHint")}</p>
                   </>
                 )}
                 <MediaUrlForm
-                  label="Hoặc chèn ảnh từ URL"
-                  placeholder="https://.../anh.png"
+                  label={t("richEditor.orImageUrl")}
+                  placeholder={t("richEditor.imageUrlPlaceholder")}
                   onDone={closePopover}
                   onSubmit={(url) => {
                     if (!/^https?:\/\//i.test(url)) return false;
@@ -752,13 +808,13 @@ export default function RichTextEditor({
               open={popover === "youtube"}
               onOpenChange={(o) => setPopover(o ? "youtube" : null)}
               trigger={
-                <ToolbarButton title="Nhúng video YouTube" onClick={() => togglePopover("youtube")}>
+                <ToolbarButton title={t("richEditor.embedYoutube")} onClick={() => togglePopover("youtube")}>
                   <YoutubeIcon className="h-4 w-4" />
                 </ToolbarButton>
               }
             >
               <MediaUrlForm
-                label="Đường dẫn video YouTube"
+                label={t("richEditor.youtubeUrlLabel")}
                 placeholder="https://www.youtube.com/watch?v=..."
                 onDone={closePopover}
                 onSubmit={(url) => chain().setYoutubeVideo({ src: url }).run()}
@@ -768,7 +824,7 @@ export default function RichTextEditor({
               open={popover === "table"}
               onOpenChange={(o) => setPopover(o ? "table" : null)}
               trigger={
-                <ToolbarButton title="Chèn bảng" active={state.table} onClick={() => togglePopover("table")}>
+                <ToolbarButton title={t("richEditor.insertTable")} active={state.table} onClick={() => togglePopover("table")}>
                   <TableIcon className="h-4 w-4" />
                 </ToolbarButton>
               }
@@ -784,29 +840,28 @@ export default function RichTextEditor({
         )}
         <Divider />
 
-        <ToolbarButton title="Xóa định dạng" onClick={() => chain().unsetAllMarks().clearNodes().run()}>
+        <ToolbarButton title={t("richEditor.clearFormatting")} onClick={() => chain().unsetAllMarks().clearNodes().run()}>
           <RemoveFormatting className="h-4 w-4" />
         </ToolbarButton>
         {!compact && (
-          <ToolbarButton title={fullscreen ? "Thoát toàn màn hình (Esc)" : "Toàn màn hình"} onClick={() => setFullscreen((f) => !f)}>
+          <ToolbarButton title={fullscreen ? t("richEditor.exitFullscreen") : t("richEditor.fullscreen")} onClick={() => setFullscreen((f) => !f)}>
             {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </ToolbarButton>
         )}
       </div>
 
-      {/* Thanh công cụ bảng — chỉ hiện khi con trỏ nằm trong bảng */}
       {state.table && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-blue-50/60 px-2 py-1 text-[12px]">
-          <span className="mr-1 font-semibold text-blue-800">Bảng:</span>
+        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-brand-soft/60 px-2 py-1 text-[12px]">
+          <span className="mr-1 font-semibold text-brand-hover">{t("richEditor.tableLabel")}</span>
           {[
-            ["Thêm hàng trên", () => chain().addRowBefore().run()],
-            ["Thêm hàng dưới", () => chain().addRowAfter().run()],
-            ["Xóa hàng", () => chain().deleteRow().run()],
-            ["Thêm cột trái", () => chain().addColumnBefore().run()],
-            ["Thêm cột phải", () => chain().addColumnAfter().run()],
-            ["Xóa cột", () => chain().deleteColumn().run()],
-            ["Gộp / tách ô", () => chain().mergeOrSplit().run()],
-            ["Bật/tắt hàng tiêu đề", () => chain().toggleHeaderRow().run()],
+            [t("richEditor.addRowBefore"), () => chain().addRowBefore().run()],
+            [t("richEditor.addRowAfter"), () => chain().addRowAfter().run()],
+            [t("richEditor.deleteRow"), () => chain().deleteRow().run()],
+            [t("richEditor.addColBefore"), () => chain().addColumnBefore().run()],
+            [t("richEditor.addColAfter"), () => chain().addColumnAfter().run()],
+            [t("richEditor.deleteCol"), () => chain().deleteColumn().run()],
+            [t("richEditor.mergeOrSplit"), () => chain().mergeOrSplit().run()],
+            [t("richEditor.toggleHeaderRow"), () => chain().toggleHeaderRow().run()],
           ].map(([label, fn]) => (
             <button
               key={label as string}
@@ -824,7 +879,7 @@ export default function RichTextEditor({
             onClick={() => chain().deleteTable().run()}
             className="rounded-md bg-white px-2 py-1 text-red-600 shadow-2xs ring-1 ring-red-200 hover:bg-red-50"
           >
-            Xóa bảng
+            {t("richEditor.deleteTable")}
           </button>
         </div>
       )}
@@ -843,6 +898,8 @@ export default function RichTextEditor({
         }}
       />
 
+      {/* Bấm vào khoảng trống quanh nội dung để đặt con trỏ — vùng soạn thảo bên trong tự nhận tiêu điểm bằng bàn phím */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
       <div
         className={`flex-1 cursor-text overflow-y-auto px-5 py-4 ${fullscreen ? "mx-auto w-full max-w-4xl" : ""}`}
         style={fullscreen ? undefined : { minHeight }}
@@ -851,10 +908,20 @@ export default function RichTextEditor({
         <EditorContent editor={editor} />
       </div>
 
-      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-3 py-1 text-[11.5px] text-slate-400">
+      {imageProgress && (
+        <UploadProgress
+          className="mx-3 mb-2"
+          fileName={imageProgress.fileName}
+          loaded={imageProgress.loaded}
+          total={imageProgress.total}
+          onCancel={() => imageAbortRef.current?.abort()}
+        />
+      )}
+
+      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-3 py-1 text-[11.5px] text-slate-500">
         <span className="text-red-600">{uploadError}</span>
         <span>
-          {state.words} từ · {state.chars} ký tự
+          {t("richEditor.wordCharCount", { words: state.words, chars: state.chars })}
         </span>
       </div>
     </div>

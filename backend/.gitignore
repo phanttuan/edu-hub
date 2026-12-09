@@ -58,6 +58,9 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # Prisma & Database
 /src/generated/prisma
+
+# Kết quả mỗi lần chạy `npm run ai:eval` (sinh trên từng máy; muốn lưu làm tư liệu thì chép ra ngoài)
+/eval/results/
 *.db
 *.db-journal
 
@@ -66,3 +69,9 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 .claude
 .windsurf
 skills-lock.json
+
+# Chứng chỉ CA của PostgreSQL ngoài (tải từ nhà cung cấp, không commit)
+db-ca.pem
+
+# Bản build tạm của scripts/deploy/deploy.sh (tráo vào dist khi build xong)
+.release/

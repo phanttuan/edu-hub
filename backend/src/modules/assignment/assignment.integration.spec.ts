@@ -82,12 +82,12 @@ describe('Assignment Controller & Guards Integration Matrix', () => {
     );
     studentMember = await createUserWithToken(
       'asgn_s_member',
-      'Sinh Viên Thành Viên',
+      'Học Viên Thành Viên',
       UserRole.STUDENT,
     );
     studentNonMember = await createUserWithToken(
       'asgn_s_outsider',
-      'Sinh Viên Ngoài Khóa',
+      'Học Viên Ngoài Khóa',
       UserRole.STUDENT,
     );
 
@@ -159,7 +159,7 @@ describe('Assignment Controller & Guards Integration Matrix', () => {
       .post(`/courses/${courseId.toString()}/assignments`)
       .set('Authorization', `Bearer ${studentMember.token}`)
       .send({
-        title: 'Bài tập Sinh Viên Tự Tạo',
+        title: 'Bài tập Học Viên Tự Tạo',
         maxScore: 10,
         openAt: '2026-10-15T08:00:00.000Z',
         dueAt: '2026-10-25T23:59:59.000Z',

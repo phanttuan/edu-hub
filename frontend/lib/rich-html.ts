@@ -1,3 +1,5 @@
+import { formatDate as formatSharedDate } from "@/lib/format-date";
+
 export interface HtmlHeading {
   id: string;
   level: number;
@@ -38,8 +40,7 @@ export function readingMinutes(html: string): number {
   return Math.max(1, Math.round(words / 200));
 }
 
+/** NC-C6: ngày "dd/MM/yyyy" — dùng chung lib/format-date.ts; rỗng / sai → chuỗi rỗng */
 export function formatDate(value?: string | null): string {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return formatSharedDate(value, "");
 }

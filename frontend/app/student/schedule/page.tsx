@@ -1,22 +1,47 @@
 "use client";
 
-import { useState } from "react";
-import StudentShell from "../components/StudentShell";
+import { Suspense, useState } from "react";
 import GoogleCalendarView from "../../components/calendar/GoogleCalendarView";
 import { useCalendarCourses } from "../../components/calendar/useCalendarCourses";
+import { useFocusEventParam } from "../../components/calendar/useFocusEventParam";
+import { useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
+import { useShellPage } from "@/app/components/common/AppShell";
 
-export default function StudentSchedulePage() {
-  const [searchValue, setSearchValue] = useState("");
+function ScheduleCalendar({ searchValue }: { searchValue: string }) {
   const { courses, isLoading } = useCalendarCourses();
+  const [focusEventId, clearFocus] = useFocusEventParam();
 
   return (
-    <StudentShell
-      activeId="schedule"
-      searchValue={searchValue}
-      onSearchChange={setSearchValue}
-      searchPlaceholder="Tìm kiếm sự kiện, môn học..."
-    >
-      <GoogleCalendarView role="STUDENT" courses={courses} isLoadingCourses={isLoading} externalSearchQuery={searchValue} />
-    </StudentShell>
+    <GoogleCalendarView
+      role="STUDENT"
+      courses={courses}
+      isLoadingCourses={isLoading}
+      externalSearchQuery={searchValue}
+      focusEventId={focusEventId}
+      onFocusHandled={clearFocus}
+    />
+  );
+}
+
+export default function StudentSchedulePage() {
+  const { t } = useI18n();
+  usePageTitle(t("calendar.pageTitle"));
+  const [searchValue, setSearchValue] = useState("");
+
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  useShellPage({
+    activeId: "schedule",
+    searchValue: searchValue,
+    onSearchChange: setSearchValue,
+    searchPlaceholder: t("calendar.studentSearchPlaceholder"),
+  });
+
+  return (
+    <>
+      <Suspense fallback={null}>
+        <ScheduleCalendar searchValue={searchValue} />
+      </Suspense>
+    </>
   );
 }

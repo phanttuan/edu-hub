@@ -21,13 +21,15 @@ export interface LessonPayload {
   externalUrl?: string;
   settings?: LessonSettings;
   status?: 'DRAFT' | 'PUBLISHED';
+  /** Chuyển bài học sang topic khác trong cùng khóa học (kéo thả trên trang khóa học) */
+  moduleId?: string;
 }
 
+/** Tệp đính kèm — không có storageKey; xem / tải luôn qua /resources/:id/preview|download */
 export interface ResourceDto {
   id: string;
   parentType: 'LESSON' | 'SUBMISSION';
   fileName: string;
-  storageKey: string;
   fileSizeBytes: string;
   mimeType: string;
   createdAt: string;
@@ -53,7 +55,34 @@ export interface LessonDto {
   resources?: ResourceDto[];
 }
 
+/** Mức nhận thức theo thang Bloom (thấp → cao) */
+export type BloomLevel = 'REMEMBER' | 'UNDERSTAND' | 'APPLY' | 'ANALYZE' | 'EVALUATE' | 'CREATE';
+
+/** Mục tiêu học tập của một chủ đề (CH-166) */
+export interface LearningObjectiveDto {
+  id: string;
+  content: string;
+  bloomLevel: BloomLevel;
+  orderIndex: number;
+}
+
+/** Một mục tiêu gửi lên khi lưu; `aiRequestId` có khi mục tiêu lấy từ gợi ý AI */
+export interface LearningObjectiveInput {
+  /** Mã mục tiêu đang có — gửi lại để giữ liên kết với câu hỏi; bỏ trống với mục tiêu mới */
+  id?: string;
+  content: string;
+  bloomLevel: BloomLevel;
+  aiRequestId?: string;
+}
+
+export interface ObjectiveSuggestionsDto {
+  suggestions: { content: string; bloomLevel: BloomLevel }[];
+  requestId: string;
+}
+
 export interface ModuleDto {
+  hiddenFromCourse?: boolean;
+  plannedWeek?: number | null;
   id: string;
   courseId: string;
   title: string;
@@ -64,6 +93,7 @@ export interface ModuleDto {
   updatedAt: string;
   lessons: LessonDto[];
   lessonCount?: number;
+  learningObjectives?: LearningObjectiveDto[];
 }
 
 export interface CourseOwnerSummaryDto {
@@ -78,12 +108,18 @@ export interface CourseOwnerSummaryDto {
  * Trả về từ GET /courses/:courseId/content
  */
 export interface CourseContentDto {
+  startDate?: string | null;
+  endDate?: string | null;
+  weekCount?: number | null;
   id: string;
   ownerId: string;
-  courseCode: string;
+  /** Chỉ có với giáo viên / admin (CS-22) */
+  courseCode?: string;
   name: string;
   description?: string | null;
   status: 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
+  /** Nhận học viên mới bằng mã khóa học (CS-21) */
+  joinEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
   owner?: CourseOwnerSummaryDto;
@@ -91,13 +127,21 @@ export interface CourseContentDto {
   moduleCount?: number;
   totalLessons?: number;
   completedLessons?: number;
+  /** CS-26: tiến độ tính cả bài tập đã nộp và đề kiểm tra đã làm */
+  totalItems?: number;
+  completedItems?: number;
+  totalAssignments?: number;
+  submittedAssignments?: number;
+  totalQuizzes?: number;
+  attemptedQuizzes?: number;
   progressPercent?: number;
 }
 
-/** Tiến độ tổng hợp một lớp sinh viên đang học — GET /me/course-progress */
+/** Tiến độ tổng hợp một khóa học viên đang học — GET /me/course-progress */
 export interface CourseProgressSummaryDto {
   id: string;
-  courseCode: string;
+  /** Không còn trả cho học viên (CS-22) — luôn undefined */
+  courseCode?: string;
   name: string;
   description?: string | null;
   status: 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
@@ -106,5 +150,8 @@ export interface CourseProgressSummaryDto {
   moduleCount: number;
   totalLessons: number;
   completedLessons: number;
+  /** CS-26: bài học + bài tập + đề kiểm tra */
+  totalItems?: number;
+  completedItems?: number;
   progressPercent: number;
 }

@@ -1,0 +1,526 @@
+name: CI/CD
+
+# CS-65: chạy trên cả main và develop, và trên mọi pull request (không chỉ PR vào develop).
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# PR: đẩy commit mới thì hủy lượt chạy cũ. Push lên nhánh: xếp hàng, không hủy — tránh cắt ngang job deploy
+# đang chạy trên máy chủ.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      NODE_ENV: test
+      # Tên cơ sở dữ liệu phải kết thúc bằng _test — vitest.test-db.ts từ chối chạy nếu không (CS-64)
+      DATABASE_URL: postgresql://test:test@localhost:5432/classroom_hub_test?schema=public
+      JWT_SECRET: ci_access_secret_for_tests_only_1234567890
+      JWT_REFRESH_SECRET: ci_refresh_secret_for_tests_only_1234567890
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: classroom_hub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d classroom_hub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply test database migrations
+        run: npx prisma migrate deploy --config prisma7.config.ts
+
+      - name: Lint backend
+        run: npm run lint
+
+      - name: Check TypeScript including specs
+        run: npx tsc --noEmit --incremental false
+
+      # NC-A9: unit + integration kèm độ phủ; ngưỡng chống tụt đặt trong vitest.config.ts (coverage.thresholds)
+      - name: Run unit and integration specs with coverage
+        run: npm run test:cov
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # Kiểm thử đầu-cuối (test/*.e2e-spec.ts, gồm ma trận quyền 401/403 của mọi route) trên cơ sở dữ liệu _test.
+      # pretest:e2e tự chạy prepare-test-db (migrate deploy) và prisma generate.
+      - name: Run e2e specs
+        run: npm run test:e2e
+
+      # NC-A7: openapi.json là nguồn sinh kiểu cho frontend → phải khớp mã nguồn hiện tại.
+      # Sinh lại (biên dịch vào node_modules/.cache, không đụng dist/) rồi so với bản đã commit.
+      - name: Check OpenAPI spec is up to date
+        run: |
+          npm run openapi:export
+          if ! git diff --exit-code -- openapi.json; then
+            echo "::error title=openapi.json lệch mã nguồn::Chạy 'npm run openapi:export' trong backend/ (và 'npm run api:types' trong frontend/) rồi commit."
+            exit 1
+          fi
+
+      - name: Build backend
+        run: npm run build
+
+  frontend-check:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint frontend
+        run: npm run lint
+
+      # next-env.d.ts và kiểu route nằm trong .gitignore → sinh trước, rồi mới kiểm tra kiểu toàn bộ dự án
+      - name: Generate Next.js types
+        run: npx next typegen
+
+      - name: Check TypeScript
+        run: npm run typecheck
+
+      # Kiểm thử đơn vị lib/ (vitest)
+      - name: Run unit tests
+        run: npm test
+
+      # NC-A7: kiểu sinh từ backend/openapi.json phải khớp bản đã commit
+      - name: Check generated API types are up to date
+        run: |
+          npm run api:types
+          if ! git diff --exit-code -- lib/types/api.generated.ts; then
+            echo "::error title=api.generated.ts lệch openapi.json::Chạy 'npm run api:types' trong frontend/ rồi commit."
+            exit 1
+          fi
+
+      - name: Build frontend
+        run: npm run build
+
+      # NC-C10: ngân sách JS tải lần đầu của từng route (gzip). Ngưỡng: BUNDLE_BUDGET_KB hoặc mặc định trong script.
+      - name: Check bundle budget
+        run: node scripts/check-bundle-budget.mjs
+
+  # Kiểm tra lỗ hổng phụ thuộc production.
+  # - Mức critical: CHẶN merge.
+  # - Mức high trở xuống: chỉ cảnh báo + ghi Job Summary (bản sửa thường cần nâng phiên bản lớn, làm và kiểm thử riêng).
+  dependency-audit:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, frontend]
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # npm audit chỉ cần package-lock.json, không cần cài node_modules. Chỉ xét phụ thuộc chạy thật (bỏ devDependencies).
+      - name: npm audit report (production dependencies, all levels)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            echo "### npm audit — ${{ matrix.package }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          npm audit --omit=dev --audit-level=high 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=npm audit (${{ matrix.package }})::Có lỗ hổng mức high trong phụ thuộc production — xem Job Summary"
+          fi
+          exit "$status"
+
+      - name: npm audit gate (critical)
+        run: npm audit --omit=dev --audit-level=critical
+
+  # Quét lộ secret / khóa API trên toàn bộ lịch sử Git bằng gitleaks và xuất báo cáo artifact
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks secret scan
+        id: gitleaks
+        run: |
+          GITLEAKS_VERSION="8.21.2"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+          status=0
+          gitleaks detect --source . --redact --report-format json --report-path gitleaks-report.json --verbose || status=$?
+          {
+            echo "### Gitleaks Secret Scan"
+            if [ "$status" -eq 0 ]; then
+              echo "- Kết quả: **0 secret / khóa API lộ** trên toàn bộ lịch sử Git."
+            else
+              echo "- Kết quả: **Phát hiện nghi vấn lộ secret** (xem artifact \`gitleaks-report.json\`)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload gitleaks report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: gitleaks-report.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # NC-A9: kiểm thử đầu-cuối giao diện bằng Playwright cho từng vai trò (thư mục frontend/e2e/ được viết ở đợt 3 —
+  # chưa có thì các bước được bỏ qua). Dựng PostgreSQL, migrate + seed tài khoản mẫu, chạy backend + frontend thật.
+  e2e-playwright:
+    runs-on: ubuntu-latest
+    needs: [backend-check, frontend-check]
+    timeout-minutes: 30
+
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/classroom_hub_e2e?schema=public
+      JWT_SECRET: ci_access_secret_for_tests_only_1234567890
+      JWT_REFRESH_SECRET: ci_refresh_secret_for_tests_only_1234567890
+      # Seed từ chối chạy ở production; cookie Secure của production không dùng được qua http://localhost
+      NODE_ENV: development
+      PORT: "5000"
+      API_PREFIX: api/v1
+      CORS_ORIGINS: http://localhost:3000
+      AI_PROVIDER: disabled
+      NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
+      PLAYWRIGHT_BASE_URL: http://localhost:3000
+      E2E_API_URL: http://localhost:5000/api/v1
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: classroom_hub_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d classroom_hub_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect Playwright specs
+        id: specs
+        run: |
+          if [ -d frontend/e2e ] && [ -n "$(find frontend/e2e -name '*.spec.ts' -print -quit)" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Playwright::Chưa có frontend/e2e/*.spec.ts — bỏ qua kiểm thử giao diện."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.specs.outputs.present == 'true'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        if: steps.specs.outputs.present == 'true'
+        working-directory: backend
+        run: npm ci
+
+      - name: Migrate and seed database
+        if: steps.specs.outputs.present == 'true'
+        working-directory: backend
+        run: |
+          npx prisma migrate deploy --config prisma7.config.ts
+          npm run seed
+
+      - name: Build and start backend
+        if: steps.specs.outputs.present == 'true'
+        working-directory: backend
+        run: |
+          npm run build
+          nohup node dist/main.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:5000/health > /dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::Backend không khởi động được"; cat "$RUNNER_TEMP/backend.log"; exit 1
+
+      - name: Install frontend dependencies and browsers
+        if: steps.specs.outputs.present == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build and start frontend
+        if: steps.specs.outputs.present == 'true'
+        working-directory: frontend
+        # Job đặt NODE_ENV=development cho backend (seed, cookie không Secure). `next build` / `next start` phải chạy
+        # với production — nếu không Next trộn React bản phát triển vào bản build và prerender lỗi (useContext null).
+        # PORT của job (5000) dành cho backend; `next start` cũng đọc PORT nên phải đặt lại 3000.
+        env:
+          NODE_ENV: production
+          PORT: "3000"
+        run: |
+          npm run build
+          nohup npm run start > "$RUNNER_TEMP/frontend.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:3000/ > /dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::Frontend không khởi động được"; cat "$RUNNER_TEMP/frontend.log"; exit 1
+
+      - name: Run Playwright
+        if: steps.specs.outputs.present == 'true'
+        working-directory: frontend
+        run: npx playwright test
+
+      - name: Upload Playwright report and server logs
+        if: ${{ failure() && steps.specs.outputs.present == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            ${{ runner.temp }}/backend.log
+            ${{ runner.temp }}/frontend.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # CD: build Docker image trên GitHub Actions → đẩy lên GHCR → SSH vào Azure VM chạy Docker Compose
+  # (PostgreSQL 16 + Redis 7 + Backend + Frontend + Cloudflare Tunnel).
+  # Secrets cần có: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS (tùy chọn: DEPLOY_PORT).
+  # Variables tùy chọn: DEPLOY_BRANCH (mặc định main), DEPLOY_APP_DIR (mặc định /opt/eduhub),
+  # NEXT_PUBLIC_API_URL, NEXT_PUBLIC_SOCKET_URL, NEXT_PUBLIC_GOOGLE_CLIENT_ID, NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+  # NEXT_PUBLIC_COOKIE_DOMAIN.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [backend-check, frontend-check, dependency-audit, secret-scan, e2e-playwright]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == (vars.DEPLOY_BRANCH || 'main')
+    permissions:
+      contents: read
+      packages: write
+    environment:
+      name: production
+      url: https://eduhubs.app
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    timeout-minutes: 30
+
+    steps:
+      - name: Check deploy secrets
+        id: ssh
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::notice title=Bỏ qua triển khai::Chưa cấu hình secrets DEPLOY_HOST, DEPLOY_SSH_KEY và DEPLOY_KNOWN_HOSTS cho Azure VM (xem DEPLOYMENT.md, mục 11)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.ssh.outputs.ready == 'true'
+
+      - name: Compute GHCR image names
+        if: steps.ssh.outputs.ready == 'true'
+        id: img
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "backend=ghcr.io/${OWNER}/classroom-hub-backend" >> "$GITHUB_OUTPUT"
+          echo "backend_tools=ghcr.io/${OWNER}/classroom-hub-backend-tools" >> "$GITHUB_OUTPUT"
+          echo "frontend=ghcr.io/${OWNER}/classroom-hub-frontend" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.ssh.outputs.ready == 'true'
+
+      - uses: docker/login-action@v3
+        if: steps.ssh.outputs.ready == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push backend runtime image
+        if: steps.ssh.outputs.ready == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          target: runtime
+          push: true
+          tags: |
+            ${{ steps.img.outputs.backend }}:${{ github.sha }}
+            ${{ steps.img.outputs.backend }}:latest
+          cache-from: type=gha,scope=backend-runtime
+          cache-to: type=gha,mode=max,scope=backend-runtime
+
+      - name: Build & push backend tools (migrate) image
+        if: steps.ssh.outputs.ready == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          target: tools
+          push: true
+          tags: |
+            ${{ steps.img.outputs.backend_tools }}:${{ github.sha }}
+            ${{ steps.img.outputs.backend_tools }}:latest
+          cache-from: type=gha,scope=backend-tools
+          cache-to: type=gha,mode=max,scope=backend-tools
+
+      - name: Build & push frontend image
+        if: steps.ssh.outputs.ready == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          target: runtime
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://api.eduhubs.app/api/v1' }}
+            NEXT_PUBLIC_SOCKET_URL=${{ vars.NEXT_PUBLIC_SOCKET_URL || 'https://api.eduhubs.app' }}
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '' }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '' }}
+            NEXT_PUBLIC_COOKIE_DOMAIN=${{ vars.NEXT_PUBLIC_COOKIE_DOMAIN || '.eduhubs.app' }}
+          tags: |
+            ${{ steps.img.outputs.frontend }}:${{ github.sha }}
+            ${{ steps.img.outputs.frontend }}:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Deploy to Azure VM
+        if: steps.ssh.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_PORT: ${{ secrets.DEPLOY_PORT }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/eduhub' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BACKEND_IMAGE: ${{ steps.img.outputs.backend }}:${{ github.sha }}
+          BACKEND_TOOLS_IMAGE: ${{ steps.img.outputs.backend_tools }}:${{ github.sha }}
+          FRONTEND_IMAGE: ${{ steps.img.outputs.frontend }}:${{ github.sha }}
+        run: |
+          SSH_OPTS=(-i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30)
+          TARGET="${SSH_USER:-azureuser}@${SSH_HOST}"
+
+          ssh "${SSH_OPTS[@]}" "$TARGET" "mkdir -p '${APP_DIR}'"
+          scp -i ~/.ssh/deploy_key -P "${SSH_PORT:-22}" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            docker-compose.prod.yml "${TARGET}:${APP_DIR}/docker-compose.prod.yml"
+
+          printf '%s\n' "$GHCR_TOKEN" | ssh "${SSH_OPTS[@]}" "$TARGET" "docker login ghcr.io -u '${GHCR_USER}' --password-stdin"
+
+          ssh "${SSH_OPTS[@]}" "$TARGET" \
+            "BACKEND_IMAGE='${BACKEND_IMAGE}' BACKEND_TOOLS_IMAGE='${BACKEND_TOOLS_IMAGE}' FRONTEND_IMAGE='${FRONTEND_IMAGE}' APP_DIR='${APP_DIR}' bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+          cd "$APP_DIR"
+          [[ -f .env.prod ]] || { echo "Thiếu ${APP_DIR}/.env.prod"; exit 1; }
+          [[ -f backend.env ]] || { echo "Thiếu ${APP_DIR}/backend.env"; exit 1; }
+
+          COMPOSE=(docker compose -f docker-compose.prod.yml --env-file .env.prod)
+          "${COMPOSE[@]}" pull backend frontend
+          docker pull "$BACKEND_TOOLS_IMAGE"
+
+          # Bật DB & Redis trước, chạy migration một lần rồi mới nâng cấp backend/frontend
+          # Lưu ý: -T và </dev/null để `docker compose run` không nuốt phần stdin còn lại của `bash -s`
+          "${COMPOSE[@]}" up -d postgres redis < /dev/null
+          "${COMPOSE[@]}" run --rm -T migrate < /dev/null
+          "${COMPOSE[@]}" up -d --remove-orphans backend frontend cloudflared < /dev/null
+
+          # Lưu thẻ image hiện tại để dễ rollback nếu cần
+          printf 'BACKEND_IMAGE=%s\nBACKEND_TOOLS_IMAGE=%s\nFRONTEND_IMAGE=%s\n' \
+            "$BACKEND_IMAGE" "$BACKEND_TOOLS_IMAGE" "$FRONTEND_IMAGE" > .deployed-images
+
+          docker image prune -f >/dev/null 2>&1 || true
+          "${COMPOSE[@]}" ps
+          REMOTE
+
+      - name: Smoke test
+        if: steps.ssh.outputs.ready == 'true'
+        run: |
+          for url in https://api.eduhubs.app/ready https://eduhubs.app/; do
+            ok=0
+            for attempt in $(seq 1 8); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$url" || true)
+              echo "$url (lần $attempt/8) -> $code"
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::$url trả về $code sau 8 lần thử"
+              exit 1
+            fi
+          done

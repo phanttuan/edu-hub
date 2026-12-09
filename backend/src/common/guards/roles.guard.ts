@@ -32,11 +32,6 @@ export class RolesGuard implements CanActivate {
       throw new UnauthorizedException('Người dùng chưa được xác thực');
     }
 
-    // Admin có quyền truy cập toàn bộ tài nguyên hệ thống
-    if (user.role === UserRole.ADMIN) {
-      return true;
-    }
-
     const hasRole = requiredRoles.includes(user.role);
     if (!hasRole) {
       throw new ForbiddenException('Bạn không có quyền truy cập vào tài nguyên này');
