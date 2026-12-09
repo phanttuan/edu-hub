@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "@/app/components/common/Toast";
 import { resolvePostLoginDestination, safeCallbackPath, saveAuthSession } from "@/lib/auth";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import {
   Sparkles,
   X,
@@ -89,12 +90,14 @@ export function GoogleAuthButton({
   className = "",
 }: GoogleAuthButtonProps) {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
   const [mounted, setMounted] = useState(false);
   const [, setScriptLoaded] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [showRoleModal, setShowRoleModal] = useState(false);
+  useScrollLock(showRoleModal || showConfigModal);
   const [selectedRole, setSelectedRole] = useState<"TEACHER" | "STUDENT">(role);
   const [pendingToken, setPendingToken] = useState<string>("");
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -334,7 +337,7 @@ export function GoogleAuthButton({
         type="button"
         onClick={handleButtonClick}
         disabled={isProcessing}
-        className={`w-full py-2.2 sm:py-2.5 px-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer shadow-xs hover:shadow-sm disabled:opacity-60 active:scale-[0.99] ${className}`}
+        className={`w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer shadow-xs hover:shadow-sm disabled:opacity-60 active:scale-[0.99] ${className}`}
       >
         {isProcessing && !showRoleModal ? (
           <>
@@ -525,11 +528,11 @@ export function GoogleAuthButton({
                   />
                   <span className="text-left text-[12.5px] leading-relaxed text-slate-600 sm:text-[13px]">
                     {t("googleAuth.agreePrefix")}
-                    <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                    <a href={lh("/terms")} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
                       {t("footer.terms")}
                     </a>
                     {t("googleAuth.and")}
-                    <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                    <a href={lh("/privacy")} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
                       {t("footer.privacy")}
                     </a>
                     .

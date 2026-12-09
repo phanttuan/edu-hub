@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { APP_TIME_ZONE, APP_TIME_ZONE_LABEL } from '../../common/constants/time-zone.js';
 
 /** Đối tượng đích mà thông báo trỏ tới — frontend dựng đường dẫn theo vai trò người xem */
 export const NotificationTarget = {
@@ -60,7 +61,7 @@ export const NotificationEventSeed = {
 };
 
 const VN_PARTS = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
+  timeZone: APP_TIME_ZONE,
   weekday: 'long',
   hour: '2-digit',
   minute: '2-digit',
@@ -83,7 +84,7 @@ function vnParts(date: Date) {
  * Nhãn múi giờ ghi kèm mọi mốc giờ trong nội dung thông báo (CS-37): nội dung lưu sẵn dạng chữ theo giờ
  * Việt Nam, còn lịch hiển thị theo giờ trình duyệt → ghi rõ để người ở múi giờ khác không hiểu nhầm.
  */
-export const VN_TIME_ZONE_LABEL = 'GMT+7';
+export const VN_TIME_ZONE_LABEL = APP_TIME_ZONE_LABEL;
 const TZ_SUFFIX = ` (${VN_TIME_ZONE_LABEL})`;
 
 /** "Thứ Sáu 20/11/2026" */

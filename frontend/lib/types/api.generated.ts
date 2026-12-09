@@ -20,6 +20,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Vai trò được phép: ADMIN. */
+        get: operations["AdminController_getAiUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -2789,6 +2806,7 @@ export interface components {
         ForgotPasswordDto: {
             /** Format: email */
             email: string;
+            turnstileToken?: string;
         };
         GenerateAiQuestionsDto: {
             count: number;
@@ -2921,6 +2939,7 @@ export interface components {
             email: string;
             newPassword: string;
             otp: string;
+            turnstileToken?: string;
         };
         SaveAnswersDto: {
             /** @description Thời điểm học viên chọn đáp án (ISO, đã bù lệch giờ máy chủ) — máy chủ chỉ dùng để từ chối đáp án chọn sau hạn */
@@ -3150,6 +3169,30 @@ export interface operations {
                 content: {
                     "application/json": string;
                 };
+            };
+        };
+    };
+    AdminController_getAiUsage: {
+        parameters: {
+            query: {
+                days: 7 | 30 | 90;
+                feature?: "AI_1" | "AI_3" | "GV_1" | "GV_2";
+                status?: "FAILED" | "REJECTED" | "STARTED" | "SUCCESS" | "INTERRUPTED";
+                search?: string;
+                page: number;
+                limit: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

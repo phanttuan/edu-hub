@@ -51,6 +51,7 @@ import {
 import { formatFileSize } from "@/lib/format-number";
 import { translate, useI18n } from "@/lib/i18n";
 import { isAbortError } from "@/lib/api/http-client";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import { UploadProgress } from "@/components/ui/UploadProgress";
 import type { UploadProgressInfo } from "@/lib/upload";
 
@@ -539,6 +540,7 @@ export default function RichTextEditor({
   });
   const state = selectedState ?? (editor ? readToolbarState(editor) : null);
 
+  useScrollLock(fullscreen);
   useEffect(() => {
     if (!fullscreen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFullscreen(false);

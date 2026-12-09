@@ -127,8 +127,11 @@ function ChangePasswordContent() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
             <KeyRound className="h-6 w-6" aria-hidden />
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">{t("changePassword.heading")}</h1>
-          <p className="mt-1.5 text-sm text-slate-600">
+          {/* Không bắt buộc đổi thì "…để tiếp tục" mâu thuẫn với lời mô tả → dùng tiêu đề trung tính */}
+          <h1 className="text-xl font-extrabold text-slate-900 text-balance">
+            {profile?.mustChangePassword === false ? t("changePassword.pageTitle") : t("changePassword.heading")}
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600 text-balance">
             {profile?.mustChangePassword === false
               ? t("changePassword.optionalDesc")
               : t("changePassword.requiredDesc")}

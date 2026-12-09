@@ -3,15 +3,14 @@
 import Link from "next/link";
 import { GraduationCap, Lock, PenLine } from "lucide-react";
 import LegalDocument, { ContactLine, type LegalHighlight, type LegalSection } from "../components/legal/LegalDocument";
-import { useI18n } from "@/lib/i18n";
-import { usePageTitle } from "@/lib/use-page-title";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 export default function TermsContent() {
   const { t } = useI18n();
-  usePageTitle(t("legal.terms.title"));
+  const lh = useLocalizedHref();
 
   const privacyLink = (
-    <Link href="/privacy" className="font-semibold text-blue-600 hover:underline">
+    <Link href={lh("/privacy")} className="font-semibold text-blue-600 hover:underline">
       {t("legal.common.privacyLabel")}
     </Link>
   );

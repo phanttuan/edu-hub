@@ -119,6 +119,7 @@ export const queryKeys = {
     users: (params?: Params) => ["admin", "users", params ?? {}] as const,
     classes: (params?: Params) => ["admin", "classes", params ?? {}] as const,
     auditLogs: (params?: Params) => ["admin", "audit-logs", params ?? {}] as const,
+    aiUsage: (params?: Params) => ["admin", "ai-usage", params ?? {}] as const,
     /** Chi tiết một người dùng / một lớp trong ngăn kéo quản trị */
     user: (id: string) => ["admin", "user", id] as const,
     course: (id: string) => ["admin", "course", id] as const,

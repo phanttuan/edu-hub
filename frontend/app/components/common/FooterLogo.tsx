@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { handleLogoClick } from "@/lib/smooth-scroll";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 /**
  * Logo trên footer nền tối: cùng file logo và cùng kích thước với header (h-8),
@@ -15,10 +15,11 @@ import { useI18n } from "@/lib/i18n";
 export default function FooterLogo() {
   const pathname = usePathname();
   const { t } = useI18n();
+  const lh = useLocalizedHref();
 
   return (
     <Link
-      href="/"
+      href={lh("/")}
       onClick={(e) => handleLogoClick(e, pathname)}
       aria-label={t("common.scrollTopAria")}
       title={t("common.scrollTop")}

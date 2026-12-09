@@ -22,6 +22,7 @@ import { formatFileSize } from '@/lib/format-number';
 import { sanitizeSheetHtml } from '@/lib/sanitize-sheet-html';
 import type { ResourcePreviewResponse } from '@/lib/types/resource';
 import { translate, useI18n } from '@/lib/i18n';
+import { useScrollLock } from '@/lib/use-scroll-lock';
 
 interface DocumentPreviewProps {
   resourceId: string | null;
@@ -157,6 +158,8 @@ export default function DocumentPreview({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  useScrollLock(isOpen);
 
   useEffect(() => {
     if (!previewData?.url || !docxContainerRef.current) return;

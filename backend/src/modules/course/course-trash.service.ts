@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
@@ -399,7 +400,7 @@ export class CourseTrashService {
   // ===========================================================================
 
   /** Hằng ngày 04:15: xóa hẳn mục quá TRASH_RETENTION_DAYS ngày; chỉ một máy chủ chạy mỗi lượt (NC-A4) */
-  @Cron('15 4 * * *', { waitForCompletion: true })
+  @Cron('15 4 * * *', { waitForCompletion: true, timeZone: APP_TIME_ZONE }) // giờ Việt Nam, không theo giờ máy chủ
   async purgeExpired() {
     if (this.locks) {
       await this.locks.runExclusive('course-trash:purge', 60 * 60 * 1000, () => this.runPurge());

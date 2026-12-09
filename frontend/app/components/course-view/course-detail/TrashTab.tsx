@@ -113,9 +113,9 @@ export default function TrashTab({ courseId, readOnly }: { courseId: string; rea
                 <tr>
                   <Th>{t("courseDetail.trash.colItem")}</Th>
                   <Th>{t("courseDetail.trash.colModule")}</Th>
-                  <Th>{t("courseDetail.trash.colDeleted")}</Th>
-                  <Th>{t("courseDetail.trash.colPurge")}</Th>
-                  {!readOnly && <Th align="right">{t("courseDetail.colAction")}</Th>}
+                  <Th align="center">{t("courseDetail.trash.colDeleted")}</Th>
+                  <Th align="center">{t("courseDetail.trash.colPurge")}</Th>
+                  {!readOnly && <Th align="center">{t("courseDetail.colAction")}</Th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -157,14 +157,14 @@ export default function TrashTab({ courseId, readOnly }: { courseId: string; rea
                           </>
                         )}
                       </Td>
-                      <Td className="text-xs text-slate-600">
+                      <Td align="center" className="text-xs text-slate-600">
                         <span className="block text-slate-800">{formatDateAndTime(item.deletedAt)}</span>
                         {item.deletedBy && <span className="block">{t("courseDetail.trash.deletedBy", { name: item.deletedBy.fullName })}</span>}
                       </Td>
-                      <Td className="text-xs text-slate-600">{t("courseDetail.trash.purgeOn", { date: formatDate(item.purgeAt) })}</Td>
+                      <Td align="center" className="text-xs text-slate-600">{t("courseDetail.trash.purgeOn", { date: formatDate(item.purgeAt) })}</Td>
                       {!readOnly && (
-                        <Td align="right">
-                          <div className="flex justify-end gap-1.5">
+                        <Td align="center">
+                          <div className="flex justify-center gap-1.5">
                             <Button
                               size="sm"
                               variant="secondary"

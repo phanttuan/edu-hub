@@ -219,6 +219,8 @@ export interface AttemptQuestionDto {
 export interface AttemptInProgressDto {
   id: string;
   quizId: string;
+  /** Tên đề (máy chủ cũ có thể chưa trả) */
+  quizTitle?: string;
   attemptNumber: number;
   status: AttemptStatus;
   startedAt: string;
@@ -245,6 +247,8 @@ export interface AttemptResultQuestionDto extends AttemptQuestionDto {
 export interface AttemptResultDto {
   id: string;
   quizId: string;
+  /** Tên đề (máy chủ cũ có thể chưa trả) */
+  quizTitle?: string;
   studentId: string;
   attemptNumber: number;
   status: AttemptStatus;

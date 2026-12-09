@@ -22,7 +22,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
           <TriangleAlert className="h-7 w-7" aria-hidden />
         </span>
         <h1 className="mt-5 text-[24px] font-extrabold tracking-tight text-slate-900">{t("errors.globalTitle")}</h1>
-        <p className="mt-2 text-[14px] leading-relaxed text-slate-500">{t("errors.globalDesc")}</p>
+        <p className="mt-2 text-[14px] leading-relaxed text-slate-500 text-balance">{t("errors.globalDesc")}</p>
         {error.digest && <p className="mt-2 text-[12px] text-slate-500">{t("errors.errorCode", { code: error.digest })}</p>}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
           <button

@@ -72,13 +72,13 @@ export default function RolesSection() {
           <ScrollReveal variant="fade-up" delay={60} duration={800}>
             <h2 className="text-3xl sm:text-4xl lg:text-[40px] min-[1440px]:text-[44px]! font-extrabold text-[#0B132B] tracking-tight leading-[1.18] text-balance">
               {t("home.roles.headingLine1")} <br className="hidden sm:inline" />
-              <span className="text-blue-600">{t("home.roles.headingHighlight")}</span>
+              <span className="inline-block text-balance text-blue-600">{t("home.roles.headingHighlight")}</span>
             </h2>
           </ScrollReveal>
 
           <ScrollReveal variant="fade-up" delay={160} duration={800}>
             <div className="select-none">
-              <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-xl lg:text-[22px] tracking-wide leading-tight -rotate-[2deg]">
+              <p className="font-handwriting font-bold text-blue-600 text-lg sm:text-xl lg:text-[22px] tracking-wide leading-tight -rotate-[2deg] text-balance">
                 {t("home.roles.doodle")}
               </p>
             </div>
@@ -189,8 +189,8 @@ export default function RolesSection() {
                   </span>
                 </div>
 
-                {/* Tiêu đề căn giữa, nằm gọn 1 hàng */}
-                <h3 className="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight mb-2 text-center whitespace-nowrap">
+                {/* Tiêu đề căn giữa, nằm gọn 1 hàng (mobile hẹp thì được xuống dòng, không tràn khỏi thẻ) */}
+                <h3 className="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight mb-2 text-center text-balance sm:whitespace-nowrap">
                   {current.title}
                 </h3>
 
@@ -200,13 +200,13 @@ export default function RolesSection() {
                     {current.checkpoints.map((point, index) => (
                       <li
                         key={index}
-                        className="flex items-center gap-2.5"
+                        className="flex items-start sm:items-center gap-2.5"
                         style={{
                           animation: `roleCardIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) ${index * 65}ms both`,
                         }}
                       >
-                        <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 shrink-0" />
-                        <span className="text-[13.5px] sm:text-sm text-slate-700 leading-snug whitespace-nowrap">
+                        <CheckCircle2 className="w-4.5 h-4.5 mt-px sm:mt-0 text-emerald-500 shrink-0" />
+                        <span className="text-[13.5px] sm:text-sm text-slate-700 leading-snug text-pretty sm:whitespace-nowrap">
                           {point}
                         </span>
                       </li>

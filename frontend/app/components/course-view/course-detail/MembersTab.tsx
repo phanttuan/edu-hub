@@ -19,7 +19,7 @@ function StatusDot({ removed = false, label }: { removed?: boolean; label: strin
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium",
         removed ? "bg-danger-soft text-red-700" : "bg-success-soft text-emerald-700",
       )}
     >
@@ -167,10 +167,10 @@ export default function MembersTab({
           <thead>
             <tr>
               <Th>{t("courseDetail.colMember")}</Th>
-              <Th>{t("courseDetail.colRole")}</Th>
-              <Th>{t("courseDetail.colJoined")}</Th>
-              <Th>{t("courseDetail.colStatus")}</Th>
-              {isCourseOwner && <Th align="right">{t("courseDetail.colAction")}</Th>}
+              <Th align="center">{t("courseDetail.colRole")}</Th>
+              <Th align="center">{t("courseDetail.colJoined")}</Th>
+              <Th align="center">{t("courseDetail.colStatus")}</Th>
+              {isCourseOwner && <Th align="center">{t("courseDetail.colAction")}</Th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -200,17 +200,17 @@ export default function MembersTab({
                     <Td>
                       <MemberButton member={owner} tone="brand" onOpen={() => setViewing({ ...owner, roleKind: "TEACHER" })} />
                     </Td>
-                    <Td>
-                      <span className="inline-flex items-center rounded-md bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
+                    <Td align="center">
+                      <span className="inline-flex items-center whitespace-nowrap rounded-md bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
                         {t("courseDetail.roleTeacher")}
                       </span>
                     </Td>
-                    <Td className="text-xs text-slate-600">{formatDate(courseCreatedAt, t("courseDetail.dateNotUpdated"))}</Td>
-                    <Td>
+                    <Td align="center" className="text-xs text-slate-600">{formatDate(courseCreatedAt, t("courseDetail.dateNotUpdated"))}</Td>
+                    <Td align="center">
                       <StatusDot label={t("courseDetail.statusActive")} />
                     </Td>
                     {isCourseOwner && (
-                      <Td align="right" className="text-xs italic text-slate-600">
+                      <Td align="center" className="text-xs italic text-slate-600">
                         {t("courseDetail.ownerNote")}
                       </Td>
                     )}
@@ -232,24 +232,24 @@ export default function MembersTab({
                         <MemberButton member={s} onOpen={() => setViewing({ ...s, roleKind: "STUDENT" })} />
                       )}
                     </Td>
-                    <Td>
-                      <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                    <Td align="center">
+                      <span className="inline-flex items-center whitespace-nowrap rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
                         {t("courseDetail.roleStudent")}
                       </span>
                     </Td>
-                    <Td className="text-xs text-slate-600">
+                    <Td align="center" className="text-xs text-slate-600">
                       {showingRemoved
                         ? t("courseDetail.removedOn", { date: formatDate(s.removedAt, t("courseDetail.dateNotUpdated")) })
                         : formatDate(s.joinedAt, t("courseDetail.dateNotUpdated"))}
                     </Td>
-                    <Td>
+                    <Td align="center">
                       <StatusDot
                         removed={showingRemoved}
                         label={showingRemoved ? t("courseDetail.statusRemoved") : t("courseDetail.statusActive")}
                       />
                     </Td>
                     {isCourseOwner && (
-                      <Td align="right">
+                      <Td align="center">
                         {showingRemoved ? (
                           <button
                             type="button"

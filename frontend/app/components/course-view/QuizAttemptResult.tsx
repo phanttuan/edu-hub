@@ -16,6 +16,7 @@ import {
   ListChecks,
   Loader2,
   Play,
+  Timer,
   X,
   XCircle,
   Lightbulb,
@@ -27,7 +28,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { isForbiddenError } from "@/lib/api/http-client";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import { formatScore } from "@/lib/format-number";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { attemptDuration, scoreRatio } from "@/lib/quiz-utils";
 import { translate, useI18n } from "@/lib/i18n";
 import CourseShell, { coursePathOf, useCourseContent, type CourseRole } from "./CourseShell";
@@ -142,7 +143,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
   const heroStats: HeroStat[] = result
     ? [
         { dot: "sky", label: t("quizResult.statAttempt", { num: result.attemptNumber }) },
-        { dot: "amber", label: t("quizResult.statSubmittedAt", { date: formatDateTime(result.submittedAt) }) },
+        { dot: "amber", label: t("quizResult.statSubmittedAt", { date: formatDateAndTime(result.submittedAt) }) },
         { dot: "violet", label: t("quizResult.statDuration", { duration: attemptDuration(result) }) },
         { icon: Award, highlight: true, label: t("quizResult.statScore", { score: formatScore(result.totalScore), max: formatScore(result.totalMaxScore) }) },
       ]
@@ -160,7 +161,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
             icon: CheckSquare,
             primary: course?.name ?? t("quizResult.fallbackCourse"),
             primaryHref: coursePath,
-            secondary: t("quizResult.fallbackQuiz"),
+            secondary: result?.quizTitle || t("quizResult.fallbackQuiz"),
             secondaryHref: quizPath,
           }}
           title={titleText}
@@ -193,7 +194,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
             <Loader2 className="h-6 w-6 animate-spin text-brand" />
           </div>
         ) : (
-          <div className={`grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] ${showQuestions ? "items-start" : "lg:items-stretch"}`}>
+          <div className={`grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] ${showQuestions ? "items-start" : "lg:items-stretch"}`}>
             <div className={`min-w-0 space-y-4 ${showQuestions ? "" : "h-full"}`}>
               {!revealed && showQuestions && (
                 <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-[13.5px] text-slate-600 shadow-xs">
@@ -268,7 +269,7 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                             <span className="w-5 shrink-0 text-[13px] font-semibold text-slate-500">{String.fromCharCode(65 + cIdx)}.</span>
                             <span className="min-w-0 flex-1 whitespace-pre-wrap text-[14px] text-slate-800">{c.content}</span>
                             <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] font-semibold">
-                              {isSelected && <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-brand ring-1 ring-blue-200">{t("quizResult.yourChoiceBadge")}</span>}
+                              {isSelected && <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-brand ring-1 ring-blue-200">{role === "TEACHER" ? t("quizResult.studentChoiceBadge") : t("quizResult.yourChoiceBadge")}</span>}
                               {isCorrect === true && (
                                 <span className="inline-flex items-center gap-0.5 text-emerald-700">
                                   <Check className="h-3.5 w-3.5" /> {t("quizResult.correctWord")}
@@ -353,14 +354,14 @@ export default function QuizAttemptResult({ courseId, quizId, attemptId, role, b
                   </div>
                   <div className="flex justify-between gap-3 px-5 py-2.5">
                     <dt className="flex items-center gap-1.5 text-slate-500"><Clock className="h-3.5 w-3.5" /> {t("quizResult.rowStartedAt")}</dt>
-                    <dd className="font-semibold tabular-nums text-slate-800">{formatDateTime(result.startedAt)}</dd>
+                    <dd className="font-semibold tabular-nums text-slate-800">{formatDateAndTime(result.startedAt)}</dd>
                   </div>
                   <div className="flex justify-between gap-3 px-5 py-2.5">
                     <dt className="flex items-center gap-1.5 text-slate-500"><Clock className="h-3.5 w-3.5" /> {t("quizResult.rowSubmittedAt")}</dt>
-                    <dd className="font-semibold tabular-nums text-slate-800">{formatDateTime(result.submittedAt)}</dd>
+                    <dd className="font-semibold tabular-nums text-slate-800">{formatDateAndTime(result.submittedAt)}</dd>
                   </div>
                   <div className="flex justify-between gap-3 px-5 py-2.5">
-                    <dt className="text-slate-500">{t("quizResult.rowDuration")}</dt>
+                    <dt className="flex items-center gap-1.5 text-slate-500"><Timer className="h-3.5 w-3.5" /> {t("quizResult.rowDuration")}</dt>
                     <dd className="font-semibold text-slate-800">{attemptDuration(result)}</dd>
                   </div>
                 </dl>

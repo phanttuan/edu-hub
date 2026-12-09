@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Flag, Loader2, Save, Send, Timer } from "lucide-react";
 import QuestionContent from "@/components/content/QuestionContent";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { formatScore } from "@/lib/format-number";
 import { useI18n } from "@/lib/i18n";
 import { formatCountdown } from "@/lib/quiz-utils";
@@ -133,7 +133,7 @@ export function QuizRunnerSidebar({
         <p className={`mt-1 font-mono text-[34px] font-extrabold tabular-nums leading-none ${urgent ? "text-amber-700" : "text-slate-900"}`}>
           {formatCountdown(remainMs)}
         </p>
-        <p className="mt-2 text-[12px] text-muted">{t("quizRunner.deadlinePrefix", { date: formatDateTime(attempt.deadlineAt) })}</p>
+        <p className="mt-2 text-[12px] text-muted">{t("quizRunner.deadlinePrefix", { date: formatDateAndTime(attempt.deadlineAt) })}</p>
       </section>
 
       <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">

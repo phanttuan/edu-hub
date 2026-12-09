@@ -65,7 +65,7 @@ export default function LegalToc({ sections }: { sections: { id: string; title: 
                   }`}
                 >
                   <span className={`w-6 shrink-0 tabular-nums ${active ? "text-blue-600" : "text-slate-500"}`}>{i + 1}.</span>
-                  <span className="truncate">{s.title}</span>
+                  <span className="line-clamp-2">{s.title}</span>
                 </a>
               </li>
             );

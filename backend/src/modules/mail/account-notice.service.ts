@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 import { MailService } from './mail.service.js';
 import { MailQueueService } from './mail-queue.service.js';
 import type { NoticeEmailParams } from './templates/notice-email.template.js';
@@ -12,7 +13,7 @@ interface Recipient {
 type NoticeMail = { to: string; subject: string; content: Omit<NoticeEmailParams, 'logoUrl'> };
 
 const formatTime = (date: Date) =>
-  date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+  date.toLocaleString('vi-VN', { timeZone: APP_TIME_ZONE, hour12: false });
 
 const SECURITY_NOTE =
   'Nếu bạn không thực hiện thao tác này, hãy dùng chức năng "Quên mật khẩu" để đặt lại mật khẩu ngay và liên hệ quản trị viên.';

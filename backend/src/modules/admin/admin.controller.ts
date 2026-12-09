@@ -22,6 +22,7 @@ import type { RequestWithUser } from '../../common/interfaces/request-with-user.
 import { CourseService } from '../course/course.service.js';
 import { AdminService } from './admin.service.js';
 import {
+  AdminAiUsageQueryDto,
   AdminAuditLogsQueryDto,
   AdminUsersQueryDto,
   AdminCoursesQueryDto,
@@ -51,6 +52,11 @@ export class AdminController {
   @Get('audit-logs')
   findAuditLogs(@Query() query: AdminAuditLogsQueryDto) {
     return this.admin.findAuditLogs(query);
+  }
+
+  @Get('ai-usage')
+  getAiUsage(@Query() query: AdminAiUsageQueryDto) {
+    return this.admin.getAiUsage(query);
   }
 
   @Get('users')

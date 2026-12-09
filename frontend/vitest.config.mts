@@ -34,7 +34,6 @@ export default defineConfig({
         "lib/teaching-plan-back-guard.ts",
         // Cần DOMParser của trình duyệt — kiểm thử ở Playwright
         "lib/sanitize-sheet-html.ts",
-        "lib/profile-defaults.ts",
         "lib/**/index.ts",
       ],
       // Ngưỡng cho phần logic thuần đã có kiểm thử (hiện ~80% dòng); nâng dần khi phủ thêm.

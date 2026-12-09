@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ShieldCheck, X } from "lucide-react";
-import { useDialogFocus } from "@/components/ui/useDialogFocus";
+import { useFocusTrap } from "@/lib/use-focus-trap";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import { useI18n } from "@/lib/i18n";
 
 export default function AdminDrawer({
@@ -19,29 +20,12 @@ export default function AdminDrawer({
 }) {
   const { t } = useI18n();
   const titleId = useId();
-  const ref = useDialogFocus<HTMLElement>();
+  const ref = useRef<HTMLElement>(null);
+  useFocusTrap(ref, true, () => {
+    if (!busy && !document.querySelector('[role="alertdialog"]')) onClose();
+  });
 
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !busy &&
-        !document.querySelector('[role="alertdialog"]')
-      )
-        onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
+  useScrollLock(true);
 
   if (typeof document === "undefined") return null;
   return createPortal(

@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PoolConfig } from 'pg';
+import { PG_SESSION_OPTIONS } from '../common/constants/time-zone.js';
 import { PrismaClient, type Prisma } from '../generated/prisma/client.js';
 
 /** Đọc biến cấu hình: ưu tiên ConfigService (đã kiểm tra / chuyển kiểu), không có thì process.env (script, kiểm thử) */
@@ -43,6 +44,9 @@ export function buildPoolConfig(connectionString: string, config?: ConfigService
     ...(statementTimeout > 0 ? { statement_timeout: statementTimeout } : {}),
     ...(boolSetting(config, 'DB_SSL') ? { ssl: true } : {}),
     application_name: 'eduhub-backend',
+    // Ép phiên về UTC, không phụ thuộc cấu hình máy chủ DB: adapter-pg gửi thời điểm dạng UTC không kèm múi giờ,
+    // nên phiên đặt múi giờ khác (vd. Asia/Bangkok) sẽ lưu lệch đúng bằng độ lệch đó và now() lệch so với ứng dụng.
+    options: PG_SESSION_OPTIONS,
   };
 }
 

@@ -76,7 +76,7 @@ export default function PlanItemRow({
         if (!applied && from) onMove(from.module, from.item, mi, ii);
       }}
     >
-      <td className="p-3 max-md:block max-md:p-0">
+      <td className="p-3 max-md:block max-md:p-0 md:text-center">
         <span className={cn("inline-flex rounded-lg px-2 py-1 text-xs font-semibold", KIND_TONE[item.kind])}>
           {item.kind === "LESSON" ? LESSON_TYPE_META[item.lessonType ?? "PAGE"].label : kinds[item.kind]}
         </span>
@@ -108,7 +108,7 @@ export default function PlanItemRow({
           </button>
         )}
       </td>
-      <td className="space-y-2 p-3 max-md:block max-md:p-0">
+      <td className="space-y-2 p-3 max-md:block max-md:p-0 md:text-center">
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
@@ -126,7 +126,7 @@ export default function PlanItemRow({
           (!openTime && !dueTime ? (
             <p
               className={cn(
-                "flex w-fit items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium",
+                "flex w-fit items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium md:mx-auto",
                 applied ? "bg-slate-50 text-slate-600" : "bg-warning-soft text-amber-900",
               )}
             >
@@ -134,7 +134,7 @@ export default function PlanItemRow({
               {t("teachingPlan.unscheduled")}
             </p>
           ) : (
-            <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs tabular-nums">
+            <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-left text-xs tabular-nums md:mx-auto">
               <dt className="text-slate-600">{t("teachingPlan.openShort")}</dt>
               <dd className={openTime || applied ? "text-slate-700" : "font-medium text-amber-800"}>
                 {openTime || t("teachingPlan.unsetShort")}
@@ -147,8 +147,8 @@ export default function PlanItemRow({
           ))}
       </td>
       {!applied && (
-        <td className="space-y-2 p-3 max-md:block max-md:p-0">
-          <div className="flex gap-1">
+        <td className="space-y-2 p-3 max-md:block max-md:p-0 md:text-center">
+          <div className="flex gap-1 md:justify-center">
             <button
               type="button"
               aria-label={t("teachingPlan.moveItemUpAria", { title: item.title })}
@@ -181,7 +181,7 @@ export default function PlanItemRow({
               <GripVertical className="h-4 w-4" aria-hidden />
             </button>
           </div>
-          <label className="block text-xs">
+          <label className="block text-left text-xs">
             {t("teachingPlan.moveModuleLabel")}
             <select className={planControl} value={mi} onChange={(e) => onMove(mi, ii, Number(e.target.value))}>
               {Array.from({ length: moduleCount }, (_, i) => (

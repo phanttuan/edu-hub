@@ -9,6 +9,7 @@ import { LanguageSwitch, useI18n } from "@/lib/i18n";
 import type { TeacherProfile } from "@/lib/types/teacher";
 import type { NotificationAudience } from "@/lib/types/notification";
 import NotificationBell from "@/app/components/notifications/NotificationBell";
+import { useMediaQuery } from "@/app/components/common/use-media-query";
 
 export interface TopbarMenuItem {
   label: string;
@@ -50,6 +51,9 @@ export default function TeacherTopbar({
     { label: t("nav.logout"), href: "/login", isLogout: true },
   ];
   const resolvedPlaceholder = placeholder || t("common.filterInPage");
+  // Điện thoại: ô tìm kiếm chỉ còn ~110px → gợi ý dài bị cắt cụt ("Tìm kh"); hiện gợi ý ngắn, tên truy cập vẫn đầy đủ
+  const narrow = useMediaQuery("(max-width: 639px)", false);
+  const visiblePlaceholder = narrow ? `${t("common.search")}…` : resolvedPlaceholder;
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -72,7 +76,7 @@ export default function TeacherTopbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white">
-      <div className="flex h-[68px] items-center gap-3 px-4 sm:px-6">
+      <div className="flex h-[68px] items-center gap-2 px-4 sm:gap-3 sm:px-6">
         {showLogo && (
           <Link
             href={logoHref}
@@ -113,15 +117,15 @@ export default function TeacherTopbar({
 
         {showSearch && (
           <div className="relative w-full min-w-0 max-w-[560px]">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-500" aria-hidden />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-500 sm:left-4" aria-hidden />
             <input
               type="search"
               aria-label={resolvedPlaceholder || t("common.search")}
               value={searchQuery}
               onChange={(e) => onSearchChange?.(e.target.value)}
-              placeholder={resolvedPlaceholder}
+              placeholder={visiblePlaceholder}
               maxLength={255}
-              className="h-11 w-full rounded-lg border border-transparent bg-slate-100/90 pl-11 pr-4 text-[14px] text-slate-700 outline-none transition placeholder:text-slate-500 focus:border-brand/40 focus:bg-white focus:ring-4 focus:ring-brand-soft"
+              className="h-11 w-full rounded-lg border border-transparent bg-slate-100/90 pl-10 pr-3 text-[14px] sm:pl-11 sm:pr-4 text-slate-700 outline-none transition placeholder:text-slate-500 focus:border-brand/40 focus:bg-white focus:ring-4 focus:ring-brand-soft"
             />
           </div>
         )}

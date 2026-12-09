@@ -1,11 +1,11 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
+import { DEFAULT_LOGO_URL } from './templates/email-layout.js';
 import { generateOtpEmailHtml } from './templates/otp-email.template.js';
 import { generateNoticeEmailHtml, type NoticeEmailParams } from './templates/notice-email.template.js';
 import { OtpType } from '../../generated/prisma/enums.js';
 
-const DEFAULT_LOGO_URL = 'https://files.catbox.moe/27b245.png';
 
 const NOT_READY_MESSAGE = 'Hệ thống gửi email tạm thời chưa sẵn sàng. Vui lòng thử lại sau hoặc liên hệ quản trị viên.';
 const SEND_FAILED_MESSAGE = 'Không thể gửi email lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau.';

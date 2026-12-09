@@ -9,6 +9,7 @@ import {
   ListTodo,
   NotebookPen,
   ScrollText,
+  Sparkles,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -19,6 +20,8 @@ export type AppArea = "teacher" | "student" | "admin";
 export interface AppNavItem {
   id: string;
   label: string;
+  /** Khi render, dùng `t(labelKey)` của useI18n() — `label` đọc ngôn ngữ toàn cục, trên server luôn là tiếng Việt */
+  labelKey?: TranslationKey;
   href: string;
   icon: LucideIcon;
 }
@@ -28,6 +31,7 @@ function navItem(id: string, labelKey: TranslationKey, icon: LucideIcon, href: s
     id,
     icon,
     href,
+    labelKey,
     get label() {
       return translate(labelKey);
     },
@@ -55,6 +59,7 @@ export const APP_NAV: Record<AppArea, AppNavItem[]> = {
     navItem("home", "nav.overview", Home, "/admin"),
     navItem("users", "nav.users", Users, "/admin/users"),
     navItem("classes", "nav.courses", GraduationCap, "/admin/classes"),
+    navItem("ai-usage", "nav.aiUsage", Sparkles, "/admin/ai-usage"),
     navItem("audit-logs", "nav.auditLogs", ScrollText, "/admin/audit-logs"),
   ],
 };

@@ -213,7 +213,7 @@ export default function LearningAnalysisTab({ courseId, onOpenModule }: {
             )}
             {!report && <h2 className="text-xl font-bold text-slate-950">{t("learningAnalysis.defaultHeadline")}</h2>}
           </div>
-          <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-col items-start gap-2 sm:items-end">
             <Button
               variant="ai"
               icon={Sparkles}

@@ -227,7 +227,10 @@ export default function NotificationRow({
             </time>
           </span>
         </span>
-        {!item.isRead && (
+        {/* Thông báo đã đọc vẫn giữ chỗ chấm tròn để mốc thời gian thẳng hàng với các dòng chưa đọc */}
+        {item.isRead ? (
+          <span className="mt-1.5 h-2.5 w-2.5 shrink-0" aria-hidden />
+        ) : (
           <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-label={t("notificationsCenter.unreadDotAria")} />
         )}
       </button>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Award, BookOpen, CheckCircle2, ChevronDown, ChevronRight, EyeOff } from "lucide-react";
 import AccessDenied from "@/app/components/common/AccessDenied";
-import { ActivityIcon, activityKindLabel, Badge, PanelState, StatGrid, StatTile } from "@/app/components/dashboard/dashboard-ui";
+import { ActivityIcon, activityKindLabel, Badge, PanelState, StatTile } from "@/app/components/dashboard/dashboard-ui";
 import { fetchStudentGrades, type StudentCourseGrades } from "@/lib/api/dashboard-api";
 import { isForbiddenError } from "@/lib/api/http-client";
 import { dateLabel, scoreLabel, usePageData } from "@/lib/dashboard/use-dashboard";
@@ -33,7 +33,7 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
         {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[15px] font-bold text-slate-900">{c.course.name}</span>
+            <span className="min-w-0 text-[15px] font-bold text-slate-900 sm:truncate">{c.course.name}</span>
             {status && <Badge>{status}</Badge>}
           </span>
           <span className="mt-0.5 block text-[12.5px] text-slate-500">
@@ -50,7 +50,7 @@ function CourseGradesCard({ c }: { c: StudentCourseGrades }) {
             {c.finalScore !== null ? scoreLabel(c.finalScore) : "—"}
             <span className="text-[12.5px] font-medium text-slate-600"> /10</span>
           </span>
-          <span className="block text-[11.5px] text-slate-600">
+          <span className="block max-w-[8.5rem] text-balance text-[11.5px] text-slate-600 sm:max-w-none">
             {c.weightNormalized ? t("studentGrades.finalNormalized") : t("studentGrades.finalLabel")}
           </span>
         </span>
@@ -147,7 +147,8 @@ export default function StudentGradesPage() {
         <AccessDenied variant="inline" message={errorMessage} backHref="/student" backLabel={t("common.backToOverview")} />
       ) : (
         <>
-          <StatGrid>
+          {/* 3 ô thống kê: lấp đủ hàng ở màn rộng (lưới 4 cột chung bị hụt một ô); màn hẹp ô điểm TB chiếm cả hàng */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1">
             <StatTile
               icon={Award}
               tone="emerald"
@@ -164,7 +165,7 @@ export default function StudentGradesPage() {
             />
             <StatTile icon={BookOpen} tone="blue" value={data?.courses.length ?? 0} label={t("studentGrades.statCourses")} loading={loading} />
             <StatTile icon={CheckCircle2} tone="violet" value={gradedTotal} label={t("studentGrades.statGradedItems")} loading={loading} />
-          </StatGrid>
+          </div>
           <div className="mt-5 space-y-3">
             {(loading || error || courses.length === 0) && (
               <div className="rounded-2xl border border-slate-200/70 bg-white p-4">

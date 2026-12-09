@@ -112,7 +112,7 @@ export default function QuizTeacherAttempts({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2">
         <StatTile label={t("quizView.tileStudents")} value={summary.enrolled} tone="slate" />
         <StatTile label={t("quizView.tileAttempted")} value={summary.attempted} tone="emerald" />
         <StatTile label={t("quizView.tileInProgress")} value={summary.inProgress} tone="amber" />
@@ -120,7 +120,7 @@ export default function QuizTeacherAttempts({
         <StatTile label={t("quizView.tileAverage")} value={summary.averageScore !== null ? formatScore(summary.averageScore) : "—"} tone="violet" />
       </div>
 
-      <Card title={t("quizView.studentResultsCard")} icon={Users} centerTitle>
+      <Card title={t("quizView.studentResultsCard")} icon={Users}>
         {summary.enrolled === 0 ? (
           <p className="px-5 py-10 text-center text-[13.5px] text-muted">{t("quizView.noStudentsInCourse")}</p>
         ) : (

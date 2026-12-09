@@ -30,9 +30,13 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedNotifications } from './seed-notifications.js';
+import { APP_TIME_ZONE } from '../src/common/constants/time-zone.js';
+import { PG_SESSION_OPTIONS as SESSION_OPTIONS } from '../src/common/constants/time-zone.js';
 
 const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:123456@localhost:5432/classroom_hub?schema=public';
-const adapter = new PrismaPg({ connectionString });
+// Dữ liệu mẫu đặt giờ theo lịch học Việt Nam (setHours…): cố định múi giờ để chạy trên máy chủ ở nước nào cũng đúng
+process.env.TZ = APP_TIME_ZONE;
+const adapter = new PrismaPg({ connectionString, options: SESSION_OPTIONS });
 const prisma = new PrismaClient({ adapter });
 
 // ==============================================================================

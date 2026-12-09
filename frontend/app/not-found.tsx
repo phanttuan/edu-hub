@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Compass } from "lucide-react";
 import { LanguageSwitch } from "@/lib/i18n";
-import vi from "@/lib/i18n/vi.json";
+import { dictionaryOf, getRequestLocale } from "@/lib/i18n/server";
 import { PageTitle, T } from "./components/common/I18nText";
 
-export const metadata: Metadata = {
-  title: `${vi.errors.notFoundTitle} | ${vi.common.appName}`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = dictionaryOf(await getRequestLocale());
+  // Next tự gắn <meta name="robots" content="noindex"> cho trang 404 — không khai báo lại để khỏi trùng thẻ
+  return { title: dict.errors.notFoundTitle, robots: null };
+}
 
 /**
  * NC-C5: trang 404 là Server Component (Next gửi not-found gốc kèm MỌI trang — càng ít mã máy khách càng tốt);
@@ -30,7 +32,7 @@ export default function NotFound() {
         <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-slate-900">
           <T k="errors.notFoundTitle" />
         </h1>
-        <p className="mt-2 text-[14px] leading-relaxed text-slate-500">
+        <p className="mt-2 text-[14px] leading-relaxed text-slate-500 text-balance">
           <T k="errors.notFoundDesc" />
         </p>
         <Link

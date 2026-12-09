@@ -138,21 +138,21 @@ export function ScoreDistributionChart({ bins }: { bins: ScoreBin[] }) {
             <caption className="sr-only">{t("quizAnalysis.distributionCaption")}</caption>
             <thead className="bg-slate-50 text-[11.5px] uppercase tracking-wide text-muted">
               <tr>
-                <th scope="col" className="px-3 py-2 font-semibold">{t("quizAnalysis.distributionColRange")}</th>
-                <th scope="col" className="px-3 py-2 font-semibold">{t("quizAnalysis.distributionColScore")}</th>
-                <th scope="col" className="px-3 py-2 text-right font-semibold">{t("quizAnalysis.distributionColCount")}</th>
-                <th scope="col" className="px-3 py-2 text-right font-semibold">{t("quizAnalysis.distributionColShare")}</th>
+                <th scope="col" className="px-3 py-2 text-center font-semibold">{t("quizAnalysis.distributionColRange")}</th>
+                <th scope="col" className="px-3 py-2 text-center font-semibold">{t("quizAnalysis.distributionColScore")}</th>
+                <th scope="col" className="px-3 py-2 text-center font-semibold">{t("quizAnalysis.distributionColCount")}</th>
+                <th scope="col" className="px-3 py-2 text-center font-semibold">{t("quizAnalysis.distributionColShare")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {histogram.bars.map((bar) => (
                 <tr key={bar.label}>
-                  <th scope="row" className="px-3 py-1.5 font-medium text-slate-700">{bar.label}</th>
-                  <td className="px-3 py-1.5 tabular-nums text-slate-600">
+                  <th scope="row" className="px-3 py-1.5 text-center font-medium text-slate-700">{bar.label}</th>
+                  <td className="px-3 py-1.5 text-center tabular-nums text-slate-600">
                     {score(bar.from)} – {score(bar.to)}
                   </td>
-                  <td className="px-3 py-1.5 text-right tabular-nums text-slate-800">{bar.count}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{formatPercent(bar.share)}</td>
+                  <td className="px-3 py-1.5 text-center tabular-nums text-slate-800">{bar.count}</td>
+                  <td className="px-3 py-1.5 text-center tabular-nums text-slate-600">{formatPercent(bar.share)}</td>
                 </tr>
               ))}
             </tbody>

@@ -89,31 +89,34 @@ export default function CalendarTimeline({
   return (
     <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
-        <h2 className="mr-auto flex items-center gap-2 text-[17px] font-bold">
+        <h2 className="flex w-full items-center gap-2 text-[17px] font-bold sm:mr-auto sm:w-auto">
           <Clock className="h-5 w-5 text-brand" aria-hidden />
           {t("calendar.timelineTitle")}
         </h2>
-        <select
-          value={range}
-          onChange={(e) => onRangeChange(e.target.value as TimelineRange)}
-          className={calendarSelectCls}
-          aria-label={t("calendar.rangeAria")}
-        >
-          {(["7", "30", "90", "OVERDUE"] as TimelineRange[]).map((r) => (
-            <option key={r} value={r}>
-              {rangeLabels[r]}
-            </option>
-          ))}
-        </select>
-        <select
-          value={sort}
-          onChange={(e) => onSortChange(e.target.value as TimelineSort)}
-          className={calendarSelectCls}
-          aria-label={t("calendar.sortAria")}
-        >
-          <option value="DATE">{t("calendar.sortByDate")}</option>
-          <option value="COURSE">{t("calendar.sortByCourse")}</option>
-        </select>
+        {/* Điện thoại: hai ô chọn chia đôi một hàng thay vì một ô lẻ loi nửa hàng */}
+        <div className="flex w-full gap-2 sm:w-auto sm:gap-3">
+          <select
+            value={range}
+            onChange={(e) => onRangeChange(e.target.value as TimelineRange)}
+            className={`${calendarSelectCls} min-w-0 flex-1 sm:flex-none`}
+            aria-label={t("calendar.rangeAria")}
+          >
+            {(["7", "30", "90", "OVERDUE"] as TimelineRange[]).map((r) => (
+              <option key={r} value={r}>
+                {rangeLabels[r]}
+              </option>
+            ))}
+          </select>
+          <select
+            value={sort}
+            onChange={(e) => onSortChange(e.target.value as TimelineSort)}
+            className={`${calendarSelectCls} min-w-0 flex-1 sm:flex-none`}
+            aria-label={t("calendar.sortAria")}
+          >
+            <option value="DATE">{t("calendar.sortByDate")}</option>
+            <option value="COURSE">{t("calendar.sortByCourse")}</option>
+          </select>
+        </div>
         <span className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
           <input

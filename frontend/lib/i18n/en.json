@@ -1,8 +1,4 @@
 {
-  "meta": {
-    "title": "EduHub | Blended Learning Platform",
-    "description": "Organize courses, learning materials, assignments, quizzes, and grades in one unified platform."
-  },
   "common": {
     "appName": "EduHub",
     "save": "Save",
@@ -10,6 +6,9 @@
     "saving": "Saving…",
     "cancel": "Cancel",
     "confirm": "Confirm",
+    "pickDate": "Pick a date",
+    "pickDateTime": "Pick date and time",
+    "pickTime": "Pick a time",
     "agree": "Confirm",
     "close": "Close",
     "closeDialog": "Close dialog",
@@ -72,6 +71,7 @@
     "grades": "Grades",
     "users": "Users",
     "auditLogs": "Audit logs",
+    "aiUsage": "AI monitoring",
     "profile": "Profile",
     "login": "Sign in",
     "register": "Sign up",
@@ -734,12 +734,12 @@
     "passwordPlaceholder": "At least 8 characters",
     "passwordRequired": "Password is required",
     "passwordMin": "At least 8 characters",
-    "passwordComplexity": "Include uppercase, lowercase, and a number",
+    "passwordComplexity": "Mix cases and add a number",
     "strengthTooltip": "Strength: {label}",
     "confirmPasswordLabel": "Confirm password",
     "confirmPasswordPlaceholder": "Re-enter password",
-    "confirmRequired": "Please confirm your password",
-    "confirmMismatch": "Passwords do not match",
+    "confirmRequired": "Re-enter password",
+    "confirmMismatch": "Doesn't match",
     "termsRequiredError": "Please accept the terms to continue.",
     "termsErrorPrefix": "Please check to agree to the ",
     "termsNormalPrefix": "I have read and agree to the ",
@@ -817,18 +817,63 @@
     "shellAuthenticating": "Verifying…",
     "drawerClose": "Close details",
     "drawerAuditNote": "All status changes are recorded in the audit log.",
-    "spaceBadge": "Admin workspace",
-    "matchedSuffix": "{entity} matching filter",
     "header": {
       "usersTitle": "User management",
       "usersDesc": "Manage accounts, roles, and access security.",
-      "usersEntity": "Users",
+      "usersCount": "{count} users",
       "classesTitle": "Course management",
       "classesDesc": "Monitor course activity and system-wide statuses.",
-      "classesEntity": "Courses",
+      "classesCount": "{count} courses",
       "logsTitle": "Audit logs",
       "logsDesc": "Review administrative actions and security events.",
-      "logsEntity": "Entries"
+      "logsCount": "{count} entries",
+      "aiUsageTitle": "AI usage monitoring",
+      "aiUsageDesc": "Track call volume, success rate, latency, and token consumption by feature and model."
+    },
+    "aiUsage": {
+      "pageTitle": "AI monitoring",
+      "days7": "Last 7 days",
+      "days30": "Last 30 days",
+      "days90": "Last 90 days",
+      "allFeatures": "All features",
+      "allStatuses": "All statuses",
+      "searchPlaceholder": "Search user, model, error code…",
+      "totalRequests": "Total AI calls",
+      "successRate": "Success rate",
+      "successHint": "{succeeded} succeeded · {failed} failed",
+      "avgLatency": "Average latency",
+      "totalTokens": "Total tokens",
+      "tokensHint": "In: {input} · Out: {output}",
+      "byFeatureTitle": "Usage by feature",
+      "byModelTitle": "Usage by model",
+      "logsTitle": "Detailed AI request logs",
+      "logsCount": "{count} requests",
+      "emptyTitle": "No AI requests in this period",
+      "emptyHint": "Requests will appear here once teachers use teaching plan suggestions, question generation, or quiz analysis.",
+      "loadError": "Could not load AI usage metrics.",
+      "colTime": "Time",
+      "colUser": "User",
+      "colFeature": "Feature",
+      "colModel": "Model",
+      "colStatus": "Status",
+      "colLatency": "Latency",
+      "colTokens": "Tokens (in/out)",
+      "colCalls": "Calls",
+      "colSuccess": "Success",
+      "systemUser": "System",
+      "features": {
+        "AI_1": "Course learning analysis",
+        "AI_3": "Question gen & Quiz analysis",
+        "GV_1": "Course structure suggestion",
+        "GV_2": "Learning objectives suggestion"
+      },
+      "statuses": {
+        "STARTED": "Running",
+        "SUCCESS": "Success",
+        "FAILED": "Failed",
+        "REJECTED": "Rejected",
+        "INTERRUPTED": "Interrupted"
+      }
     },
     "userStatus": {
       "ACTIVE": "Active",
@@ -914,8 +959,6 @@
       "loadDetailFailed": "Could not load details.",
       "loadingData": "Loading data…",
       "loadingDetail": "Loading details…",
-      "updating": "Updating",
-      "shownCount": "{count} shown",
       "noResultsTitle": "No matching results",
       "noResultsHint": "Try adjusting your search keywords or filters.",
       "roleLabel": "Role",
@@ -932,6 +975,8 @@
       "next": "Next",
       "createdAt": "Created: {date}",
       "updatedAt": "Updated: {date}",
+      "createdLabel": "Created",
+      "updatedLabel": "Last updated",
       "reasonRequiredLabel": "Reason (required)",
       "reasonPlaceholder": "Enter reason for this change…",
       "reasonMissingErr": "Please provide a reason.",
@@ -989,7 +1034,7 @@
       "listTitle": "Courses",
       "courseCol": "Course",
       "teacherStudentsCol": "Teacher / Students",
-      "studentCount": "{count} students",
+      "studentCount": "{count} enrolled",
       "detailDrawerTitle": "Course details",
       "noDescription": "No description provided.",
       "ownerLabel": "Instructor",
@@ -1023,9 +1068,8 @@
       "toDate": "To date",
       "filterBtn": "Filter logs",
       "clearFilterBtn": "Reset",
-      "sectionAria": "Audit logs",
+      "filterAria": "Audit log filters",
       "historyTitle": "Activity history",
-      "readOnlyBadge": "Read-only",
       "emptyTitle": "No matching log entries",
       "emptyHint": "Try changing filters or the date range.",
       "timeCol": "Timestamp",
@@ -1990,7 +2034,6 @@
     "tabGradebook": "Gradebook",
     "tabGrades": "Grades",
     "tabLearningAnalysis": "Analytics",
-    "tabCompetency": "Competencies",
     "dragHint": "💡 Drag items or use the ⋮ menu to reorder topics and activities",
     "addTopicBtn": "Add topic",
     "collapseAll": "Collapse all",
@@ -2033,8 +2076,6 @@
     "restoring": "Restoring...",
     "restoreBtn": "Restore",
     "noMembers": "No members yet.",
-    "competencyHeading": "Course competency framework",
-    "competencyDesc": "Learning outcomes and evaluation criteria for this course.",
     "closeAria": "Close",
     "renameTopicTitle": "Rename topic",
     "addNewTopicTitle": "Add new topic",
@@ -3475,6 +3516,7 @@
     "correctWord": "Correct",
     "wrongWord": "Incorrect",
     "yourChoiceBadge": "Your pick",
+    "studentChoiceBadge": "Student's pick",
     "unansweredNote": "No answer selected.",
     "explanationHeading": "Explanation",
     "prevPageBtn": "Previous",
@@ -3993,5 +4035,28 @@
     "unlimited": "Unlimited AI requests",
     "exhausted": "No AI requests left today — resets at {time}",
     "tooltip": "AI requests reset at 00:00 every day (Vietnam time)"
+  },
+  "seo": {
+    "tagline": "Online teaching and learning platform",
+    "home": {
+      "title": "EduHub | Online Teaching and Learning Platform",
+      "description": "EduHub helps teachers run courses, learning materials, assignments, quizzes and gradebooks, while students learn, submit work and track results in one place."
+    },
+    "login": {
+      "title": "Sign in",
+      "description": "Sign in to EduHub to open your courses, complete assignments and quizzes, and check your grades. Sign in quickly with email or your Google account."
+    },
+    "register": {
+      "title": "Create an account",
+      "description": "Create an EduHub account with email or Google to join courses, get learning materials, submit assignments, take quizzes and keep track of your results."
+    },
+    "terms": {
+      "title": "Terms of Use",
+      "description": "EduHub Terms of Use: the rights and responsibilities of teachers, students and administrators, and the rules for accounts, content, assignments and grades."
+    },
+    "privacy": {
+      "title": "Personal Data Protection Policy",
+      "description": "How EduHub collects, uses and protects the personal data of teachers and students, how long it is kept, your rights, and how to send a data request."
+    }
   }
 }

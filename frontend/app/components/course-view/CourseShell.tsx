@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { useScrollLock } from "@/lib/use-scroll-lock";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, CheckSquare, ChevronDown, ClipboardList, Clock, EyeOff, ListTree, Plus, X, type LucideIcon } from "lucide-react";
 import type { CourseContentDto, LessonDto, ModuleDto } from "@/lib/types/learning-content";
@@ -147,6 +148,7 @@ export default function CourseShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   useFocusTrap(drawerRef, drawerOpen, () => setDrawerOpen(false));
+  useScrollLock(drawerOpen);
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const pathname = usePathname();
 
@@ -389,7 +391,7 @@ export default function CourseShell({
                     className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] font-medium text-slate-700 transition hover:bg-slate-100 hover:text-brand"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{item.labelKey ? t(item.labelKey) : item.label}</span>
                   </Link>
                 </li>
               );

@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { Button, Dialog, useConfirm } from "@/components/ui";
+import { Button, DateTimeInput, Dialog, useConfirm } from "@/components/ui";
 import { toast } from "@/components/ui/Toast";
 import {
   deleteQuizAttempt,
@@ -11,7 +11,7 @@ import {
   isAnswersExposedError,
   saveQuizOverride,
 } from "@/lib/api/quiz-api";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateAndTime } from "@/lib/format-date";
 import { formatScore } from "@/lib/format-number";
 import { useI18n } from "@/lib/i18n";
 import { ATTEMPT_STATUS_LABEL, formatMinutes } from "@/lib/quiz-utils";
@@ -180,14 +180,14 @@ export default function QuizStudentExceptionDialog({
             <label htmlFor={`${idBase}-due`} className="mb-1 block font-semibold text-slate-800">
               {t("quizView.personalDueField")}
             </label>
-            <input id={`${idBase}-due`} type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className={inputCls} />
+            <DateTimeInput id={`${idBase}-due`} type="datetime-local" value={dueAt} onChange={setDueAt} className={inputCls} />
           </div>
         </div>
         <p className="text-[12px] text-muted">
           {t("quizView.quizBaseSummary", {
             attempts: quiz.maxAttempts,
             duration: quiz.durationMinutes ? formatMinutes(quiz.durationMinutes) : t("quizView.unlimitedDuration"),
-            due: formatDateTime(quiz.dueAt),
+            due: formatDateAndTime(quiz.dueAt),
           })}
         </p>
         <div>

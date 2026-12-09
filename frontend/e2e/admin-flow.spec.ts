@@ -8,7 +8,7 @@ const STUDENT = ACCOUNTS.student;
 
 test("tìm người dùng theo email và mở chi tiết", async ({ page }) => {
   await page.goto("/admin/users");
-  await expect(page.getByRole("heading", { name: "Quản lý người dùng.", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quản lý người dùng", level: 1 })).toBeVisible();
 
   const list = page.getByRole("region", { name: "Danh sách người dùng" });
   await expect(list.getByRole("row").nth(1)).toBeVisible();
@@ -30,11 +30,11 @@ test("xem nhật ký quản trị và mở một bản ghi", async ({ page }) =>
   await page.goto("/admin");
   await page.getByRole("complementary", { name: "Điều hướng chính" }).getByRole("link", { name: "Nhật ký" }).click();
   await expect(page).toHaveURL(/\/admin\/audit-logs/);
-  await expect(page.getByRole("heading", { name: "Nhật ký quản trị.", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nhật ký quản trị", level: 1 })).toBeVisible();
 
-  const region = page.getByRole("region", { name: "Nhật ký quản trị" });
+  const region = page.getByRole("region", { name: "Lịch sử thao tác" });
   // Mỗi lần đăng nhập đều ghi nhật ký → luôn có bản ghi "Đăng nhập thành công" của tài khoản mẫu
-  await page.getByRole("main").getByRole("textbox", { name: "Tìm kiếm" }).fill(STUDENT.email);
+  await page.getByRole("main").getByRole("searchbox", { name: "Tìm kiếm" }).fill(STUDENT.email);
   await page.getByRole("button", { name: "Lọc nhật ký" }).click();
   const first = region.getByRole("rowgroup").last().getByRole("row").first();
   await expect(first).toContainText(STUDENT.email);
@@ -43,4 +43,19 @@ test("xem nhật ký quản trị và mở một bản ghi", async ({ page }) =>
   const detail = page.getByRole("dialog");
   await expect(detail).toBeVisible();
   await expect(detail).toContainText(STUDENT.fullName);
+});
+
+test("mở trang giám sát sử dụng AI từ thanh điều hướng", async ({ page }) => {
+  await page.goto("/admin");
+  await page.getByRole("complementary", { name: "Điều hướng chính" }).getByRole("link", { name: "Giám sát AI" }).click();
+  await expect(page).toHaveURL(/\/admin\/ai-usage/);
+  await expect(page.getByRole("heading", { name: "Giám sát sử dụng AI", level: 1 })).toBeVisible();
+  await expect(page.getByText("Tổng lượt gọi AI", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tỉ lệ thành công", { exact: true })).toBeVisible();
+});
+
+test("xem danh sách khóa học quản trị và mở chi tiết", async ({ page }) => {
+  await page.goto("/admin/classes");
+  await expect(page.getByRole("heading", { name: "Quản lý khóa học", level: 1 })).toBeVisible();
+  await expect(page.getByRole("table").getByRole("row").nth(1)).toBeVisible();
 });

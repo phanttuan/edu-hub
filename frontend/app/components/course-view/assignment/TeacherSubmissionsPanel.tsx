@@ -66,7 +66,7 @@ export default function TeacherSubmissionsPanel({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2">
         <StatTile label={t("assignmentView.tileStudents")} value={summary.enrolled} tone="slate" />
         <StatTile label={t("assignmentView.tileSubmitted")} value={summary.submitted} tone="emerald" />
         <StatTile label={t("assignmentView.tileLate")} value={summary.late} tone="amber" />
@@ -74,7 +74,7 @@ export default function TeacherSubmissionsPanel({
         <StatTile label={t("assignmentView.tileGraded")} value={summary.graded} tone="sky" />
       </div>
 
-      <Card title={t("assignmentView.studentSubmissionsCard")} icon={Users} centerTitle>
+      <Card title={t("assignmentView.studentSubmissionsCard")} icon={Users}>
         {summary.enrolled === 0 ? (
           <p className="px-5 py-10 text-center text-[13.5px] text-muted">{t("assignmentView.noStudentsInCourse")}</p>
         ) : (

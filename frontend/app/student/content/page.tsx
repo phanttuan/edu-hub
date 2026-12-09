@@ -18,10 +18,12 @@ import StudentCourseMenu from "../components/StudentCourseMenu";
 import { toast } from "@/components/ui/Toast";
 import { COURSE_STATUS_LABEL, type CourseDto } from "@/lib/types/course";
 import { getIntlLocale, translate, useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 import { useShellPage } from "@/app/components/common/AppShell";
 
 export default function StudentContentPage() {
   const { t, locale } = useI18n();
+  usePageTitle(t("nav.courses"));
   const [topSearch, setTopSearch] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");

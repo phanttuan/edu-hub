@@ -5,10 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 export default function HeroSection() {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
 
   return (
     <section
@@ -68,7 +69,7 @@ export default function HeroSection() {
             <ScrollReveal variant="fade-up" delay={400} duration={1000}>
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <Link
-                  href="/register"
+                  href={lh("/register")}
                   className="inline-flex items-center justify-center gap-2.5 px-7 py-3 rounded-full bg-brand hover:bg-brand-hover text-white font-semibold text-[15px] shadow-lg shadow-brand/40 hover:shadow-blue-500/50 transition-all hover:-translate-y-0.5"
                 >
                   <span>{t("home.hero.cta")}</span>

@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { AlertCircle, CheckCircle2, ListChecks, Plus, Search, Trash2 } from "lucide-react";
 import QuestionContent from "@/components/content/QuestionContent";
-import { Spinner, cn } from "@/components/ui";
+import { Pagination, Spinner, cn } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { QuizSkill } from "../QuizLearningTools";
 import type { FieldErrors } from "./editor-shared";
@@ -171,41 +171,53 @@ export default function QuizQuestionsTab({ courseId, quiz, errors }: { courseId:
             </div>
           ) : quiz.filteredBank.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center text-[13px] text-slate-600">
-              {quiz.bankQuestions.length === 0 ? t("lessonEditor.emptyBank") : t("lessonEditor.noBankMatch")}
+              {quiz.bankTotal === 0 && !quiz.bankSearch.trim() && quiz.bankSetFilter === "all"
+                ? t("lessonEditor.emptyBank")
+                : t("lessonEditor.noBankMatch")}
             </p>
           ) : (
-            <ul className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
-              {quiz.filteredBank.map((question) => {
-                const chosen = quiz.chosen.some((item) => item.questionId === question.id);
-                return (
-                  <li key={question.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <QuestionContent content={question.content} className="text-[13.5px] font-medium text-slate-800" />
-                      <p className="mt-0.5 text-[12px] text-slate-600">
-                        {t("lessonEditor.bankItemMeta", {
-                          type: question.questionType === "MULTIPLE" ? t("lessonEditor.qTypeMultiple") : t("lessonEditor.qTypeSingle"),
-                          choices: question.choices.length,
-                          score: question.defaultScore,
-                        })}
-                        {question.setName ? ` · ${question.setName}` : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={locked}
-                      aria-pressed={chosen}
-                      onClick={() => quiz.toggleBankQuestion(question)}
-                      className={cn(
-                        "shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40",
-                        chosen ? "border border-slate-300 bg-white text-slate-600 hover:bg-slate-50" : "bg-brand text-white hover:bg-brand-hover",
-                      )}
-                    >
-                      {chosen ? t("lessonEditor.unselectBtn") : t("lessonEditor.addToQuizBtn")}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              <ul className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
+                {quiz.filteredBank.map((question) => {
+                  const chosen = quiz.chosen.some((item) => item.questionId === question.id);
+                  return (
+                    <li key={question.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <QuestionContent content={question.content} className="text-[13.5px] font-medium text-slate-800" />
+                        <p className="mt-0.5 text-[12px] text-slate-600">
+                          {t("lessonEditor.bankItemMeta", {
+                            type: question.questionType === "MULTIPLE" ? t("lessonEditor.qTypeMultiple") : t("lessonEditor.qTypeSingle"),
+                            choices: question.choices.length,
+                            score: question.defaultScore,
+                          })}
+                          {question.setName ? ` · ${question.setName}` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={locked}
+                        aria-pressed={chosen}
+                        onClick={() => quiz.toggleBankQuestion(question)}
+                        className={cn(
+                          "shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40",
+                          chosen ? "border border-slate-300 bg-white text-slate-600 hover:bg-slate-50" : "bg-brand text-white hover:bg-brand-hover",
+                        )}
+                      >
+                        {chosen ? t("lessonEditor.unselectBtn") : t("lessonEditor.addToQuizBtn")}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {quiz.bankTotalPages > 1 && (
+                <div className="mt-3">
+                  <Pagination
+                    meta={{ page: quiz.bankPage, limit: 20, total: quiz.bankTotal, totalPages: quiz.bankTotalPages }}
+                    onPageChange={quiz.setBankPage}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

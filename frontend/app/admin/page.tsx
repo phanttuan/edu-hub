@@ -171,9 +171,12 @@ export default function AdminDashboardPage() {
                         {entry.actor?.fullName ?? t("admin.overview.systemActor")} · {dateTimeLabel(entry.occurredAt)}
                       </span>
                     </span>
-                    <Badge>
-                      {ENTITY_LABELS[entry.entityType] ?? entry.entityType} #{entry.entityId}
-                    </Badge>
+                    {/* Màn hẹp: bỏ nhãn đối tượng để dòng tên người thực hiện · thời điểm không bị cắt */}
+                    <span className="hidden shrink-0 sm:inline">
+                      <Badge>
+                        {ENTITY_LABELS[entry.entityType] ?? entry.entityType} #{entry.entityId}
+                      </Badge>
+                    </span>
                   </Link>
                 </li>
               ))}

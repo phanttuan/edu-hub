@@ -380,10 +380,10 @@ describe('Admin audit log reads', () => {
       expect.objectContaining({ where }),
     );
   });
-  it('accepts a single date bound', async () => {
+  it('accepts a single date bound (a YYYY-MM-DD day starts at 00:00 Vietnam time)', async () => {
     await service.findAuditLogs({ from: '2026-11-01', page: 1, limit: 20 });
     expect(db.auditLog.count).toHaveBeenCalledWith({
-      where: { occurredAt: { gte: new Date('2026-11-01') } },
+      where: { occurredAt: { gte: new Date('2026-10-31T17:00:00Z') } },
     });
   });
   it('returns empty out-of-range pages with accurate total', async () => {
@@ -488,12 +488,59 @@ describe('AdminService — mời, đổi vai trò, buộc đặt lại / đăng 
     expect(notices.sendTemporaryPassword).toHaveBeenCalledWith(expect.anything(), expect.any(String), 'RESET', expect.anything());
   });
 
-  it('nhật ký: lọc "đến ngày" dạng YYYY-MM-DD gồm trọn ngày, ô tìm kiếm theo người thực hiện / IP', async () => {
+  it('nhật ký: lọc "đến ngày" dạng YYYY-MM-DD gồm trọn ngày (giờ Việt Nam), ô tìm kiếm theo người thực hiện / IP', async () => {
     const db: any = { auditLog: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) } };
     const service = new AdminService(db, {} as any, new AuditLogService(db));
     await service.findAuditLogs({ to: '2026-11-09', search: 'an', page: 1, limit: 20 });
     const where = db.auditLog.count.mock.calls[0][0].where;
-    expect(where.occurredAt).toEqual({ lt: new Date('2026-11-10') });
+    // hết ngày 09/11 giờ Việt Nam = 00:00 ngày 10/11 (UTC+7) = 17:00 UTC ngày 09/11
+    expect(where.occurredAt).toEqual({ lt: new Date('2026-11-09T17:00:00Z') });
     expect(where.OR).toHaveLength(3);
+  });
+
+  it('theo dõi AI: tổng hợp số lượt, tỉ lệ thành công, độ trễ, token theo tính năng và model', async () => {
+    const db: any = {
+      aiRequestLog: {
+        aggregate: vi.fn().mockResolvedValue({
+          _count: { _all: 10 },
+          _avg: { durationMs: 1234.6 },
+          _sum: { inputTokens: 5000, outputTokens: 2000 },
+        }),
+        groupBy: vi
+          .fn()
+          .mockResolvedValueOnce([
+            { status: 'SUCCESS', _count: { _all: 8 } },
+            { status: 'FAILED', _count: { _all: 2 } },
+          ])
+          .mockResolvedValueOnce([
+            { feature: 'AI_3', _count: { _all: 10 }, _avg: { durationMs: 1234.6 }, _sum: { inputTokens: 5000, outputTokens: 2000 } },
+          ])
+          .mockResolvedValueOnce([
+            { feature: 'AI_3', status: 'SUCCESS', _count: { _all: 8 } },
+            { feature: 'AI_3', status: 'FAILED', _count: { _all: 2 } },
+          ])
+          .mockResolvedValueOnce([
+            { provider: 'gemini', model: 'gemini-3.5-flash-lite', _count: { _all: 10 }, _avg: { durationMs: 1234.6 }, _sum: { inputTokens: 5000, outputTokens: 2000 } },
+          ]),
+        count: vi.fn().mockResolvedValue(1),
+        findMany: vi.fn().mockResolvedValue([{ id: 1n, feature: 'AI_3', status: 'SUCCESS' }]),
+      },
+    };
+    const service = new AdminService(db, {} as any, new AuditLogService(db));
+    const res = await service.getAiUsage({ days: 30, page: 1, limit: 20 });
+    expect(res.summary).toEqual({
+      total: 10,
+      succeeded: 8,
+      failed: 2,
+      rejected: 0,
+      interrupted: 0,
+      successRate: 80,
+      avgDurationMs: 1235,
+      totalInputTokens: 5000,
+      totalOutputTokens: 2000,
+    });
+    expect(res.byFeature).toHaveLength(1);
+    expect(res.byModel[0]).toMatchObject({ provider: 'gemini', model: 'gemini-3.5-flash-lite', total: 10 });
+    expect(res.logs.meta).toEqual({ total: 1, page: 1, limit: 20, totalPages: 1 });
   });
 });

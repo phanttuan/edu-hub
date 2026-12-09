@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchRaw } from "./http-client";
-import type { AdminAuditLog, AdminPage, AdminUser } from "../types/admin";
+import type { AdminAiUsageResponse, AdminAuditLog, AdminPage, AdminUser } from "../types/admin";
 import type { BackendCourseStatus, CourseDto } from "../types/course";
 
 export interface AdminQuery {
@@ -22,7 +22,15 @@ export interface AdminAuditQuery {
   page: number;
   limit: number;
 }
-function queryString(query: AdminQuery | AdminAuditQuery) {
+export interface AdminAiUsageQuery {
+  days?: 7 | 30 | 90;
+  feature?: string;
+  status?: string;
+  search?: string;
+  page: number;
+  limit: number;
+}
+function queryString(query: AdminQuery | AdminAuditQuery | AdminAiUsageQuery) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
     if (value !== "" && value !== undefined) params.set(key, String(value));
@@ -105,3 +113,6 @@ export async function forceAdminUserLogout(id: string, reason: string) {
 
 export const fetchAuditLogs = (query: AdminAuditQuery, options?: ReadOptions) =>
   read<AdminPage<AdminAuditLog>>(`/admin/audit-logs?${queryString(query)}`, options);
+
+export const fetchAdminAiUsage = (query: AdminAiUsageQuery, options?: ReadOptions) =>
+  read<AdminAiUsageResponse>(`/admin/ai-usage?${queryString(query)}`, options);

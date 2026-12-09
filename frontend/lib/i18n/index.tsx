@@ -1,10 +1,21 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import React, { createContext, use, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import vi from "./vi.json";
 import en from "./en.json";
+import {
+  DEFAULT_LOCALE,
+  LOCALE_COOKIE,
+  LOCALE_COOKIE_MAX_AGE,
+  LOCALE_QUERY,
+  isLocale,
+  isPublicSeoPath,
+  localizedPath,
+  type Locale,
+} from "./locale";
 
-export type Locale = "vi" | "en";
+export type { Locale } from "./locale";
 
 type DeepSchema<T> = {
   [K in keyof T]: T[K] extends string ? string : DeepSchema<T[K]>;
@@ -28,20 +39,52 @@ export type TranslationKey = NestedKeyOf<typeof vi>;
 export type TranslationParams = Record<string, string | number | null | undefined>;
 export type TranslateFn = (key: TranslationKey, params?: TranslationParams) => string;
 
-export const LOCALE_STORAGE_KEY = "eduhub_locale";
+export const LOCALE_STORAGE_KEY = LOCALE_COOKIE;
 
-let currentLocale: Locale = "vi";
+/**
+ * Ngôn ngữ hiện tại cho các hàm ngoài React (translate, định dạng ngày…). Trên trình duyệt nó được gán bằng
+ * ngôn ngữ server gửi xuống trước lần render đầu tiên. Trên server biến này KHÔNG đổi theo request (mọi request
+ * dùng chung module) — getLocale() đọc ngôn ngữ của request đang render từ context (xem renderLocaleOnServer).
+ */
+let currentLocale: Locale = readDocumentLocale();
+
+/** Trình duyệt: `<html lang>` do server render theo cookie, có sẵn trước khi script chạy → khớp ngay lần hydrate đầu */
+function readDocumentLocale(): Locale {
+  if (typeof document === "undefined") return DEFAULT_LOCALE;
+  const lang = document.documentElement?.lang;
+  return isLocale(lang) ? lang : DEFAULT_LOCALE;
+}
 const listeners = new Set<() => void>();
 
 function notifyListeners() {
   for (const fn of listeners) fn();
 }
 
+/**
+ * Server: các nhãn dạng getter (`get label() { return translate(...) }`) và hàm định dạng được gọi ngay trong lúc
+ * render component → đọc ngôn ngữ của chính request đó từ I18nContext, để HTML khớp với lần hydrate ở trình duyệt.
+ * Gọi ngoài lúc render (không có context) thì dùng biến toàn cục.
+ */
+function renderLocaleOnServer(): Locale {
+  try {
+    // Cố ý: `use` đọc context được ở bất kỳ hàm nào chạy trong lúc render; ngoài lúc render nó ném lỗi → bắt lại
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return use(I18nContext)?.locale ?? currentLocale;
+  } catch {
+    return currentLocale;
+  }
+}
+
 export function getLocale(): Locale {
+  return typeof window === "undefined" ? renderLocaleOnServer() : currentLocale;
+}
+
+/** Snapshot cho useSyncExternalStore — phải là giá trị thuần, không gọi hook */
+function getClientLocale(): Locale {
   return currentLocale;
 }
 
-export function getIntlLocale(locale: Locale = currentLocale): string {
+export function getIntlLocale(locale: Locale = getLocale()): string {
   return locale === "en" ? "en-US" : "vi-VN";
 }
 
@@ -52,11 +95,22 @@ export function setLocale(next: Locale) {
     notifyListeners();
   }
   if (typeof window !== "undefined") {
-    try {
-      localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {}
+    persistLocale(next);
     document.documentElement.lang = next;
   }
+}
+
+/** Cookie để server render đúng ngôn ngữ ở lần tải sau; localStorage để các tab khác đổi theo ngay */
+function persistLocale(locale: Locale) {
+  document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=${LOCALE_COOKIE_MAX_AGE}; samesite=lax`;
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {}
+}
+
+function readLocaleCookie(): Locale | null {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${LOCALE_COOKIE}=([^;]*)`));
+  return match && isLocale(match[1]) ? match[1] : null;
 }
 
 function subscribe(listener: () => void) {
@@ -78,7 +132,7 @@ function resolveKey(dict: unknown, path: string): string | undefined {
 export function translate(
   key: TranslationKey,
   params?: TranslationParams,
-  locale: Locale = currentLocale,
+  locale: Locale = getLocale(),
 ): string {
   const raw = resolveKey(DICTIONARIES[locale], key) ?? resolveKey(DICTIONARIES.vi, key) ?? key;
   if (!params) return raw;
@@ -97,21 +151,31 @@ export interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const locale = useSyncExternalStore<Locale>(subscribe, getLocale, () => "vi");
+export function I18nProvider({
+  children,
+  initialLocale = DEFAULT_LOCALE,
+}: {
+  children: React.ReactNode;
+  /** Ngôn ngữ server đã đọc từ cookie và dùng để render HTML — trình duyệt hydrate bằng đúng ngôn ngữ này */
+  initialLocale?: Locale;
+}) {
+  const locale = useSyncExternalStore<Locale>(subscribe, getClientLocale, () => initialLocale);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
-      if (saved === "en" || saved === "vi") {
-        setLocale(saved);
-      } else {
-        document.documentElement.lang = currentLocale;
-      }
-    } catch {}
+    if (readLocaleCookie()) {
+      // Cookie là nguồn chuẩn; ghi lại localStorage cho khớp (tab khác nghe sự kiện storage)
+      persistLocale(currentLocale);
+    } else {
+      // Người dùng cũ chỉ có localStorage (trước khi chuyển sang cookie): chuyển sang cookie một lần
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+      } catch {}
+      setLocale(isLocale(saved) ? saved : currentLocale);
+    }
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === LOCALE_STORAGE_KEY && (e.newValue === "vi" || e.newValue === "en")) {
+      if (e.key === LOCALE_STORAGE_KEY && isLocale(e.newValue) && e.newValue !== currentLocale) {
         currentLocale = e.newValue;
         document.documentElement.lang = e.newValue;
         notifyListeners();
@@ -141,7 +205,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
 export function useI18n(): I18nContextValue {
   const ctx = useContext(I18nContext);
-  const fallbackLocale = useSyncExternalStore<Locale>(subscribe, getLocale, () => "vi");
+  const fallbackLocale = useSyncExternalStore<Locale>(subscribe, getClientLocale, () => DEFAULT_LOCALE);
   const fallbackT = useCallback(
     (key: TranslationKey, params?: TranslationParams) => translate(key, params, fallbackLocale),
     [fallbackLocale],
@@ -155,6 +219,15 @@ export function useI18n(): I18nContextValue {
   };
 }
 
+/**
+ * Đường dẫn tới trang công khai theo ngôn ngữ đang hiện: trên trang tiếng Anh, `/terms` → `/terms?lang=en`
+ * (Google đi theo liên kết sẽ gặp đúng bản tiếng Anh). Đường dẫn khác giữ nguyên.
+ */
+export function useLocalizedHref(): (href: string) => string {
+  const { locale } = useI18n();
+  return useCallback((href: string) => localizedPath(href, locale), [locale]);
+}
+
 export function LanguageSwitch({
   solid = true,
   className = "",
@@ -164,6 +237,20 @@ export function LanguageSwitch({
   className?: string;
 }) {
   const { locale, setLocale: updateLocale, t } = useI18n();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const choose = (code: Locale) => {
+    updateLocale(code);
+    // Trang công khai: mỗi ngôn ngữ một URL (`?lang=en`) → đổi URL theo, server render lại tiêu đề / mô tả / hreflang
+    // đúng ngôn ngữ. Giữ nguyên tham số khác (vd. callbackUrl ở trang đăng nhập) và vị trí cuộn.
+    if (isPublicSeoPath(pathname)) {
+      const url = new URL(window.location.href);
+      if (code === DEFAULT_LOCALE) url.searchParams.delete(LOCALE_QUERY);
+      else url.searchParams.set(LOCALE_QUERY, code);
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
+  };
 
   return (
     <div
@@ -181,7 +268,7 @@ export function LanguageSwitch({
           <button
             key={code}
             type="button"
-            onClick={() => updateLocale(code)}
+            onClick={() => choose(code)}
             aria-pressed={active}
             title={code === "en" ? t("common.switchToEnglish") : t("common.switchToVietnamese")}
             className={`cursor-pointer rounded-full px-2.5 py-1 uppercase leading-none transition-all ${

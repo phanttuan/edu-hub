@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
+import { adminFieldLabelClass } from "./admin-shared";
 
 export default function AdminSelect({
   label,
@@ -9,13 +10,19 @@ export default function AdminSelect({
   options,
   onChange,
   disabled = false,
+  variant = "form",
+  className = "",
 }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** `toolbar`: ô chọn gọn (cao 40px) trong hàng bộ lọc của thẻ danh sách — nhãn chỉ dành cho trình đọc màn hình */
+  variant?: "form" | "toolbar";
+  className?: string;
 }) {
+  const toolbar = variant === "toolbar";
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -35,10 +42,10 @@ export default function AdminSelect({
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
   return (
-    <div ref={root} className="relative min-w-[140px] flex-1 sm:flex-none">
+    <div ref={root} className={`relative min-w-[140px] ${className || "flex-1 sm:flex-none"}`}>
       <span
         id={`${id}-label`}
-        className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+        className={toolbar ? "sr-only" : adminFieldLabelClass}
       >
         {label}
       </span>
@@ -57,9 +64,13 @@ export default function AdminSelect({
             setOpen(true);
           }
         }}
-        className={`flex min-h-11 w-full items-center justify-between gap-5 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm font-medium shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${open ? "border-brand/60 ring-4 ring-brand-soft" : "border-slate-200 hover:border-brand/40"}`}
+        className={
+          toolbar
+            ? `flex h-10 w-full items-center justify-between gap-2 rounded-lg border bg-white px-3 text-left text-[13px] font-semibold text-slate-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 disabled:opacity-50 ${open ? "border-brand" : "border-slate-300 hover:border-slate-400 focus-visible:border-brand"}`
+            : `flex min-h-11 w-full items-center justify-between gap-5 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm font-medium shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${open ? "border-brand/60 ring-4 ring-brand-soft" : "border-slate-200 hover:border-brand/40"}`
+        }
       >
-        <span id={`${id}-value`}>
+        <span id={`${id}-value`} className="min-w-0 truncate whitespace-nowrap">
           {options.find((option) => option.value === value)?.label ?? value}
         </span>
         <ChevronDown

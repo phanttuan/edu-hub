@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { CalculatedMatrix } from './gradebook-calculator.js';
+import { APP_TIME_ZONE } from '../../common/constants/time-zone.js';
 
 export type GradebookExportFormat = 'csv' | 'xlsx';
 
@@ -164,7 +165,7 @@ export async function buildGradebookXlsx(input: GradebookExportInput): Promise<G
   meta.value =
     (weightText ? `Trọng số: ${weightText} · ` : '') +
     `${describeFormula(input.config)} · ` +
-    `Xuất lúc ${exportedAt.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`;
+    `Xuất lúc ${exportedAt.toLocaleString('vi-VN', { timeZone: APP_TIME_ZONE })}`;
   meta.font = { italic: true, color: { argb: 'FF64748B' } };
   sheet.getRow(3).height = 6;
 

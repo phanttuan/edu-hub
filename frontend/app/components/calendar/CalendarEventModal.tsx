@@ -13,7 +13,7 @@ import type {
   LinkedActivityType,
 } from "@/lib/types/calendar";
 import { createCalendarEvent, fetchLinkableActivities, updateCalendarEvent } from "@/lib/api/calendar-api";
-import { Button, Dialog } from "@/components/ui";
+import { Button, DateTimeInput, Dialog } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/keys";
 import { calendarCourseLabel } from "./calendar-helpers";
@@ -316,7 +316,7 @@ export default function CalendarEventModal({
 
         {canLinkActivity && (
           <div>
-            <label htmlFor={fid("link")} className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">
+            <label htmlFor={fid("link")} className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs font-semibold text-slate-700">
               <span className="flex items-center gap-1.5">
                 <Link2 className="h-3.5 w-3.5 text-slate-400" aria-hidden />
                 {t("calendar.modal.linkedActivityLabel")}
@@ -369,14 +369,13 @@ export default function CalendarEventModal({
             <label htmlFor={fid("start-date")} className={labelCls}>
               {t("calendar.modal.startDateLabel")}
             </label>
-            <input
+            <DateTimeInput
               id={fid("start-date")}
-              type="date"
               required
               value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                if (durationMode === "UNTIL" && (!endDate || endDate < e.target.value)) setEndDate(e.target.value);
+              onChange={(value) => {
+                setStartDate(value);
+                if (value && durationMode === "UNTIL" && (!endDate || endDate < value)) setEndDate(value);
               }}
               className={inputCls}
             />
@@ -385,18 +384,18 @@ export default function CalendarEventModal({
             <label htmlFor={fid("start-time")} className={labelCls}>
               {t("calendar.modal.startTimeLabel")}
             </label>
-            <input
+            <DateTimeInput
               id={fid("start-time")}
               type="time"
               required
               value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
+              onChange={setStartTime}
               className={inputCls}
             />
           </div>
         </div>
 
-        <fieldset className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+        <fieldset className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
           <legend className="mb-2 px-1 text-xs font-semibold text-slate-700">{t("calendar.modal.durationLabel")}</legend>
           <div className="space-y-2">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
@@ -469,18 +468,17 @@ export default function CalendarEventModal({
 
             {durationMode === "UNTIL" && (
               <div className="ml-5 mt-1.5 grid grid-cols-2 gap-2">
-                <input
-                  type="date"
+                <DateTimeInput
                   value={endDate}
                   aria-label={t("calendar.modal.durationUntil")}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  onChange={setEndDate}
                   className={smallInputCls}
                 />
-                <input
+                <DateTimeInput
                   type="time"
                   value={endTime}
                   aria-label={t("calendar.modal.durationUntil")}
-                  onChange={(e) => setEndTime(e.target.value)}
+                  onChange={setEndTime}
                   className={smallInputCls}
                 />
               </div>

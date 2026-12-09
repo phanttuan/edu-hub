@@ -5,10 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import ScrollReveal from "../common/ScrollReveal";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
 
 export default function CtaBannerSection() {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
 
   return (
     <section
@@ -51,7 +52,7 @@ export default function CtaBannerSection() {
             <ScrollReveal variant="fade-up" delay={240} duration={800}>
               <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-4">
                 <Link
-                  href="/register"
+                  href={lh("/register")}
                   className="inline-flex items-center gap-2 px-6 sm:px-7 py-3 rounded-xl bg-brand hover:bg-brand-hover text-white font-semibold text-sm sm:text-base shadow-md shadow-brand/25 transition-all hover:translate-y-[-1px] group"
                 >
                   <span>{t("home.cta.registerBtn")}</span>
@@ -59,7 +60,7 @@ export default function CtaBannerSection() {
                 </Link>
 
                 <Link
-                  href="/login"
+                  href={lh("/login")}
                   className="inline-flex items-center gap-2 px-6 sm:px-7 py-3 rounded-xl bg-white/95 hover:bg-white text-blue-600 font-semibold text-sm sm:text-base border border-blue-200/90 shadow-xs transition-all hover:translate-y-[-1px]"
                 >
                   <span>{t("home.cta.loginBtn")}</span>
@@ -68,8 +69,8 @@ export default function CtaBannerSection() {
             </ScrollReveal>
           </div>
 
-          {/* Cột phải */}
-          <div className="w-full lg:w-[280px] xl:w-[320px] shrink-0 flex justify-center lg:justify-end">
+          {/* Cột phải — chữ viết tay trang trí; dưới lg nó rơi xuống giữa nền thành phố, chữ xanh khó đọc nên ẩn đi */}
+          <div className="hidden lg:flex lg:w-[280px] xl:w-[320px] shrink-0 justify-end">
             <ScrollReveal variant="fade-up" delay={300} duration={800}>
               <div className="relative select-none text-blue-600 font-handwriting py-2">
                 <div className="absolute -top-7 -right-2 flex flex-col items-center pointer-events-none">

@@ -98,23 +98,24 @@ export default function AccessDenied({
   const primaryLabel = isAuth ? (backLabel || t("common.backToMyPage")) : t("nav.login");
 
   return (
-    <div className="w-full max-w-xl mx-auto bg-white rounded-3xl border border-slate-200/90 shadow-[0_20px_60px_rgba(15,23,42,0.08)] p-7 sm:p-10 text-center animate-in fade-in zoom-in-95 duration-300">
-      <div className="w-20 h-20 bg-gradient-to-b from-rose-50 to-rose-100/70 border border-rose-200/80 rounded-3xl flex items-center justify-center mx-auto mb-6 text-rose-600 shadow-lg shadow-rose-500/10">
-        <ShieldAlert className="w-10 h-10" />
-      </div>
+    // Cùng khung với trang 404 (app/not-found.tsx): thẻ trắng 460px, biểu tượng tròn, tiêu đề 24px, mô tả 14px
+    <div className="mx-auto w-full max-w-[460px] rounded-2xl border border-slate-200/70 bg-white p-8 text-center shadow-sm animate-in fade-in zoom-in-95 duration-300">
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-rose-50 text-rose-600">
+        <ShieldAlert className="h-7 w-7" aria-hidden />
+      </span>
 
-      <h1 className="text-xl sm:text-2xl lg:text-[26px] font-bold text-rose-600 tracking-tight mb-3 [text-wrap:balance]">
+      <h1 className="mt-5 text-[24px] font-extrabold tracking-tight text-slate-900 text-balance">
         {title ?? t("errors.forbiddenPageTitle")}
       </h1>
 
-      <p className="text-sm md:text-base text-slate-600 mb-8 leading-relaxed max-w-lg mx-auto [text-wrap:pretty]">
+      <p className="mt-2 text-[14px] leading-relaxed text-slate-500 text-pretty">
         {message || t("errors.forbiddenPageDesc")}
       </p>
 
-      <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+      <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
         <Link
           href={primaryHref}
-          className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold bg-brand hover:bg-brand-hover text-brand-foreground transition-all shadow-md shadow-brand/25 cursor-pointer active:scale-[0.98]"
+          className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[14px] font-semibold bg-brand hover:bg-brand-hover text-brand-foreground transition-all shadow-md shadow-brand/25 cursor-pointer active:scale-[0.98]"
         >
           {isAuth ? (
             <>
@@ -132,7 +133,7 @@ export default function AccessDenied({
         {(showHomeButton ?? true) && (
           <Link
             href="/"
-            className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 transition-all shadow-xs cursor-pointer active:scale-[0.98]"
+            className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[14px] font-semibold border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 transition-all shadow-xs cursor-pointer active:scale-[0.98]"
           >
             <Home className="w-4 h-4 shrink-0" />
             <span>{t("common.backHome")}</span>

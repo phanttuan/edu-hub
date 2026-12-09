@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchAdminUser } from "@/lib/api/admin-api";
 import { useI18n } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/keys";
-import { adminButtonClass, RoleBadge, StatusBadge } from "../../components/admin-shared";
+import { AdminDetailList, adminButtonClass, adminDateTime, RoleBadge, StatusBadge } from "../../components/admin-shared";
 import { RoleForm, SessionActions, StatusForm } from "./user-forms";
 
 /** Nội dung ngăn kéo chi tiết người dùng: hồ sơ + các thao tác khóa / đổi vai trò / phiên đăng nhập */
@@ -25,7 +25,7 @@ export default function UserDetailPanel({
   onError: (message: string) => void;
   onPendingChange: (pending: boolean) => void;
 }) {
-  const { t, intlLocale } = useI18n();
+  const { t } = useI18n();
   const query = useQuery({
     queryKey: queryKeys.admin.user(userId),
     queryFn: ({ signal }) => fetchAdminUser(userId, { signal }),
@@ -52,20 +52,24 @@ export default function UserDetailPanel({
       ) : detail ? (
         <>
           <div className="rounded-2xl border border-brand/20 bg-gradient-to-br from-brand-soft via-white to-white p-5">
-            <Image
-              src={detail.avatarUrl || "/images/teacher.webp"}
-              alt=""
-              width={72}
-              height={72}
-              className="mb-4 h-18 w-18 rounded-2xl object-cover ring-4 ring-white shadow-sm"
-            />
-            <h3 className="break-words text-xl font-bold tracking-tight text-slate-900">{detail.fullName}</h3>
-            <p className="mt-1 break-words text-sm text-slate-500">{detail.email}</p>
+            <div className="flex items-center gap-4">
+              <Image
+                src={detail.avatarUrl || "/images/teacher.webp"}
+                alt=""
+                width={64}
+                height={64}
+                className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-4 ring-white shadow-sm"
+              />
+              <div className="min-w-0">
+                <h3 className="break-words text-xl font-bold tracking-tight text-slate-900">{detail.fullName}</h3>
+                <p className="mt-0.5 break-all text-sm text-slate-500">{detail.email}</p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <RoleBadge role={detail.role} />
+              <StatusBadge status={detail.status} />
+            </div>
           </div>
-          <p>
-            <RoleBadge role={detail.role} />
-          </p>
-          <StatusBadge status={detail.status} />
           {detail.status === "LOCKED" && detail.lockReason && (
             <p className="rounded-xl border border-danger/20 bg-danger-soft p-3 text-sm text-danger-hover">
               {t("admin.users.lockReasonVisible", { reason: detail.lockReason })}
@@ -76,12 +80,12 @@ export default function UserDetailPanel({
               {t("admin.users.mustChangePwNote")}
             </p>
           )}
-          <p className="text-sm text-slate-500">
-            {t("admin.common.createdAt", { date: new Date(detail.createdAt).toLocaleString(intlLocale) })}
-          </p>
-          <p className="text-sm text-slate-500">
-            {t("admin.common.updatedAt", { date: new Date(detail.updatedAt).toLocaleString(intlLocale) })}
-          </p>
+          <AdminDetailList
+            items={[
+              { label: t("admin.common.createdLabel"), value: adminDateTime(detail.createdAt) },
+              { label: t("admin.common.updatedLabel"), value: adminDateTime(detail.updatedAt) },
+            ]}
+          />
           {detail.role === "ADMIN" ? (
             <div className="flex items-start gap-3 rounded-xl border border-brand/20 bg-brand-soft p-4 text-sm text-brand-hover">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />

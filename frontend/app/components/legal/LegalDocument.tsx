@@ -6,7 +6,10 @@ import { ArrowRight, CalendarCheck, FileText, LifeBuoy, ShieldCheck, type Lucide
 import Navbar from "../common/Navbar";
 import Footer from "../common/Footer";
 import LegalToc from "./LegalToc";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedHref } from "@/lib/i18n";
+import { LEGAL_EFFECTIVE_DATE } from "./legal-meta";
+
+export { LEGAL_EFFECTIVE_DATE };
 
 /** Một ý chính của văn bản, hiện thành thẻ tóm tắt ngay dưới phần đầu trang */
 export interface LegalHighlight {
@@ -21,8 +24,6 @@ export interface LegalSection {
   body: React.ReactNode;
 }
 
-/** Ngày các văn bản pháp lý hiện hành có hiệu lực — đổi khi nội dung thay đổi */
-export const LEGAL_EFFECTIVE_DATE = "10/11/2026";
 
 /** Email tiếp nhận yêu cầu về điều khoản / dữ liệu cá nhân (cấu hình qua NEXT_PUBLIC_SUPPORT_EMAIL) */
 export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || "";
@@ -56,6 +57,7 @@ export default function LegalDocument({
   sections: LegalSection[];
 }) {
   const { t } = useI18n();
+  const lh = useLocalizedHref();
   const documents = [
     {
       href: "/terms" as const,
@@ -97,10 +99,10 @@ export default function LegalDocument({
             {t("legal.common.badge")}
             <span className="h-px w-8 bg-sky-300/70" aria-hidden />
           </p>
-          <h1 className="mt-4 max-w-[980px] text-[34px] font-extrabold leading-[1.15] tracking-tight drop-shadow-[0_2px_16px_rgba(0,0,0,0.5)] sm:text-[46px] xl:text-[54px]">
+          <h1 className="mt-4 max-w-[980px] text-[34px] font-extrabold leading-[1.15] tracking-tight text-balance drop-shadow-[0_2px_16px_rgba(0,0,0,0.5)] sm:text-[46px] xl:text-[54px]">
             {title}
           </h1>
-          <div className="mt-5 max-w-[780px] text-[16px] leading-[1.75] text-slate-200 sm:text-[18px]">{intro}</div>
+          <div className="mt-5 max-w-[780px] text-[16px] leading-[1.75] text-slate-200 text-pretty sm:text-balance sm:text-[18px]">{intro}</div>
 
           {/* Chuyển qua lại giữa hai văn bản */}
           <nav
@@ -112,7 +114,7 @@ export default function LegalDocument({
               return (
                 <Link
                   key={href}
-                  href={href}
+                  href={lh(href)}
                   aria-current={active ? "page" : undefined}
                   className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] font-semibold transition sm:px-6 sm:text-[15px] ${
                     active ? "bg-white text-blue-700 shadow-lg shadow-slate-950/20" : "text-slate-200 hover:bg-white/10 hover:text-white"
@@ -175,7 +177,7 @@ export default function LegalDocument({
             {/* Cuối nội dung */}
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <Link
-                href={other.href}
+                href={lh(other.href)}
                 className="group flex items-center gap-4 rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-blue-200 hover:shadow-md"
               >
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">

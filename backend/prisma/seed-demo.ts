@@ -45,9 +45,13 @@ import { DEFAULT_MODULE_TITLE } from '../src/modules/learning-content/learning-c
 import { sanitizeRichHtml } from '../src/modules/learning-content/utils/html-sanitizer.js';
 import { buildLessonFields } from '../src/modules/learning-content/utils/lesson-fields.js';
 import { seedNotifications } from './seed-notifications.js';
+import { APP_TIME_ZONE } from '../src/common/constants/time-zone.js';
+import { PG_SESSION_OPTIONS as SESSION_OPTIONS } from '../src/common/constants/time-zone.js';
 
 const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:123456@localhost:5432/classroom_hub?schema=public';
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+// Dữ liệu mẫu đặt giờ theo lịch học Việt Nam (setHours…): cố định múi giờ để chạy trên máy chủ ở nước nào cũng đúng
+process.env.TZ = APP_TIME_ZONE;
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: SESSION_OPTIONS }) });
 
 const PASSWORD = 'Password123@';
 const CODE = 'DEMOAI26';

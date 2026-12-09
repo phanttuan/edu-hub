@@ -109,7 +109,7 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
                       className={
                         index === 0
                           ? "sticky left-0 z-10 min-w-28 bg-slate-50 px-3 py-3 font-semibold"
-                          : "min-w-24 px-3 py-3 font-semibold"
+                          : "min-w-24 px-3 py-3 text-center font-semibold"
                       }
                     >
                       {label}
@@ -143,7 +143,7 @@ export default function LearningMembers({ courseId, members, modules, filter, ba
                         {needsReview(member) && <span className="block text-xs font-medium text-amber-800">{t("learningAnalysis.metricNeedsSupport")}</span>}
                       </th>
                       {baseline && (
-                        <td className="px-3 py-2 font-semibold tabular-nums">
+                        <td className="px-3 py-2 text-center font-semibold tabular-nums">
                           {baseline.submission ? t("learningAnalysis.metricOverdue") : observed === undefined ? "—" : score(observed * 100)}
                         </td>
                       )}

@@ -18,7 +18,7 @@ import { toast } from "@/components/ui/Toast";
 import { useI18n } from "@/lib/i18n";
 import type { CourseRole } from "../CourseShell";
 import type { ContentActions } from "./useContentActions";
-import { HiddenPill, MetaChip, RowShell, StatePill } from "./RowShell";
+import { HiddenPill, MetaChip, MetaItem, MetaLine, RowShell, StatePill } from "./RowShell";
 import type { NativeDragHandlers } from "./useNativeDrag";
 
 /** Bối cảnh chung của mọi dòng trong trang chi tiết khóa học */
@@ -218,20 +218,25 @@ export function AssignmentRow({ ctx, assignment, draggable, drag, handle, lifted
           {assignment.title}
           {assignment.hiddenFromCourse && <span className="ml-2 text-xs text-slate-600">{t("courseDetail.hiddenSuffix")}</span>}
         </Link>
-        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-600">
-          <span className={isPastDue && assignment.status === "PUBLISHED" ? "text-danger" : ""}>
+        <MetaLine>
+          <MetaItem className={isPastDue && assignment.status === "PUBLISHED" ? "text-danger" : ""}>
             {t("courseDetail.dueAt", { time: formatDateAndTime(assignment.dueAt) })}
-          </span>
-          <span aria-hidden>·</span>
-          <span>{t("courseDetail.maxScore", { score: formatScore(assignment.maxScore) })}</span>
-          {assignment.status === "CLOSED" && <MetaChip>{t("courseDetail.closedBadge")}</MetaChip>}
-          {role === "TEACHER" && stats && (
-            <MetaChip>
-              {t("courseDetail.submittedCount", { count: stats.submitted })}
-              {stats.late > 0 && <span className="text-amber-700">{t("courseDetail.lateCount", { count: stats.late })}</span>}
-            </MetaChip>
+          </MetaItem>
+          <MetaItem>{t("courseDetail.maxScore", { score: formatScore(assignment.maxScore) })}</MetaItem>
+          {assignment.status === "CLOSED" && (
+            <MetaItem>
+              <MetaChip>{t("courseDetail.closedBadge")}</MetaChip>
+            </MetaItem>
           )}
-        </div>
+          {role === "TEACHER" && stats && (
+            <MetaItem>
+              <MetaChip>
+                {t("courseDetail.submittedCount", { count: stats.submitted })}
+                {stats.late > 0 && <span className="text-amber-700">{t("courseDetail.lateCount", { count: stats.late })}</span>}
+              </MetaChip>
+            </MetaItem>
+          )}
+        </MetaLine>
         {assignment.description && (
           <RichContent html={assignment.description} className="mt-1.5 line-clamp-3 !text-[13px] text-slate-600" />
         )}
@@ -295,27 +300,26 @@ export function QuizRow({ ctx, quiz, draggable, drag, handle, lifted, moveItems 
           {quiz.title}
           {quiz.hiddenFromCourse && <span className="ml-2 text-xs text-slate-600">{t("courseDetail.hiddenSuffix")}</span>}
         </Link>
-        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-600">
-          <span className={isPastDue && quiz.status === "PUBLISHED" ? "text-danger" : ""}>
+        <MetaLine>
+          <MetaItem className={isPastDue && quiz.status === "PUBLISHED" ? "text-danger" : ""}>
             {t("courseDetail.quizDueAt", { time: formatDateAndTime(quiz.dueAt) })}
-          </span>
-          <span aria-hidden>·</span>
-          <span>{t("courseDetail.quizTotalScore", { score: formatScore(quiz.totalMaxScore) })}</span>
-          <span aria-hidden>·</span>
-          <span>{t("courseDetail.quizQuestionsCount", { count: quiz.questionCount })}</span>
-          {quiz.durationMinutes ? (
-            <>
-              <span aria-hidden>·</span>
-              <span>{t("courseDetail.quizDuration", { mins: quiz.durationMinutes })}</span>
-            </>
-          ) : null}
-          {quiz.status === "CLOSED" && <MetaChip>{t("courseDetail.closedBadge")}</MetaChip>}
-          {role === "TEACHER" && attempts && (
-            <MetaChip title={t("courseDetail.quizAttemptedTitle", { submitted: attempts.submitted, total: attempts.total })}>
-              {t("courseDetail.quizAttemptedBadge", { submitted: attempts.submitted, total: attempts.total })}
-            </MetaChip>
+          </MetaItem>
+          <MetaItem>{t("courseDetail.quizTotalScore", { score: formatScore(quiz.totalMaxScore) })}</MetaItem>
+          <MetaItem>{t("courseDetail.quizQuestionsCount", { count: quiz.questionCount })}</MetaItem>
+          {quiz.durationMinutes ? <MetaItem>{t("courseDetail.quizDuration", { mins: quiz.durationMinutes })}</MetaItem> : null}
+          {quiz.status === "CLOSED" && (
+            <MetaItem>
+              <MetaChip>{t("courseDetail.closedBadge")}</MetaChip>
+            </MetaItem>
           )}
-        </div>
+          {role === "TEACHER" && attempts && (
+            <MetaItem>
+              <MetaChip title={t("courseDetail.quizAttemptedTitle", { submitted: attempts.submitted, total: attempts.total })}>
+                {t("courseDetail.quizAttemptedBadge", { submitted: attempts.submitted, total: attempts.total })}
+              </MetaChip>
+            </MetaItem>
+          )}
+        </MetaLine>
         {quiz.instructions && <RichContent html={quiz.instructions} className="mt-1.5 line-clamp-3 !text-[13px] text-slate-600" />}
       </div>
 

@@ -18,6 +18,7 @@ import { COURSE_STATUS_LABEL, type BackendCourseStatus, type CourseDto } from "@
 import KebabMenu from "@/components/ui/KebabMenu";
 import { useCourseActions } from "../../components/useCourseActions";
 import { getIntlLocale, translate, useI18n } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/use-page-title";
 import { useShellPage } from "@/app/components/common/AppShell";
 
 type CourseFilter = "current" | BackendCourseStatus;
@@ -27,6 +28,7 @@ const PAGE_SIZE = 12;
 
 export default function TeacherCoursesPage() {
   const { t, locale } = useI18n();
+  usePageTitle(t("nav.courses"));
   const [topSearch, setTopSearch] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<CourseFilter>("current");

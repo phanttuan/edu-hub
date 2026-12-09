@@ -178,8 +178,9 @@ export default function FeaturesRadarSection() {
                   {t("home.features.titleLine1")}
                 </span>{" "}
                 <br />
+                {/* inline-block + text-balance: cụm màu tự chia 2 dòng đều nhau, không để 1 chữ trơ trọi ở dòng cuối */}
                 <span
-                  className={`transition-all duration-300 ${
+                  className={`inline-block text-balance transition-all duration-300 ${
                     isLogoHovered
                       ? "text-blue-500 drop-shadow-[0_2px_14px_rgba(37,99,235,0.35)]"
                       : "text-blue-600"
@@ -245,7 +246,8 @@ export default function FeaturesRadarSection() {
           </div>
 
           {/* Right Column: Segmented Circular Wheel with outer labels */}
-          <div className="lg:col-span-7 flex justify-center items-center pt-14 pb-14 overflow-visible min-[1440px]:pt-20! min-[1440px]:pb-20!">
+          {/* Mobile (< md): nhãn quanh vòng tròn rộng hơn màn hình nên bị cắt mép — ẩn nhãn, liệt kê tính năng dưới vòng tròn */}
+          <div className="lg:col-span-7 flex flex-col justify-center items-center pt-0 pb-2 md:pt-14 md:pb-14 overflow-visible min-[1440px]:pt-20! min-[1440px]:pb-20!">
             {/* Desktop & Tablet Interactive Wheel */}
             <div className="relative w-[320px] h-[320px] sm:w-[340px] sm:h-[340px] flex items-center justify-center scale-[0.85] sm:scale-100 origin-center transition-transform min-[1440px]:[zoom:1.2]!">
               {/* Circular Donut Slices SVG */}
@@ -370,7 +372,7 @@ export default function FeaturesRadarSection() {
                   <div
                     key={item.id}
                     role="presentation"
-                    className={`absolute z-20 flex min-h-[48px] flex-col justify-center ${locale === "en" && item.labelPosClassEn ? item.labelPosClassEn : item.labelPosClass} ${item.alignClass} transition-all duration-200 cursor-pointer group`}
+                    className={`absolute z-20 hidden md:flex min-h-[48px] flex-col justify-center ${locale === "en" && item.labelPosClassEn ? item.labelPosClassEn : item.labelPosClass} ${item.alignClass} transition-all duration-200 cursor-pointer group`}
                     onMouseEnter={() => setHoveredFeature(item.id)}
                     onMouseLeave={() => setHoveredFeature(null)}
                   >
@@ -395,6 +397,26 @@ export default function FeaturesRadarSection() {
                 );
               })}
             </div>
+
+            <ul className="md:hidden mt-2 grid w-full grid-cols-2 gap-x-4 gap-y-4">
+              {radarFeatures.map((item) => (
+                <li key={item.id} className="flex items-start gap-2.5 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 w-7 h-7 shrink-0 rounded-lg flex items-center justify-center shadow-sm ${item.badgeShadow} [&_svg]:w-4 [&_svg]:h-4`}
+                    style={{ backgroundColor: item.badgeColor }}
+                  >
+                    {item.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <h4 className="text-[13px] font-bold leading-tight text-slate-900">{t(item.nameKey)}</h4>
+                    <p className="mt-0.5 text-xs leading-snug text-slate-500">
+                      {t(item.desc1Key)} {t(item.desc2Key)}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </div>
