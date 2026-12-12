@@ -17,6 +17,7 @@ Desktop.ini
 # Kết quả chạy thử giao diện (Playwright) nếu có
 test-results/
 playwright-report/
+perf-results/
 
 # Nhật ký và tệp tạm
 *.log

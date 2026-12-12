@@ -1,0 +1,62 @@
+name: perf-check
+
+# Đo hiệu năng môi trường production (thời gian tải trang, thời gian phản hồi API).
+# Chỉ chạy khi bấm tay, lúc máy chủ đang bật, để số liệu không lẫn khoảng máy chủ tắt theo lịch.
+# Kết quả: bảng trong trang tóm tắt của lượt chạy + file JSON đính kèm.
+on:
+  workflow_dispatch:
+    inputs:
+      page_runs:
+        description: "Số lần mở mỗi trang"
+        required: false
+        default: "5"
+      api_runs:
+        description: "Số lượt gọi API cho mỗi kiểu kết nối"
+        required: false
+        default: "20"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-check
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Measure production
+        env:
+          PERF_PAGE_RUNS: ${{ github.event.inputs.page_runs }}
+          PERF_API_RUNS: ${{ github.event.inputs.api_runs }}
+          PERF_OUT: perf-results/perf-check-${{ github.run_id }}.json
+        run: node scripts/perf-check.mjs
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-check-${{ github.run_id }}
+          path: frontend/perf-results/*.json
+          if-no-files-found: warn
+          retention-days: 90
