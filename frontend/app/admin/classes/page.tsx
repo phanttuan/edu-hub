@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BookOpen, Eye, LoaderCircle, SearchX, Users } from "lucide-react";
+import { ArrowUpRight, BookOpen, Eye, LoaderCircle, RotateCcw, Search, SearchX, Users, X } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import AdminDrawer from "../components/AdminDrawer";
 import AdminSelect from "../components/AdminSelect";
@@ -44,13 +44,16 @@ export default function Page() {
   const [mutationError, setMutationError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — trang chỉ khai báo mục menu và ô tìm kiếm
+  // NC-C1: khung (thanh bên, thanh đầu) nằm ở layout khu vực — ô tìm kiếm nằm trực tiếp trong thanh công cụ danh sách
   useShellPage({
     activeId: "classes",
-    searchPlaceholder: t("admin.classes.searchPlaceholder"),
-    searchValue: search,
-    onSearchChange: setSearch,
   });
+
+  const hasFilters = Boolean(search.trim() || status);
+  const resetFilters = () => {
+    setSearch("");
+    setStatus("");
+  };
 
   // NC-C4: danh sách + chi tiết qua TanStack Query; yêu cầu cũ bị hủy khi người dùng gõ tiếp / đổi bộ lọc
   const params = { search: debouncedSearch, status, page, limit };
@@ -87,24 +90,60 @@ export default function Page() {
         }
         busy={list.isFetching}
         toolbar={
-          <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center">
-            <AdminSelect
-              variant="toolbar"
-              label={t("admin.common.statusLabel")}
-              value={status}
-              onChange={setStatus}
-              options={[
-                { value: "", label: t("admin.common.allStatuses") },
-                ...(["ACTIVE", "CLOSED", "ARCHIVED"] as const).map((value) => ({ value, label: courseStatusLabels[value] })),
-              ]}
-            />
-            <AdminSelect
-              variant="toolbar"
-              label={t("admin.common.rowsLabel")}
-              value={String(limit)}
-              onChange={(value) => setLimit(Number(value))}
-              options={[10, 20, 50].map((n) => ({ value: String(n), label: t("admin.common.rowsPerPage", { count: n }) }))}
-            />
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="relative min-w-[240px] flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("admin.classes.searchPlaceholder")}
+                aria-label={t("admin.classes.searchPlaceholder")}
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 text-[13px] text-slate-800 placeholder:text-slate-400 outline-none transition hover:border-slate-400 focus:border-brand focus:ring-2 focus:ring-brand/20 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label={t("admin.common.clearSearch")}
+                  className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center lg:shrink-0">
+              <AdminSelect
+                variant="toolbar"
+                label={t("admin.common.statusLabel")}
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: "", label: t("admin.common.allStatuses") },
+                  ...(["ACTIVE", "CLOSED", "ARCHIVED"] as const).map((value) => ({ value, label: courseStatusLabels[value] })),
+                ]}
+              />
+              <AdminSelect
+                variant="toolbar"
+                label={t("admin.common.rowsLabel")}
+                value={String(limit)}
+                onChange={(value) => setLimit(Number(value))}
+                options={[10, 20, 50].map((n) => ({ value: String(n), label: t("admin.common.rowsPerPage", { count: n }) }))}
+              />
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-600 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                  {t("admin.common.clearFilters")}
+                </button>
+              )}
+            </div>
           </div>
         }
       >
@@ -128,6 +167,11 @@ export default function Page() {
                   <SearchX className="h-9 w-9 text-slate-300" />
                   <p className="font-semibold text-slate-700">{t("admin.common.noResultsTitle")}</p>
                   <p className="text-sm text-slate-500">{t("admin.common.noResultsHint")}</p>
+                  {hasFilters && (
+                    <Button variant="secondary" size="sm" icon={RotateCcw} onClick={resetFilters}>
+                      {t("admin.common.clearFilters")}
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className={`relative overflow-x-auto transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
