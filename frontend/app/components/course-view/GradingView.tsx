@@ -9,6 +9,8 @@ import { fetchAssignmentDetail } from "@/lib/api/assignment-api";
 import { ApiError, isForbiddenError } from "@/lib/api/http-client";
 import AccessDenied from "@/app/components/common/AccessDenied";
 import { fetchSubmissionDetail, gradeSubmission, ungradeSubmission } from "@/lib/api/submission-api";
+import { uploadContentImage } from "@/lib/api/learning-content-api";
+import { resolvePendingImages } from "@/lib/editor/pending-images";
 import { formatDateTime, formatScore, submissionStateLabel, timeRemainingLabel } from "@/lib/assignment-utils";
 import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -135,9 +137,10 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
     setFormError("");
     setSaving(mode);
     try {
+      const resolvedFeedback = await resolvePendingImages(feedback, (file) => uploadContentImage(courseId, file));
       const saved = await gradeSubmission(courseId, assignmentId, submission.id, {
         score: parsed,
-        feedback,
+        feedback: resolvedFeedback,
         expectedSubmittedAt: submission.submittedAt,
       });
       applySubmission(saved);
@@ -271,7 +274,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
             <Spinner size="md" />
           </div>
         ) : (
-          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_520px]">
             <GradingWorkCards assignment={assignment} submission={submission} />
 
             <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">

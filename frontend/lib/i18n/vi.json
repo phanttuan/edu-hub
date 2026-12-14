@@ -1644,6 +1644,9 @@
   },
   "richEditor": {
     "imageUploadCancelled": "Đã hủy tải ảnh lên.",
+    "deleteImage": "Xóa ảnh",
+    "previewImage": "Xem ảnh chi tiết",
+    "closeImagePreview": "Đóng xem ảnh",
     "blockP": "Đoạn văn",
     "blockH1": "Tiêu đề 1",
     "blockH2": "Tiêu đề 2",

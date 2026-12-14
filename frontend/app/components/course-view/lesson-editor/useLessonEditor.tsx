@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { EyeOff } from "lucide-react";
 import type { LessonDto, LessonPayload, LessonSettings, LessonTypeKey, ResourceDto } from "@/lib/types/learning-content";
-import { createLesson, fetchLessonDetail, saveLessonFileContent, updateLesson } from "@/lib/api/learning-content-api";
+import { createLesson, fetchLessonDetail, saveLessonFileContent, updateLesson, uploadContentImage } from "@/lib/api/learning-content-api";
+import { resolvePendingImages } from "@/lib/editor/pending-images";
 import { isAbortError } from "@/lib/api/http-client";
 import { directUpload } from "@/lib/upload";
 import { FOLDER_MAX_FILES, LESSON_FILES_PER_UPLOAD, lessonFileProblem } from "@/lib/lesson-files";
@@ -236,17 +237,22 @@ export function useLessonEditor(
     const targetStatus: LessonPayload["status"] = mode === "draft" ? "DRAFT" : core.visible ? "PUBLISHED" : "DRAFT";
     // Học liệu tệp mới: tạo bản nháp trước, công bố sau khi tệp đã lên (học viên không thấy học liệu rỗng)
     const publishAfterUpload = !isEdit && isFileType && targetStatus === "PUBLISHED";
-    const payload: LessonPayload = {
-      title: core.title.trim(),
-      description: core.description,
-      content: type === "PAGE" || type === "LABEL" ? content : undefined,
-      externalUrl: type === "URL" ? externalUrl.trim() : undefined,
-      settings,
-      status: publishAfterUpload ? "DRAFT" : targetStatus,
-    };
 
     let createdId = newLessonDraftId.current;
     try {
+      const resolvedDescription = await resolvePendingImages(core.description, (file) => uploadContentImage(courseId, file));
+      const resolvedContent =
+        type === "PAGE" || type === "LABEL"
+          ? await resolvePendingImages(content, (file) => uploadContentImage(courseId, file))
+          : undefined;
+      const payload: LessonPayload = {
+        title: core.title.trim(),
+        description: resolvedDescription,
+        content: resolvedContent,
+        externalUrl: type === "URL" ? externalUrl.trim() : undefined,
+        settings,
+        status: publishAfterUpload ? "DRAFT" : targetStatus,
+      };
       if (isEdit && lessonId) {
         if (isFileType && (pendingFiles.length || removedFileIds.length)) await saveFiles(lessonId, payload, removedFileIds);
         else await updateLesson(lessonId, payload);

@@ -1,6 +1,12 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
+import ImageLightbox from "@/components/ui/ImageLightbox";
+
 /**
- * Hiển thị HTML do giáo viên soạn (Trang / Văn bản và phương tiện / mô tả).
- * HTML đã được backend làm sạch (sanitize-html) trước khi lưu.
+ * Hiển thị HTML do giáo viên soạn (Trang / Văn bản và phương tiện / mô tả / nhận xét).
+ * HTML đã được backend làm sạch (sanitize-html) trước khi lưu. Hỗ trợ bấm vào ảnh để xem phóng to chi tiết.
  */
 
 /** Tham số gọn giao diện trình phát YouTube. */
@@ -32,6 +38,38 @@ function normalizeYoutubeEmbeds(html: string): string {
 }
 
 export default function RichContent({ html, className = "" }: { html?: string | null; className?: string }) {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.target instanceof HTMLImageElement) {
+        const src = e.target.currentSrc || e.target.src;
+        if (src) setLightbox({ src, alt: e.target.alt || "" });
+      }
+    };
+    root.addEventListener("click", onClick);
+    return () => root.removeEventListener("click", onClick);
+  }, [html]);
+
   if (!html) return null;
-  return <div className={`rich-content ${className}`} dangerouslySetInnerHTML={{ __html: normalizeYoutubeEmbeds(html) }} />;
+
+  return (
+    <>
+      <div
+        ref={containerRef}
+        className={`rich-content ${className}`}
+        dangerouslySetInnerHTML={{ __html: normalizeYoutubeEmbeds(html) }}
+      />
+      <ImageLightbox
+        src={lightbox?.src ?? null}
+        alt={lightbox?.alt}
+        closeLabel={t("richEditor.closeImagePreview")}
+        onClose={() => setLightbox(null)}
+      />
+    </>
+  );
 }

@@ -20,6 +20,7 @@ import { formatDateAndTime } from "@/lib/format-date";
 import { queryKeys } from "@/lib/query/keys";
 import type { AnnouncementDto, AnnouncementPage } from "@/lib/types/announcement";
 import { uploadContentImage } from "@/lib/api/learning-content-api";
+import { resolvePendingImages } from "@/lib/editor/pending-images";
 import { translate, useI18n } from "@/lib/i18n";
 
 const PAGE_SIZE = 3;
@@ -160,7 +161,8 @@ export default function CourseAnnouncementsSection({
     setBusy(true);
     setError("");
     try {
-      const payload = { title: title.trim(), content };
+      const resolvedContent = await resolvePendingImages(content, (file) => uploadContentImage(courseId, file));
+      const payload = { title: title.trim(), content: resolvedContent };
       const saved = modal?.announcement
         ? await updateCourseAnnouncement(courseId, modal.announcement.id, payload)
         : await createCourseAnnouncement(courseId, payload);

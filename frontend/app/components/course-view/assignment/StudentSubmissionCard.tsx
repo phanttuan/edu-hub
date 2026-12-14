@@ -110,7 +110,7 @@ export default function StudentSubmissionCard({
           <StatusRow label={t("assignmentView.teacherFeedbackRow")} highlight>
             {grade.feedback ? (
               <div className="rounded-xl border border-sky-200 bg-white px-4 py-3">
-                <RichContent html={grade.feedback} className="!text-[13.5px]" />
+                <RichContent html={grade.feedback} className="rich-feedback !text-[13.5px]" />
                 {grade.gradedAt && (
                   <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-slate-500">
                     <MessageSquareText className="h-3.5 w-3.5" aria-hidden /> {t("assignmentView.gradedAtPrefix", { date: formatDateTime(grade.gradedAt) })}

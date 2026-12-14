@@ -1644,6 +1644,9 @@
   },
   "richEditor": {
     "imageUploadCancelled": "Image upload cancelled.",
+    "deleteImage": "Remove image",
+    "previewImage": "View full image",
+    "closeImagePreview": "Close image preview",
     "blockP": "Paragraph",
     "blockH1": "Heading 1",
     "blockH2": "Heading 2",
