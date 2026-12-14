@@ -4,7 +4,7 @@ import { BookOpenCheck, Layers, UsersRound } from "lucide-react";
 import Navbar from "../components/common/Navbar";
 import Footer from "../components/common/Footer";
 import { getRequestLocale } from "@/lib/i18n/server";
-import { pageMetadata } from "@/lib/seo";
+import { SITE_NAME, absoluteUrl, jsonLdHtml, pageMetadata } from "@/lib/seo";
 import { featuresOf, GUIDE_CLUSTERS, GUIDE_FEATURES, l } from "@/lib/guide";
 import { guideUi } from "@/lib/guide/ui";
 import { normalizeSearch } from "@/lib/guide/search";
@@ -49,8 +49,35 @@ export default async function GuidePage() {
     { icon: UsersRound, value: null, label: ui.statRoles },
   ];
 
+  const pageUrl = absoluteUrl("/guide", locale);
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: ui.home, item: absoluteUrl("/", locale) },
+          { "@type": "ListItem", position: 2, name: ui.guideHome, item: pageUrl },
+        ],
+      },
+      {
+        "@type": "CollectionPage",
+        name: ui.heroTitle,
+        description: ui.metaDescription,
+        url: pageUrl,
+        inLanguage: locale === "en" ? "en-US" : "vi-VN",
+        isPartOf: {
+          "@type": "WebSite",
+          name: SITE_NAME,
+          url: absoluteUrl("/", locale),
+        },
+      },
+    ],
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-[#EFF6FF] text-slate-900 selection:bg-brand selection:text-white">
+      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(jsonLd)} />
       <Navbar />
 
       <GuideHero>

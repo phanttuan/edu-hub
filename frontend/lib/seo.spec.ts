@@ -36,8 +36,13 @@ describe("pageMetadata — canonical, hreflang, Open Graph", () => {
     expect(meta.alternates?.canonical).toBe("/privacy?lang=en");
     expect(meta.alternates?.languages).toEqual({ vi: "/privacy", en: "/privacy?lang=en", "x-default": "/privacy" });
     expect(meta.title).toBe("Privacy");
-    expect(meta.openGraph).toMatchObject({ url: "/privacy?lang=en", locale: "en_US", title: "Privacy | EduHub" });
+    expect(meta.openGraph).toMatchObject({ url: "/privacy?lang=en", locale: "en_US", title: "Privacy | EduHub", type: "website" });
     expect(meta.robots).toEqual({ index: true, follow: true });
+  });
+
+  it("hỗ trợ ogType = article cho trang hướng dẫn chi tiết", () => {
+    const meta = pageMetadata({ locale: "vi", path: "/guide/create-course", title: "Tạo khóa học", description: "d", ogType: "article" });
+    expect(meta.openGraph).toMatchObject({ type: "article", url: "/guide/create-course", title: "Tạo khóa học | EduHub" });
   });
 
   it("tiêu đề đầy đủ (trang chủ) không gắn thêm hậu tố", () => {

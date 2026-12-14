@@ -9,7 +9,7 @@ const UI = {
   vi: {
     metaTitle: "Hướng dẫn sử dụng",
     metaDescription:
-      "Hướng dẫn từng bước sử dụng EduHub cho giáo viên và học viên: tạo khóa học, giao bài, chấm điểm, tham gia lớp, nộp bài và làm bài kiểm tra, kèm ảnh minh họa có chú thích.",
+      "Hướng dẫn từng bước dùng EduHub cho giáo viên và học viên: tạo khóa học, giao bài, chấm điểm, tham gia lớp và làm kiểm tra kèm ảnh minh họa.",
     badge: "Trung tâm trợ giúp",
     heroTitle: "Hướng dẫn sử dụng EduHub",
     heroIntro:
@@ -60,7 +60,7 @@ const UI = {
   en: {
     metaTitle: "User guide",
     metaDescription:
-      "Step-by-step guides to EduHub for instructors and students: building courses, setting work, grading, joining classes, submitting work and taking quizzes, with annotated screenshots.",
+      "Step-by-step EduHub guides for instructors and students: build courses, assign work, grade, join classes, and take quizzes with screenshots.",
     badge: "Help center",
     heroTitle: "EduHub user guide",
     heroIntro:

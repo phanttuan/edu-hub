@@ -18,7 +18,7 @@ import Navbar from "../../components/common/Navbar";
 import Footer from "../../components/common/Footer";
 import { getRequestLocale } from "@/lib/i18n/server";
 import { localizedPath, type Locale } from "@/lib/i18n/locale";
-import { absoluteUrl, getSiteUrl, jsonLdHtml, pageMetadata } from "@/lib/seo";
+import { SITE_NAME, absoluteUrl, getSiteUrl, jsonLdHtml, pageMetadata } from "@/lib/seo";
 import {
   featuresOf,
   getCluster,
@@ -47,8 +47,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return pageMetadata({
     locale,
     path: `/guide/${feature.slug}`,
-    title: `${l(feature.title, locale)} – ${ui.metaTitle}`,
+    title: l(feature.title, locale),
     description: plainText(l(feature.summary, locale)),
+    ogType: "article",
   });
 }
 
@@ -276,27 +277,52 @@ export default async function GuideDetailPage({ params }: Params) {
   const href = (path: string) => localizedPath(path, locale);
 
   const site = getSiteUrl();
+  const pageUrl = absoluteUrl(`/guide/${feature.slug}`, locale);
+  const firstShot = feature.steps[0]?.shot ? shotOf(feature.steps[0].shot.id, locale) : undefined;
+  const articleImage = `${site}${firstShot ? firstShot.src : `/og/eduhub-${locale}.png`}`;
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
+    "@graph": [
       {
-        "@type": "ListItem",
-        position: 1,
-        name: ui.home,
-        item: absoluteUrl("/", locale),
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: ui.home,
+            item: absoluteUrl("/", locale),
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: ui.guideHome,
+            item: absoluteUrl("/guide", locale),
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: title,
+            item: pageUrl,
+          },
+        ],
       },
       {
-        "@type": "ListItem",
-        position: 2,
-        name: ui.guideHome,
-        item: absoluteUrl("/guide", locale),
-      },
-      {
-        "@type": "ListItem",
-        position: 3,
-        name: title,
-        item: `${site}${href(`/guide/${feature.slug}`)}`,
+        "@type": "TechArticle",
+        headline: title,
+        description: plainText(l(feature.summary, locale)),
+        url: pageUrl,
+        inLanguage: locale === "en" ? "en-US" : "vi-VN",
+        articleSection: l(cluster.title, locale),
+        image: articleImage,
+        publisher: {
+          "@type": "Organization",
+          name: SITE_NAME,
+          url: site,
+        },
+        mainEntityOfPage: {
+          "@type": "WebPage",
+          "@id": pageUrl,
+        },
       },
     ],
   };

@@ -227,6 +227,10 @@ async function route(request: NextRequest, next: () => NextResponse): Promise<Ne
     pathname.startsWith('/favicon.ico') ||
     pathname.startsWith('/images') ||
     pathname === '/' ||
+    pathname === '/terms' ||
+    pathname === '/privacy' ||
+    pathname === '/guide' ||
+    pathname.startsWith('/guide/') ||
     pathname === '/forbidden'
   ) {
     return next();
