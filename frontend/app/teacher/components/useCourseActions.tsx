@@ -22,6 +22,7 @@ export type CourseActionNotify = (message: string, tone?: "success" | "error") =
 const defaultNotify: CourseActionNotify = (message, tone = "success") =>
   tone === "error" ? toast.error(message) : toast.success(message);
 import { useI18n, type TranslateFn } from "@/lib/i18n";
+import { htmlToPlainText } from "@/lib/rich-html";
 
 function buildCourseActions(
   course: CourseDto,
@@ -82,7 +83,7 @@ export function useCourseActions({
   const handleOpenEditModal = (course: CourseDto) => {
     setEditing(course);
     setCourseTitleInput(course.name);
-    setCourseDescInput(course.description ?? "");
+    setCourseDescInput(htmlToPlainText(course.description));
     setModalError(null);
     setCreateOpen(true);
   };

@@ -27,6 +27,7 @@ import { useI18n } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/keys";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useShellPage } from "@/app/components/common/AppShell";
+import { htmlToPlainText } from "@/lib/rich-html";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -227,7 +228,7 @@ export default function Page() {
                 </div>
               </div>
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-600">
-                {detail.description || t("admin.classes.noDescription")}
+                {htmlToPlainText(detail.description) || t("admin.classes.noDescription")}
               </p>
               <div className="grid gap-3 rounded-xl border border-slate-200 p-4 text-sm">
                 <div>

@@ -20,6 +20,7 @@ import { useCourseActions } from "../../components/useCourseActions";
 import { getIntlLocale, translate, useI18n } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useShellPage } from "@/app/components/common/AppShell";
+import { htmlToPlainText } from "@/lib/rich-html";
 
 type CourseFilter = "current" | BackendCourseStatus;
 
@@ -262,7 +263,7 @@ export default function TeacherCoursesPage() {
                   href={href}
                   code={course.courseCode}
                   name={course.name}
-                  subtitle={course.description || STATUS_LABEL[course.status]}
+                  subtitle={htmlToPlainText(course.description) || STATUS_LABEL[course.status]}
                   muted={course.status === "ARCHIVED"}
                   badges={
                     course.status !== "ACTIVE" && (

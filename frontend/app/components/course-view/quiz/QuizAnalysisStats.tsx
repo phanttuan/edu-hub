@@ -38,7 +38,12 @@ export function ReliabilityCard({ reliability }: { reliability: QuizReliability 
           )}
         </div>
       )}
-      {reliability.note && <p className="mt-2 text-[13px] leading-relaxed text-slate-700">{reliability.note}</p>}
+      {/* Nhận xét do máy chủ viết bằng tiếng Việt → dịch theo mức độ; không có mức thì giữ nguyên câu của máy chủ */}
+      {(reliability.level || reliability.note) && (
+        <p className="mt-2 text-[13px] leading-relaxed text-slate-700">
+          {reliability.level ? t(`quizAnalysis.reliabilityNote_${reliability.level}`) : reliability.note}
+        </p>
+      )}
       <p className="mt-2 text-[12px] text-muted">{t("quizAnalysis.reliabilityGuide")}</p>
     </section>
   );
