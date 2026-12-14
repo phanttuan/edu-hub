@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { AlertCircle, Award, History, Loader2, MessageSquareText, RotateCcw, Save, SaveAll } from "lucide-react";
 import type { SubmissionDto } from "@/lib/types/submission";
 import { uploadContentAttachment, uploadContentImage } from "@/lib/api/learning-content-api";
@@ -50,6 +50,7 @@ export default function GradingFormCard({
 }) {
   const { t } = useI18n();
   const ids = useId();
+  const [uploading, setUploading] = useState(false);
   const graded = submission.status === "GRADED";
 
   return (
@@ -81,7 +82,7 @@ export default function GradingFormCard({
           {feedback && (
             <div>
               <p className="text-[13px] font-semibold text-slate-700">{t("gradingView.feedbackLabel")}</p>
-              <RichContent html={feedback} className="mt-1 !text-[13.5px] text-slate-700" />
+              <RichContent html={feedback} className="rich-feedback mt-1 !text-[13.5px] text-slate-700" />
             </div>
           )}
         </div>
@@ -139,10 +140,11 @@ export default function GradingFormCard({
                 ariaLabel={t("gradingView.feedbackLabel")}
                 value={feedback}
                 onChange={onFeedbackChange}
-                onUploadImage={(f) => uploadContentImage(courseId, f)}
+                onUploadStateChange={setUploading}
+                onUploadImage={(file, options) => uploadContentImage(courseId, file, options)}
                 onUploadAttachment={(f) => uploadContentAttachment(courseId, f)}
                 placeholder={t("gradingView.feedbackPlaceholder")}
-                minHeight={220}
+                minHeight={260}
                 compact
               />
             </div>
@@ -161,7 +163,7 @@ export default function GradingFormCard({
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <button
               type="button"
-              disabled={!!saving}
+              disabled={!!saving || uploading}
               onClick={() => onSave("save")}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
             >
@@ -171,7 +173,7 @@ export default function GradingFormCard({
             {showSaveNext && (
               <button
                 type="button"
-                disabled={!!saving}
+                disabled={!!saving || uploading}
                 onClick={() => onSave("next")}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand/40 bg-brand-soft px-4 py-2.5 text-[14px] font-semibold text-brand hover:bg-blue-100 disabled:opacity-60"
               >

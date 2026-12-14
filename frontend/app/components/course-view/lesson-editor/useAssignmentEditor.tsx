@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAssignment, fetchAssignmentDetail, formatAssignmentApiError, publishAssignment, updateAssignment } from "@/lib/api/assignment-api";
 import { ApiError } from "@/lib/api/http-client";
+import { uploadContentImage } from "@/lib/api/learning-content-api";
+import { resolvePendingImages } from "@/lib/editor/pending-images";
 import { useConfirm } from "@/components/ui";
 import { toast } from "@/components/ui/Toast";
 import { translate, useI18n } from "@/lib/i18n";
@@ -94,22 +96,22 @@ export function useAssignmentEditor(
       return;
     }
     const cutoffDate = allowLateSubmission && cutoffAt ? new Date(cutoffAt) : null;
-    const payload = {
-      moduleId: targetMod,
-      title: core.title.trim(),
-      description: core.description.trim() || undefined,
-      maxScore: Number(maxScore.trim()),
-      openAt: new Date(core.openAt).toISOString(),
-      dueAt: new Date(core.dueAt).toISOString(),
-      allowTextSubmission,
-      allowFileSubmission,
-      allowLateSubmission,
-      cutoffAt: cutoffDate ? cutoffDate.toISOString() : null,
-      manualGradeRelease,
-    };
-
     core.setSaving(mode);
     try {
+      const resolvedDescription = await resolvePendingImages(core.description, (file) => uploadContentImage(courseId, file));
+      const payload = {
+        moduleId: targetMod,
+        title: core.title.trim(),
+        description: resolvedDescription.trim() || undefined,
+        maxScore: Number(maxScore.trim()),
+        openAt: new Date(core.openAt).toISOString(),
+        dueAt: new Date(core.dueAt).toISOString(),
+        allowTextSubmission,
+        allowFileSubmission,
+        allowLateSubmission,
+        cutoffAt: cutoffDate ? cutoffDate.toISOString() : null,
+        manualGradeRelease,
+      };
       if (assignmentId) {
         try {
           await updateAssignment(courseId, assignmentId, payload);

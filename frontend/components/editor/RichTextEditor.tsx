@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type Editor, type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
@@ -46,14 +46,88 @@ import {
   Underline as UnderlineIcon,
   Undo2,
   Unlink,
+  X,
   MonitorPlay as YoutubeIcon,
 } from "lucide-react";
 import { formatFileSize } from "@/lib/format-number";
 import { translate, useI18n } from "@/lib/i18n";
 import { isAbortError } from "@/lib/api/http-client";
+import { stagePendingImage } from "@/lib/editor/pending-images";
 import { useScrollLock } from "@/lib/use-scroll-lock";
 import { UploadProgress } from "@/components/ui/UploadProgress";
+import ImageLightbox from "@/components/ui/ImageLightbox";
 import type { UploadProgressInfo } from "@/lib/upload";
+
+const ImagePreviewContext = createContext<((src: string, alt: string) => void) | null>(null);
+
+/** Khung ảnh trong trình soạn thảo: căn giữa, tỉ lệ cân đối, có nút xem chi tiết và dấu X xóa ảnh */
+function EditableImageView({ node, selected, deleteNode }: NodeViewProps) {
+  const { t } = useI18n();
+  const onPreview = useContext(ImagePreviewContext);
+  const src = typeof node.attrs.src === "string" ? node.attrs.src : "";
+  const alt = typeof node.attrs.alt === "string" ? node.attrs.alt : "";
+
+  return (
+    <NodeViewWrapper as="figure" className="rich-editor-image my-3 flex justify-center">
+      <div className="group relative inline-block max-w-full">
+        {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+        <img
+          src={src}
+          alt={alt}
+          title={t("richEditor.previewImage")}
+          draggable={false}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onPreview && src) onPreview(src, alt);
+          }}
+          className={`!m-0 block w-auto max-w-full cursor-zoom-in rounded-xl border bg-slate-50/60 object-contain shadow-xs transition ${
+            selected ? "border-brand ring-2 ring-brand ring-offset-2" : "border-slate-200/90 hover:border-brand/50"
+          }`}
+        />
+        <div
+          className={`absolute right-2 top-2 flex items-center gap-1.5 transition-opacity ${
+            selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
+        >
+          {onPreview && src && (
+            <button
+              type="button"
+              title={t("richEditor.previewImage")}
+              aria-label={t("richEditor.previewImage")}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPreview(src, alt);
+              }}
+              className="grid h-7 w-7 cursor-pointer place-items-center rounded-full bg-slate-900/75 text-white shadow-sm backdrop-blur-xs transition hover:bg-slate-900"
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+          <button
+            type="button"
+            title={t("richEditor.deleteImage")}
+            aria-label={t("richEditor.deleteImage")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              deleteNode();
+            }}
+            className="grid h-7 w-7 cursor-pointer place-items-center rounded-full bg-red-600/90 text-white shadow-sm backdrop-blur-xs transition hover:bg-red-600"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </div>
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+const EditableImage = Image.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(EditableImageView);
+  },
+});
 
 export interface AttachmentUploadResult {
   url: string;
@@ -83,6 +157,8 @@ export interface RichTextEditorProps {
   onUploadAttachment?: (file: File) => Promise<AttachmentUploadResult>;
   minHeight?: number;
   compact?: boolean;
+  /** Mặc định `true`: ảnh chèn vào chỉ xem trước bằng blob URL cục bộ và chỉ tải lên kho lưu trữ khi gửi biểu mẫu */
+  deferImageUpload?: boolean;
 }
 
 const TEXT_COLORS = [
@@ -131,11 +207,13 @@ function Popover({
   children,
   open,
   onOpenChange,
+  align = "left",
 }: {
   trigger: React.ReactNode;
   children: React.ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  align?: "left" | "right";
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -151,7 +229,11 @@ function Popover({
     <div ref={ref} className="relative">
       {trigger}
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+        <div
+          className={`absolute top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-3 shadow-xl ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
           {children}
         </div>
       )}
@@ -379,6 +461,7 @@ export default function RichTextEditor({
   onUploadAttachment,
   minHeight = 320,
   compact = false,
+  deferImageUpload = true,
 }: RichTextEditorProps) {
   const { t } = useI18n();
   const effectivePlaceholder = placeholder ?? t("richEditor.placeholder");
@@ -388,6 +471,7 @@ export default function RichTextEditor({
   const [uploadError, setUploadError] = useState("");
   /** Ảnh đang tải lên (tiến độ + hủy, NC-A8) */
   const [imageProgress, setImageProgress] = useState<{ fileName: string; loaded: number; total: number } | null>(null);
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   const imageAbortRef = useRef<AbortController | null>(null);
   const [popover, setPopover] = useState<null | "color" | "highlight" | "link" | "image" | "youtube" | "table">(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -439,6 +523,20 @@ export default function RichTextEditor({
   const insertImageFiles = async (editor: Editor, files: File[], pos?: number) => {
     const upload = uploadRef.current;
     if (!upload) return;
+    if (deferImageUpload) {
+      setUploadError("");
+      try {
+        for (const file of files) {
+          const src = stagePendingImage(file);
+          const chain = editor.chain().focus();
+          if (pos !== undefined) chain.insertContentAt(pos, { type: "image", attrs: { src, alt: file.name } }).run();
+          else chain.setImage({ src, alt: file.name }).run();
+        }
+      } catch (err) {
+        setUploadError((err as Error)?.message || translate("richEditor.errUploadImage"));
+      }
+      return;
+    }
     const controller = new AbortController();
     imageAbortRef.current = controller;
     setUploading(true);
@@ -484,7 +582,7 @@ export default function RichTextEditor({
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       TaskList,
       TaskItem.configure({ nested: true }),
-      Image.configure({ allowBase64: false }),
+      EditableImage.configure({ allowBase64: false }),
       TableKit.configure({ table: { resizable: true } }),
       Youtube.configure({ nocookie: true, modestBranding: true, ivLoadPolicy: 3, rel: 0, width: 640, height: 360 }),
       Placeholder.configure({ placeholder: effectivePlaceholder }),
@@ -542,11 +640,11 @@ export default function RichTextEditor({
 
   useScrollLock(fullscreen);
   useEffect(() => {
-    if (!fullscreen) return;
+    if (!fullscreen || lightbox) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFullscreen(false);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [fullscreen]);
+  }, [fullscreen, lightbox]);
 
   if (!editor || !state) {
     return (
@@ -568,7 +666,7 @@ export default function RichTextEditor({
   return (
     <div
       className={`flex flex-col overflow-hidden border border-slate-300 bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand-soft ${
-        fullscreen ? "fixed inset-0 z-[100] rounded-none" : "rounded-xl"
+        fullscreen ? "rich-editor-fullscreen fixed inset-0 z-[100] rounded-none" : compact ? "rich-editor-compact rounded-xl" : "rounded-xl"
       }`}
     >
       <div className="sticky top-0 z-20 flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50/95 px-2 py-1.5 backdrop-blur">
@@ -731,6 +829,7 @@ export default function RichTextEditor({
         <Popover
           open={popover === "link"}
           onOpenChange={(o) => setPopover(o ? "link" : null)}
+          align={compact ? "right" : "left"}
           trigger={
             <ToolbarButton title={t("richEditor.insertLink")} active={state.link} onClick={() => togglePopover("link")}>
               <LinkIcon className="h-4 w-4" />
@@ -743,6 +842,44 @@ export default function RichTextEditor({
           <ToolbarButton title={t("richEditor.unlink")} onClick={() => chain().extendMarkRange("link").unsetLink().run()}>
             <Unlink className="h-4 w-4" />
           </ToolbarButton>
+        )}
+
+        {(!compact || Boolean(onUploadImage)) && (
+          <Popover
+            open={popover === "image"}
+            onOpenChange={(o) => setPopover(o ? "image" : null)}
+            align={compact ? "right" : "left"}
+            trigger={
+              <ToolbarButton title={t("richEditor.insertImage")} onClick={() => togglePopover("image")}>
+                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+              </ToolbarButton>
+            }
+          >
+            <div className="space-y-3">
+              {onUploadImage && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex w-72 items-center justify-center gap-2 rounded-lg border border-dashed border-brand/40 bg-brand-soft/60 py-3 text-sm font-semibold text-brand-hover hover:bg-brand-soft"
+                  >
+                    <ImagePlus className="h-4 w-4" /> {t("richEditor.uploadFromComputer")}
+                  </button>
+                  <p className="text-center text-[11px] text-slate-500">{t("richEditor.imageFormatHint")}</p>
+                </>
+              )}
+              <MediaUrlForm
+                label={t("richEditor.orImageUrl")}
+                placeholder={t("richEditor.imageUrlPlaceholder")}
+                onDone={closePopover}
+                onSubmit={(url) => {
+                  if (!/^https?:\/\//i.test(url)) return false;
+                  chain().setImage({ src: url }).run();
+                  return true;
+                }}
+              />
+            </div>
+          </Popover>
         )}
 
         {!compact && (
@@ -770,40 +907,6 @@ export default function RichTextEditor({
               </>
             )}
 
-            <Popover
-              open={popover === "image"}
-              onOpenChange={(o) => setPopover(o ? "image" : null)}
-              trigger={
-                <ToolbarButton title={t("richEditor.insertImage")} onClick={() => togglePopover("image")}>
-                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
-                </ToolbarButton>
-              }
-            >
-              <div className="space-y-3">
-                {onUploadImage && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex w-72 items-center justify-center gap-2 rounded-lg border border-dashed border-brand/40 bg-brand-soft/60 py-3 text-sm font-semibold text-brand-hover hover:bg-brand-soft"
-                    >
-                      <ImagePlus className="h-4 w-4" /> {t("richEditor.uploadFromComputer")}
-                    </button>
-                    <p className="text-center text-[11px] text-slate-500">{t("richEditor.imageFormatHint")}</p>
-                  </>
-                )}
-                <MediaUrlForm
-                  label={t("richEditor.orImageUrl")}
-                  placeholder={t("richEditor.imageUrlPlaceholder")}
-                  onDone={closePopover}
-                  onSubmit={(url) => {
-                    if (!/^https?:\/\//i.test(url)) return false;
-                    chain().setImage({ src: url }).run();
-                    return true;
-                  }}
-                />
-              </div>
-            </Popover>
             <Popover
               open={popover === "youtube"}
               onOpenChange={(o) => setPopover(o ? "youtube" : null)}
@@ -843,7 +946,7 @@ export default function RichTextEditor({
         <ToolbarButton title={t("richEditor.clearFormatting")} onClick={() => chain().unsetAllMarks().clearNodes().run()}>
           <RemoveFormatting className="h-4 w-4" />
         </ToolbarButton>
-        {!compact && (
+        {(!compact || Boolean(onUploadImage)) && (
           <ToolbarButton title={fullscreen ? t("richEditor.exitFullscreen") : t("richEditor.fullscreen")} onClick={() => setFullscreen((f) => !f)}>
             {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </ToolbarButton>
@@ -905,8 +1008,17 @@ export default function RichTextEditor({
         style={fullscreen ? undefined : { minHeight }}
         onClick={() => editor.commands.focus()}
       >
-        <EditorContent editor={editor} />
+        <ImagePreviewContext.Provider value={(src, alt) => setLightbox({ src, alt })}>
+          <EditorContent editor={editor} />
+        </ImagePreviewContext.Provider>
       </div>
+
+      <ImageLightbox
+        src={lightbox?.src ?? null}
+        alt={lightbox?.alt}
+        closeLabel={t("richEditor.closeImagePreview")}
+        onClose={() => setLightbox(null)}
+      />
 
       {imageProgress && (
         <UploadProgress

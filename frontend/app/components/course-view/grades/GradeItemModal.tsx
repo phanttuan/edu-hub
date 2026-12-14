@@ -122,7 +122,7 @@ export function GradeItemModal({
       <TabPanel idBase={tabsId} tabKey="feedback" active={tab === "feedback"} className="pt-4">
         {g?.feedback ? (
           <div className="rounded-xl border border-line border-l-4 border-l-brand bg-white p-4">
-            <RichContent html={g.feedback} className="!text-[13.5px] leading-relaxed text-slate-700" />
+            <RichContent html={g.feedback} className="rich-feedback !text-[13.5px] leading-relaxed text-slate-700" />
             <p className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[12px] text-slate-600">
               <UserRound className="h-3.5 w-3.5" aria-hidden />
               {g.gradedBy ?? (g.gradingMethod === "AUTO" ? t("studentGradesView.systemFallback") : t("studentGradesView.teacherFallback"))} ·{" "}

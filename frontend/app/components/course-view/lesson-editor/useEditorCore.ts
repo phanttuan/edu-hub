@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { defaultDueAtLocal, defaultOpenAtLocal, type FieldErrors, type SaveMode } from "./editor-shared";
 
 /**
@@ -28,14 +28,6 @@ export function useEditorCore(sectionId?: string) {
       return next;
     });
   }, []);
-
-  // Có thay đổi chưa lưu → trình duyệt hỏi lại khi đóng tab / tải lại trang
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
 
   return {
     moduleId,

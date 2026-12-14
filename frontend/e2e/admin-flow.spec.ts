@@ -13,7 +13,7 @@ test("tìm người dùng theo email và mở chi tiết", async ({ page }) => {
   const list = page.getByRole("region", { name: "Danh sách người dùng" });
   await expect(list.getByRole("row").nth(1)).toBeVisible();
 
-  await page.getByRole("banner").getByRole("textbox", { name: "Tìm kiếm" }).fill(STUDENT.email);
+  await list.getByRole("searchbox", { name: "Tìm theo tên hoặc email…" }).fill(STUDENT.email);
   const rows = list.getByRole("rowgroup").last().getByRole("row");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText(STUDENT.fullName);
@@ -57,5 +57,6 @@ test("mở trang giám sát sử dụng AI từ thanh điều hướng", async (
 test("xem danh sách khóa học quản trị và mở chi tiết", async ({ page }) => {
   await page.goto("/admin/classes");
   await expect(page.getByRole("heading", { name: "Quản lý khóa học", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Danh sách khóa học" }).getByRole("searchbox")).toBeVisible();
   await expect(page.getByRole("table").getByRole("row").nth(1)).toBeVisible();
 });

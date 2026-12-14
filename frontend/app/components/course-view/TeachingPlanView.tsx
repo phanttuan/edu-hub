@@ -7,6 +7,8 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { JobProgress } from "@/components/ui/JobProgress";
 import { toast } from "@/components/ui/Toast";
 import { queryKeys } from "@/lib/query/keys";
+import { uploadContentImage } from "@/lib/api/learning-content-api";
+import { resolvePendingImages } from "@/lib/editor/pending-images";
 import {
   applyTeachingPlan,
   deletePlanFile,
@@ -260,7 +262,19 @@ export default function TeachingPlanView({ courseId }: { courseId: string }) {
     setError("");
     setEditing(null);
     try {
-      const result = await applyTeachingPlan(courseId, payload);
+      const resolvedModules = await Promise.all(
+        payload.modules.map(async (m) => ({
+          ...m,
+          items: await Promise.all(
+            m.items.map(async (item) =>
+              item.content
+                ? { ...item, content: await resolvePendingImages(item.content, (file) => uploadContentImage(courseId, file)) }
+                : item,
+            ),
+          ),
+        })),
+      );
+      const result = await applyTeachingPlan(courseId, { ...payload, modules: resolvedModules });
       queryClient.setQueryData<TeachingPlanResponse>(planKey, (previous) => (previous ? { ...previous, plan: result.plan } : previous));
       if (alive.current) {
         setPending(null);

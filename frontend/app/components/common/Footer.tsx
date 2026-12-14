@@ -34,6 +34,9 @@ export default function Footer() {
               <li>
                 <Link href={lh("/#roles")} className="hover:text-white transition-colors">{t("nav.roles")}</Link>
               </li>
+              <li>
+                <Link href={lh("/guide")} className="hover:text-white transition-colors">{t("nav.guide")}</Link>
+              </li>
             </ul>
           </div>
 

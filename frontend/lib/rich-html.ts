@@ -19,6 +19,14 @@ const stripTags = (html: string) =>
     .trim();
 
 /**
+ * Văn bản thuần từ HTML: mô tả khóa học có thể là HTML (nhập qua API / dữ liệu mẫu) nhưng thẻ khóa học, ngăn chi tiết
+ * và ô sửa mô tả chỉ hiện chữ — tránh lộ nguyên "<p>…</p>" trên giao diện.
+ */
+export function htmlToPlainText(html: string | null | undefined): string {
+  return html ? stripTags(html) : "";
+}
+
+/**
  * Gắn id cho các tiêu đề H1–H3 để làm mục lục "Trong trang này".
  * HTML đã được backend làm sạch nên chỉ thêm thuộc tính id, không thay đổi nội dung.
  */

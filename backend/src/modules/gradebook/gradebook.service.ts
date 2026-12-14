@@ -1079,6 +1079,19 @@ export class GradebookService {
       await Promise.all([this.computeStudentRow(courseId, viewer.id), this.loadStudentClassStats(courseId)]);
     const myId = viewer.id.toString();
 
+    // Bài tập đã nộp nhưng chưa có điểm (đang chờ chấm, hoặc điểm chưa công bố) không phải "thiếu bài" — giống bộ lọc
+    // "chờ chấm" phía giáo viên (CS-10). Bộ tính chỉ biết điểm nên phải loại riêng ở đây.
+    const assignmentItems = matrix.items.filter((i) => i.category === GradeCategory.ASSIGNMENT);
+    const submitted = assignmentItems.length
+      ? await this.prisma.submission.findMany({
+          where: { studentId: viewer.id, assignmentId: { in: assignmentItems.map((i) => BigInt(i.sourceId)) } },
+          select: { assignmentId: true },
+        })
+      : [];
+    const submittedSources = new Set(submitted.map((s) => s.assignmentId.toString()));
+    const submittedItemIds = new Set(assignmentItems.filter((i) => submittedSources.has(i.sourceId)).map((i) => i.id));
+    const missingItemIds = (myRow?.missingItemIds ?? []).filter((id) => !submittedItemIds.has(id));
+
     const gradeByItem = new Map(myGrades.map((g) => [g.gradeItemId.toString(), g]));
     const historyByItem = new Map<string, typeof myHistories>();
     for (const h of myHistories) {
@@ -1105,7 +1118,7 @@ export class GradebookService {
         /** CS-05: giáo viên chưa công bố điểm của bài tập này */
         gradeHidden: hiddenItemIds.has(item.id),
         /** CS-01: đã quá hạn / đã đóng mà chưa có điểm */
-        missing: myRow?.missingItemIds.includes(item.id) ?? false,
+        missing: missingItemIds.includes(item.id),
         grade: grade ? this.formatCell(grade, maxScore, item.category) : null,
         history: this.formatStudentHistory(historyByItem.get(item.id) ?? []),
       };
@@ -1133,7 +1146,7 @@ export class GradebookService {
       summary: {
         /** CS-01: điểm tạm tính (chỉ bài đã chấm) — khác điểm chính thức khi bật "thiếu = 0" */
         provisional: myRow?.provisional ?? { assignmentAvg: null, quizAvg: null, finalScore: null },
-        missingCount: myRow?.missingItemIds.length ?? 0,
+        missingCount: missingItemIds.length,
         assignmentAvg: myRow?.assignmentAvg ?? null,
         assignmentGradedCount: myRow?.assignmentGradedCount ?? 0,
         assignmentItemCount: matrix.summary.assignmentItemCount,

@@ -128,7 +128,9 @@ function buildData() {
   ]);
   const quizOverrides = [{ studentId: 51n, dueAt: new Date(NOW.getTime() + 3 * DAY), gradeItemId: 202n }];
   const assignmentOverrides = [{ studentId: 56n, dueAt: new Date(NOW.getTime() + DAY), gradeItemId: 101n }];
-  return { students, gradeItems, grades, histories, quizOverrides, assignmentOverrides };
+  /** Bài nộp chưa chấm (mặc định không có — từng ca kiểm tra tự thêm) */
+  const submissions: Array<{ studentId: bigint; assignmentId: bigint }> = [];
+  return { students, gradeItems, grades, histories, quizOverrides, assignmentOverrides, submissions };
 }
 
 /** Prisma giả trong bộ nhớ — chỉ hiểu đúng các điều kiện mà GradebookService dùng */
@@ -179,6 +181,13 @@ function fakePrisma(data: ReturnType<typeof buildData>, config: Row | null) {
         data.histories
           .filter((h) => inList(where.studentId as never, h.studentId) && inList(where.gradeItemId as never, h.gradeItemId))
           .sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime() || Number(b.id - a.id)),
+      ),
+    },
+    submission: {
+      findMany: vi.fn(async ({ where }: { where: Row }) =>
+        data.submissions
+          .filter((x) => inList(where.studentId as never, x.studentId) && inList(where.assignmentId as never, x.assignmentId))
+          .map((x) => ({ assignmentId: x.assignmentId })),
       ),
     },
     assignmentOverride: { findMany: overrideRows(data.assignmentOverrides, 'assignment') },
@@ -351,6 +360,22 @@ describe('GradebookService — điểm của học viên bằng truy vấn riên
     await cache.bumpVersion(`gradebook:${courseId}`);
     await service.getMyCourseGrades(courseId, { id: 50n, role: UserRole.STUDENT });
     expect(prisma.enrollment.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('bài tập đã nộp nhưng chưa có điểm không bị tính là "thiếu bài" (giống bộ lọc chờ chấm của giáo viên)', async () => {
+    const data = buildData();
+    // Học viên 50 chưa có điểm ở bài tập 101 (đã quá hạn) → đang bị tính thiếu bài
+    data.grades = data.grades.filter((g) => !(g.gradeItemId === 101n && g.studentId === 50n));
+    const service = new GradebookService(fakePrisma(data, CONFIGS[1][1]) as never);
+    const viewer = { id: 50n, role: UserRole.STUDENT };
+    const before = await service.getMyCourseGrades(courseId, viewer);
+    expect(before.items.find((i) => i.id === '101')?.missing).toBe(true);
+
+    const sourceId = before.items.find((i) => i.id === '101')!.sourceId;
+    data.submissions.push({ studentId: 50n, assignmentId: BigInt(sourceId) });
+    const after = await service.getMyCourseGrades(courseId, viewer);
+    expect(after.items.find((i) => i.id === '101')?.missing).toBe(false);
+    expect(after.summary.missingCount).toBe(before.summary.missingCount - 1);
   });
 
   it('NC-A5: cột của bài tập / đề trong thùng rác bị ẩn (điểm vẫn giữ)', async () => {

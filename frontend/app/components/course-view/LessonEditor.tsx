@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { Archive, Eye, RefreshCw } from "lucide-react";
 import type { LessonTypeKey } from "@/lib/types/learning-content";
 import { CHOOSER_ITEMS, LESSON_TYPE_META } from "@/lib/lesson-types";
-import { Button, Spinner, useConfirm } from "@/components/ui";
+import { Button, Spinner } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
+import { useUnsavedLeaveGuard } from "@/lib/use-unsaved-leave-guard";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import ActivityChooser from "./ActivityChooser";
 import CourseHero, { HeroButton } from "./CourseHero";
@@ -37,7 +38,6 @@ interface LessonEditorProps {
  */
 export default function LessonEditor({ courseId, sectionId, type: typeFromQuery, lessonId, assignmentId, quizId }: LessonEditorProps) {
   const router = useRouter();
-  const confirm = useConfirm();
   const { t } = useI18n();
   const isQuiz = typeFromQuery === "QUIZ" || Boolean(quizId);
   const isAssignment = typeFromQuery === "ASSIGNMENT" || Boolean(assignmentId);
@@ -62,19 +62,17 @@ export default function LessonEditor({ courseId, sectionId, type: typeFromQuery,
   const backToCourse = `${coursePath}#module-section-${targetModuleId}`;
   const newActivityHref = `/teacher/content/courses/${courseId}/lessons/new?section=${targetModuleId}`;
 
+  const confirmLeave = useUnsavedLeaveGuard({
+    dirty: core.dirty,
+    title: t("lessonEditor.discardChangesTitle"),
+    message: t("lessonEditor.discardChangesMsg"),
+    confirmText: t("lessonEditor.discardConfirm"),
+    cancelText: t("lessonEditor.keepEditing"),
+  });
+
   /** Rời trình soạn thảo — hỏi lại nếu còn thay đổi chưa lưu */
   const leaveTo = async (href: string) => {
-    if (
-      core.dirty &&
-      !(await confirm({
-        tone: "warning",
-        title: t("lessonEditor.discardChangesTitle"),
-        message: t("lessonEditor.discardChangesMsg"),
-        confirmText: t("lessonEditor.discardConfirm"),
-        cancelText: t("lessonEditor.keepEditing"),
-      }))
-    )
-      return;
+    if (!(await confirmLeave())) return;
     core.setDirty(false);
     router.push(href);
   };
@@ -136,7 +134,7 @@ export default function LessonEditor({ courseId, sectionId, type: typeFromQuery,
   const topicStat = { dot: "sky" as const, label: t("lessonEditor.intoTopicStat", { topic: targetModule?.title ?? "—" }) };
 
   return (
-    <CourseShell course={course} role="TEACHER" backHref="/teacher/content/courses" activeModuleId={targetModuleId} activeLessonId={lessonId} pageTitle={tabTitle}>
+    <CourseShell course={course} role="TEACHER" backHref="/teacher/content/courses" activeModuleId={targetModuleId} activeLessonId={lessonId} beforeNavigate={confirmLeave} pageTitle={tabTitle}>
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{
