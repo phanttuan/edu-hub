@@ -31,6 +31,7 @@ import type { BackendCourseStatus, CourseDto } from "@/lib/types/course";
 import { useDisplayName } from "@/lib/use-display-name";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useShellPage } from "@/app/components/common/AppShell";
+import { htmlToPlainText } from "@/lib/rich-html";
 
 const COURSE_PREVIEW = 3;
 
@@ -250,7 +251,7 @@ export default function TeacherDashboardPage() {
                   href={href}
                   code={c.courseCode ?? ""}
                   name={c.name}
-                  subtitle={c.description || statusLabels[c.status]}
+                  subtitle={htmlToPlainText(c.description) || statusLabels[c.status]}
                   muted={c.status === "ARCHIVED"}
                   badges={
                     c.status !== "ACTIVE" && (

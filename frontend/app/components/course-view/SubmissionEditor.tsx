@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Spinner } from "@/components/ui";
 import RichTextEditor from "@/components/editor/LazyRichTextEditor";
 import { translate, useI18n } from "@/lib/i18n";
+import { useUnsavedLeaveGuard } from "@/lib/use-unsaved-leave-guard";
 import CourseShell, { coursePathOf, useCourseContent } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 import { Field, Fieldset } from "./form-controls";
@@ -77,13 +78,6 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
     };
   }, [courseId, assignmentId]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
-
   // Rời trang khi đang tải tệp → hủy luôn lần tải
   useEffect(() => () => uploadAbort.current?.abort(), []);
 
@@ -124,16 +118,15 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
     markDirty();
   };
 
+  const confirmLeave = useUnsavedLeaveGuard({
+    dirty,
+    title: t("submissionEditor.leaveTitle"),
+    message: t("submissionEditor.leaveMessage"),
+    confirmText: t("submissionEditor.leaveConfirm"),
+  });
+
   const leaveTo = async (href: string) => {
-    if (dirty) {
-      const ok = await confirm({
-        title: t("submissionEditor.leaveTitle"),
-        message: t("submissionEditor.leaveMessage"),
-        confirmText: t("submissionEditor.leaveConfirm"),
-        tone: "warning",
-      });
-      if (!ok) return;
-    }
+    if (!(await confirmLeave())) return;
     setDirty(false);
     router.push(href);
   };
@@ -246,7 +239,7 @@ export default function SubmissionEditor({ courseId, assignmentId }: SubmissionE
   const formMessage = errors.form || submitError;
 
   return (
-    <CourseShell course={course} role="STUDENT" backHref="/student/content" activeModuleId={assignment?.moduleId} pageTitle={assignment?.title}>
+    <CourseShell course={course} role="STUDENT" backHref="/student/content" activeModuleId={assignment?.moduleId} beforeNavigate={confirmLeave} pageTitle={assignment?.title}>
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
         <CourseHero
           eyebrow={{

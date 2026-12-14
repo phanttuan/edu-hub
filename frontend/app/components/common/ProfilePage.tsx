@@ -21,6 +21,7 @@ import { roleLabelOf } from "./use-shell-profile";
 import { usePageTitle } from "@/lib/use-page-title";
 import { formatDate } from "@/lib/format-date";
 import { useI18n } from "@/lib/i18n";
+import { useUnsavedLeaveGuard } from "@/lib/use-unsaved-leave-guard";
 import { fetchUserProfile, updateUserProfile, changeUserPassword, uploadUserAvatar } from "@/lib/api/user-api";
 import type { UserProfile } from "@/lib/types/user";
 
@@ -172,6 +173,14 @@ export default function ProfilePage({ area }: { area: "teacher" | "student" }) {
     () => !!user && (name !== user.fullName || avatarUrl !== (user.avatarUrl ?? "")),
     [name, avatarUrl, user],
   );
+
+  useUnsavedLeaveGuard({
+    dirty: dirtyInfo || Boolean(cur || nw || cf),
+    title: t("lessonEditor.discardChangesTitle"),
+    message: t("lessonEditor.discardChangesMsg"),
+    confirmText: t("lessonEditor.discardConfirm"),
+    cancelText: t("lessonEditor.keepEditing"),
+  });
 
   const pickAvatar = async (f: File | undefined) => {
     if (!f) return;

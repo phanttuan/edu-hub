@@ -17,6 +17,15 @@ describe("localizedPath — URL riêng cho từng ngôn ngữ của trang công 
     expect(isPublicSeoPath("/login")).toBe(true);
     expect(isPublicSeoPath("/change-password")).toBe(false);
   });
+
+  it("trang hướng dẫn sử dụng (danh mục và từng tính năng) có URL tiếng Anh riêng", () => {
+    expect(isPublicSeoPath("/guide")).toBe(true);
+    expect(isPublicSeoPath("/guide/create-course")).toBe(true);
+    expect(localizedPath("/guide/create-course", "en")).toBe("/guide/create-course?lang=en");
+    expect(localizedPath("/guide/create-course#buoc-2", "vi")).toBe("/guide/create-course#buoc-2");
+    expect(isPublicSeoPath("/guide/Bad_Slug")).toBe(false);
+    expect(isPublicSeoPath("/guide/a/b")).toBe(false);
+  });
 });
 
 describe("pageMetadata — canonical, hreflang, Open Graph", () => {
@@ -27,8 +36,13 @@ describe("pageMetadata — canonical, hreflang, Open Graph", () => {
     expect(meta.alternates?.canonical).toBe("/privacy?lang=en");
     expect(meta.alternates?.languages).toEqual({ vi: "/privacy", en: "/privacy?lang=en", "x-default": "/privacy" });
     expect(meta.title).toBe("Privacy");
-    expect(meta.openGraph).toMatchObject({ url: "/privacy?lang=en", locale: "en_US", title: "Privacy | EduHub" });
+    expect(meta.openGraph).toMatchObject({ url: "/privacy?lang=en", locale: "en_US", title: "Privacy | EduHub", type: "website" });
     expect(meta.robots).toEqual({ index: true, follow: true });
+  });
+
+  it("hỗ trợ ogType = article cho trang hướng dẫn chi tiết", () => {
+    const meta = pageMetadata({ locale: "vi", path: "/guide/create-course", title: "Tạo khóa học", description: "d", ogType: "article" });
+    expect(meta.openGraph).toMatchObject({ type: "article", url: "/guide/create-course", title: "Tạo khóa học | EduHub" });
   });
 
   it("tiêu đề đầy đủ (trang chủ) không gắn thêm hậu tố", () => {

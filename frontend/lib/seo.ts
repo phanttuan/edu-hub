@@ -57,6 +57,8 @@ interface PageMetaInput {
   description: string;
   /** Tiêu đề đầy đủ, không gắn hậu tố (trang chủ: "EduHub | Nền tảng …") */
   absoluteTitle?: boolean;
+  /** Loại Open Graph (mặc định "website"; bài hướng dẫn chi tiết dùng "article") */
+  ogType?: "website" | "article";
 }
 
 /**
@@ -66,7 +68,7 @@ interface PageMetaInput {
  * - Open Graph + Twitter RIÊNG của trang. Next không gộp sâu openGraph: trang không khai báo sẽ lấy nguyên khối của
  *   layout (thông tin trang chủ), nên khi dán liên kết /terms vào Zalo sẽ hiện nhầm trang chủ → phải khai báo đủ ở đây.
  */
-export function pageMetadata({ locale, path, title, description, absoluteTitle = false }: PageMetaInput): Metadata {
+export function pageMetadata({ locale, path, title, description, absoluteTitle = false, ogType = "website" }: PageMetaInput): Metadata {
   const fullTitle = absoluteTitle ? title : `${title} | ${SITE_NAME}`;
   const url = localizedPath(path, locale);
   const image = ogImage(locale);
@@ -82,7 +84,7 @@ export function pageMetadata({ locale, path, title, description, absoluteTitle =
       },
     },
     openGraph: {
-      type: "website",
+      type: ogType,
       siteName: SITE_NAME,
       locale: locale === "en" ? "en_US" : "vi_VN",
       alternateLocale: locale === "en" ? "vi_VN" : "en_US",

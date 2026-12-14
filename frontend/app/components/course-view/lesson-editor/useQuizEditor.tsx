@@ -15,6 +15,8 @@ import {
   updateQuiz,
 } from "@/lib/api/quiz-api";
 import { useConfirm } from "@/components/ui";
+import { uploadContentImage } from "@/lib/api/learning-content-api";
+import { resolvePendingImages } from "@/lib/editor/pending-images";
 import { toast } from "@/components/ui/Toast";
 import { translate, useI18n } from "@/lib/i18n";
 import { requestLearning } from "../QuizLearningTools";
@@ -269,42 +271,43 @@ export function useQuizEditor(
       return;
     }
 
-    const payload = {
-      moduleId: targetMod,
-      title: core.title.trim(),
-      instructions: instructions.trim(),
-      openAt: new Date(core.openAt).toISOString(),
-      dueAt: new Date(core.dueAt).toISOString(),
-      durationMinutes: duration.trim() ? Number(duration) : undefined,
-      maxAttempts: Number(maxAttempts),
-      ...(editPublished ? {} : { scoringEnabled: scoring }),
-      answerReview,
-      allowResponseReview,
-      attemptGrading,
-      shuffleQuestions,
-      shuffleChoices,
-    };
-
-    // Đề đã có học viên xem đáp án → máy chủ hỏi lại trước khi đổi cấu hình
-    const saveConfig = async (id: string) => {
-      try {
-        await updateQuiz(courseId, id, payload);
-      } catch (err) {
-        if (!isAnswersExposedError(err)) throw err;
-        const ok = await confirm({
-          tone: "warning",
-          title: t("lessonEditor.answersExposedTitle"),
-          message: t("lessonEditor.answersExposedUpdateMsg"),
-          confirmText: t("lessonEditor.continueAnyway"),
-          cancelText: t("lessonEditor.cancel"),
-        });
-        if (!ok) throw err;
-        await updateQuiz(courseId, id, { ...payload, acknowledgeAnswerExposure: true });
-      }
-    };
-
     core.setSaving(mode);
     try {
+      const resolvedInstructions = await resolvePendingImages(instructions, (file) => uploadContentImage(courseId, file));
+      const payload = {
+        moduleId: targetMod,
+        title: core.title.trim(),
+        instructions: resolvedInstructions.trim(),
+        openAt: new Date(core.openAt).toISOString(),
+        dueAt: new Date(core.dueAt).toISOString(),
+        durationMinutes: duration.trim() ? Number(duration) : undefined,
+        maxAttempts: Number(maxAttempts),
+        ...(editPublished ? {} : { scoringEnabled: scoring }),
+        answerReview,
+        allowResponseReview,
+        attemptGrading,
+        shuffleQuestions,
+        shuffleChoices,
+      };
+
+      // Đề đã có học viên xem đáp án → máy chủ hỏi lại trước khi đổi cấu hình
+      const saveConfig = async (id: string) => {
+        try {
+          await updateQuiz(courseId, id, payload);
+        } catch (err) {
+          if (!isAnswersExposedError(err)) throw err;
+          const ok = await confirm({
+            tone: "warning",
+            title: t("lessonEditor.answersExposedTitle"),
+            message: t("lessonEditor.answersExposedUpdateMsg"),
+            confirmText: t("lessonEditor.continueAnyway"),
+            cancelText: t("lessonEditor.cancel"),
+          });
+          if (!ok) throw err;
+          await updateQuiz(courseId, id, { ...payload, acknowledgeAnswerExposure: true });
+        }
+      };
+
       if (editPublished && quizId) {
         await saveConfig(quizId);
         toast.success(t("lessonEditor.toastQuizUpdatedTitle"), t("lessonEditor.toastQuizUpdatedMsg"));

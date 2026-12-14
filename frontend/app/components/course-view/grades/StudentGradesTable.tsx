@@ -35,10 +35,11 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
 
   const renderRow = (item: MyCourseGradeItemDto) => {
     const w = weights.map.get(item.id);
-    const feedback = item.grade?.feedback ? plainText(item.grade.feedback) : "";
+    const feedbackText = item.grade?.feedback ? plainText(item.grade.feedback) : "";
+    const hasFeedback = Boolean(feedbackText || (item.grade?.feedback && /<img\b/i.test(item.grade.feedback)));
     return (
       // Bấm cả dòng để mở chi tiết (tiện cho chuột); bàn phím dùng hai nút ở cột cuối
-      <tr key={item.id} onClick={() => onOpenDetail(item, feedback ? "feedback" : "history")} className="cursor-pointer transition hover:bg-slate-50/90">
+      <tr key={item.id} onClick={() => onOpenDetail(item, hasFeedback ? "feedback" : "history")} className="cursor-pointer transition hover:bg-slate-50/90">
         <td className="border-r border-slate-100 px-4 py-3">
           <Link href={activityHrefOf(coursePath, item)} onClick={(e) => e.stopPropagation()} className="font-semibold text-brand hover:underline">
             {item.title}
@@ -46,10 +47,10 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
           <span className="mt-0.5 block text-[11.5px] text-slate-600">
             {windowLabel(item, now, t)} · {t("studentGradesView.duePrefix", { date: formatDateAndTime(item.dueAt) })}
           </span>
-          {feedback && (
+          {hasFeedback && (
             <span className="mt-1 flex items-start gap-1.5 text-[12px] text-slate-500">
               <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
-              <span className="line-clamp-1 italic">{feedback}</span>
+              <span className="line-clamp-1 italic">{feedbackText || t("studentGradesView.hasFeedback")}</span>
             </span>
           )}
         </td>
@@ -95,8 +96,8 @@ export function StudentGradesTable({ data, weights, coursePath, now, collapsed, 
           <span className="flex items-center justify-center gap-1">
             <IconAction
               icon={MessageSquareText}
-              label={feedback ? t("studentGradesView.viewFeedbackAria") : t("studentGradesView.noFeedbackAria")}
-              disabled={!feedback}
+              label={hasFeedback ? t("studentGradesView.viewFeedbackAria") : t("studentGradesView.noFeedbackAria")}
+              disabled={!hasFeedback}
               onClick={() => onOpenDetail(item, "feedback")}
               tone="blue"
             />
@@ -220,12 +221,13 @@ export function StudentGradesList({ data, weights, now, collapsed, onToggleGroup
             {!isCollapsed && (
               <ul className="divide-y divide-slate-100">
                 {items.map((item) => {
-                  const feedback = item.grade?.feedback ? plainText(item.grade.feedback) : "";
+                  const feedbackText = item.grade?.feedback ? plainText(item.grade.feedback) : "";
+                  const hasFeedback = Boolean(feedbackText || (item.grade?.feedback && /<img\b/i.test(item.grade.feedback)));
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
-                        onClick={() => onOpenDetail(item, feedback ? "feedback" : "history")}
+                        onClick={() => onOpenDetail(item, hasFeedback ? "feedback" : "history")}
                         className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition active:bg-slate-50"
                       >
                         <span className="min-w-0 flex-1">
@@ -233,7 +235,7 @@ export function StudentGradesList({ data, weights, now, collapsed, onToggleGroup
                           <span className="mt-0.5 block text-[11.5px] text-slate-600">
                             {windowLabel(item, now, t)} · {t("studentGradesView.duePrefix", { date: formatDateAndTime(item.dueAt) })}
                           </span>
-                          {feedback && (
+                          {hasFeedback && (
                             <span className="mt-1 flex items-center gap-1 text-[11.5px] font-medium text-brand">
                               <MessageSquareText className="h-3.5 w-3.5" aria-hidden /> {t("studentGradesView.hasFeedback")}
                             </span>
