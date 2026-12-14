@@ -330,6 +330,8 @@ export const config = {
     '/',
     '/terms',
     '/privacy',
+    '/guide',
+    '/guide/:path*',
     '/admin/:path*',
     '/teacher/:path*',
     '/student/:path*',

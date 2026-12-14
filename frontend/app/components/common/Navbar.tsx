@@ -44,6 +44,7 @@ export default function Navbar({ forceSolid = false }: { forceSolid?: boolean } 
     { label: t("nav.workflow"), href: lh("/#how-it-works") },
     { label: t("nav.features"), href: lh("/#features") },
     { label: t("nav.roles"), href: lh("/#roles") },
+    { label: t("nav.guide"), href: lh("/guide") },
   ];
 
   useEffect(() => {

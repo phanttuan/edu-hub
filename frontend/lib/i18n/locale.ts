@@ -30,11 +30,16 @@ export const LOCALE_QUERY = "lang";
 export const LOCALE_HEADER = "x-eduhub-locale";
 
 /** Trang công khai được lập chỉ mục, mỗi trang có 2 URL (vi / en) — dùng cho sitemap, hreflang, nút đổi ngôn ngữ */
-export const PUBLIC_SEO_PATHS = ["/", "/login", "/register", "/terms", "/privacy"] as const;
-export type PublicSeoPath = (typeof PUBLIC_SEO_PATHS)[number];
+export const PUBLIC_SEO_PATHS = ["/", "/login", "/register", "/terms", "/privacy", "/guide"] as const;
+/** Trang hướng dẫn chi tiết từng tính năng: /guide/<slug> (slug chữ thường, số, gạch ngang) */
+export type GuideDetailPath = `/guide/${string}`;
+export type PublicSeoPath = (typeof PUBLIC_SEO_PATHS)[number] | GuideDetailPath;
+
+const GUIDE_DETAIL_RE = /^\/guide\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function isPublicSeoPath(pathname: string | null | undefined): pathname is PublicSeoPath {
-  return !!pathname && (PUBLIC_SEO_PATHS as readonly string[]).includes(pathname);
+  if (!pathname) return false;
+  return (PUBLIC_SEO_PATHS as readonly string[]).includes(pathname) || GUIDE_DETAIL_RE.test(pathname);
 }
 
 /**

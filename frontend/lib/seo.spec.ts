@@ -17,6 +17,15 @@ describe("localizedPath — URL riêng cho từng ngôn ngữ của trang công 
     expect(isPublicSeoPath("/login")).toBe(true);
     expect(isPublicSeoPath("/change-password")).toBe(false);
   });
+
+  it("trang hướng dẫn sử dụng (danh mục và từng tính năng) có URL tiếng Anh riêng", () => {
+    expect(isPublicSeoPath("/guide")).toBe(true);
+    expect(isPublicSeoPath("/guide/create-course")).toBe(true);
+    expect(localizedPath("/guide/create-course", "en")).toBe("/guide/create-course?lang=en");
+    expect(localizedPath("/guide/create-course#buoc-2", "vi")).toBe("/guide/create-course#buoc-2");
+    expect(isPublicSeoPath("/guide/Bad_Slug")).toBe(false);
+    expect(isPublicSeoPath("/guide/a/b")).toBe(false);
+  });
 });
 
 describe("pageMetadata — canonical, hreflang, Open Graph", () => {
