@@ -16,6 +16,7 @@ import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Spinner } from "@/components/ui";
 import { translate, useI18n } from "@/lib/i18n";
+import { useUnsavedLeaveGuard } from "@/lib/use-unsaved-leave-guard";
 import CourseShell, { coursePathOf, useCourseContent, useCurrentUser } from "./CourseShell";
 import CourseHero, { HeroButton, type HeroStat } from "./CourseHero";
 import { TeacherGradeHistoryModal } from "./ActivityGradeHistory";
@@ -85,25 +86,17 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
     };
   }, [courseId, assignmentId, submissionId, applySubmission]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  const confirmLeave = useUnsavedLeaveGuard({
+    dirty,
+    title: t("gradingView.leaveTitle"),
+    message: t("gradingView.leaveMessage"),
+    confirmText: t("gradingView.leaveConfirm"),
+  });
 
   const gradeHref = (id: string) => `${assignmentPath}/submissions/${id}`;
 
   const leaveTo = async (href: string) => {
-    if (dirty) {
-      const ok = await confirm({
-        title: t("gradingView.leaveTitle"),
-        message: t("gradingView.leaveMessage"),
-        confirmText: t("gradingView.leaveConfirm"),
-        tone: "warning",
-      });
-      if (!ok) return;
-    }
+    if (!(await confirmLeave())) return;
     setDirty(false);
     router.push(href);
   };
@@ -230,6 +223,7 @@ export default function GradingView({ courseId, assignmentId, submissionId }: Gr
       role="TEACHER"
       backHref="/teacher/content/courses"
       activeModuleId={assignment?.moduleId}
+      beforeNavigate={confirmLeave}
       pageTitle={submission ? t("gradingView.pageTitleWithStudent", { name: submission.student.fullName }) : assignment?.title}
     >
       <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-8">
