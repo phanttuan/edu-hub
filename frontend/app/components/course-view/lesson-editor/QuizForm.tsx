@@ -36,9 +36,14 @@ export default function QuizForm({
     quiz.setTab(tab);
     core.clearError("questions", "scores");
   };
+  const hasConfigError = Boolean(
+    core.errors.title || core.errors.openAt || core.errors.dueAt || core.errors.duration || core.errors.maxAttempts,
+  );
+  const hasQuestionError = Boolean(core.errors.questions || core.errors.scores);
 
   return (
     <form
+      data-quiz-form
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -67,6 +72,7 @@ export default function QuizForm({
               label: (
                 <span className="flex items-center gap-1.5">
                   <ClipboardList className="h-4 w-4" aria-hidden /> {t("lessonEditor.tabConfig")}
+                  {hasConfigError && <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden />}
                 </span>
               ),
             },
@@ -75,6 +81,7 @@ export default function QuizForm({
               label: (
                 <span className="flex items-center gap-1.5">
                   <ListChecks className="h-4 w-4" aria-hidden /> {t("lessonEditor.tabQuestions", { count: quiz.chosen.length })}
+                  {hasQuestionError && <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden />}
                 </span>
               ),
             },

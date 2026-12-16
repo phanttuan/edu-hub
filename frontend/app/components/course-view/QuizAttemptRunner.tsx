@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, CheckSquare, ChevronLeft, ChevronRight, CloudOff, Loader2, Send, WifiOff } from "lucide-react";
+import { AlertTriangle, Check, CheckSquare, ChevronLeft, ChevronRight, CloudOff, Loader2, Send, Timer, WifiOff } from "lucide-react";
 import type { AttemptAnswerInput, AttemptInProgressDto, AttemptQuestionDto } from "@/lib/types/quiz";
 import {
   fetchQuizAttempt,
@@ -487,6 +487,19 @@ export default function QuizAttemptRunner({ courseId, quizId, attemptId }: QuizA
         ) : (
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-4">
+              <div
+                className={`sticky top-[72px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 shadow-sm backdrop-blur-sm xl:hidden ${
+                  urgent ? "border-warning/40 bg-warning-soft/95 text-amber-950" : "border-slate-200 bg-white/95 text-slate-800"
+                }`}
+              >
+                <span className={`flex items-center gap-1.5 text-[14px] font-bold tabular-nums ${urgent ? "text-danger" : "text-slate-900"}`}>
+                  <Timer className="h-4 w-4 shrink-0" aria-hidden /> {formatCountdown(remainMs)}
+                </span>
+                <span className="text-[12.5px] font-semibold text-slate-600">
+                  {answeredCount}/{total}
+                </span>
+                <span className="text-[12px]">{saveLabel}</span>
+              </div>
               {connectionLost && (
                 <div
                   role="alert"
