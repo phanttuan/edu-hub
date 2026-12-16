@@ -314,16 +314,21 @@ export default function LessonView({ courseId, lessonId, role, backHref }: Lesso
         <ArrowLeft className="h-4 w-4" /> {t("lessonView.backToCourse")}
       </HeroButton>
     ) : (
-      <HeroButton variant={isCompleted ? "success" : "solid"} onClick={toggleCompleted} disabled={savingProgress}>
-        {savingProgress ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : isCompleted ? (
-          <CheckCircle2 className="h-4 w-4" />
-        ) : (
-          <Circle className="h-4 w-4" />
-        )}
-        {isCompleted ? t("lessonView.completed") : t("lessonView.markDone")}
-      </HeroButton>
+      <>
+        <HeroButton variant={isCompleted ? "success" : "solid"} onClick={toggleCompleted} disabled={savingProgress}>
+          {savingProgress ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : isCompleted ? (
+            <CheckCircle2 className="h-4 w-4" />
+          ) : (
+            <Circle className="h-4 w-4" />
+          )}
+          {isCompleted ? t("lessonView.completed") : t("lessonView.markDone")}
+        </HeroButton>
+        <HeroButton href={`${coursePath}#module-section-${lesson?.moduleId ?? ""}`}>
+          <ArrowLeft className="h-4 w-4" /> {t("lessonView.backToCourse")}
+        </HeroButton>
+      </>
     );
 
   const descriptionCard = lesson?.description ? (

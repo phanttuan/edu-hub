@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ClipboardList, EyeOff, Loader2, Lock, MessageSquareText, PencilLine, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, ClipboardList, Clock, EyeOff, Loader2, Lock, MessageSquareText, PencilLine, Send, ShieldCheck, Trash2 } from "lucide-react";
 import type { AssignmentDto } from "@/lib/types/assignment";
 import type { MySubmissionResponse, SubmissionFileDto } from "@/lib/types/submission";
 import { BLOCK_REASON_TEXT, formatDateTime, formatDateTimeLong, formatScore, timeRemainingLabel } from "@/lib/assignment-utils";
@@ -86,6 +86,38 @@ export default function StudentSubmissionCard({
 
   return (
     <Card title={t("assignmentView.submissionStatusCard")} icon={ClipboardList}>
+      <div className="grid gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-4 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5">
+          <p className="text-[11.5px] font-medium text-slate-500">{t("assignmentView.submissionStatusCard")}</p>
+          <div className="mt-1">
+            <StateBadge submission={submission} isPastDue={window.isPastDue} />
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5">
+          <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-slate-500">
+            <CalendarClock className="h-3.5 w-3.5 text-brand" aria-hidden /> {t("assignmentView.dueRow")}
+          </p>
+          <p className="mt-1 text-[13.5px] font-semibold text-slate-900">
+            {formatDateTime(window.dueAt ?? assignment.dueAt)}
+          </p>
+        </div>
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 ${
+            remaining?.tone === "danger" && !submission
+              ? "border-red-200 bg-danger-soft/60"
+              : remaining?.tone === "warning" && !submission
+                ? "border-amber-200 bg-warning-soft/60"
+                : "border-slate-200/80 bg-white"
+          }`}
+        >
+          <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-slate-500">
+            <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden /> {t("assignmentView.timeRemainingRow")}
+          </p>
+          <p className={`mt-1 text-[13.5px] font-semibold ${remaining ? REMAIN_TONE[remaining.tone] : "text-slate-700"}`}>
+            {remaining ? remaining.text : "—"}
+          </p>
+        </div>
+      </div>
       <div className="divide-y divide-slate-100">
         <StatusRow label={t("assignmentView.submissionStatusCard")}>
           <StateBadge submission={submission} isPastDue={window.isPastDue} />
