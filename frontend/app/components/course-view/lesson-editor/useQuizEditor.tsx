@@ -262,7 +262,16 @@ export function useQuizEditor(
     const nextErrors = validate(mode);
     if (Object.keys(nextErrors).length > 0) {
       core.setErrors(nextErrors);
-      if (nextErrors.questions || nextErrors.scores) setTab("questions");
+      const hasConfigError = Boolean(
+        nextErrors.title || nextErrors.openAt || nextErrors.dueAt || nextErrors.duration || nextErrors.maxAttempts,
+      );
+      const hasQuestionError = Boolean(nextErrors.questions || nextErrors.scores);
+      if (hasConfigError) setTab("config");
+      else if (hasQuestionError) setTab("questions");
+      window.setTimeout(() => {
+        const target = document.querySelector<HTMLElement>('[data-quiz-form] [role="alert"]');
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
       return;
     }
     const targetMod = core.moduleId || opts.fallbackModuleId;
