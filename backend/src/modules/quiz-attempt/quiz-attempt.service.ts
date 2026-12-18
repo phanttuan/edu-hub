@@ -645,6 +645,8 @@ export class QuizAttemptService {
         });
         return attempt;
       });
+      // Sổ điểm coi ô "đã có lượt làm" là đang chờ điểm, không phải thiếu bài (CS-01) → làm mới bộ đệm
+      if (quiz.scoringEnabled) await bumpGradebook(this.cache, quiz.courseId);
       return this.formatInProgress(quiz, await this.loadAttempt(quizId, created.id));
     } catch (error) {
       // Hai yêu cầu bắt đầu cùng lúc → unique (quizId, studentId, attemptNumber) chặn lượt trùng

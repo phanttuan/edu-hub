@@ -366,6 +366,37 @@ export class GradebookService {
   }
 
   /**
+   * Ô "đã nộp / đã làm nhưng chưa có điểm" (CS-01): bài tập có bài nộp, đề kiểm tra có lượt làm. Không phải thiếu bài
+   * nên không bị tính 0 khi bật "thiếu = 0". `studentId` → chỉ của học viên đó. Khóa `${studentId}:${gradeItemId}`.
+   */
+  private async loadWorked(items: CalculatorGradeItem[], studentIds: bigint[]) {
+    const itemOf = (category: GradeCategory) =>
+      new Map(items.filter((i) => i.category === category).map((i) => [i.sourceId, i.id]));
+    const assignmentItems = itemOf(GradeCategory.ASSIGNMENT);
+    const quizItems = itemOf(GradeCategory.QUIZ);
+    if (!studentIds.length || (!assignmentItems.size && !quizItems.size)) return new Set<string>();
+    const [submissions, attempts] = await Promise.all([
+      assignmentItems.size
+        ? this.prisma.submission.findMany({
+            where: { assignmentId: { in: [...assignmentItems.keys()].map(BigInt) }, studentId: { in: studentIds } },
+            select: { assignmentId: true, studentId: true },
+          })
+        : Promise.resolve([]),
+      quizItems.size
+        ? this.prisma.quizAttempt.findMany({
+            where: { quizId: { in: [...quizItems.keys()].map(BigInt) }, studentId: { in: studentIds } },
+            select: { quizId: true, studentId: true },
+            distinct: ['quizId', 'studentId'],
+          })
+        : Promise.resolve([]),
+    ]);
+    const worked = new Set<string>();
+    for (const s of submissions) worked.add(`${s.studentId}:${assignmentItems.get(s.assignmentId.toString())}`);
+    for (const a of attempts) worked.add(`${a.studentId}:${quizItems.get(a.quizId.toString())}`);
+    return worked;
+  }
+
+  /**
    * Tính ma trận sổ điểm của khóa học: học viên ACTIVE × đầu điểm hợp lệ (PUBLISHED/CLOSED, maxScore > 0).
    * Dùng cho giáo viên xem, xuất tệp và số liệu trung bình lớp hiển thị cho học viên.
    */
@@ -390,7 +421,7 @@ export class GradebookService {
     ]);
 
     const studentIds = enrollments.map((e) => e.student.id);
-    const [rawGrades, dueOverrides] =
+    const [rawGrades, dueOverrides, worked] =
       validItemIds.length > 0 && studentIds.length > 0
         ? await Promise.all([
             this.prisma.grade.findMany({
@@ -407,8 +438,9 @@ export class GradebookService {
               },
             }),
             this.loadDueOverrides(validItemIds),
+            this.loadWorked(validItems, studentIds),
           ])
-        : [[], new Map<string, Date>()];
+        : [[], new Map<string, Date>(), new Set<string>()];
     // Học viên xem: điểm chưa công bố bị loại hẳn (không lộ qua trung bình lớp)
     const visibleGrades = studentView
       ? rawGrades.filter((g) => !hiddenItemIds.has(g.gradeItemId.toString()))
@@ -417,6 +449,7 @@ export class GradebookService {
     const matrix = calculateGradebookMatrix({
       ...settings,
       dueOverrides,
+      worked,
       items: validItems,
       students: enrollments.map((e) => ({
         id: e.student.id.toString(),
@@ -1039,7 +1072,7 @@ export class GradebookService {
     const { validItems, validItemIds, hiddenItemIds, settings, config } = await this.loadGradebookItems(courseId, true);
     // Điểm chưa công bố (CS-05) không rời máy chủ: không tải, không tính
     const visibleItemIds = validItemIds.filter((id) => !hiddenItemIds.has(id.toString()));
-    const [myGrades, myHistories, dueOverrides] = validItemIds.length
+    const [myGrades, myHistories, dueOverrides, worked] = validItemIds.length
       ? await Promise.all([
           visibleItemIds.length
             ? this.prisma.grade.findMany({
@@ -1055,13 +1088,15 @@ export class GradebookService {
               })
             : Promise.resolve([]),
           this.loadDueOverrides(validItemIds, studentId),
+          this.loadWorked(validItems, [studentId]),
         ])
-      : [[], [], new Map<string, Date>()];
+      : [[], [], new Map<string, Date>(), new Set<string>()];
 
     const myId = studentId.toString();
     const matrix = calculateGradebookMatrix({
       ...settings,
       dueOverrides,
+      worked,
       items: validItems,
       // Thông tin hiển thị của dòng không được dùng trong kết quả trả cho học viên
       students: [{ id: myId, fullName: '', email: '', avatarUrl: null, joinedAt: new Date(0) }],
@@ -1084,18 +1119,9 @@ export class GradebookService {
       await Promise.all([this.computeStudentRow(courseId, viewer.id), this.loadStudentClassStats(courseId)]);
     const myId = viewer.id.toString();
 
-    // Bài tập đã nộp nhưng chưa có điểm (đang chờ chấm, hoặc điểm chưa công bố) không phải "thiếu bài" — giống bộ lọc
-    // "chờ chấm" phía giáo viên (CS-10). Bộ tính chỉ biết điểm nên phải loại riêng ở đây.
-    const assignmentItems = matrix.items.filter((i) => i.category === GradeCategory.ASSIGNMENT);
-    const submitted = assignmentItems.length
-      ? await this.prisma.submission.findMany({
-          where: { studentId: viewer.id, assignmentId: { in: assignmentItems.map((i) => BigInt(i.sourceId)) } },
-          select: { assignmentId: true },
-        })
-      : [];
-    const submittedSources = new Set(submitted.map((s) => s.assignmentId.toString()));
-    const submittedItemIds = new Set(assignmentItems.filter((i) => submittedSources.has(i.sourceId)).map((i) => i.id));
-    const missingItemIds = (myRow?.missingItemIds ?? []).filter((id) => !submittedItemIds.has(id));
+    // Bài đã nộp / đề đã làm nhưng chưa có điểm (chờ chấm, điểm chưa công bố) đã được bộ tính loại khỏi "thiếu bài"
+    // và không bị tính 0 trong điểm chính thức (CS-01)
+    const missingItemIds = myRow?.missingItemIds ?? [];
 
     const gradeByItem = new Map(myGrades.map((g) => [g.gradeItemId.toString(), g]));
     const historyByItem = new Map<string, typeof myHistories>();

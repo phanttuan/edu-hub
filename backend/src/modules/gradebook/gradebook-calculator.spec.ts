@@ -262,5 +262,14 @@ describe('gradebook-calculator (Decimal arithmetic)', () => {
       });
       expect(r.rows[0].missingItemIds).toEqual(['1']);
     });
+
+    it('đã nộp / đã làm nhưng chưa có điểm (chờ chấm) → không phải thiếu bài, không tính 0', () => {
+      const grades = [{ gradeItemId: '1', studentId: 's', score: new Prisma.Decimal(5), gradingMethod: GradingMethod.MANUAL, gradedAt: new Date() }];
+      const r = calculateGradebookMatrix({ ...base, grades, missingAsZero: true, worked: new Set(['s:2']) });
+      expect(r.rows[0].missingItemIds).toEqual([]);
+      // Điểm chính thức chỉ gồm bài đã chấm, bằng điểm tạm tính — đồ án chờ chấm không kéo điểm về 5.00
+      expect(r.rows[0].finalScore).toBe('10.00');
+      expect(r.rows[0].provisional.finalScore).toBe('10.00');
+    });
   });
 });

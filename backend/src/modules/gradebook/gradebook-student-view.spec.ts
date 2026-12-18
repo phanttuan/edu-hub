@@ -130,7 +130,9 @@ function buildData() {
   const assignmentOverrides = [{ studentId: 56n, dueAt: new Date(NOW.getTime() + DAY), gradeItemId: 101n }];
   /** Bài nộp chưa chấm (mặc định không có — từng ca kiểm tra tự thêm) */
   const submissions: Array<{ studentId: bigint; assignmentId: bigint }> = [];
-  return { students, gradeItems, grades, histories, quizOverrides, assignmentOverrides, submissions };
+  /** Lượt làm đề chưa có điểm sổ (mặc định không có — từng ca kiểm tra tự thêm) */
+  const attempts: Array<{ studentId: bigint; quizId: bigint }> = [];
+  return { students, gradeItems, grades, histories, quizOverrides, assignmentOverrides, submissions, attempts };
 }
 
 /** Prisma giả trong bộ nhớ — chỉ hiểu đúng các điều kiện mà GradebookService dùng */
@@ -187,7 +189,14 @@ function fakePrisma(data: ReturnType<typeof buildData>, config: Row | null) {
       findMany: vi.fn(async ({ where }: { where: Row }) =>
         data.submissions
           .filter((x) => inList(where.studentId as never, x.studentId) && inList(where.assignmentId as never, x.assignmentId))
-          .map((x) => ({ assignmentId: x.assignmentId })),
+          .map((x) => ({ assignmentId: x.assignmentId, studentId: x.studentId })),
+      ),
+    },
+    quizAttempt: {
+      findMany: vi.fn(async ({ where }: { where: Row }) =>
+        data.attempts
+          .filter((x) => inList(where.studentId as never, x.studentId) && inList(where.quizId as never, x.quizId))
+          .map((x) => ({ quizId: x.quizId, studentId: x.studentId })),
       ),
     },
     assignmentOverride: { findMany: overrideRows(data.assignmentOverrides, 'assignment') },
@@ -376,6 +385,43 @@ describe('GradebookService — điểm của học viên bằng truy vấn riên
     const after = await service.getMyCourseGrades(courseId, viewer);
     expect(after.items.find((i) => i.id === '101')?.missing).toBe(false);
     expect(after.summary.missingCount).toBe(before.summary.missingCount - 1);
+  });
+
+  it('"thiếu = 0": bài đã nộp / đề đã làm nhưng chưa có điểm KHÔNG bị tính 0 vào điểm chính thức', async () => {
+    const data = buildData();
+    // Học viên 50: bài tập 101 (quá hạn) chưa có điểm; điểm bài tập còn lại duy nhất là 103 (4.5/5)
+    data.grades = data.grades.filter((g) => !(g.gradeItemId === 101n && g.studentId === 50n));
+    const service = new GradebookService(fakePrisma(data, CONFIGS[1][1]) as never);
+    const viewer = { id: 50n, role: UserRole.STUDENT };
+
+    const before = await service.getMyCourseGrades(courseId, viewer);
+    // Chưa nộp → thiếu bài → bị tính 0 (điểm chính thức thấp hơn điểm tạm tính)
+    expect(Number(before.summary.assignmentAvg)).toBeLessThan(Number(before.summary.provisional.assignmentAvg));
+
+    data.submissions.push({ studentId: 50n, assignmentId: 11n });
+    const after = await service.getMyCourseGrades(courseId, viewer);
+    // Đã nộp, đang chờ chấm → không tính 0: điểm chính thức chỉ gồm bài đã chấm
+    expect(after.summary.assignmentAvg).toBe(after.summary.provisional.assignmentAvg);
+
+    // Ma trận của giáo viên (xem / xuất tệp) cùng một cách tính
+    const svc = service as unknown as {
+      computeMatrix: (id: bigint) => Promise<{ matrix: import('./gradebook-calculator.js').CalculatedMatrix }>;
+    };
+    const row = (await svc.computeMatrix(courseId)).matrix.rows.find((r) => r.student.id === '50')!;
+    expect(row.missingItemIds).not.toContain('101');
+  });
+
+  it('đề đã có lượt làm nhưng chưa có điểm sổ không bị tính thiếu', async () => {
+    const data = buildData();
+    // Học viên 55 chưa có điểm ở đề 201 (đã đóng)
+    const service = new GradebookService(fakePrisma(data, CONFIGS[1][1]) as never);
+    const viewer = { id: 55n, role: UserRole.STUDENT };
+    const before = await service.getMyCourseGrades(courseId, viewer);
+    expect(before.items.find((i) => i.id === '201')?.missing).toBe(true);
+
+    data.attempts.push({ studentId: 55n, quizId: 21n });
+    const after = await service.getMyCourseGrades(courseId, viewer);
+    expect(after.items.find((i) => i.id === '201')?.missing).toBe(false);
   });
 
   it('NC-A5: cột của bài tập / đề trong thùng rác bị ẩn (điểm vẫn giữ)', async () => {
