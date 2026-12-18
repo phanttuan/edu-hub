@@ -59,7 +59,7 @@ describe('CourseController', () => {
   });
 
   describe('updateCourse', () => {
-    it('should call service.update with courseId and dto', async () => {
+    it('should call service.update with courseId, dto and the acting teacher (audit)', async () => {
       const course = { id: 1n, name: 'Cũ' } as any;
       const req = {
         course,
@@ -71,7 +71,7 @@ describe('CourseController', () => {
       service.update.mockResolvedValue(updated);
 
       const result = await controller.updateCourse(req, dto);
-      expect(service.update).toHaveBeenCalledWith(1n, dto);
+      expect(service.update).toHaveBeenCalledWith(1n, dto, 10n);
       expect(result).toEqual({
         message: 'Cập nhật thông tin khóa học thành công',
         data: updated,
@@ -80,7 +80,7 @@ describe('CourseController', () => {
   });
 
   describe('updateCourseStatus', () => {
-    it('should call service.changeStatus with courseId and status dto', async () => {
+    it('should call service.changeStatus with courseId, status dto and the acting teacher (audit)', async () => {
       const course = { id: 1n, status: CourseStatus.ACTIVE } as any;
       const req = {
         course,
@@ -92,7 +92,7 @@ describe('CourseController', () => {
       service.changeStatus.mockResolvedValue(updated);
 
       const result = await controller.updateCourseStatus(req, dto);
-      expect(service.changeStatus).toHaveBeenCalledWith(1n, dto);
+      expect(service.changeStatus).toHaveBeenCalledWith(1n, dto, { actorId: 10n });
       expect(result).toEqual({
         message: 'Cập nhật trạng thái khóa học thành công',
         data: updated,

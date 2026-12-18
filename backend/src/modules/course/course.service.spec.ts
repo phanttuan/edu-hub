@@ -225,6 +225,101 @@ describe('CourseService', () => {
     });
   });
 
+  describe('nhật ký sửa thông tin khóa học (COURSE_UPDATED)', () => {
+    const courseId = 1n;
+    const actorId = 10n;
+    const existing = {
+      id: courseId,
+      name: 'Tên cũ',
+      description: 'Mô tả cũ',
+      joinEnabled: true,
+      status: CourseStatus.ACTIVE,
+    };
+
+    it('ghi nhật ký trong cùng giao dịch, chỉ gồm các trường thực sự đổi', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue(existing);
+      prisma.course.update.mockResolvedValue({ ...existing, name: 'Tên mới', joinEnabled: false });
+
+      await svc.update(courseId, { name: 'Tên mới', description: 'Mô tả cũ', joinEnabled: false }, actorId);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(audit.recordIn).toHaveBeenCalledWith(prisma, {
+        actorId,
+        action: 'COURSE_UPDATED',
+        entityType: 'Course',
+        entityId: courseId,
+        before: { name: 'Tên cũ', joinEnabled: true },
+        after: { name: 'Tên mới', joinEnabled: false },
+      });
+    });
+
+    it('không ghi nhật ký khi gửi lại đúng giá trị cũ', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue(existing);
+      prisma.course.update.mockResolvedValue(existing);
+
+      await svc.update(courseId, { name: 'Tên cũ' }, actorId);
+
+      expect(prisma.course.update).toHaveBeenCalled();
+      expect(audit.recordIn).not.toHaveBeenCalled();
+    });
+
+    it('không ghi nhật ký khi không có người thực hiện (gọi nội bộ)', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue(existing);
+      prisma.course.update.mockResolvedValue({ ...existing, name: 'Tên mới' });
+
+      await svc.update(courseId, { name: 'Tên mới' });
+
+      expect(audit.recordIn).not.toHaveBeenCalled();
+    });
+
+    it('khóa học đã lưu trữ bị chặn trước khi ghi gì', async () => {
+      const svc = fullService();
+      prisma.course.findUnique.mockResolvedValue({ ...existing, status: CourseStatus.ARCHIVED });
+
+      await expect(svc.update(courseId, { name: 'Tên mới' }, actorId)).rejects.toThrow(ConflictException);
+      expect(prisma.course.update).not.toHaveBeenCalled();
+      expect(audit.recordIn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('nhật ký đổi trạng thái do giáo viên (COURSE_STATUS_CHANGED)', () => {
+    it('ghi người thực hiện, trạng thái trước/sau và không kèm lý do', async () => {
+      const courseId = 1n;
+      const updatedAt = new Date('2026-12-01T00:00:00Z');
+      const auditLogCreate = vi.fn();
+      const tx = {
+        course: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ id: courseId, status: CourseStatus.CLOSED }),
+        },
+        auditLog: { create: auditLogCreate },
+      };
+      prisma.course.findUnique.mockResolvedValue({ id: courseId, status: CourseStatus.ACTIVE, updatedAt });
+      prisma.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+
+      const result = await service.changeStatus(courseId, { status: CourseStatus.CLOSED }, { actorId: 10n });
+
+      expect(result.status).toBe(CourseStatus.CLOSED);
+      expect(tx.course.updateMany).toHaveBeenCalledWith({
+        where: { id: courseId, status: CourseStatus.ACTIVE, updatedAt },
+        data: { status: CourseStatus.CLOSED },
+      });
+      expect(auditLogCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorId: 10n,
+          action: 'COURSE_STATUS_CHANGED',
+          entityType: 'Course',
+          entityId: courseId,
+          beforeData: { status: CourseStatus.ACTIVE },
+          afterData: { status: CourseStatus.CLOSED },
+        }),
+      });
+    });
+  });
+
   describe('changeStatus', () => {
     it('should change status from ACTIVE to CLOSED', async () => {
       const courseId = 1n;

@@ -14,11 +14,20 @@ import {
 } from '../../generated/prisma/enums.js';
 import type { Course, Lesson, Resource } from '../../generated/prisma/client.js';
 import { ACTIVE } from '../../common/soft-delete.js';
+import {
+  HIDDEN_MODULE_LESSON_MESSAGE,
+  isModuleOpenToStudents,
+} from '../learning-content/learning-content.constants.js';
 
 export interface UserContext {
   id: bigint;
   role: UserRole;
 }
+
+/** Bài học kèm cột hiển thị của chủ đề chứa nó (để chặn học viên khi chủ đề bị ẩn) */
+export type LessonWithModuleVisibility = Lesson & {
+  module?: { hiddenFromCourse?: boolean | null; deletedAt?: Date | null } | null;
+};
 
 export interface ResourceUrlResponse {
   url: string;
@@ -39,7 +48,7 @@ export class ResourceService {
    * `lesson.moduleId -> module.courseId`
    */
   async getCourseByLessonId(lessonId: bigint): Promise<{
-    lesson: Lesson;
+    lesson: LessonWithModuleVisibility;
     course: Course;
   }> {
     const lesson = await this.prisma.lesson.findUnique({
@@ -74,13 +83,14 @@ export class ResourceService {
    * 2. TEACHER: phải là chủ sở hữu (ownerId) của môn học.
    * 3. STUDENT:
    *    - Bài học phải ở trạng thái PUBLISHED (bài học DRAFT/ARCHIVED chặn 403).
+   *    - Chủ đề chứa bài học không bị ẩn khỏi khóa học / không nằm trong thùng rác (chặn 403).
    *    - Học viên phải có Enrollment với trạng thái ACTIVE trong môn học.
    *      (chưa tham gia -> 403; bị gỡ REMOVED -> 403).
    */
   async checkAccess(
     user: UserContext,
     course: Course,
-    lesson: Lesson,
+    lesson: LessonWithModuleVisibility,
   ): Promise<void> {
     // 1. Quản trị viên
     if (user.role === UserRole.ADMIN) {
@@ -122,6 +132,12 @@ export class ResourceService {
 
       if (enrollment.status !== EnrollmentStatus.ACTIVE) {
         throw new ForbiddenException('Bạn đã bị gỡ khỏi khóa học này');
+      }
+
+      // Chủ đề bị ẩn (xét sau ghi danh để người ngoài không suy ra được trạng thái): danh sách đã giấu
+      // bài học, chặn thêm đường xem / tải tệp trực tiếp bằng mã tài liệu hoặc mã bài học
+      if (!isModuleOpenToStudents(lesson.module)) {
+        throw new ForbiddenException(HIDDEN_MODULE_LESSON_MESSAGE);
       }
 
       return;

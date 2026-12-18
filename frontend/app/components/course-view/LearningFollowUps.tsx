@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { requestLearning as request, type LearningQuiz as Quiz } from "./QuizLearningTools";
 import LearningAiText, { openLearningSection, type LearningModule } from "./LearningAiText";
-import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { translate, useI18n, type TranslateFn } from "@/lib/i18n";
 
 export interface LearningFinding {
@@ -164,7 +163,6 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [activeGroup, setActiveGroup] = useState<string>();
-  const confirm = useConfirm();
 
   useEffect(() => {
     let active = true;
@@ -346,6 +344,8 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
           );
           const sourceIds = group.criterion.evidenceIds.filter((id) => evidence.has(id));
           const linkedQuiz = quizzes.find(({ id }) => id === group.quizId);
+          // Đã có học viên nộp đề đo lại → giữ cố định đề để kết quả trước–sau không bị thay (máy chủ cũng chặn)
+          const retestLocked = Boolean(group.quizId) && group.members.some(({ status }) => status !== "MISSING");
           const submission = group.criterion.kind === "submission";
           const resultNote = {
             score: t("learningAnalysis.resultNoteScore"),
@@ -386,30 +386,20 @@ export default function LearningFollowUps({ courseId, findings, limited, selecte
                     <p className="text-sm text-slate-700">
                       {submission ? t("learningAnalysis.goalDoRetest") : t("learningAnalysis.goalReachThreshold", { pct: percent.format(group.criterion.threshold) })}
                     </p>
-                    {!options.length && <p className="text-sm text-slate-600">{t("learningAnalysis.noEligibleRetestQuiz")}</p>}
+                    {retestLocked ? (
+                      <p className="text-sm text-slate-600">{t("learningAnalysis.retestLocked")}</p>
+                    ) : (
+                      !options.length && <p className="text-sm text-slate-600">{t("learningAnalysis.noEligibleRetestQuiz")}</p>
+                    )}
                     <div className="flex flex-wrap items-center gap-2">
-                      {options.length > 0 && (
+                      {options.length > 0 && !retestLocked && (
                         <select
                           aria-label={t("learningAnalysis.selectRetestAria")}
                           className={`${input} max-w-full`}
                           value={group.quizId ?? ""}
                           disabled={busy}
-                          onChange={async (event) => {
-                            const select = event.target;
-                            const selectedQuiz = select.value;
-                            const hasResults = group.quizId && group.members.some(({ status }) => status !== "MISSING");
-                            if (
-                              hasResults &&
-                              !(await confirm({
-                                title: t("learningAnalysis.changeRetestTitle"),
-                                message: t("learningAnalysis.changeRetestMsg"),
-                                confirmText: t("learningAnalysis.changeRetestConfirm"),
-                                tone: "warning",
-                              }))
-                            ) {
-                              select.value = group.quizId ?? "";
-                              return;
-                            }
+                          onChange={(event) => {
+                            const selectedQuiz = event.target.value;
                             if (selectedQuiz)
                               void run(async () => {
                                 await request(courseId, `follow-ups/${group.id}/quiz`, "PUT", { quizId: selectedQuiz });

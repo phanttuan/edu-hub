@@ -19,7 +19,7 @@ import {
 import { Prisma } from '../../generated/prisma/client.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
 import { assertCourseWritable } from '../../common/utils/course-writable.js';
-import { QuizGradeSyncService } from './quiz-grade-sync.service.js';
+import { QuizGradeSyncService, emptyQuizGradeChanges, type QuizGradeChanges } from './quiz-grade-sync.service.js';
 import {
   aggregateAttemptScores,
   gradeQuestion,
@@ -413,7 +413,10 @@ export class QuizAttemptService {
     if (!QuizAttemptService.isFinalizable(quiz, attempt, now)) return attempt;
     const deadline = QuizAttemptService.attemptDeadline(quiz, attempt);
     const forcedEnd = quiz.status === ActivityStatus.CLOSED || quiz.course.status === CourseStatus.ARCHIVED;
-    await this.gradeAndFinalize(quiz, attempt, forcedEnd && now < deadline.getTime() ? new Date(now) : deadline);
+    // Hệ thống tự nộp (hết giờ / đề đóng) — học viên không đứng ở màn hình kết quả nên được báo điểm
+    await this.gradeAndFinalize(quiz, attempt, forcedEnd && now < deadline.getTime() ? new Date(now) : deadline, {
+      notify: true,
+    });
     return this.loadAttempt(quiz.id, attempt.id);
   }
 
@@ -473,8 +476,16 @@ export class QuizAttemptService {
    * Chấm toàn bộ câu từ snapshot đã đóng băng + ghi điểm sổ trong một transaction.
    * Chỉ dùng đáp án đã lưu nháp trong CSDL (đã qua kiểm tra hạn lúc lưu).
    * `submittedAt` = thời điểm nộp thật, hoặc hạn chót nếu hệ thống tự nộp.
+   * `notify`: báo điểm cho học viên (GRADE_POSTED) — bật khi hệ thống tự nộp; học viên tự bấm nộp thì đã thấy điểm
+   * ngay trên màn hình kết quả nên không gửi thêm.
    */
-  private async gradeAndFinalize(quiz: QuizRow, attempt: AttemptRow, submittedAt: Date) {
+  private async gradeAndFinalize(
+    quiz: QuizRow,
+    attempt: AttemptRow,
+    submittedAt: Date,
+    { notify = false }: { notify?: boolean } = {},
+  ) {
+    const changes: QuizGradeChanges | undefined = notify ? emptyQuizGradeChanges() : undefined;
     await this.prisma.$transaction(async (tx) => {
       // Chỉ lượt đang làm mới được chốt — chặn nộp hai lần (idempotent). UPDATE giữ khóa hàng tới khi commit,
       // nên một saveAnswers đang chạy song song phải chờ (hoặc đã commit xong trước đó).
@@ -510,9 +521,10 @@ export class QuizAttemptService {
         where: { id: attempt.id },
         data: { status: AttemptStatus.GRADED, totalScore: total, gradedAt: new Date() },
       });
-      if (quiz.scoringEnabled) await this.gradeSync.syncStudentGrade(quiz.id, attempt.studentId, tx);
+      if (quiz.scoringEnabled) await this.gradeSync.syncStudentGrade(quiz.id, attempt.studentId, tx, { changes });
     });
     if (quiz.scoringEnabled) await bumpGradebook(this.cache, quiz.courseId);
+    if (changes) await this.gradeSync.notifyGradeChanges(quiz, changes);
   }
 
   // ===========================================================================
@@ -633,6 +645,8 @@ export class QuizAttemptService {
         });
         return attempt;
       });
+      // Sổ điểm coi ô "đã có lượt làm" là đang chờ điểm, không phải thiếu bài (CS-01) → làm mới bộ đệm
+      if (quiz.scoringEnabled) await bumpGradebook(this.cache, quiz.courseId);
       return this.formatInProgress(quiz, await this.loadAttempt(quizId, created.id));
     } catch (error) {
       // Hai yêu cầu bắt đầu cùng lúc → unique (quizId, studentId, attemptNumber) chặn lượt trùng
@@ -1177,6 +1191,7 @@ export class QuizAttemptService {
       throw new ConflictException('Học viên đang làm lượt này. Hãy chờ nộp bài hoặc hết giờ rồi mới hủy lượt.');
     }
     await this.assertNoAnswerExposure(quizId, { removedAttempt: { studentId: attempt.studentId, id: attemptId } }, acknowledged);
+    const changes = emptyQuizGradeChanges();
     await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.quizAttempt.deleteMany({
         where: { id: attempt.id, status: { not: AttemptStatus.IN_PROGRESS } },
@@ -1203,10 +1218,13 @@ export class QuizAttemptService {
           actorId,
           reason: `Hủy lượt làm bài số ${attempt.attemptNumber}`,
           removeWhenEmpty: true,
+          changes,
         });
       }
     });
     await bumpGradebook(this.cache, courseId);
+    // Điểm sổ tính lại từ các lượt còn lại → báo điểm mới; không còn lượt nào → thu hồi thông báo điểm cũ
+    await this.gradeSync.notifyGradeChanges(quiz, changes);
     return { id: attempt.id.toString() };
   }
 
@@ -1262,9 +1280,12 @@ export class QuizAttemptService {
       correctIds ? choices.map((c) => ({ ...c, isCorrect: correctIds.has(c.id) })) : choices;
     const reason = dto.reason?.trim() ? `Chấm lại: ${dto.reason.trim()}`.slice(0, 255) : 'Chấm lại';
 
+    // Gom thay đổi điểm sổ; tạo mới mỗi lần chạy giao dịch để lần chạy bị hủy không để lại dữ liệu báo sai
+    let changes = emptyQuizGradeChanges();
     const run = () =>
       this.prisma.$transaction(
         async (tx) => {
+          changes = emptyQuizGradeChanges();
           // 1. Câu hỏi trong đề
           const raw = (quizQuestion.questionSnapshot ?? {}) as Record<string, Prisma.JsonValue>;
           await tx.quizQuestion.update({
@@ -1357,7 +1378,7 @@ export class QuizAttemptService {
           let manualKept = 0;
           if (quiz.scoringEnabled) {
             for (const studentId of changedStudents) {
-              await this.gradeSync.syncStudentGrade(quizId, studentId, tx, { actorId, reason });
+              await this.gradeSync.syncStudentGrade(quizId, studentId, tx, { actorId, reason, changes });
             }
             if (quiz.gradeItem && changedStudents.size) {
               manualKept = await tx.grade.count({
@@ -1406,6 +1427,8 @@ export class QuizAttemptService {
       const result = await run();
       // Điểm sổ / thang điểm có thể đã đổi (chấm lại, loại câu)
       await bumpGradebook(this.cache, courseId);
+      // Báo cho đúng những học viên có điểm sổ thay đổi (điểm giáo viên sửa tay được giữ nên không báo)
+      await this.gradeSync.notifyGradeChanges(quiz, changes);
       return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2034' || error.code === 'P2028')) {
