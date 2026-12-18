@@ -475,4 +475,64 @@ describe('ItemAnalysisService', () => {
     s.prisma.quiz.findFirst.mockResolvedValue(null);
     await expect(s.service.get(2n, 4n)).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  describe('độ tin cậy dùng điểm tối đa thật của từng câu', () => {
+    /** Ma trận đúng/sai của 6 lượt đầu cho 3 câu đang tính điểm */
+    const pattern = [
+      [true, true, true],
+      [true, true, false],
+      [true, false, false],
+      [false, true, false],
+      [false, false, false],
+      [true, true, true],
+    ];
+    const answer = (questionId: bigint, right: boolean, points: number) => ({
+      quizQuestionId: questionId,
+      attemptAnswer: {
+        isCorrect: right,
+        awardedScore: right ? points : 0,
+        selectedChoices: [{ choiceId: BigInt(`${questionId}${right ? 1 : 2}`) }],
+      },
+    });
+
+    it('đề mỗi câu 2 điểm chấm đúng/sai → KR-20; câu bị loại (0 điểm) không tính vào k', async () => {
+      const attempts = pattern.map((row, index) => ({
+        id: BigInt(index + 1),
+        attemptQuestions: [
+          ...row.map((right, i) => answer(BigInt(i + 1), right, 2)),
+          // Câu 4 đã bị loại khi chấm lại: điểm tối đa 0, mọi lượt 0 điểm
+          answer(4n, false, 0),
+        ],
+      }));
+      s = setup(attempts as never);
+      s.prisma.quiz.findFirst.mockResolvedValue({
+        id: 4n,
+        title: 'Kiểm tra giữa kỳ',
+        quizQuestions: [
+          ...[1, 2, 3].map((id) => ({ id: BigInt(id), orderIndex: id, questionSnapshot: snapshot(id), maxScore: 2 })),
+          { id: 4n, orderIndex: 4, questionSnapshot: snapshot(4), maxScore: 0 },
+        ],
+      });
+
+      const result = await s.service.get(2n, 4n);
+
+      // Cùng dữ liệu đúng/sai nhưng thang 1 điểm, không có câu bị loại
+      const expected = quizReliability(
+        [1, 2, 3].map((id) => ({ ...question(String(id)), maxScore: 1 })),
+        pattern.map((row, index) => ({
+          attemptId: String(index),
+          totalScore: row.filter(Boolean).length,
+          responses: row.map((right, i) => ({
+            quizQuestionId: String(i + 1),
+            isCorrect: right,
+            selectedChoiceIds: [],
+            score: right ? 1 : 0,
+          })),
+        })),
+      );
+      expect(expected.value).not.toBeNull();
+      expect(result.reliability).toEqual({ ...expected, method: 'KR20', itemCount: 3 });
+      expect(result.scoreSummary.maxScore).toBe(6);
+    });
+  });
 });
