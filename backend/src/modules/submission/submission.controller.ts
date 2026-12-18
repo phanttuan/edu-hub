@@ -23,6 +23,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { CourseMemberGuard } from '../../common/guards/course-member.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
+import { AdminWritable } from '../../common/decorators/admin-writable.decorator.js';
 import { UserRole } from '../../generated/prisma/enums.js';
 import type { RequestWithCourseContext } from '../../common/interfaces/request-with-user.interface.js';
 import {
@@ -140,6 +141,8 @@ export class SubmissionController {
    */
   @Post('submissions/export')
   @Roles(UserRole.TEACHER, UserRole.ADMIN)
+  // Chỉ đóng gói để tải về (không sửa dữ liệu khóa học) → quản trị viên được dùng dù bị chặn ghi nội dung
+  @AdminWritable()
   @HttpCode(HttpStatus.ACCEPTED)
   async exportSubmissions(
     @Req() req: RequestWithCourseContext,
