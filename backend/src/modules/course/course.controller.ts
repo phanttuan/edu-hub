@@ -160,7 +160,7 @@ export class CourseController {
     @Body() dto: UpdateCourseDto,
   ) {
     const courseId = req.course!.id;
-    const updated = await this.courseService.update(courseId, dto);
+    const updated = await this.courseService.update(courseId, dto, BigInt(req.user!.id));
     return {
       message: 'Cập nhật thông tin khóa học thành công',
       data: updated,
@@ -178,7 +178,8 @@ export class CourseController {
     @Body() dto: UpdateCourseStatusDto,
   ) {
     const courseId = req.course!.id;
-    const updated = await this.courseService.changeStatus(courseId, dto);
+    // Ghi nhật ký COURSE_STATUS_CHANGED như khi quản trị viên đổi trạng thái (giáo viên không phải nêu lý do)
+    const updated = await this.courseService.changeStatus(courseId, dto, { actorId: BigInt(req.user!.id) });
     return {
       message: 'Cập nhật trạng thái khóa học thành công',
       data: updated,

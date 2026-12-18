@@ -105,6 +105,16 @@ function textField(data: unknown, key: string) {
   return typeof value === "string" ? value : null;
 }
 
+function hasField(data: unknown, key: string) {
+  return !!data && typeof data === "object" && !Array.isArray(data) && key in data;
+}
+
+function boolField(data: unknown, key: string) {
+  if (!hasField(data, key)) return null;
+  const value = (data as Record<string, unknown>)[key];
+  return typeof value === "boolean" ? value : null;
+}
+
 function statusLabel(entry: AdminAuditLog, data: unknown) {
   const status = textField(data, "status");
   if (!status) return "—";
@@ -131,8 +141,30 @@ function AuditDetails({ entry }: { entry: AdminAuditLog }) {
   const reason = textField(entry.afterData, "reason");
   const email = textField(entry.afterData, "email");
   const method = textField(entry.afterData, "method");
+  // COURSE_UPDATED chỉ ghi các trường thực sự thay đổi (name/description/joinEnabled).
+  const nameFrom = textField(entry.beforeData, "name");
+  const nameTo = textField(entry.afterData, "name");
+  const descriptionChanged = hasField(entry.afterData, "description");
+  const joinFrom = boolField(entry.beforeData, "joinEnabled");
+  const joinTo = boolField(entry.afterData, "joinEnabled");
+  const joinLabel = (value: boolean | null) =>
+    value === null ? "—" : value ? t("admin.logs.joinOn") : t("admin.logs.joinOff");
+  const hasCourseChange = nameTo !== null || descriptionChanged || joinTo !== null;
   return (
     <>
+      {nameTo !== null && (
+        <p className="font-medium text-slate-700 break-words">
+          {t("admin.logs.courseNameChange", { from: nameFrom ?? "—", to: nameTo })}
+        </p>
+      )}
+      {descriptionChanged && (
+        <p className="text-sm text-slate-600">{t("admin.logs.courseDescriptionChanged")}</p>
+      )}
+      {joinTo !== null && (
+        <p className="text-sm text-slate-600">
+          {t("admin.logs.joinEnabledChange", { from: joinLabel(joinFrom), to: joinLabel(joinTo) })}
+        </p>
+      )}
       {hasStatus && (
         <p className="font-medium text-slate-700">
           {t("admin.logs.statusChangePrefix")} {statusLabel(entry, entry.beforeData)}{" "}
@@ -164,7 +196,7 @@ function AuditDetails({ entry }: { entry: AdminAuditLog }) {
           {t("admin.common.reasonPrefix", { reason })}
         </p>
       )}
-      {!hasStatus && !toRole && !email && !method && !reason && (
+      {!hasStatus && !toRole && !email && !method && !reason && !hasCourseChange && (
         <p className="text-sm text-slate-500">{t("admin.logs.noExtraDetails")}</p>
       )}
     </>

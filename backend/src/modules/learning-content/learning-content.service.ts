@@ -30,7 +30,14 @@ import { UpdateModuleDto } from './dto/update-module.dto.js';
 import { CreateLessonDto } from './dto/create-lesson.dto.js';
 import { UpdateLessonDto } from './dto/update-lesson.dto.js';
 import type { ContentVisibilityDto } from './dto/content-visibility.dto.js';
-import { DEFAULT_MODULE_TITLE, LISTED_ACTIVITY, courseCacheNamespace } from './learning-content.constants.js';
+import {
+  DEFAULT_MODULE_TITLE,
+  HIDDEN_MODULE_LESSON_MESSAGE,
+  LISTED_ACTIVITY,
+  MODULE_VISIBILITY_SELECT,
+  courseCacheNamespace,
+  isModuleOpenToStudents,
+} from './learning-content.constants.js';
 import { nextModuleItemOrder } from './utils/module-order.js';
 import { assertCourseStatusWritable } from '../../common/utils/course-writable.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
@@ -780,7 +787,7 @@ export class LearningContentService {
       where: { id: lessonId, ...ACTIVE },
       include: {
         module: {
-          select: { courseId: true },
+          select: { courseId: true, ...MODULE_VISIBILITY_SELECT },
         },
         resources: { select: LESSON_RESOURCE_SELECT },
       },
@@ -789,9 +796,17 @@ export class LearningContentService {
 
     await this.verifyCourseMemberOrTeacherAccess(lesson.module.courseId, userId, role);
 
+    // Cột hiển thị của chủ đề chỉ dùng để xét quyền — phản hồi giữ nguyên dạng `module: { courseId }`
+    const { module: lessonModule, ...rest } = lesson;
+    const detail = { ...rest, module: { courseId: lessonModule.courseId } };
+
     if (role === UserRole.STUDENT) {
       if (lesson.status !== LessonStatus.PUBLISHED) {
         throw new ForbiddenException('Bài học này chưa được xuất bản');
+      }
+      // Chủ đề bị ẩn khỏi khóa học → bài bên trong không mở được kể cả khi vào thẳng bằng link
+      if (!isModuleOpenToStudents(lessonModule)) {
+        throw new ForbiddenException(HIDDEN_MODULE_LESSON_MESSAGE);
       }
 
       const progress = await this.prisma.lessonProgress.findUnique({
@@ -804,13 +819,13 @@ export class LearningContentService {
       });
 
       return {
-        ...lesson,
+        ...detail,
         isCompleted: progress?.isCompleted ?? false,
         completedAt: progress?.completedAt ?? null,
       };
     }
 
-    return lesson;
+    return detail;
   }
 
   /**
@@ -1086,7 +1101,9 @@ export class LearningContentService {
   async toggleLessonProgress(studentId: bigint, lessonId: bigint, forcedState?: boolean) {
     const lesson = await this.prisma.lesson.findUnique({
       where: { id: lessonId, ...ACTIVE },
-      include: { module: { select: { courseId: true, course: { select: { status: true } } } } },
+      include: {
+        module: { select: { courseId: true, ...MODULE_VISIBILITY_SELECT, course: { select: { status: true } } } },
+      },
     });
     if (!lesson) throw new NotFoundException('Bài học không tồn tại');
 
@@ -1096,6 +1113,9 @@ export class LearningContentService {
 
     if (lesson.status !== LessonStatus.PUBLISHED) {
       throw new ForbiddenException('Chỉ có thể đánh dấu bài học đã xuất bản');
+    }
+    if (!isModuleOpenToStudents(lesson.module)) {
+      throw new ForbiddenException(HIDDEN_MODULE_LESSON_MESSAGE);
     }
     if (lesson.type === LessonType.LABEL) {
       throw new BadRequestException('Văn bản và phương tiện không có trạng thái hoàn thành');

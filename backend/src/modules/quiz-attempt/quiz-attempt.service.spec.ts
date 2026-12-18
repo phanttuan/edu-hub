@@ -151,7 +151,7 @@ describe('QuizAttemptService', () => {
     user: { findUnique: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
-  let gradeSync: { syncStudentGrade: ReturnType<typeof vi.fn> };
+  let gradeSync: { syncStudentGrade: ReturnType<typeof vi.fn>; notifyGradeChanges: ReturnType<typeof vi.fn> };
   let audit: { recordIn: ReturnType<typeof vi.fn> };
   let cache: { bumpVersion: ReturnType<typeof vi.fn> };
 
@@ -201,7 +201,10 @@ describe('QuizAttemptService', () => {
       $transaction: vi.fn(),
     };
     prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma));
-    gradeSync = { syncStudentGrade: vi.fn().mockResolvedValue(undefined) };
+    gradeSync = {
+      syncStudentGrade: vi.fn().mockResolvedValue(undefined),
+      notifyGradeChanges: vi.fn().mockResolvedValue(undefined),
+    };
     audit = { recordIn: vi.fn().mockResolvedValue(undefined) };
     cache = { bumpVersion: vi.fn().mockResolvedValue(undefined) };
 
@@ -529,7 +532,9 @@ describe('QuizAttemptService', () => {
       const res = await service.submit(1n, 100n, 200n, 20n);
       expect(res.totalScore).toBe('5.00');
       expect(res.answersRevealed).toBe(true);
-      expect(gradeSync.syncStudentGrade).toHaveBeenCalledWith(100n, 20n, prisma);
+      // Học viên tự nộp: thấy điểm ngay trên màn hình kết quả → không gom / không gửi thông báo điểm
+      expect(gradeSync.syncStudentGrade).toHaveBeenCalledWith(100n, 20n, prisma, { changes: undefined });
+      expect(gradeSync.notifyGradeChanges).not.toHaveBeenCalled();
       expect(cache.bumpVersion).toHaveBeenCalled();
       expect(prisma.quizAnswerReveal.createMany).toHaveBeenCalled();
 
@@ -558,6 +563,10 @@ describe('QuizAttemptService', () => {
       prisma.attemptQuestion.findMany.mockResolvedValueOnce(expired.attemptQuestions);
 
       expect(await service.finalizeAttemptById(200n)).toEqual({ finalized: true });
+      // Hệ thống tự nộp khi hết giờ → gom thay đổi điểm và báo cho học viên sau khi commit
+      const changes = gradeSync.syncStudentGrade.mock.calls[0][3].changes;
+      expect(changes).toEqual({ posted: [], removed: [] });
+      expect(gradeSync.notifyGradeChanges).toHaveBeenCalledWith(expect.objectContaining({ id: 100n }), changes);
     });
 
     it('finalizeStudentAttempts & finalizeOpenAttempts chốt lượt đang mở đúng số lượng', async () => {
@@ -751,7 +760,12 @@ describe('QuizAttemptService', () => {
         100n,
         20n,
         prisma,
-        expect.objectContaining({ removeWhenEmpty: true }),
+        expect.objectContaining({ removeWhenEmpty: true, changes: expect.any(Object) }),
+      );
+      // Điểm tính lại / bị xóa sau khi hủy lượt → báo hoặc thu hồi thông báo điểm
+      expect(gradeSync.notifyGradeChanges).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 100n }),
+        gradeSync.syncStudentGrade.mock.calls[0][3].changes,
       );
       expect(audit.recordIn).toHaveBeenCalled();
     });
@@ -827,7 +841,13 @@ describe('QuizAttemptService', () => {
       expect(gradeSync.syncStudentGrade).toHaveBeenCalledWith(100n, 20n, prisma, {
         actorId: 10n,
         reason: 'Chấm lại: Sửa đáp án',
+        changes: expect.any(Object),
       });
+      // Chấm lại xong mới báo điểm, đúng bộ thay đổi của giao dịch đã commit
+      expect(gradeSync.notifyGradeChanges).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 100n }),
+        gradeSync.syncStudentGrade.mock.calls[0][3].changes,
+      );
       expect(audit.recordIn).toHaveBeenCalled();
     });
 

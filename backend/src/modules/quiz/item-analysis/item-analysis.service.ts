@@ -53,7 +53,12 @@ const FLAG_WEIGHT: Record<ItemFlag, number> = {
 };
 const weight = (stat: ItemStat) => Math.max(0, ...stat.flags.map((flag) => FLAG_WEIGHT[flag]));
 
-function toQuestion(row: { id: bigint; orderIndex: number; questionSnapshot: unknown }): ItemQuestion | null {
+function toQuestion(row: {
+  id: bigint;
+  orderIndex: number;
+  questionSnapshot: unknown;
+  maxScore: { toString(): string };
+}): ItemQuestion | null {
   const snapshot = row.questionSnapshot as Snapshot | null;
   if (!snapshot || typeof snapshot.content !== 'string' || !Array.isArray(snapshot.choices)) return null;
   const choices = [...snapshot.choices]
@@ -70,6 +75,9 @@ function toQuestion(row: { id: bigint; orderIndex: number; questionSnapshot: unk
     content: snapshot.content,
     questionType: snapshot.questionType === 'MULTIPLE' ? 'MULTIPLE' : 'SINGLE',
     choices,
+    // Điểm tối đa thật của câu trong đề: câu bị loại (0 điểm) không tính vào độ tin cậy,
+    // đề mỗi câu ≠ 1 điểm nhưng chấm đúng/sai vẫn được nhận là KR-20
+    maxScore: Number(row.maxScore.toString()),
   };
 }
 

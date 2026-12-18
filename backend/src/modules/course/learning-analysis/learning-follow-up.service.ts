@@ -254,10 +254,38 @@ export class LearningFollowUpService implements OnModuleInit {
         'Đề kiểm tra lại cần tối thiểu hai câu đã duyệt nhãn cùng kỹ năng.',
       );
     }
-    await this.db.learningFollowUp.updateMany({
-      where: { id: groupId, courseId },
+    if (group.quizId === quizId) return;
+    // Chu trình hỗ trợ phải "đóng băng" sau khi đo: đã có học viên trong nhóm nộp đề đo lại thì không đổi đề nữa
+    // (đổi đề sẽ âm thầm thay kết quả trước–sau). Muốn đo bằng đề khác → tạo nhóm theo dõi mới.
+    if (group.quizId !== null && (await this.hasRetestResults(group))) {
+      throw new ConflictException(
+        'Nhóm đã có kết quả ở đề kiểm tra lại hiện tại nên không thể đổi đề. Hãy tạo nhóm theo dõi mới nếu cần đo bằng đề khác.',
+      );
+    }
+    // Điều kiện quizId cũ: hai yêu cầu đổi đề đồng thời thì chỉ một yêu cầu thành công
+    const updated = await this.db.learningFollowUp.updateMany({
+      where: { id: groupId, courseId, quizId: group.quizId },
       data: { quizId },
     });
+    if (updated.count !== 1) {
+      throw new ConflictException('Nhóm theo dõi vừa thay đổi. Vui lòng tải lại.');
+    }
+  }
+
+  /** Có học viên nào trong nhóm đã nộp đề đo lại (sau khi lập nhóm) chưa — cùng điều kiện với kết quả ở `list` */
+  private async hasRetestResults(group: { quizId: bigint | null; members: unknown; createdAt: Date }) {
+    if (group.quizId === null) return false;
+    const memberIds = (group.members as FindingMember[]).map(({ id }) => BigInt(id));
+    if (!memberIds.length) return false;
+    const submitted = await this.db.quizAttempt.count({
+      where: {
+        quizId: group.quizId,
+        studentId: { in: memberIds },
+        submittedAt: { gte: group.createdAt },
+        status: { in: ['SUBMITTED', 'GRADED'] },
+      },
+    });
+    return submitted > 0;
   }
 
   async catalog(courseId: bigint) {

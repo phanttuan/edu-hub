@@ -75,6 +75,11 @@ export interface CalculatorInput {
   aggregation?: GradeAggregation;
   /** Hạn riêng của học viên (CS-15): khóa `${studentId}:${gradeItemId}` → hạn nộp hiệu lực */
   dueOverrides?: Map<string, Date>;
+  /**
+   * Ô học viên đã nộp bài / đã có lượt làm nhưng chưa có điểm (đang chờ chấm): khóa `${studentId}:${gradeItemId}`.
+   * Không phải "thiếu bài" nên không tính 0 dù đã quá hạn — cùng tiêu chí với thao tác "Cho 0 mọi học viên chưa nộp".
+   */
+  worked?: Set<string>;
   /** Thời điểm tính (để kiểm thử) */
   now?: Date;
 }
@@ -105,7 +110,7 @@ export interface CalculatedStudentRow {
   weightNormalized: boolean;
   /** CS-01: điểm tạm tính — chỉ các đầu điểm đã có điểm */
   provisional: ScoreSet;
-  /** Các đầu điểm đã quá hạn / đã đóng mà chưa có điểm (được tính 0 khi bật missingAsZero) */
+  /** Các đầu điểm đã quá hạn / đã đóng mà chưa nộp bài, chưa có điểm (được tính 0 khi bật missingAsZero) */
   missingItemIds: string[];
 }
 
@@ -241,7 +246,7 @@ export function calculateGradebookMatrix(
       const bucket = item.category === GradeCategory.ASSIGNMENT ? 'assignment' : 'quiz';
       if (!g) {
         rowGrades[item.id] = null;
-        if (!item.excludeFromTotals && isOverdue(student.id, item)) {
+        if (!item.excludeFromTotals && isOverdue(student.id, item) && !input.worked?.has(`${student.id}:${item.id}`)) {
           missingItemIds.push(item.id);
           if (missingAsZero) official[bucket].push({ score: ZERO, max: item.maxScore });
         }

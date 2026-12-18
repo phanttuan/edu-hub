@@ -327,4 +327,69 @@ describe('GradebookService', () => {
       expect(visible.history[0]).toEqual({ id: '7', oldScore: '5.00', newScore: '6.00', changedAt: expect.any(Date) });
     });
   });
+
+  describe('xóa điểm sửa tay của đề kiểm tra → báo điểm tự chấm được khôi phục', () => {
+    function setupDelete(restored: boolean) {
+      const db = {
+        course: { findUnique: vi.fn().mockResolvedValue({ id: 1n, ownerId: 10n, status: CourseStatus.ACTIVE }) },
+        gradeItem: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 7n,
+            courseId: 1n,
+            maxScore: new Prisma.Decimal(10),
+            assignment: null,
+            quiz: { id: 100n, title: 'Đề giữa kỳ', status: ActivityStatus.PUBLISHED, dueAt: new Date(), deletedAt: null },
+          }),
+        },
+        enrollment: {
+          findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE', student: { id: 50n, fullName: 'An', role: UserRole.STUDENT } }),
+        },
+        grade: {
+          findUnique: vi.fn().mockResolvedValue({ id: 3n, score: new Prisma.Decimal(9), feedback: null }),
+          delete: vi.fn(),
+        },
+        gradeHistory: { create: vi.fn() },
+        $transaction: vi.fn(),
+      };
+      db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
+      const quizGradeSync = {
+        syncStudentGrade: vi.fn(async (_quizId: bigint, studentId: bigint, _tx: unknown, options: any) => {
+          if (restored) {
+            options.changes.posted.push({
+              studentId,
+              gradeHistoryId: 901n,
+              score: new Prisma.Decimal(7),
+              maxScore: new Prisma.Decimal(10),
+              isUpdate: false,
+            });
+          }
+          return restored ? 4n : null;
+        }),
+        notifyGradeChanges: vi.fn(),
+      };
+      const notifications = { retract: vi.fn(), createMany: vi.fn() };
+      const svc = new GradebookService(db as any, quizGradeSync as any, notifications as any);
+      vi.spyOn(svc, 'getGradeHistory').mockResolvedValue({} as never);
+      return { svc, quizGradeSync, notifications };
+    }
+
+    it('thu hồi thông báo điểm sửa tay rồi báo điểm tự chấm', async () => {
+      const { svc, quizGradeSync, notifications } = setupDelete(true);
+      await svc.deleteGrade(1n, ownerViewer, 7n, 50n);
+
+      expect(notifications.retract).toHaveBeenCalledWith(expect.objectContaining({ recipientId: 50n, targetId: 100n }));
+      expect(quizGradeSync.notifyGradeChanges).toHaveBeenCalledWith(
+        { id: 100n, title: 'Đề giữa kỳ', status: ActivityStatus.PUBLISHED, dueAt: expect.any(Date), deletedAt: null, courseId: 1n },
+        { posted: [expect.objectContaining({ studentId: 50n, gradeHistoryId: 901n })], removed: [] },
+      );
+    });
+
+    it('học viên chưa có lượt làm nào → chỉ thu hồi, không báo điểm', async () => {
+      const { svc, quizGradeSync, notifications } = setupDelete(false);
+      await svc.deleteGrade(1n, ownerViewer, 7n, 50n);
+
+      expect(notifications.retract).toHaveBeenCalled();
+      expect(quizGradeSync.notifyGradeChanges).not.toHaveBeenCalled();
+    });
+  });
 });
