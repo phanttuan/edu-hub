@@ -12,7 +12,9 @@ import { CacheService } from '../../../common/redis/cache.service.js';
 function setup(status = 'ACTIVE') {
   const db = {
     course: { findUnique: vi.fn().mockResolvedValue({ status }) },
-    learningFollowUp: { findFirst: vi.fn(), updateMany: vi.fn() },
+    learningFollowUp: { findFirst: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    quiz: { findFirst: vi.fn() },
+    quizAttempt: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(),
   };
   const ai = {
@@ -39,6 +41,88 @@ describe('LearningFollowUpService', () => {
     broken.db.$transaction.mockRejectedValue(new Error('boom'));
     await expect(broken.service.approveSkill(2n, 5n, 'Mảng')).rejects.toThrow('boom');
     expect(broken.db.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  describe('gắn đề kiểm tra lại (đóng băng sau khi đã có kết quả)', () => {
+    const createdAt = new Date('2026-12-01T00:00:00Z');
+    const group = (quizId: bigint | null) => ({
+      id: 1n,
+      courseId: 2n,
+      quizId,
+      createdAt,
+      members: [{ id: '20', value: 0 }, { id: '21', value: 0 }],
+      criterion: { kind: 'submission', threshold: 1, moduleId: '4', evidenceIds: [] },
+    });
+    const eligibleQuiz = {
+      scoringEnabled: true,
+      openAt: new Date('2026-12-02T00:00:00Z'),
+      moduleId: 4n,
+      quizQuestions: [],
+    };
+
+    it('gắn đề lần đầu: không cần kiểm tra kết quả, cập nhật có điều kiện theo đề cũ', async () => {
+      const s = setup();
+      s.db.learningFollowUp.findFirst.mockResolvedValue(group(null));
+      s.db.quiz.findFirst.mockResolvedValue(eligibleQuiz);
+
+      await s.service.link(2n, 1n, '8');
+
+      expect(s.db.quizAttempt.count).not.toHaveBeenCalled();
+      expect(s.db.learningFollowUp.updateMany).toHaveBeenCalledWith({
+        where: { id: 1n, courseId: 2n, quizId: null },
+        data: { quizId: 8n },
+      });
+    });
+
+    it('đổi đề khi chưa học viên nào nộp đề cũ thì được', async () => {
+      const s = setup();
+      s.db.learningFollowUp.findFirst.mockResolvedValue(group(7n));
+      s.db.quiz.findFirst.mockResolvedValue(eligibleQuiz);
+
+      await s.service.link(2n, 1n, '8');
+
+      expect(s.db.quizAttempt.count).toHaveBeenCalledWith({
+        where: {
+          quizId: 7n,
+          studentId: { in: [20n, 21n] },
+          submittedAt: { gte: createdAt },
+          status: { in: ['SUBMITTED', 'GRADED'] },
+        },
+      });
+      expect(s.db.learningFollowUp.updateMany).toHaveBeenCalledWith({
+        where: { id: 1n, courseId: 2n, quizId: 7n },
+        data: { quizId: 8n },
+      });
+    });
+
+    it('đã có học viên nộp đề đo lại → 409, giữ nguyên đề cũ', async () => {
+      const s = setup();
+      s.db.learningFollowUp.findFirst.mockResolvedValue(group(7n));
+      s.db.quiz.findFirst.mockResolvedValue(eligibleQuiz);
+      s.db.quizAttempt.count.mockResolvedValue(1);
+
+      await expect(s.service.link(2n, 1n, '8')).rejects.toBeInstanceOf(ConflictException);
+      expect(s.db.learningFollowUp.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('chọn lại đúng đề đang gắn là thao tác không đổi', async () => {
+      const s = setup();
+      s.db.learningFollowUp.findFirst.mockResolvedValue(group(8n));
+      s.db.quiz.findFirst.mockResolvedValue(eligibleQuiz);
+      s.db.quizAttempt.count.mockResolvedValue(3);
+
+      await expect(s.service.link(2n, 1n, '8')).resolves.toBeUndefined();
+      expect(s.db.learningFollowUp.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('hai yêu cầu đổi đề đồng thời: yêu cầu thua nhận 409', async () => {
+      const s = setup();
+      s.db.learningFollowUp.findFirst.mockResolvedValue(group(null));
+      s.db.quiz.findFirst.mockResolvedValue(eligibleQuiz);
+      s.db.learningFollowUp.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(s.service.link(2n, 1n, '8')).rejects.toBeInstanceOf(ConflictException);
+    });
   });
 
   it('blocks skill labels and quiz links in an archived course', async () => {
