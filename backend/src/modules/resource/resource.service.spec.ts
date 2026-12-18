@@ -189,6 +189,47 @@ describe('ResourceService', () => {
     });
   });
 
+  describe('bài học thuộc chủ đề bị ẩn khỏi khóa học', () => {
+    const hiddenModule = { ...mockModule, hiddenFromCourse: true, deletedAt: null };
+    const hiddenLesson = { ...mockPublishedLesson, module: hiddenModule };
+    const hiddenResource = { ...mockResource, lesson: hiddenLesson };
+    const activeEnrollment = {
+      id: 1n,
+      courseId: 10n,
+      studentId: 200n,
+      status: EnrollmentStatus.ACTIVE,
+    };
+    const HIDDEN_MESSAGE = 'Bài học này hiện không mở cho học viên';
+
+    it('Học viên đã ghi danh không xem được danh sách, xem trước hay tải tệp', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson);
+      prisma.resource.findUnique.mockResolvedValue(hiddenResource);
+      prisma.enrollment.findUnique.mockResolvedValue(activeEnrollment);
+
+      await expect(service.getLessonResources(studentUser, 30n)).rejects.toThrow(HIDDEN_MESSAGE);
+      await expect(service.getPreviewUrl(studentUser, 40n)).rejects.toThrow(HIDDEN_MESSAGE);
+      await expect(service.getDownloadUrl(studentUser, 40n)).rejects.toThrow(HIDDEN_MESSAGE);
+      expect(prisma.resource.findMany).not.toHaveBeenCalled();
+    });
+
+    it('Người chưa ghi danh vẫn nhận lỗi ghi danh trước (không lộ trạng thái ẩn)', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson);
+      prisma.enrollment.findUnique.mockResolvedValue(null);
+
+      await expect(service.getLessonResources(studentUser, 30n)).rejects.toThrow(
+        'Bạn chưa tham gia khóa học này',
+      );
+    });
+
+    it('Giáo viên phụ trách vẫn quản lý được tài liệu', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson);
+      prisma.resource.findMany.mockResolvedValue([hiddenResource]);
+
+      const result = await service.getLessonResources(teacherUser, 30n);
+      expect(result).toHaveLength(1);
+    });
+  });
+
   describe('getPreviewUrl', () => {
     it('Học viên hợp lệ nhận được signed preview URL có thời hạn 10 phút', async () => {
       prisma.resource.findUnique.mockResolvedValue(mockResource);

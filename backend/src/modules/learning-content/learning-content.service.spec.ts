@@ -973,4 +973,76 @@ describe('LearningContentService', () => {
       expect(prisma.lessonProgress.upsert).not.toHaveBeenCalled();
     });
   });
+
+  describe('bài học trong chủ đề bị ẩn khỏi khóa học', () => {
+    const hiddenLesson = (overrides: Record<string, unknown> = {}) => ({
+      id: 1000n,
+      title: 'Bài trong chủ đề ẩn',
+      type: LessonType.PAGE,
+      status: LessonStatus.PUBLISHED,
+      resources: [],
+      module: {
+        courseId,
+        hiddenFromCourse: true,
+        deletedAt: null,
+        course: { status: CourseStatus.ACTIVE },
+      },
+      ...overrides,
+    });
+
+    const asActiveMember = () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.enrollment.findUnique.mockResolvedValue({ status: EnrollmentStatus.ACTIVE });
+    };
+
+    it('học viên mở thẳng bằng link bị từ chối, không đọc tiến độ', async () => {
+      asActiveMember();
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson());
+
+      await expect(service.getLessonDetail(studentId, UserRole.STUDENT, 1000n)).rejects.toThrow(
+        'Bài học này hiện không mở cho học viên',
+      );
+      expect(prisma.lessonProgress.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('học viên không đánh dấu hoàn thành được', async () => {
+      asActiveMember();
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson());
+
+      await expect(service.toggleLessonProgress(studentId, 1000n)).rejects.toThrow(ForbiddenException);
+      expect(prisma.lessonProgress.upsert).not.toHaveBeenCalled();
+    });
+
+    it('người ngoài khóa học vẫn nhận lỗi ghi danh trước (không lộ trạng thái ẩn)', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.enrollment.findUnique.mockResolvedValue(null);
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson());
+
+      const error = await service.getLessonDetail(studentId, UserRole.STUDENT, 1000n).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as Error).message).not.toBe('Bài học này hiện không mở cho học viên');
+    });
+
+    it('giáo viên chủ khóa vẫn xem được; phản hồi không lộ cột hiển thị của chủ đề', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ownerId: teacherId });
+      prisma.lesson.findUnique.mockResolvedValue(hiddenLesson());
+
+      const result = await service.getLessonDetail(teacherId, UserRole.TEACHER, 1000n);
+
+      expect(result.id).toBe(1000n);
+      expect(result.module).toEqual({ courseId });
+    });
+
+    it('chủ đề đang hiện thì học viên xem bình thường', async () => {
+      asActiveMember();
+      prisma.lesson.findUnique.mockResolvedValue(
+        hiddenLesson({ module: { courseId, hiddenFromCourse: false, deletedAt: null } }),
+      );
+      prisma.lessonProgress.findUnique.mockResolvedValue(null);
+
+      const result = await service.getLessonDetail(studentId, UserRole.STUDENT, 1000n);
+
+      expect(result).toMatchObject({ id: 1000n, isCompleted: false, module: { courseId } });
+    });
+  });
 });
