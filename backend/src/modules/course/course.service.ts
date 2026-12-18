@@ -23,6 +23,7 @@ import type { CourseMembersQueryDto } from './dto/course-members-query.dto.js';
 import { QuizAttemptService } from '../quiz-attempt/quiz-attempt.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
 import { AuditAction, AuditLogService } from '../../common/audit/audit-log.service.js';
+import { currentRequestContext } from '../../common/audit/request-context.js';
 import { NotificationService } from '../notification/notification.service.js';
 import {
   buildNotificationEventKey,
@@ -123,10 +124,11 @@ export class CourseService {
   }
 
   /**
-   * Cập nhật thông tin môn học (Tên, mô tả)
-   * Chỉ cho phép khi môn học chưa bị ARCHIVED.
+   * Cập nhật thông tin môn học (tên, mô tả, nhận học viên bằng mã). Chỉ cho phép khi môn học chưa bị ARCHIVED.
+   * Có `actorId` → ghi nhật ký COURSE_UPDATED trong cùng giao dịch, chỉ gồm các trường thực sự đổi
+   * (giá trị trước / sau); gửi lại đúng giá trị cũ thì không ghi.
    */
-  async update(courseId: bigint, dto: UpdateCourseDto) {
+  async update(courseId: bigint, dto: UpdateCourseDto, actorId?: bigint) {
     const existing = await this.prisma.course.findUnique({
       where: { id: courseId },
     });
@@ -141,7 +143,7 @@ export class CourseService {
       );
     }
 
-    const dataToUpdate: Prisma.CourseUpdateInput = {};
+    const dataToUpdate: { name?: string; description?: string; joinEnabled?: boolean } = {};
     if (dto.name !== undefined) {
       dataToUpdate.name = dto.name;
     }
@@ -153,9 +155,25 @@ export class CourseService {
       dataToUpdate.joinEnabled = dto.joinEnabled;
     }
 
-    const updated = await this.prisma.course.update({
-      where: { id: courseId },
-      data: dataToUpdate,
+    const changed = (Object.keys(dataToUpdate) as (keyof typeof dataToUpdate)[]).filter(
+      (key) => dataToUpdate[key] !== existing[key],
+    );
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.course.update({
+        where: { id: courseId },
+        data: dataToUpdate,
+      });
+      if (actorId !== undefined && changed.length) {
+        await this.audit?.recordIn(tx, {
+          actorId,
+          action: AuditAction.COURSE_UPDATED,
+          entityType: 'Course',
+          entityId: courseId,
+          before: Object.fromEntries(changed.map((key) => [key, existing[key]])),
+          after: Object.fromEntries(changed.map((key) => [key, dataToUpdate[key]])),
+        });
+      }
+      return row;
     });
     // Tên / mô tả nằm trong cây nội dung đã đệm của mọi người xem
     await this.bumpCourseCache(courseId);
@@ -174,10 +192,12 @@ export class CourseService {
   }
 
   /**
-   * Thay đổi trạng thái môn học (Đóng, Lưu trữ, Mở lại)
+   * Thay đổi trạng thái môn học (Đóng, Lưu trữ, Mở lại).
+   * Có `audit` (giáo viên phụ trách hoặc quản trị viên thao tác) → đổi có điều kiện chống ghi đè đồng thời và ghi
+   * nhật ký COURSE_STATUS_CHANGED trong cùng giao dịch. Quản trị viên bắt buộc nêu lý do; giáo viên thì không.
    */
   async changeStatus(courseId: bigint, dto: UpdateCourseStatusDto, audit?: {
-    actorId: bigint; reason: string; requestId?: string;
+    actorId: bigint; reason?: string; requestId?: string;
   }) {
     const existing = await this.prisma.course.findUnique({
       where: { id: courseId },
@@ -198,6 +218,7 @@ export class CourseService {
       );
     }
 
+    const ctx = currentRequestContext();
     const updated = audit
       ? await this.prisma.$transaction(async (tx) => {
           const result = await tx.course.updateMany({
@@ -206,9 +227,10 @@ export class CourseService {
           });
           if (result.count !== 1) throw new ConflictException('Khóa học vừa thay đổi. Vui lòng tải lại');
           await tx.auditLog.create({ data: {
-            actorId: audit.actorId, action: 'COURSE_STATUS_CHANGED', entityType: 'Course', entityId: courseId,
-            requestId: audit.requestId, beforeData: { status: existing.status },
-            afterData: { status: dto.status, reason: audit.reason },
+            actorId: audit.actorId, action: AuditAction.COURSE_STATUS_CHANGED, entityType: 'Course', entityId: courseId,
+            requestId: audit.requestId ?? ctx?.requestId ?? null, ipAddress: ctx?.ipAddress ?? null,
+            userAgent: ctx?.userAgent ?? null, beforeData: { status: existing.status },
+            afterData: { status: dto.status, ...(audit.reason ? { reason: audit.reason } : {}) },
           } });
           return tx.course.findUniqueOrThrow({ where: { id: courseId } });
         })
