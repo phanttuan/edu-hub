@@ -40,7 +40,7 @@ import {
 } from '../learning-content/utils/html-sanitizer.js';
 import type { UpdateGradeConfigDto } from './dto/update-grade-config.dto.js';
 import type { UpdateGradeDto } from './dto/update-grade.dto.js';
-import { QuizGradeSyncService } from '../quiz-attempt/quiz-grade-sync.service.js';
+import { QuizGradeSyncService, emptyQuizGradeChanges } from '../quiz-attempt/quiz-grade-sync.service.js';
 import { CacheService } from '../../common/redis/cache.service.js';
 import { ACTIVE } from '../../common/soft-delete.js';
 import { GRADEBOOK_CACHE_TTL_MS, bumpGradebook, gradebookNamespace } from './gradebook-cache.js';
@@ -823,6 +823,8 @@ export class GradebookService {
     const item = await this.loadEditableGradeItem(courseId, gradeItemId);
     await this.assertStudentEnrolledOr404(courseId, studentId);
 
+    // Đề kiểm tra: điểm tự chấm được khôi phục từ các lượt làm → báo điểm đó sau khi commit
+    const quizChanges = emptyQuizGradeChanges();
     await this.prisma.$transaction(async (tx) => {
       const existing = await tx.grade.findUnique({
         where: { uk_grades_grade_item_student: { gradeItemId, studentId } },
@@ -866,19 +868,22 @@ export class GradebookService {
         });
       } else if (item.quiz && this.quizGradeSync) {
         // Bỏ điểm ghi đè → hệ thống chấm lại theo chính sách nhiều lượt (nếu học viên đã có lượt làm)
-        await this.quizGradeSync.syncStudentGrade(item.quiz.id, studentId, tx);
+        await this.quizGradeSync.syncStudentGrade(item.quiz.id, studentId, tx, { changes: quizChanges });
       }
     });
 
     await bumpGradebook(this.cache, courseId);
 
-    // Điểm đã bị xóa → thu hồi thông báo điểm cũ (đề kiểm tra quay về điểm tự chấm, học viên xem tại trang đề)
+    // Điểm đã bị xóa → thu hồi thông báo điểm cũ; đề kiểm tra quay về điểm tự chấm thì báo điểm đó
     const activity = item.assignment
       ? { kind: 'ASSIGNMENT' as const, id: item.assignment.id }
       : item.quiz
         ? { kind: 'QUIZ' as const, id: item.quiz.id }
         : null;
     if (activity) await retractGradeNotification(this.notifications, studentId, activity);
+    if (item.quiz && this.quizGradeSync && quizChanges.posted.length) {
+      await this.quizGradeSync.notifyGradeChanges({ ...item.quiz, courseId }, quizChanges);
+    }
 
     return this.getGradeHistory(courseId, viewer, gradeItemId, studentId);
   }
